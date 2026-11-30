@@ -1,0 +1,8 @@
+Claude, medido como se mide cada plan, y menos tarjetas en blanco.
+
+• Los planes de Claude sin ventana de 5 horas, como Ultra, ahora muestran primero su cifra semanal y un ritmo, y un límite semanal reservado a un modelo tiene su propia fila. La tarjeta muestra el nombre real de tu plan, que CLI Pulse consulta a Anthropic, y Ultra cuenta como 200 dólares al mes en el resumen de costos.
+• Se corrigieron varias causas por las que la tarjeta de Claude se quedaba en blanco o mostraba cifras de otro dispositivo: un archivo de inicio de sesión antiguo ya no oculta el inicio de sesión de Claude Code guardado en el Llavero, ya no se envía una copia caducada de ese inicio de sesión y, en algunos Mac, Claude y Gemini no se leían en absoluto.
+• Cuando una comprobación de Claude falla porque el inicio de sesión de Claude Code se rechazó o caducó, o porque se rechazó el diálogo del Llavero de macOS, la tarjeta ahora lo indica en la mayoría de los casos («Sin iniciar sesión», «Acceso al Llavero denegado») en lugar de «Esto es cosa nuestra». Un inicio de sesión de claude.ai rechazado muestra «Error de autenticación», y un límite de solicitudes indica que suele resolverse solo.
+• Ajustes › Pantalla › Fondo de la ventana: de transparente a opaco. El vidrio esmerilado es el nuevo valor predeterminado.
+• Ajustes ya no se desborda por los lados de la ventana, y Ajustes › General › Frecuencia de actualización es ahora un menú junto a su etiqueta.
+• Resumen › Resumen de costos ya no divide un importe grande en dos líneas.
