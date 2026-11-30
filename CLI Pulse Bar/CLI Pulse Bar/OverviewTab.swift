@@ -422,7 +422,7 @@ struct OverviewTab: View {
 
             // 1.63.4: the two amounts with their token counts beside them need
             // 338 points in English once the amounts grow ("≈$36.23" and
-            // "≈$6,229.79"; Spanish 368) and the card has 336 at most, so
+            // "≈$6,229.79"; Spanish, "36,23 US$", 421) and the card has 336 at most, so
             // SwiftUI broke the amount itself across two lines. The first
             // layout that fits: counts beside their amounts; each count on a
             // line of its own under its amount; and, for amounts too long even
