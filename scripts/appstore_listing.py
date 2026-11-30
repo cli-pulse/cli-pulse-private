@@ -788,10 +788,14 @@ def load_whatsnew(d: Path, platform: str, root: Path | None = None
     return texts, problems
 
 
-def whatsnew_problems(d: Path, root: Path | None = None) -> list[Problem]:
-    """Every problem with a What's New directory, for both platforms."""
+def whatsnew_problems(d: Path, root: Path | None = None,
+                      platforms: tuple[str, ...] | None = None) -> list[Problem]:
+    """Every problem with a What's New directory, for both platforms, or only
+    for `platforms` (IOS / MAC_OS). A release that submits one platform, such as
+    1.63.4 (the Mac only), has no texts for the other, and asc_submit.py
+    --submit reads only the platform it submits."""
     problems: list[Problem] = []
-    for platform in PLATFORM_LABEL:
+    for platform in (platforms or tuple(PLATFORM_LABEL)):
         problems += load_whatsnew(d, platform, root)[1]
     if d.is_dir():
         expected = {f"{loc}.txt" for loc in LOCALE_SOURCES}

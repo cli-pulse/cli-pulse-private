@@ -202,9 +202,10 @@ expect_fail "a zero-width space in the Chinese description" "zh-Hans/description
 # platform-name, English-leftover and zh-Hant checks on real text. These run
 # with their own helpers because the listing cases above use run_check.
 WN="$CASE/whatsnew_154"
-wn_fixture() { build_fixture; cp -R "$ROOT/whatsnew_154" "$WN"; }
+wn_fixture() { build_fixture; cp -R "$ROOT/whatsnew_154" "$WN"; WN_ARGS=(); }
+WN_ARGS=()   # extra preflight arguments for one case (--platform), reset by wn_fixture
 wn_check() {
-    python3 "$PREFLIGHT" --texts-only --root "$CASE" --whatsnew-dir "$WN" >"$TMP/out" 2>&1
+    python3 "$PREFLIGHT" --texts-only --root "$CASE" --whatsnew-dir "$WN" ${WN_ARGS[@]+"${WN_ARGS[@]}"} >"$TMP/out" 2>&1
 }
 wn_pass() {
     if wn_check; then
@@ -245,6 +246,35 @@ wn_pass "no macOS texts at all: one text per locale serves both platforms"
 
 wn_fixture; rm "$WN/macos-ja.txt"
 wn_fail "a split directory missing one macOS text" "macos-ja.txt: missing: ja has no macOS What's New"
+
+# A release that submits only the Mac (1.63.4) has no iOS texts. Without
+# --platform that is still a failure; with --platform MAC_OS only the macOS
+# texts are checked, and every macOS check still applies.
+wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete
+wn_fail "macOS texts only, both platforms checked" "en-US.txt: missing: en-US has no iOS What's New"
+
+wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete; WN_ARGS=(--platform MAC_OS)
+wn_pass "macOS texts only, --platform MAC_OS"
+
+wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete; rm "$WN/macos-ko.txt"; WN_ARGS=(--platform MAC_OS)
+wn_fail "macOS texts only, --platform MAC_OS, one macOS text missing" "macos-ko.txt: missing: ko has no macOS What's New"
+
+wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete; WN_ARGS=(--platform MAC_OS)
+wn_mutate "macos-en-US.txt" 's + "\n• New: Remote Control from your iPhone.\n"'
+wn_fail "macOS texts only, --platform MAC_OS, Remote Control named" "names 'Remote Control', which only the direct-download"
+
+wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete; WN_ARGS=(--platform IOS)
+wn_fail "macOS texts only, --platform IOS" "en-US.txt: missing: en-US has no iOS What's New"
+
+# --platform ignores the other platform's texts, not only missing ones: a broken
+# text for the platform not being submitted no longer fails the run (both cases
+# fail with the fix reverted, which checked both platforms whatever --platform said).
+wn_fixture; : > "$WN/en-US.txt"; WN_ARGS=(--platform MAC_OS)
+wn_pass "an empty iOS text, --platform MAC_OS"
+
+wn_fixture; WN_ARGS=(--platform IOS)
+wn_mutate "macos-en-US.txt" 's + "\n• New: Remote Control from your iPhone.\n"'
+wn_pass "Remote Control in the macOS text, --platform IOS"
 
 wn_fixture; rm "$WN/es-MX.txt"
 wn_fail "a store locale without its iOS text" "es-MX.txt: missing"

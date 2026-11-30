@@ -222,6 +222,13 @@ python3 scripts/asc_listing_preflight.py --version 1.54.0 --whatsnew-dir whatsne
 Repeat 1, 2, 3 and 5 with `macos` / `MAC_OS` (step 3 then pushes the Mac
 set: see "Mac screenshots" below).
 
+**A release for one platform only** (1.63.4 went to the Mac App Store alone)
+has What's New texts for that platform only. Pass `--platform MAC_OS` (or
+`IOS`) to `asc_listing_preflight.py` in steps 0, 4 and 6: without it the
+What's New check also wants the other platform's texts, fails on them, and
+ends the run before anything is compared with the store. `asc_submit.py
+--submit` already reads only the platform it submits.
+
 **Release type.** Both versions are created with `--release-type
 AFTER_APPROVAL`: App Store Connect releases each one as soon as Apple approves
 it, with no one clicking Release. That is what 1.53.0 and 1.54.0 did, on the
