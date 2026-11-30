@@ -266,6 +266,16 @@ wn_fail "macOS texts only, --platform MAC_OS, Remote Control named" "names 'Remo
 wn_fixture; find "$WN" -name '*.txt' ! -name 'macos-*' -delete; WN_ARGS=(--platform IOS)
 wn_fail "macOS texts only, --platform IOS" "en-US.txt: missing: en-US has no iOS What's New"
 
+# --platform ignores the other platform's texts, not only missing ones: a broken
+# text for the platform not being submitted no longer fails the run (both cases
+# fail with the fix reverted, which checked both platforms whatever --platform said).
+wn_fixture; : > "$WN/en-US.txt"; WN_ARGS=(--platform MAC_OS)
+wn_pass "an empty iOS text, --platform MAC_OS"
+
+wn_fixture; WN_ARGS=(--platform IOS)
+wn_mutate "macos-en-US.txt" 's + "\n• New: Remote Control from your iPhone.\n"'
+wn_pass "Remote Control in the macOS text, --platform IOS"
+
 wn_fixture; rm "$WN/es-MX.txt"
 wn_fail "a store locale without its iOS text" "es-MX.txt: missing"
 
