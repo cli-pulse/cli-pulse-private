@@ -267,16 +267,22 @@ def subtitles(asc: ASC, prefer_unreleased: bool) -> dict[str, str]:
             for r in rows}
 
 
-def check_whatsnew(d: Path, root: Path | None = None) -> bool:
-    """The What's New check (--whatsnew-dir): both platforms, every store locale.
+def check_whatsnew(d: Path, root: Path | None = None,
+                   platforms: tuple[str, ...] | None = None) -> bool:
+    """The What's New check (--whatsnew-dir): every store locale, on both
+    platforms, or only on --platform when one is given (a release that submits
+    one platform has no texts for the other; asc_submit.py --submit reads only
+    the platform it submits).
 
     It runs before everything else and a failure ends the run, because the
     release step it guards (asc_submit.py --submit) refuses on the same
     problems: listing them here, days earlier, is the point."""
-    problems = listing.whatsnew_problems(d, root)
+    platforms = platforms or tuple(listing.PLATFORM_LABEL)
+    problems = listing.whatsnew_problems(d, root, platforms)
     split = d.is_dir() and listing.whatsnew_is_split(d)
     print(f"What's New in {d}/ ({'separate iOS and macOS texts' if split else 'one text per locale for both platforms'}):")
-    for plat, label in listing.PLATFORM_LABEL.items():
+    for plat in platforms:
+        label = listing.PLATFORM_LABEL[plat]
         texts, _ = listing.load_whatsnew(d, plat, root)
         row = "  ".join(f"{loc}={len(texts[loc].text) if loc in texts else '-'}"
                         for loc in listing.LOCALE_SOURCES)
@@ -284,7 +290,8 @@ def check_whatsnew(d: Path, root: Path | None = None) -> bool:
     for p in problems:
         print(f"  FAIL  {p}")
     if not problems:
-        print(f"  ok    {len(listing.LOCALE_SOURCES)} locale(s) x 2 platforms ready")
+        print(f"  ok    {len(listing.LOCALE_SOURCES)} locale(s) x {len(platforms)} "
+              f"platform{'s' if len(platforms) > 1 else ''} ready")
     return not problems
 
 
@@ -550,7 +557,9 @@ def main() -> int:
     args = ap.parse_args()
     if args.whatsnew_unwritten_ok and args.whatsnew_dir is None:
         ap.error("--whatsnew-unwritten-ok only makes sense with --whatsnew-dir")
-    if args.whatsnew_dir is not None and not check_whatsnew(args.whatsnew_dir, args.root):
+    wn_platforms = (args.platform,) if args.platform else None
+    if args.whatsnew_dir is not None and not check_whatsnew(args.whatsnew_dir, args.root,
+                                                            wn_platforms):
         print("WHAT'S NEW INVALID — fix the files above; asc_submit.py would refuse them too.")
         return 1
 
