@@ -420,54 +420,22 @@ struct OverviewTab: View {
                     .clipShape(Capsule())
             }
 
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.dashboard.today)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        // v1.56: "≈" when part of today's figure was charged at
-                        // a rate borrowed from a neighbouring model.
-                        Text(CostFormatter.format(
-                            providerState.costSummary.todayTotal,
-                            approximate: providerState.costSummary.todayCoverage.hasApproximatePrices
-                        ))
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.green)
-                        if providerState.costSummary.todayTokens > 0 {
-                            // "I/O tokens" is input + output as each provider
-                            // counts it: Claude's input leaves cache out, Codex's
-                            // already holds cached input. The help says which.
-                            // It used to compare this figure with another app's
-                            // and say the costs matched; they did not.
-                            Text(L10n.cost.tokensSuffix(TokenFormatter.format(providerState.costSummary.todayTokens)))
-                                .font(.system(size: 9))
-                                .foregroundStyle(.tertiary)
-                                .help(L10n.cost.ioTokensHelp)
-                        }
-                    }
+            // 1.63.4: the two amounts with their token counts beside them need
+            // 338 points in English once the amounts grow ("≈$36.23" and
+            // "≈$6,229.79"; Spanish 368) and the card has 336 at most, so
+            // SwiftUI broke the amount itself across two lines. The first
+            // layout that fits: counts beside their amounts; each count on a
+            // line of its own under its amount; and, for amounts too long even
+            // for that, the 30-day figure under today's.
+            ViewThatFits(in: .horizontal) {
+                costFigures(stacksTokens: false)
+                costFigures(stacksTokens: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    todayCostFigure(stacksTokens: false)
+                    thirtyDayCostFigure(stacksTokens: false)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(providerState.costSummary.isPrecise ? L10n.cost.thirtyDayPrecise : L10n.dashboard.thirtyDayEst)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(CostFormatter.format(
-                            providerState.costSummary.thirtyDayTotal,
-                            approximate: providerState.costSummary.coverage.hasApproximatePrices
-                        ))
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.green)
-                        if providerState.costSummary.thirtyDayTokens > 0 {
-                            Text(L10n.cost.tokensSuffix(TokenFormatter.format(providerState.costSummary.thirtyDayTokens)))
-                                .font(.system(size: 9))
-                                .foregroundStyle(.tertiary)
-                                .help(L10n.cost.ioTokensHelp)
-                        }
-                    }
-                }
-                Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Per-provider breakdown (use 30-day data for richer view when precise)
             let breakdownData = providerState.costSummary.isPrecise
@@ -741,6 +709,90 @@ struct OverviewTab: View {
         }
         .padding(10)
         .glassCard(cornerRadius: 8, elevated: false)
+    }
+
+    /// Today's and the 30-day figure side by side, each count of I/O tokens
+    /// beside its amount, or with `stacksTokens` under it.
+    ///
+    /// No trailing spacer: `ViewThatFits` compares ideal widths, and the
+    /// stack's spacing before a spacer would count against this layout. The
+    /// caller's frame takes the rest of the row.
+    private func costFigures(stacksTokens: Bool) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            todayCostFigure(stacksTokens: stacksTokens)
+            thirtyDayCostFigure(stacksTokens: stacksTokens)
+        }
+    }
+
+    private func todayCostFigure(stacksTokens: Bool) -> some View {
+        costFigure(
+            label: L10n.dashboard.today,
+            // v1.56: "≈" when part of today's figure was charged at
+            // a rate borrowed from a neighbouring model.
+            amount: CostFormatter.format(
+                providerState.costSummary.todayTotal,
+                approximate: providerState.costSummary.todayCoverage.hasApproximatePrices
+            ),
+            tokens: providerState.costSummary.todayTokens,
+            stacksTokens: stacksTokens
+        )
+    }
+
+    private func thirtyDayCostFigure(stacksTokens: Bool) -> some View {
+        costFigure(
+            label: providerState.costSummary.isPrecise ? L10n.cost.thirtyDayPrecise : L10n.dashboard.thirtyDayEst,
+            amount: CostFormatter.format(
+                providerState.costSummary.thirtyDayTotal,
+                approximate: providerState.costSummary.coverage.hasApproximatePrices
+            ),
+            tokens: providerState.costSummary.thirtyDayTokens,
+            stacksTokens: stacksTokens
+        )
+    }
+
+    private func costFigure(label: String, amount: String, tokens: Int, stacksTokens: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+            if stacksTokens {
+                costAmount(amount)
+                if tokens > 0 {
+                    // The count on its own line reads without the "· " that
+                    // joins it to the amount on one.
+                    costTokens(L10n.cost.tokensValue(TokenFormatter.format(tokens)))
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    costAmount(amount)
+                    if tokens > 0 {
+                        costTokens(L10n.cost.tokensSuffix(TokenFormatter.format(tokens)))
+                    }
+                }
+            }
+        }
+    }
+
+    /// One line, always: if even the last layout is too wide (`ViewThatFits`
+    /// uses it whether it fits or not), the amount shrinks rather than split
+    /// its digits across two lines.
+    private func costAmount(_ amount: String) -> some View {
+        Text(amount)
+            .font(.system(size: 16, weight: .bold, design: .rounded))
+            .foregroundStyle(.green)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    /// "I/O tokens" is input + output as each provider counts it: Claude's
+    /// input leaves cache out, Codex's already holds cached input. The help
+    /// says which. It used to compare this figure with another app's and say
+    /// the costs matched; they did not.
+    private func costTokens(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 9))
+            .foregroundStyle(.tertiary)
+            .help(L10n.cost.ioTokensHelp)
     }
 
     private func utilizationColor(_ percent: Double) -> Color {
