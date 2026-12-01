@@ -44,6 +44,12 @@
     <string name="settings_test">テスト</string>
     <string name="settings_event_filter">イベントフィルター</string>
     <string name="settings_event_filter_hint">一致するアラートのみWebhookを送信（空 = すべて）</string>
+    <string name="settings_save_failed">設定を保存できませんでした。%1$s</string>
+    <string name="settings_load_failed">設定を読み込めませんでした。%1$s</string>
+    <string name="webhook_test_sent">テストWebhookを送信しました。</string>
+    <string name="webhook_test_not_configured">テストWebhookは送信されませんでした。先にWebhook URLを保存してください。</string>
+    <string name="webhook_test_filtered">テストWebhookは送信されませんでした。イベントフィルターの条件に合いません。</string>
+    <string name="webhook_test_failed">テストWebhookを送信できませんでした。%1$s</string>
     <string name="settings_filter_severities">重大度</string>
     <string name="settings_filter_types">アラートの種類</string>
     <string name="settings_exit_demo">デモモードを終了</string>

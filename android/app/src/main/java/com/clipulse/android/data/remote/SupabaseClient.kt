@@ -704,9 +704,14 @@ class SupabaseClient internal constructor(
         }
     }
 
-    suspend fun testWebhook(ctx: SessionContext? = null): Unit = withContext(Dispatchers.IO) {
-        val session = ctx ?: tokenStore.snapshot() ?: return@withContext
-        val userId = session.userId ?: return@withContext
+    /**
+     * Asks our server to send a test alert to the account's webhook, and says what it did
+     * ([WebhookTestResult]). It used to return nothing, so "not sent: no URL" and "not sent:
+     * filtered" looked like success.
+     */
+    suspend fun testWebhook(ctx: SessionContext? = null): WebhookTestResult = withContext(Dispatchers.IO) {
+        val session = ctx ?: tokenStore.snapshot() ?: throw ApiError.TokenExpired
+        val userId = session.userId ?: throw ApiError.TokenExpired
         val body = JSONObject().apply {
             put("user_id", userId)
             put("alert", JSONObject().apply {
@@ -716,7 +721,7 @@ class SupabaseClient internal constructor(
                 put("message", "If you see this, your webhook integration is working correctly.")
             })
         }
-        post(session, "$supabaseUrl/functions/v1/send-webhook", body)
+        WebhookTestResult.from(post(session, "$supabaseUrl/functions/v1/send-webhook", body))
     }
 
     // ── Server Tier ──────────────────────────────────────

@@ -30,6 +30,7 @@ import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import kotlinx.coroutines.launch
 import com.clipulse.android.ui.common.PrivacyPolicyLink
 import com.clipulse.android.ui.common.text
+import com.clipulse.android.ui.navigation.LocalSnackbarHostState
 import com.clipulse.android.ui.common.DataTokenDisplay
 import com.clipulse.android.ui.common.tokenLabel
 import androidx.compose.ui.semantics.heading
@@ -52,6 +53,23 @@ fun SettingsScreen(
 
     var pendingIdentityToUnlink by remember { mutableStateOf<UserIdentity?>(null) }
     var oauthLinkNoticeMessage by remember { mutableStateOf<String?>(null) }
+
+    // A settings or webhook action's result (a failed save or load; the test webhook sent, not
+    // sent and why, or failed), once as a snackbar. Keyed by the notice's id, so two equal
+    // results in a row both show. It is acknowledged when the snackbar ends however it ends
+    // (finally: a rotation or a tab switch cancels it), so it never shows twice; a newer
+    // notice replaces one still showing.
+    val snackbar = LocalSnackbarHostState.current
+    val notice = state.notice
+    val noticeText = notice?.message?.text()
+    LaunchedEffect(notice?.id) {
+        val shown = notice ?: return@LaunchedEffect
+        try {
+            noticeText?.let { snackbar.showSnackbar(it) }
+        } finally {
+            viewModel.noticeShown(shown.id)
+        }
+    }
 
     // Handle deep-link callback from identity-linking OAuth flow.
     // The verifier + state have already been validated by MainActivity against the durable
@@ -271,10 +289,8 @@ fun SettingsScreen(
                                 enabled = webhookText.isNotBlank(),
                             ) { Text(stringResource(R.string.settings_save_url)) }
                             OutlinedButton(
-                                onClick = {
-                                    viewModel.updateSetting("webhook_url", webhookText)
-                                    viewModel.testWebhook()
-                                },
+                                // Saves the URL, then tests it (in that order), and reports.
+                                onClick = { viewModel.saveAndTestWebhook(webhookText) },
                                 enabled = webhookText.isNotBlank(),
                             ) { Text(stringResource(R.string.settings_test)) }
                         }
@@ -549,4 +565,15 @@ private fun providerDisplayName(provider: String): String = when (provider.lower
     "apple" -> "Apple"
     "email" -> stringResource(R.string.auth_email_label)
     else -> provider.replaceFirstChar { it.uppercase() }
+}
+
+/** The sentence for a settings or webhook message, in the app's language. */
+@Composable
+private fun SettingsMessage.text(): String = when (this) {
+    is SettingsMessage.LoadFailed -> stringResource(R.string.settings_load_failed, cause.text())
+    is SettingsMessage.SaveFailed -> stringResource(R.string.settings_save_failed, cause.text())
+    SettingsMessage.WebhookTestSent -> stringResource(R.string.webhook_test_sent)
+    SettingsMessage.WebhookTestNotConfigured -> stringResource(R.string.webhook_test_not_configured)
+    SettingsMessage.WebhookTestFiltered -> stringResource(R.string.webhook_test_filtered)
+    is SettingsMessage.WebhookTestFailed -> stringResource(R.string.webhook_test_failed, cause.text())
 }

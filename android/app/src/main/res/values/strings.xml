@@ -44,6 +44,12 @@
     <string name="settings_test">Test</string>
     <string name="settings_event_filter">Event Filter</string>
     <string name="settings_event_filter_hint">Only send webhooks for matching alerts (empty = all)</string>
+    <string name="settings_save_failed">Couldn\'t save the setting. %1$s</string>
+    <string name="settings_load_failed">Couldn\'t load your settings. %1$s</string>
+    <string name="webhook_test_sent">Test webhook sent.</string>
+    <string name="webhook_test_not_configured">Test webhook not sent: save a webhook URL first.</string>
+    <string name="webhook_test_filtered">Test webhook not sent: your event filter leaves it out.</string>
+    <string name="webhook_test_failed">Couldn\'t send the test webhook. %1$s</string>
     <string name="settings_filter_severities">Severities</string>
     <string name="settings_filter_types">Alert Types</string>
     <string name="settings_exit_demo">Exit Demo Mode</string>

@@ -5,6 +5,9 @@ import com.clipulse.android.MainDispatcherRule
 import com.clipulse.android.data.local.CachedDashboard
 import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.model.SettingsSnapshot
+import com.clipulse.android.data.model.WebhookEventFilter
+import com.clipulse.android.data.remote.WebhookTestResult
+import io.mockk.coVerifyOrder
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.remote.EndReason
 import com.clipulse.android.data.remote.EndedSession
@@ -129,6 +132,470 @@ class SettingsViewModelTest {
         vm.updateSetting("data_retention_days", 14)
 
         coVerify { supabase.updateSettings(any(), match { it?.sessionId == a }) }
+        vm.viewModelScope.cancel()
+    }
+
+    // ── webhook and settings writes (1.64 P1-5) ─────────────────────
+
+    @Test
+    fun `Test saves the URL first, then tests it, and reports a sent test`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/new")
+
+        coVerifyOrder {
+            supabase.updateSettings(match { it.optString("webhook_url") == "https://hooks.example.test/new" }, any())
+            supabase.testWebhook(any())
+        }
+        assertEquals(SettingsMessage.WebhookTestSent, vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a URL that could not be saved is not tested, and the failure is shown`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.updateSettings(any(), any()) } throws IOException("offline")
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/new")
+
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a test the server did not send says why`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        val vm = vm()
+
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.NotConfigured
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        assertEquals(SettingsMessage.WebhookTestNotConfigured, vm.state.value.notice?.message)
+
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Filtered
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        assertEquals(SettingsMessage.WebhookTestFiltered, vm.state.value.notice?.message)
+
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.NotSent
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        assertEquals(SettingsMessage.WebhookTestFailed(UiError.Unknown(null)), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a test the webhook refused is shown as failed`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.testWebhook(any()) } throws ApiError.Http(502, """{"sent":false,"status":404}""")
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+
+        assertEquals(SettingsMessage.WebhookTestFailed(UiError.Server(502)), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `Test waits for an earlier save still in flight`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val earlier = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        coEvery { supabase.updateSettings(any(), any()) } coAnswers {
+            val patch = firstArg<org.json.JSONObject>()
+            if (patch.has("data_retention_days")) { order += "retention:start"; earlier.await(); order += "retention:end" }
+            else order += "url"
+        }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // holds the write lock
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        assertEquals(listOf("retention:start"), order)
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+
+        earlier.complete(Unit)
+        assertEquals(listOf("retention:start", "retention:end", "url"), order)
+        coVerify(exactly = 1) { supabase.testWebhook(any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failed filter write puts the chips back to what the server holds`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings.copy(
+            webhookEventFilter = WebhookEventFilter(severities = listOf("Critical")),
+        )
+        coEvery { supabase.updateSettings(any(), any()) } throws IOException("offline")
+        val vm = vm()
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+
+        vm.toggleWebhookFilterSeverity("Warning")
+
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failed filter write does not undo a newer tap`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings.copy(
+            webhookEventFilter = WebhookEventFilter(severities = listOf("Critical")),
+        )
+        val first = CompletableDeferred<Unit>()
+        var calls = 0
+        coEvery { supabase.updateSettings(any(), any()) } coAnswers {
+            if (++calls == 1) { first.await(); throw IOException("offline") }
+        }
+        val vm = vm()
+
+        vm.toggleWebhookFilterSeverity("Warning")   // its write is out, then fails
+        vm.toggleWebhookFilterSeverity("Info")      // newer: waits for the lock
+        first.complete(Unit)
+
+        assertEquals(listOf("Critical", "Warning", "Info"), vm.state.value.webhookFilterSeverities)
+        assertEquals(2, calls)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `settings that fail to load say so`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } throws IOException("offline")
+        val vm = vm()
+
+        assertEquals(SettingsMessage.LoadFailed(UiError.Offline), vm.state.value.notice?.message)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a notice is forgotten once shown, but not a newer one, even an equal one`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val vm = vm()
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        val first = vm.state.value.notice!!
+
+        vm.saveAndTestWebhook("https://hooks.example.test/a")   // the same outcome again
+        val second = vm.state.value.notice!!
+        assertEquals(first.message, second.message)
+        assertNotEquals("two equal outcomes are two notices", first.id, second.id)
+
+        vm.noticeShown(first.id)
+        assertEquals("acknowledging the first does not clear the second", second, vm.state.value.notice)
+        vm.noticeShown(second.id)
+        assertNull(vm.state.value.notice)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the test is not sent while the URL save is still out, and is sent once it is done`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val urlSave = CompletableDeferred<Unit>()
+        coEvery { supabase.updateSettings(match { it.has("webhook_url") }, any()) } coAnswers { urlSave.await() }
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/new")
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+
+        urlSave.complete(Unit)
+        coVerify(exactly = 1) { supabase.testWebhook(any()) }
+        assertEquals(SettingsMessage.WebhookTestSent, vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a URL save that fails late sends no test`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings
+        val urlSave = CompletableDeferred<Unit>()
+        coEvery { supabase.updateSettings(match { it.has("webhook_url") }, any()) } coAnswers { urlSave.await() }
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/new")
+        urlSave.completeExceptionally(IOException("offline"))
+
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failed save is not covered by a failed reload`() = runTest {
+        installA()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers { if (++reads == 1) testSettings else throw IOException("offline") }
+        coEvery { supabase.updateSettings(any(), any()) } throws IOException("offline")
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)
+
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        assertEquals("nothing changed on the server, so no reload", 1, reads)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a sent test is not covered by a reload that fails`() = runTest {
+        installA()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers { if (++reads == 1) testSettings else throw IOException("offline") }
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+
+        assertEquals(2, reads)
+        assertEquals(SettingsMessage.WebhookTestSent, vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── a server whose reads answer what it holds (for the reload tests) ──
+
+    /**
+     * Writes change what it holds; each read answers what it held when the read was made,
+     * after waiting for the gate set for that read (1 = the first load), if any. The first
+     * write may be held by [firstWrite].
+     */
+    private inner class FakeServer(var held: SettingsSnapshot) {
+        val readGates = mutableMapOf<Int, CompletableDeferred<Unit>>()
+        var firstWrite: CompletableDeferred<Unit>? = null
+        var failWrites = false
+        var reads = 0
+        var writes = 0
+
+        init {
+            coEvery { supabase.settings(any()) } coAnswers {
+                val n = ++reads
+                val answer = held
+                readGates[n]?.await()
+                answer
+            }
+            coEvery { supabase.updateSettings(any(), any()) } coAnswers {
+                if (++writes == 1) firstWrite?.await()
+                if (failWrites) throw IOException("offline")
+                held = applied(held, firstArg())
+            }
+        }
+
+        private fun applied(s: SettingsSnapshot, patch: org.json.JSONObject): SettingsSnapshot {
+            var r = s
+            if (patch.has("data_retention_days")) r = r.copy(dataRetentionDays = patch.getInt("data_retention_days"))
+            if (patch.has("webhook_enabled")) r = r.copy(webhookEnabled = patch.getBoolean("webhook_enabled"))
+            if (patch.has("webhook_url")) r = r.copy(webhookUrl = patch.getString("webhook_url"))
+            if (patch.has("webhook_event_filter")) {
+                val f = patch.get("webhook_event_filter")
+                fun list(key: String) = (f as org.json.JSONObject).optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                r = r.copy(webhookEventFilter = if (f is org.json.JSONObject) WebhookEventFilter(severities = list("severities"), types = list("types")) else null)
+            }
+            return r
+        }
+    }
+
+    @Test
+    fun `a chip tap during a reload keeps the reloaded setting and the new chip`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val slowReload = CompletableDeferred<Unit>().also { server.readGates[2] = it }
+        val vm = vm()
+        assertEquals(30, vm.state.value.settings?.dataRetentionDays)
+
+        vm.updateSetting("data_retention_days", 14)   // saved; its reload (read 2) is held
+        vm.toggleWebhookFilterSeverity("Critical")    // a chip tap meanwhile: saved, then one more reload
+        slowReload.complete(Unit)                     // the held reload answers last, from before the chip
+
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(3, server.reads)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a chip tap before the first load answers is not covered by it`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
+        val vm = vm()
+
+        vm.toggleWebhookFilterSeverity("Critical")
+        firstLoad.complete(Unit)   // answers from before the chip
+
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertNotNull("the screen has its settings", vm.state.value.settings)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `two quick saves make one reload, after both`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val first = CompletableDeferred<Unit>().also { server.firstWrite = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // held
+        vm.updateSetting("webhook_enabled", false)    // queued behind it
+        first.complete(Unit)
+
+        assertEquals("the first load and one reload", 2, server.reads)
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertFalse(vm.state.value.webhookEnabled)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a chip tap queued behind a settings write is not covered by its reload`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val first = CompletableDeferred<Unit>().also { server.firstWrite = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // held
+        vm.toggleWebhookFilterSeverity("Critical")    // queued behind it
+        first.complete(Unit)
+
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(listOf("Critical"), server.held.webhookEventFilter?.severities)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an edit that fails while the first load is out still leaves the screen its settings`() = runTest {
+        installA()
+        val server = FakeServer(testSettings).apply { failWrites = true }
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // fails; the first load is now stale-by-rule
+        firstLoad.complete(Unit)
+
+        assertNotNull("a reload replaced the skipped first load", vm.state.value.settings)
+        assertEquals(30, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a first load that fails after a reload brought the settings does not cover the save failure`() = runTest {
+        installA()
+        val server = FakeServer(testSettings).apply { failWrites = true }
+        val firstLoad = CompletableDeferred<Unit>()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers {
+            if (++reads == 1) { firstLoad.await(); throw IOException("offline") } else server.held
+        }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // fails; a reload brings the settings
+        firstLoad.complete(Unit)                      // the first load fails afterwards
+
+        assertNotNull(vm.state.value.settings)
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a stale load changes nothing, not even the tier`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
+        var tiers = 0
+        coEvery { supabase.serverTier(any()) } coAnswers { if (++tiers == 1) "free" else "pro" }
+        val vm = vm()
+
+        vm.toggleWebhookFilterSeverity("Critical")   // the first load is now stale; a reload answers "pro"
+        firstLoad.complete(Unit)                     // the stale first load answers "free" last
+
+        assertEquals("pro", vm.state.value.tier)
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `demo mode edits nothing`() = runTest {
+        store.enterDemoMode()
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        vm.toggleWebhookFilterSeverity("Critical")
+        vm.toggleWebhookFilterType("cost_spike")
+
+        coVerify(exactly = 0) { supabase.updateSettings(any(), any()) }
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+        assertTrue(vm.state.value.webhookFilterSeverities.isEmpty())
+        assertTrue(vm.state.value.webhookFilterTypes.isEmpty())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an edit's notice survives a reload that fails while the screen has no settings`() = runTest {
+        installA()
+        val firstLoad = CompletableDeferred<Unit>()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers {
+            if (++reads == 1) firstLoad.await()
+            throw IOException("offline")
+        }
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/a")   // sent; its reload fails
+        firstLoad.complete(Unit)                                 // the stale first load fails too
+
+        assertNull(vm.state.value.settings)
+        assertEquals(SettingsMessage.WebhookTestSent, vm.state.value.notice?.message)
+        assertFalse("the replacing reload's failure ends the first-load spinner", vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a first load answering during account deletion leaves deletion's spinner`() = runTest {
+        installA()
+        val firstLoad = CompletableDeferred<Unit>()
+        coEvery { supabase.settings(any()) } coAnswers { firstLoad.await(); testSettings }
+        coEvery { supabase.deleteAccount(any()) } coAnswers { awaitCancellation() }
+        val vm = vm()
+
+        vm.deleteAccount()
+        assertTrue(vm.state.value.isLoading)
+        firstLoad.complete(Unit)
+
+        assertTrue("deleting still shows its spinner", vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+        appScope.cancel()
+    }
+
+    @Test
+    fun `a failed chip write rolls back even when a newer edit of another kind follows`() = runTest {
+        installA()
+        coEvery { supabase.settings(any()) } returns testSettings.copy(
+            webhookEventFilter = WebhookEventFilter(severities = listOf("Critical")),
+        )
+        val chipWrite = CompletableDeferred<Unit>()
+        coEvery { supabase.updateSettings(match { it.has("webhook_event_filter") }, any()) } coAnswers {
+            chipWrite.await(); throw IOException("offline")
+        }
+        coEvery { supabase.updateSettings(match { it.has("data_retention_days") }, any()) } throws IOException("offline")
+        val vm = vm()
+
+        vm.toggleWebhookFilterSeverity("Warning")      // out, then fails
+        vm.updateSetting("data_retention_days", 14)     // a newer edit, not a chip: fails too
+        chipWrite.complete(Unit)
+
+        assertEquals("back to what the server holds", listOf("Critical"), vm.state.value.webhookFilterSeverities)
         vm.viewModelScope.cancel()
     }
 
