@@ -10,8 +10,9 @@ name: CI rerun (runner not acquired)
 # Safety:
 #   - `workflow_run` always runs this file and the script from the DEFAULT
 #     branch; nothing from the pull request is checked out or executed.
-#   - The token may only rerun runs (actions: write) and read check-run
-#     annotations and pull requests. Workflow-level permissions are empty.
+#   - The token may only rerun runs (actions: write), read check-run
+#     annotations and pull requests, and read the repository for the checkout
+#     (contents: read). Workflow-level permissions are empty.
 #   - Event fields reach the script as environment variables, never pasted
 #     into the shell command.
 #   - Fork pull requests, closed ones, and ones whose head has moved on are
@@ -36,10 +37,12 @@ jobs:
       github.event.workflow_run.run_attempt < 3 &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    # The gate watch takes at most 6 x 30 s; the rest is a handful of API calls.
     timeout-minutes: 10
     permissions:
       actions: write
       checks: read
+      contents: read
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4

@@ -43,6 +43,9 @@ WATCHED = {
     ".github/workflows/lint-ci.yml": "Lint (warning-only)",
 }
 GATE_PATH = ".github/workflows/ci-gate.yml"
+# CI Gate waits for Swift CI but not for Lint (ci-gate.yml's GATES), so only a
+# Swift CI rerun has a gate to repair.
+GATED = {".github/workflows/swift-ci.yml"}
 NOT_ACQUIRED = "was not acquired by Runner"
 # Rerun attempts 1 and 2 only: at most three attempts in all.
 MAX_ATTEMPT = 2
@@ -134,25 +137,23 @@ def decide_jobs(jobs: list[dict], annotations: dict[int, list[dict] | None]) -> 
     return True, f"{len(failed)} job(s) never got a runner"
 
 
-def gate_runs(runs: list[dict], head_sha: str) -> list[dict]:
-    """Every CI Gate run of this commit's pull request."""
-    return [
+def latest_gate(runs: list[dict], head_sha: str) -> dict | None:
+    """This commit's newest CI Gate run (an older one is superseded: ci-gate.yml cancels in
+    progress per ref, and rerunning two would cancel each other)."""
+    gates = [
         r for r in runs
         if workflow_path(r) == GATE_PATH and r.get("head_sha") == head_sha and r.get("event") == "pull_request"
     ]
+    return max(gates, key=lambda r: r["id"]) if gates else None
 
 
-def gate_runs_to_rerun(runs: list[dict], head_sha: str) -> list[dict]:
-    """The failed CI Gate runs on this commit that may be rerun."""
-    return [
-        r for r in runs
-        if workflow_path(r) == GATE_PATH
-        and r.get("head_sha") == head_sha
-        and r.get("event") == "pull_request"
-        and r.get("status") == "completed"
-        and r.get("conclusion") == "failure"
-        and (r.get("run_attempt") or 0) < MAX_GATE_ATTEMPT
-    ]
+def gate_needs_rerun(gate: dict | None) -> bool:
+    return (
+        gate is not None
+        and gate.get("status") == "completed"
+        and gate.get("conclusion") == "failure"
+        and (gate.get("run_attempt") or 0) < MAX_GATE_ATTEMPT
+    )
 
 
 # ── GitHub API (main only) ──────────────────────────────────────────────────
@@ -182,28 +183,35 @@ def request_rerun(api, repo: str, run_id: int, attempt: int, sleep=time.sleep) -
     return False
 
 
-def repair_gates(api, repo: str, head_sha: str, sleep=time.sleep, polls: int = 6, interval: int = 30) -> list[int]:
-    """Reruns this commit's failed CI Gate runs, for up to polls x interval seconds.
+def repair_gate(api, repo: str, head_sha: str, sleep=time.sleep, polls: int = 6, interval: int = 30) -> int | None:
+    """Reruns this commit's newest CI Gate run if it failed, watching it for up to
+    polls x interval seconds. Returns the id rerun, or None.
 
     A gate that already saw Swift CI fail may still be in progress when first listed, and
     turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
-    nothing would rerun it after Swift CI's rerun passes. So this lists again until every
-    gate has either finished or been rerun here. A gate that stays in progress is waiting for
-    the new attempt, which is what it should do; the bound ends the wait for it.
+    nothing would rerun it after Swift CI's rerun passes. A gate that stays in progress is
+    waiting for the new attempt, which is what it should do; the bound ends the watch. A
+    refused rerun (403/409: rerun by hand meanwhile, say) is reported, not raised.
     """
-    rerun: list[int] = []
     for poll in range(polls):
         runs = api.paged(f"/repos/{repo}/actions/runs?head_sha={head_sha}&event=pull_request", "workflow_runs")
-        gates = gate_runs(runs, head_sha)
-        for g in gate_runs_to_rerun(gates, head_sha):
-            if g["id"] not in rerun:
-                api.call("POST", f"/repos/{repo}/actions/runs/{g['id']}/rerun-failed-jobs")
-                rerun.append(g["id"])
-        if all(g.get("status") == "completed" or g["id"] in rerun for g in gates):
-            break
+        gate = latest_gate(runs, head_sha)
+        if gate is None:
+            return None
+        if gate_needs_rerun(gate):
+            try:
+                api.call("POST", f"/repos/{repo}/actions/runs/{gate['id']}/rerun-failed-jobs")
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 409):
+                    raise
+                print(f"CI Gate run {gate['id']}: rerun refused (HTTP {e.code})")
+                return None
+            return gate["id"]
+        if gate.get("status") == "completed":
+            return None
         if poll < polls - 1:
             sleep(interval)
-    return rerun
+    return None
 
 
 class Api:
@@ -298,8 +306,9 @@ def main() -> int:
         return 0
     print(f"rerun requested for the failed jobs of run {run_id} (attempt {attempt + 1})")
 
-    if run["event"] == "pull_request":
-        for gate in repair_gates(api, repo, run["head_sha"]):
+    if run["event"] == "pull_request" and workflow_path(run) in GATED:
+        gate = repair_gate(api, repo, run["head_sha"])
+        if gate is not None:
             print(f"CI Gate run {gate} rerun (it waits for the new attempt)")
     return 0
 

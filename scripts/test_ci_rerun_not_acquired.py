@@ -131,19 +131,31 @@ for bad in ("", f"https://api.github.com/repos/{REPO}/check-runs/", f"https://ap
     if m.check_run_id({"id": 9, "check_run_url": bad}) is not None:
         failures.append(f"check_run_id guessed an id from {bad!r}")
 
-# ── gate_runs_to_rerun ──────────────────────────────────────────────────────
+# ── latest_gate / gate_needs_rerun ──────────────────────────────────────────
 GATE = {"id": 5, "path": ".github/workflows/ci-gate.yml", "head_sha": SHA, "event": "pull_request",
         "status": "completed", "conclusion": "failure", "run_attempt": 1}
-picked = m.gate_runs_to_rerun([
+newest = m.latest_gate([
+    {**GATE, "id": 3},
     GATE,
-    {**GATE, "id": 6, "conclusion": "success"},
-    {**GATE, "id": 7, "status": "in_progress", "conclusion": None},
-    {**GATE, "id": 8, "run_attempt": 4},
     {**GATE, "id": 9, "head_sha": "0" * 40},
     {**GATE, "id": 10, "path": ".github/workflows/swift-ci.yml"},
+    {**GATE, "id": 12, "event": "push"},
 ], SHA)
-if [g["id"] for g in picked] != [5]:
-    failures.append(f"gate_runs_to_rerun picked {[g['id'] for g in picked]}, want [5]")
+if not newest or newest["id"] != 5:
+    failures.append(f"latest_gate picked {newest and newest['id']}, want 5 (the newest of this commit's PR gates)")
+if m.latest_gate([], SHA) is not None:
+    failures.append("latest_gate of nothing")
+for name, gate, want in [
+    ("failed", GATE, True),
+    ("succeeded", {**GATE, "conclusion": "success"}, False),
+    ("still running", {**GATE, "status": "in_progress", "conclusion": None}, False),
+    ("attempt cap", {**GATE, "run_attempt": 4}, False),
+    ("none", None, False),
+]:
+    if m.gate_needs_rerun(gate) != want:
+        failures.append(f"gate_needs_rerun {name}: want {want}")
+if ".github/workflows/lint-ci.yml" in m.GATED or ".github/workflows/swift-ci.yml" not in m.GATED:
+    failures.append("only a Swift CI rerun has a gate to repair (ci-gate.yml does not wait for Lint)")
 
 # ── request_rerun: a POST is not retried blindly ─────────────────────────────
 def http_error(code: int) -> urllib.error.HTTPError:
@@ -208,32 +220,50 @@ try:
 except urllib.error.HTTPError:
     pass
 
-# ── repair_gates: a gate still running when first listed ──────────────────────
+# ── repair_gate: the newest gate, watched for a while ────────────────────────
 running = {**GATE, "status": "in_progress", "conclusion": None}
+POST5 = f"/repos/{REPO}/actions/runs/5/rerun-failed-jobs"
+
 sleeps: list[int] = []
 api = FakeApi(pages=[[running], [GATE]])
-got = m.repair_gates(api, REPO, SHA, sleep=sleeps.append, polls=6, interval=30)
-if got != [5] or api.posted() != [f"/repos/{REPO}/actions/runs/5/rerun-failed-jobs"] or sleeps != [30]:
+got = m.repair_gate(api, REPO, SHA, sleep=sleeps.append, polls=6, interval=30)
+if got != 5 or api.posted() != [POST5] or sleeps != [30]:
     failures.append(f"in_progress -> failure across listings: rerun {got}, posts {api.posted()}, sleeps {sleeps}")
 
 sleeps = []
 api = FakeApi(pages=[[GATE]])
-if m.repair_gates(api, REPO, SHA, sleep=sleeps.append) != [5] or sleeps:
-    failures.append("a gate already failed is rerun at once, with no waiting")
+if m.repair_gate(api, REPO, SHA, sleep=sleeps.append) != 5 or sleeps or api.posted() != [POST5]:
+    failures.append("a gate already failed is rerun at once, once, with no waiting")
 
 sleeps = []
-other_running = {**GATE, "id": 11, "status": "in_progress", "conclusion": None}
-other_done = {**GATE, "id": 11, "conclusion": "success"}
-# The listing lags: gate 5 still shows as failed after its rerun was requested.
-api = FakeApi(pages=[[GATE, other_running], [GATE, other_done]])
-m.repair_gates(api, REPO, SHA, sleep=sleeps.append)
-if api.posted() != [f"/repos/{REPO}/actions/runs/5/rerun-failed-jobs"]:
-    failures.append(f"a gate is rerun once, not on every listing: {api.posted()}")
+api = FakeApi(pages=[[{**GATE, "id": 3}, {**GATE, "id": 4, "conclusion": "cancelled"}, GATE]])
+m.repair_gate(api, REPO, SHA, sleep=sleeps.append)
+if api.posted() != [POST5]:
+    failures.append(f"only the newest gate is rerun, not older ones: {api.posted()}")
+
+sleeps = []
+api = FakeApi(pages=[[{**GATE, "conclusion": "success"}]])
+if m.repair_gate(api, REPO, SHA, sleep=sleeps.append) is not None or api.posted() or sleeps:
+    failures.append("a gate that passed is left alone, at once")
 
 sleeps = []
 api = FakeApi(pages=[[running]])
-if m.repair_gates(api, REPO, SHA, sleep=sleeps.append, polls=4, interval=30) != [] or sleeps != [30, 30, 30]:
+if m.repair_gate(api, REPO, SHA, sleep=sleeps.append, polls=4, interval=30) is not None or sleeps != [30, 30, 30]:
     failures.append(f"a gate that keeps waiting is left alone, within the bound: sleeps {sleeps}")
+
+for code in (403, 409):
+    api = FakeApi(pages=[[GATE]], posts=[http_error(code)])
+    try:
+        if m.repair_gate(api, REPO, SHA, sleep=no_sleep) is not None:
+            failures.append(f"a refused gate rerun ({code}) returns None")
+    except urllib.error.HTTPError:
+        failures.append(f"a refused gate rerun ({code}) must not crash the job")
+api = FakeApi(pages=[[GATE]], posts=[http_error(500)])
+try:
+    m.repair_gate(api, REPO, SHA, sleep=no_sleep)
+    failures.append("a 500 on the gate rerun is raised (visible in Actions)")
+except urllib.error.HTTPError:
+    pass
 
 # ── Api.call: GETs are retried, a POST never is ──────────────────────────────
 real_urlopen, real_sleep = m.urllib.request.urlopen, m.time.sleep
