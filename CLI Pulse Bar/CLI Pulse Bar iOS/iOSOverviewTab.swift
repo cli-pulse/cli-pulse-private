@@ -391,39 +391,23 @@ struct iOSOverviewTab: View {
                     .clipShape(Capsule())
             }
 
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.dashboard.today)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(CostFormatter.format(providerState.costSummary.todayTotal))
-                            .font(.title3.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.green)
-                        if providerState.costSummary.todayTokens > 0 {
-                            Text(L10n.cost.tokensShortSuffix(TokenFormatter.format(providerState.costSummary.todayTokens)))
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
+            // The two amounts side by side outgrow the card when they are
+            // long: a display currency with a wide symbol on a small iPhone,
+            // any amount at the larger text sizes, and Demo mode, the one
+            // place this card has token counts to put beside them. SwiftUI
+            // then broke the amount itself across two lines. As on the Mac
+            // (1.63.4), the first layout that fits: the two figures side by
+            // side; each count on a line of its own under its amount; the
+            // 30-day figure under today's.
+            ViewThatFits(in: .horizontal) {
+                costFigures(stacksTokens: false)
+                costFigures(stacksTokens: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    todayCostFigure(stacksTokens: false)
+                    thirtyDayCostFigure(stacksTokens: false)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(providerState.costSummary.isPrecise ? L10n.cost.thirtyDayPrecise : L10n.dashboard.thirtyDayEst)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(CostFormatter.format(providerState.costSummary.thirtyDayTotal))
-                            .font(.title3.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.green)
-                        if providerState.costSummary.thirtyDayTokens > 0 {
-                            Text(L10n.cost.tokensShortSuffix(TokenFormatter.format(providerState.costSummary.thirtyDayTokens)))
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-                Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Per-provider breakdown — always use 30-day to match the header.
             // v1.10.6: prior code fell back to `todayByProvider` when not precise,
@@ -563,6 +547,87 @@ struct iOSOverviewTab: View {
         .padding(.horizontal)
     }
 
+    /// Today's and the 30-day figure side by side, each token count beside
+    /// its amount, or with `stacksTokens` under it.
+    ///
+    /// No trailing spacer: `ViewThatFits` compares ideal widths, and the
+    /// stack's spacing before a spacer would count against this layout. The
+    /// caller's frame takes the rest of the row.
+    private func costFigures(stacksTokens: Bool) -> some View {
+        HStack(alignment: .top, spacing: 24) {
+            todayCostFigure(stacksTokens: stacksTokens)
+            thirtyDayCostFigure(stacksTokens: stacksTokens)
+        }
+    }
+
+    private func todayCostFigure(stacksTokens: Bool) -> some View {
+        costFigure(
+            label: L10n.dashboard.today,
+            amount: CostFormatter.format(providerState.costSummary.todayTotal),
+            tokens: providerState.costSummary.todayTokens,
+            stacksTokens: stacksTokens
+        )
+    }
+
+    private func thirtyDayCostFigure(stacksTokens: Bool) -> some View {
+        costFigure(
+            label: providerState.costSummary.isPrecise ? L10n.cost.thirtyDayPrecise : L10n.dashboard.thirtyDayEst,
+            amount: CostFormatter.format(providerState.costSummary.thirtyDayTotal),
+            tokens: providerState.costSummary.thirtyDayTokens,
+            stacksTokens: stacksTokens
+        )
+    }
+
+    private func costFigure(label: String, amount: String, tokens: Int, stacksTokens: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            if stacksTokens {
+                costAmount(amount)
+                if tokens > 0 {
+                    // On a line of its own the count names its unit; beside
+                    // the amount there is room for the number alone.
+                    costTokens(L10n.cost.tokensValue(TokenFormatter.format(tokens)))
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    costAmount(amount)
+                    if tokens > 0 {
+                        costTokens(L10n.cost.tokensShortSuffix(TokenFormatter.format(tokens)))
+                    }
+                }
+            }
+        }
+    }
+
+    /// One line, always: if even the last layout is too wide (`ViewThatFits`
+    /// uses it whether it fits or not), the amount shrinks rather than split
+    /// its digits across two lines.
+    private func costAmount(_ amount: String, color: Color = .green) -> some View {
+        Text(amount)
+            .font(.title3.weight(.bold).monospacedDigit())
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private func costTokens(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+    }
+
+    /// One of the forecast card's two amounts under its label.
+    private func forecastFigure(label: String, amount: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            costAmount(CostFormatter.format(amount), color: color)
+        }
+    }
+
     private func iOSUtilizationColor(_ percent: Double) -> Color {
         OverviewFormatters.utilizationColor(percent)
     }
@@ -589,25 +654,20 @@ struct iOSOverviewTab: View {
                     .clipShape(Capsule())
             }
 
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.forecast.monthEnd)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Text(CostFormatter.format(forecast.predictedMonthTotal))
-                        .font(.title3.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.blue)
+            // Side by side while both amounts fit; the amount so far under
+            // the forecast when they do not, so neither is broken across two
+            // lines (see the Cost Summary's figures above).
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 24) {
+                    forecastFigure(label: L10n.forecast.monthEnd, amount: forecast.predictedMonthTotal, color: .blue)
+                    forecastFigure(label: L10n.forecast.soFar, amount: forecast.actualToDate, color: .green)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.forecast.soFar)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Text(CostFormatter.format(forecast.actualToDate))
-                        .font(.title3.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 8) {
+                    forecastFigure(label: L10n.forecast.monthEnd, amount: forecast.predictedMonthTotal, color: .blue)
+                    forecastFigure(label: L10n.forecast.soFar, amount: forecast.actualToDate, color: .green)
                 }
-                Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if forecast.isReliable {
                 HStack(spacing: 4) {
