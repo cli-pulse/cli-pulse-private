@@ -421,8 +421,8 @@ struct OverviewTab: View {
             }
 
             // 1.63.4: the two amounts with their token counts beside them need
-            // about 350 points in English once the amounts grow (a two-figure
-            // day beside a four-figure month; about 430 in Spanish, which
+            // about 350 points in English once the amounts grow (a two-digit
+            // day beside a four-digit month; about 430 in Spanish, which
             // writes "US$" after the number) and the card has 336 at most, so
             // SwiftUI broke the amount itself across two lines. The first
             // layout that fits: counts beside their amounts; each count on a
