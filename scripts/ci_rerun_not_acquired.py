@@ -99,10 +99,14 @@ def failed_jobs(jobs: list[dict]) -> list[dict]:
     return [j for j in jobs if j.get("conclusion") not in OK_CONCLUSIONS]
 
 
-def check_run_id(job: dict) -> int:
+def check_run_id(job: dict) -> int | None:
+    """The job's check run, from its check_run_url; None when the URL does not name one
+    (the job's own id is not assumed to be its check run's)."""
     url = job.get("check_run_url") or ""
-    tail = url.rstrip("/").rsplit("/", 1)[-1]
-    return int(tail) if tail.isdigit() else int(job["id"])
+    head, _, tail = url.rstrip("/").rpartition("/")
+    if not head.endswith("/check-runs") or not tail.isdigit():
+        return None
+    return int(tail)
 
 
 def decide_jobs(jobs: list[dict], annotations: dict[int, list[dict] | None]) -> tuple[bool, str]:
@@ -130,6 +134,14 @@ def decide_jobs(jobs: list[dict], annotations: dict[int, list[dict] | None]) -> 
     return True, f"{len(failed)} job(s) never got a runner"
 
 
+def gate_runs(runs: list[dict], head_sha: str) -> list[dict]:
+    """Every CI Gate run of this commit's pull request."""
+    return [
+        r for r in runs
+        if workflow_path(r) == GATE_PATH and r.get("head_sha") == head_sha and r.get("event") == "pull_request"
+    ]
+
+
 def gate_runs_to_rerun(runs: list[dict], head_sha: str) -> list[dict]:
     """The failed CI Gate runs on this commit that may be rerun."""
     return [
@@ -146,13 +158,64 @@ def gate_runs_to_rerun(runs: list[dict], head_sha: str) -> list[dict]:
 # ── GitHub API (main only) ──────────────────────────────────────────────────
 
 
+def request_rerun(api, repo: str, run_id: int, attempt: int, sleep=time.sleep) -> bool:
+    """POSTs rerun-failed-jobs for `attempt` of the run. A POST is not retried blindly: after
+    a failure that might have been accepted (5xx, no answer), the run is read again; a newer
+    attempt means it was accepted, and only a run still completed on `attempt` gets one more
+    POST. A 4xx is a definite refusal and is raised. True when a rerun was requested."""
+    path = f"/repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs"
+    try:
+        api.call("POST", path)
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code < 500:
+            raise
+    except urllib.error.URLError:
+        pass
+    sleep(5)
+    now = api.call("GET", f"/repos/{repo}/actions/runs/{run_id}")
+    if (now.get("run_attempt") or 0) > attempt:
+        return True
+    if now.get("run_attempt") == attempt and now.get("status") == "completed" and now.get("conclusion") == "failure":
+        api.call("POST", path)
+        return True
+    return False
+
+
+def repair_gates(api, repo: str, head_sha: str, sleep=time.sleep, polls: int = 6, interval: int = 30) -> list[int]:
+    """Reruns this commit's failed CI Gate runs, for up to polls x interval seconds.
+
+    A gate that already saw Swift CI fail may still be in progress when first listed, and
+    turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
+    nothing would rerun it after Swift CI's rerun passes. So this lists again until every
+    gate has either finished or been rerun here. A gate that stays in progress is waiting for
+    the new attempt, which is what it should do; the bound ends the wait for it.
+    """
+    rerun: list[int] = []
+    for poll in range(polls):
+        runs = api.paged(f"/repos/{repo}/actions/runs?head_sha={head_sha}&event=pull_request", "workflow_runs")
+        gates = gate_runs(runs, head_sha)
+        for g in gate_runs_to_rerun(gates, head_sha):
+            if g["id"] not in rerun:
+                api.call("POST", f"/repos/{repo}/actions/runs/{g['id']}/rerun-failed-jobs")
+                rerun.append(g["id"])
+        if all(g.get("status") == "completed" or g["id"] in rerun for g in gates):
+            break
+        if poll < polls - 1:
+            sleep(interval)
+    return rerun
+
+
 class Api:
     def __init__(self, token: str):
         self.token = token
 
     def call(self, method: str, path: str, body: dict | None = None):
+        """One request. Only a GET is retried here (5xx, no answer); see request_rerun for
+        why a POST is not."""
         data = json.dumps(body).encode() if body is not None else None
-        for attempt in range(3):
+        tries = 3 if method == "GET" else 1
+        for attempt in range(tries):
             req = urllib.request.Request(API + path, data=data, method=method, headers={
                 "Authorization": f"Bearer {self.token}",
                 "Accept": "application/vnd.github+json",
@@ -164,12 +227,12 @@ class Api:
                     raw = resp.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as e:
-                if e.code >= 500 and attempt < 2:
+                if e.code >= 500 and attempt < tries - 1:
                     time.sleep(5 * (attempt + 1))
                     continue
                 raise
             except urllib.error.URLError:
-                if attempt < 2:
+                if attempt < tries - 1:
                     time.sleep(5 * (attempt + 1))
                     continue
                 raise
@@ -210,10 +273,15 @@ def main() -> int:
     jobs = api.paged(f"/repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
     annotations: dict[int, list[dict] | None] = {}
     for j in failed_jobs(jobs):
+        check_run = check_run_id(j)
+        if check_run is None:
+            print(f"{j.get('name')}: no check run URL")
+            annotations[j["id"]] = None
+            continue
         try:
-            annotations[j["id"]] = api.call("GET", f"/repos/{repo}/check-runs/{check_run_id(j)}/annotations?per_page=50")
-        except urllib.error.HTTPError as e:
-            print(f"{j.get('name')}: annotations not readable (HTTP {e.code})")
+            annotations[j["id"]] = api.call("GET", f"/repos/{repo}/check-runs/{check_run}/annotations?per_page=50")
+        except (urllib.error.HTTPError, urllib.error.URLError) as e:
+            print(f"{j.get('name')}: annotations not readable ({getattr(e, 'code', e)})")
             annotations[j["id"]] = None
     ok, why = decide_jobs(jobs, annotations)
     print(f"jobs: {why}")
@@ -225,14 +293,14 @@ def main() -> int:
     if now.get("run_attempt") != attempt or now.get("status") != "completed":
         print(f"run changed meanwhile (attempt {now.get('run_attempt')}, {now.get('status')}); nothing done")
         return 0
-    api.call("POST", f"/repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
+    if not request_rerun(api, repo, run_id, attempt):
+        print(f"run {run_id} changed after an unclear rerun request; nothing more done")
+        return 0
     print(f"rerun requested for the failed jobs of run {run_id} (attempt {attempt + 1})")
 
     if run["event"] == "pull_request":
-        runs = api.paged(f"/repos/{repo}/actions/runs?head_sha={run['head_sha']}&event=pull_request", "workflow_runs")
-        for gate in gate_runs_to_rerun(runs, run["head_sha"]):
-            api.call("POST", f"/repos/{repo}/actions/runs/{gate['id']}/rerun-failed-jobs")
-            print(f"CI Gate run {gate['id']} rerun (it waits for the new attempt)")
+        for gate in repair_gates(api, repo, run["head_sha"]):
+            print(f"CI Gate run {gate} rerun (it waits for the new attempt)")
     return 0
 
 

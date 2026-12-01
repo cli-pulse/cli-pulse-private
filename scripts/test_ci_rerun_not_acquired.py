@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import sys
+import urllib.error
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -122,10 +123,13 @@ check("a job that had a runner", m.decide_jobs([{**NOT_ACQUIRED_JOB, "runner_id"
 check("nothing failed", m.decide_jobs([OK_JOB, SKIPPED_JOB], {}), False, "no failed job")
 
 # ── check_run_id ────────────────────────────────────────────────────────────
-if m.check_run_id(NOT_ACQUIRED_JOB) != 142685695202:
+# Distinct ids, so reading the job's id instead of the URL's cannot pass.
+job_with_other_check_run = {"id": 1, "check_run_url": f"https://api.github.com/repos/{REPO}/check-runs/777"}
+if m.check_run_id(job_with_other_check_run) != 777:
     failures.append("check_run_id did not read the id from check_run_url")
-if m.check_run_id({"id": 9, "check_run_url": ""}) != 9:
-    failures.append("check_run_id did not fall back to the job id")
+for bad in ("", f"https://api.github.com/repos/{REPO}/check-runs/", f"https://api.github.com/repos/{REPO}/jobs/5", None):
+    if m.check_run_id({"id": 9, "check_run_url": bad}) is not None:
+        failures.append(f"check_run_id guessed an id from {bad!r}")
 
 # ── gate_runs_to_rerun ──────────────────────────────────────────────────────
 GATE = {"id": 5, "path": ".github/workflows/ci-gate.yml", "head_sha": SHA, "event": "pull_request",
@@ -140,6 +144,120 @@ picked = m.gate_runs_to_rerun([
 ], SHA)
 if [g["id"] for g in picked] != [5]:
     failures.append(f"gate_runs_to_rerun picked {[g['id'] for g in picked]}, want [5]")
+
+# ── request_rerun: a POST is not retried blindly ─────────────────────────────
+def http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://api.github.com/x", code, "x", None, None)
+
+
+class FakeApi:
+    """Scripted answers: POST outcomes in order (None = OK, an exception = raised), and GET
+    answers by path (a list is consumed in order, the last one repeating)."""
+
+    def __init__(self, posts=(), gets=None, pages=None):
+        self.posts = list(posts)
+        self.gets = gets or {}
+        self.pages = list(pages or [])
+        self.calls: list[tuple[str, str]] = []
+
+    def call(self, method, path, body=None):
+        self.calls.append((method, path))
+        if method == "POST":
+            outcome = self.posts.pop(0) if self.posts else None
+            if isinstance(outcome, Exception):
+                raise outcome
+            return None
+        answers = self.gets[path]
+        return answers.pop(0) if isinstance(answers, list) and len(answers) > 1 else (
+            answers[0] if isinstance(answers, list) else answers)
+
+    def paged(self, path, key):
+        self.calls.append(("PAGED", path))
+        return self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
+
+    def posted(self):
+        return [p for meth, p in self.calls if meth == "POST"]
+
+
+RUN_PATH = f"/repos/{REPO}/actions/runs/{RUN_MAIN['id']}"
+no_sleep = lambda _s: None  # noqa: E731
+
+api = FakeApi(posts=[None])
+if not m.request_rerun(api, REPO, RUN_MAIN["id"], 1, sleep=no_sleep) or len(api.posted()) != 1:
+    failures.append("a plain accepted POST")
+
+api = FakeApi(posts=[http_error(502)], gets={RUN_PATH: run(run_attempt=2, status="queued", conclusion=None)})
+if not m.request_rerun(api, REPO, RUN_MAIN["id"], 1, sleep=no_sleep) or len(api.posted()) != 1:
+    failures.append("a 502 whose rerun was in fact accepted must not be posted again")
+
+api = FakeApi(posts=[urllib.error.URLError("reset")], gets={RUN_PATH: run(run_attempt=2, status="in_progress", conclusion=None)})
+if not m.request_rerun(api, REPO, RUN_MAIN["id"], 1, sleep=no_sleep) or len(api.posted()) != 1:
+    failures.append("no answer, but the rerun was accepted: no second POST")
+
+api = FakeApi(posts=[http_error(502), None], gets={RUN_PATH: run()})
+if not m.request_rerun(api, REPO, RUN_MAIN["id"], 1, sleep=no_sleep) or len(api.posted()) != 2:
+    failures.append("a 502 that left the run as it was gets exactly one more POST")
+
+api = FakeApi(posts=[http_error(502)], gets={RUN_PATH: run(status="in_progress", conclusion=None)})
+if m.request_rerun(api, REPO, RUN_MAIN["id"], 1, sleep=no_sleep) or len(api.posted()) != 1:
+    failures.append("a run that changed some other way gets no second POST")
+
+try:
+    m.request_rerun(FakeApi(posts=[http_error(409)]), REPO, RUN_MAIN["id"], 1, sleep=no_sleep)
+    failures.append("a 409 refusal must be raised, not retried")
+except urllib.error.HTTPError:
+    pass
+
+# ── repair_gates: a gate still running when first listed ──────────────────────
+running = {**GATE, "status": "in_progress", "conclusion": None}
+sleeps: list[int] = []
+api = FakeApi(pages=[[running], [GATE]])
+got = m.repair_gates(api, REPO, SHA, sleep=sleeps.append, polls=6, interval=30)
+if got != [5] or api.posted() != [f"/repos/{REPO}/actions/runs/5/rerun-failed-jobs"] or sleeps != [30]:
+    failures.append(f"in_progress -> failure across listings: rerun {got}, posts {api.posted()}, sleeps {sleeps}")
+
+sleeps = []
+api = FakeApi(pages=[[GATE]])
+if m.repair_gates(api, REPO, SHA, sleep=sleeps.append) != [5] or sleeps:
+    failures.append("a gate already failed is rerun at once, with no waiting")
+
+sleeps = []
+other_running = {**GATE, "id": 11, "status": "in_progress", "conclusion": None}
+other_done = {**GATE, "id": 11, "conclusion": "success"}
+# The listing lags: gate 5 still shows as failed after its rerun was requested.
+api = FakeApi(pages=[[GATE, other_running], [GATE, other_done]])
+m.repair_gates(api, REPO, SHA, sleep=sleeps.append)
+if api.posted() != [f"/repos/{REPO}/actions/runs/5/rerun-failed-jobs"]:
+    failures.append(f"a gate is rerun once, not on every listing: {api.posted()}")
+
+sleeps = []
+api = FakeApi(pages=[[running]])
+if m.repair_gates(api, REPO, SHA, sleep=sleeps.append, polls=4, interval=30) != [] or sleeps != [30, 30, 30]:
+    failures.append(f"a gate that keeps waiting is left alone, within the bound: sleeps {sleeps}")
+
+# ── Api.call: GETs are retried, a POST never is ──────────────────────────────
+real_urlopen, real_sleep = m.urllib.request.urlopen, m.time.sleep
+opened: list[str] = []
+
+
+def failing_urlopen(req, timeout=None):
+    opened.append(req.get_method())
+    raise urllib.error.HTTPError(req.full_url, 502, "bad gateway", None, None)
+
+
+m.urllib.request.urlopen, m.time.sleep = failing_urlopen, (lambda _s: None)
+try:
+    for method in ("GET", "POST"):
+        opened.clear()
+        try:
+            m.Api("t").call(method, "/x")
+        except urllib.error.HTTPError:
+            pass
+        want = 3 if method == "GET" else 1
+        if len(opened) != want:
+            failures.append(f"Api.call {method} on 502 sent {len(opened)} request(s), want {want}")
+finally:
+    m.urllib.request.urlopen, m.time.sleep = real_urlopen, real_sleep
 
 if failures:
     print("FAIL")
