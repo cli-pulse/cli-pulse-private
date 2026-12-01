@@ -266,24 +266,6 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `a reload that answers after a newer chip tap does not cover it`() = runTest {
-        installA()
-        val reload = CompletableDeferred<SettingsSnapshot>()
-        var reads = 0
-        coEvery { supabase.settings(any()) } coAnswers {
-            if (++reads == 1) testSettings else reload.await()
-        }
-        val vm = vm()
-
-        vm.updateSetting("data_retention_days", 14)   // its reload is out
-        vm.toggleWebhookFilterSeverity("Critical")    // newer edit
-        reload.complete(testSettings)                 // the server's old filter: none
-
-        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
-        vm.viewModelScope.cancel()
-    }
-
-    @Test
     fun `settings that fail to load say so`() = runTest {
         installA()
         coEvery { supabase.settings(any()) } throws IOException("offline")
@@ -379,36 +361,129 @@ class SettingsViewModelTest {
         vm.viewModelScope.cancel()
     }
 
+    // ── a server whose reads answer what it holds (for the reload tests) ──
+
+    /**
+     * Writes change what it holds; each read answers what it held when the read was made,
+     * after waiting for the gate set for that read (1 = the first load), if any. The first
+     * write may be held by [firstWrite].
+     */
+    private inner class FakeServer(var held: SettingsSnapshot) {
+        val readGates = mutableMapOf<Int, CompletableDeferred<Unit>>()
+        var firstWrite: CompletableDeferred<Unit>? = null
+        var failWrites = false
+        var reads = 0
+        var writes = 0
+
+        init {
+            coEvery { supabase.settings(any()) } coAnswers {
+                val n = ++reads
+                val answer = held
+                readGates[n]?.await()
+                answer
+            }
+            coEvery { supabase.updateSettings(any(), any()) } coAnswers {
+                if (++writes == 1) firstWrite?.await()
+                if (failWrites) throw IOException("offline")
+                held = applied(held, firstArg())
+            }
+        }
+
+        private fun applied(s: SettingsSnapshot, patch: org.json.JSONObject): SettingsSnapshot {
+            var r = s
+            if (patch.has("data_retention_days")) r = r.copy(dataRetentionDays = patch.getInt("data_retention_days"))
+            if (patch.has("webhook_enabled")) r = r.copy(webhookEnabled = patch.getBoolean("webhook_enabled"))
+            if (patch.has("webhook_url")) r = r.copy(webhookUrl = patch.getString("webhook_url"))
+            if (patch.has("webhook_event_filter")) {
+                val f = patch.get("webhook_event_filter")
+                fun list(key: String) = (f as org.json.JSONObject).optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                r = r.copy(webhookEventFilter = if (f is org.json.JSONObject) WebhookEventFilter(severities = list("severities"), types = list("types")) else null)
+            }
+            return r
+        }
+    }
+
     @Test
     fun `a chip tap during a reload keeps the reloaded setting and the new chip`() = runTest {
         installA()
-        val reload = CompletableDeferred<SettingsSnapshot>()
-        var reads = 0
-        coEvery { supabase.settings(any()) } coAnswers { if (++reads == 1) testSettings else reload.await() }
+        val server = FakeServer(testSettings)
+        val slowReload = CompletableDeferred<Unit>().also { server.readGates[2] = it }
         val vm = vm()
         assertEquals(30, vm.state.value.settings?.dataRetentionDays)
 
-        vm.updateSetting("data_retention_days", 14)   // its reload is out
-        vm.toggleWebhookFilterSeverity("Critical")    // a chip tap meanwhile
-        reload.complete(testSettings.copy(dataRetentionDays = 14))
+        vm.updateSetting("data_retention_days", 14)   // saved; its reload (read 2) is held
+        vm.toggleWebhookFilterSeverity("Critical")    // a chip tap meanwhile: saved, then one more reload
+        slowReload.complete(Unit)                     // the held reload answers last, from before the chip
 
-        assertEquals("the reload of the other fields is applied", 14, vm.state.value.settings?.dataRetentionDays)
-        assertEquals("the newer chip stays", listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(3, server.reads)
         vm.viewModelScope.cancel()
     }
 
     @Test
     fun `a chip tap before the first load answers is not covered by it`() = runTest {
         installA()
-        val first = CompletableDeferred<SettingsSnapshot>()
-        coEvery { supabase.settings(any()) } coAnswers { first.await() }
+        val server = FakeServer(testSettings)
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
         val vm = vm()
 
         vm.toggleWebhookFilterSeverity("Critical")
-        first.complete(testSettings)   // the server's filter: none
+        firstLoad.complete(Unit)   // answers from before the chip
 
         assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertNotNull("the screen has its settings", vm.state.value.settings)
         assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `two quick saves make one reload, after both`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val first = CompletableDeferred<Unit>().also { server.firstWrite = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // held
+        vm.updateSetting("webhook_enabled", false)    // queued behind it
+        first.complete(Unit)
+
+        assertEquals("the first load and one reload", 2, server.reads)
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertFalse(vm.state.value.webhookEnabled)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a chip tap queued behind a settings write is not covered by its reload`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val first = CompletableDeferred<Unit>().also { server.firstWrite = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // held
+        vm.toggleWebhookFilterSeverity("Critical")    // queued behind it
+        first.complete(Unit)
+
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        assertEquals(14, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(listOf("Critical"), server.held.webhookEventFilter?.severities)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an edit that fails while the first load is out still leaves the screen its settings`() = runTest {
+        installA()
+        val server = FakeServer(testSettings).apply { failWrites = true }
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // fails; the first load is now stale-by-rule
+        firstLoad.complete(Unit)
+
+        assertNotNull("a reload replaced the skipped first load", vm.state.value.settings)
+        assertEquals(30, vm.state.value.settings?.dataRetentionDays)
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
         vm.viewModelScope.cancel()
     }
 

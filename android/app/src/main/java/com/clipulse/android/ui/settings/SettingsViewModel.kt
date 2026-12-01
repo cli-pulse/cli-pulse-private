@@ -95,16 +95,46 @@ class SettingsViewModel @Inject constructor(
      */
     private val writes = Mutex()
 
-    /**
-     * Local edits, counted per kind (main thread only): [settingsRevision] for a saved setting
-     * or URL, [filterRevision] for a filter chip. A reload applies each kind of field only if no
-     * edit of that kind started after the reload did, so an older answer never covers a newer
-     * choice, and a chip tap never throws away a reload of the other fields (a new retention,
-     * say). A failed chip write rolls back only if no newer chip tap came after it.
-     */
-    private var settingsRevision = 0
+    // ── Edits and reloads (main thread only) ──
+    //
+    // The screen shows a setting from the server's answer, except the filter chips, which change
+    // at once when tapped. One rule keeps that true with writes queued on [writes]:
+    //  - a reload's answer is applied only if no edit was in flight when it started, none has
+    //    started since (its answer may predate them), and no newer reload was applied;
+    //  - when the last edit in flight finishes, one reload runs if the server may hold
+    //    something the screen does not show yet ([needsReload]).
+    // So two quick edits make one reload after both; an edit queued behind another is never
+    // covered by the first one's reload; a reload skipped because of an edit that then failed
+    // is replaced; and an older answer never covers a newer one.
+
+    /** Edits started and not finished. */
+    private var editsInFlight = 0
+
+    /** Edits started so far. */
+    private var editSeq = 0
+
+    /** Reloads started so far, and the newest whose answer was applied. */
+    private var loadSeq = 0
+    private var appliedLoad = 0
+
+    /** The server may hold something the screen does not show (true until the first load). */
+    private var needsReload = true
+
+    /** Chip taps so far: a failed chip write rolls back only if no newer tap came after it. */
     private var filterRevision = 0
     private var noticeId = 0
+
+    private fun editStarted() {
+        editsInFlight++
+        editSeq++
+    }
+
+    /** [changedServer]: the edit wrote something whose effect the screen learns only by reloading. */
+    private fun editFinished(changedServer: Boolean) {
+        editsInFlight--
+        if (changedServer) needsReload = true
+        if (editsInFlight == 0 && needsReload) loadSettings()
+    }
 
     /** The webhook filter the server holds, as last read or written; a failed write goes back to it. */
     private var confirmedFilter: Pair<List<String>, List<String>> = emptyList<String>() to emptyList()
@@ -212,10 +242,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Reads the account's settings and applies each kind of field only if no edit of that kind
-     * started meanwhile (see [settingsRevision]). Only the first load reports a failure: a
-     * reload follows an edit that has already reported its own outcome, which a failed reload
-     * must not cover.
+     * Reads the account's settings and applies the answer under the rule above. Only the first
+     * load reports a failure: a reload follows an edit that has already reported its own
+     * outcome, which a failed reload must not cover.
      */
     private fun loadSettings(initial: Boolean = false) {
         // Demo mode has no account settings: leaving `settings` null keeps the notification
@@ -225,24 +254,23 @@ class SettingsViewModel @Inject constructor(
             _state.value = _state.value.copy(tier = "free", isLoading = false)
             return
         }
-        val settingsAt = settingsRevision
-        val filterAt = filterRevision
+        val load = ++loadSeq
+        val startedClean = editsInFlight == 0
+        val editsAtStart = editSeq
         viewModelScope.launch {
             try {
                 val tier = supabase.serverTier(session)
                 val settings = supabase.settings(session)
                 var next = _state.value.copy(tier = tier, isLoading = false)
-                if (settingsAt == settingsRevision) {
+                if (startedClean && editsAtStart == editSeq && load > appliedLoad) {
+                    appliedLoad = load
+                    needsReload = false
+                    val filter = settings.webhookEventFilter
+                    confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
                     next = next.copy(
                         settings = settings,
                         webhookEnabled = settings.webhookEnabled,
                         webhookUrl = settings.webhookUrl,
-                    )
-                }
-                if (filterAt == filterRevision) {
-                    val filter = settings.webhookEventFilter
-                    confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
-                    next = next.copy(
                         webhookFilterSeverities = confirmedFilter.first,
                         webhookFilterTypes = confirmedFilter.second,
                     )
@@ -264,18 +292,20 @@ class SettingsViewModel @Inject constructor(
      */
     fun updateSetting(key: String, value: Any) {
         val session = owner ?: return
-        ++settingsRevision
+        editStarted()
         viewModelScope.launch {
+            var saved = false
             try {
                 val patch = org.json.JSONObject().apply { put(key, value) }
                 writes.withLock { supabase.updateSettings(patch, session) }
+                saved = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
-                return@launch
+            } finally {
+                editFinished(changedServer = saved)
             }
-            loadSettings()
         }
     }
 
@@ -287,39 +317,43 @@ class SettingsViewModel @Inject constructor(
      */
     fun saveAndTestWebhook(url: String) {
         val session = owner ?: return
-        ++settingsRevision
+        editStarted()
         viewModelScope.launch {
-            val saved = writes.withLock {
-                try {
-                    val patch = org.json.JSONObject().apply { put("webhook_url", url) }
-                    supabase.updateSettings(patch, session)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
-                    return@withLock false
-                }
-                val result = try {
-                    supabase.testWebhook(session)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    UiError.from(e)?.let { report(SettingsMessage.WebhookTestFailed(it)) }
-                    return@withLock true
-                }
-                report(
-                    when (result) {
-                        WebhookTestResult.Sent -> SettingsMessage.WebhookTestSent
-                        WebhookTestResult.NotConfigured -> SettingsMessage.WebhookTestNotConfigured
-                        WebhookTestResult.Filtered -> SettingsMessage.WebhookTestFiltered
-                        WebhookTestResult.NotSent -> SettingsMessage.WebhookTestFailed(UiError.Unknown(null))
+            var saved = false
+            try {
+                saved = writes.withLock {
+                    try {
+                        val patch = org.json.JSONObject().apply { put("webhook_url", url) }
+                        supabase.updateSettings(patch, session)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
+                        return@withLock false
                     }
-                )
-                true
+                    val result = try {
+                        supabase.testWebhook(session)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        UiError.from(e)?.let { report(SettingsMessage.WebhookTestFailed(it)) }
+                        return@withLock true
+                    }
+                    report(
+                        when (result) {
+                            WebhookTestResult.Sent -> SettingsMessage.WebhookTestSent
+                            WebhookTestResult.NotConfigured -> SettingsMessage.WebhookTestNotConfigured
+                            WebhookTestResult.Filtered -> SettingsMessage.WebhookTestFiltered
+                            WebhookTestResult.NotSent -> SettingsMessage.WebhookTestFailed(UiError.Unknown(null))
+                        }
+                    )
+                    true
+                }
+            } finally {
+                // A saved URL is shown from the server's answer; one that could not be saved
+                // changed nothing there.
+                editFinished(changedServer = saved)
             }
-            // The URL was saved: show the server's settings. A URL that could not be saved
-            // changed nothing there.
-            if (saved) loadSettings()
         }
     }
 
@@ -357,6 +391,7 @@ class SettingsViewModel @Inject constructor(
      */
     private fun pushWebhookFilter(severities: List<String>, types: List<String>) {
         val session = owner ?: return
+        editStarted()
         val edit = ++filterRevision
         viewModelScope.launch {
             try {
@@ -382,6 +417,10 @@ class SettingsViewModel @Inject constructor(
                     )
                 }
                 UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
+            } finally {
+                // The chips already show what was written (or were rolled back): a chip write
+                // needs no reload of its own.
+                editFinished(changedServer = false)
             }
         }
     }
