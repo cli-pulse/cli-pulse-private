@@ -87,20 +87,29 @@ class LoginViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * The latest code request (main thread only). [resetOtp] moves it on, so a request still
+     * out when the user went back cannot reopen the code form or show its error afterwards.
+     */
+    private var otpRequest = 0
+
     fun sendOTP(email: String) {
+        val mine = ++otpRequest
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
                 supabase.sendOTP(email)
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    showOtpInput = true,
-                    otpEmail = email,
-                )
+                if (mine == otpRequest) {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        showOtpInput = true,
+                        otpEmail = email,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == otpRequest) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
             }
         }
     }
@@ -111,7 +120,8 @@ class LoginViewModel @Inject constructor(
      * mistyped address or an expired code could only be escaped by killing the app.
      */
     fun resetOtp() {
-        _state.value = _state.value.copy(showOtpInput = false, otpEmail = "", error = null)
+        ++otpRequest
+        _state.value = _state.value.copy(isLoading = false, showOtpInput = false, otpEmail = "", error = null)
     }
 
     fun verifyOTP(code: String) {

@@ -159,6 +159,37 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun `a code request answered after going back does not reopen the code form`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")   // still out
+        vm.resetOtp()
+        answer.complete(Unit)
+
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals("", vm.state.value.otpEmail)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request that fails after going back shows nothing`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.resetOtp()
+        answer.completeExceptionally(java.io.IOException("offline"))
+
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.showOtpInput)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a Google sign-in that fails on the device shows an error`() = runTest {
         val vm = vm()
 

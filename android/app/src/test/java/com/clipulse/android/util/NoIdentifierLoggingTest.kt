@@ -21,7 +21,7 @@ import org.junit.Test
  */
 class NoIdentifierLoggingTest {
     private val sourceRoot = "src/main/java/com/clipulse/android"
-    private val guardedDirs = listOf("fcm", "worker", "data/remote")
+    private val guardedDirs = listOf("fcm", "worker", "data/remote", "ui/login")
 
     private val logCall = Regex("""\bLog\s*\.\s*(v|d|i|w|e|wtf)\s*\(""")
     private val aliasImport = Regex("""import\s+android\.util\.Log\s+as\b""")
@@ -341,15 +341,21 @@ class NoIdentifierLoggingTest {
     fun `data remote log calls carry no identifiers or throwable text`() = assertDirClean("data/remote")
 
     @Test
+    fun `login screen log calls carry no identifiers or throwable text`() = assertDirClean("ui/login")
+
+    @Test
     fun `the scan sees the existing log calls`() {
         val scanned = guardedDirs.sumOf { dir -> kotlinFiles(dir).sumOf { calls(it).size } }
         assertTrue("expected to scan the existing log calls, found $scanned", scanned >= 10)
     }
 
     @Test
-    fun `the three known messages have exactly the redacted form`() {
+    fun `the known messages have exactly the redacted form`() {
         val sync = calls(repoFile("$sourceRoot/worker/SyncWorker.kt")).map(::normalized)
         assertTrue(sync.toString(), "(TAG, \"Registered Android device\")" in sync)
+
+        val login = calls(repoFile("$sourceRoot/ui/login/LoginScreen.kt")).map(::normalized)
+        assertTrue(login.toString(), "(\"LoginScreen\", \"Google Sign-In failed: \${failureSummary(e)}\")" in login)
 
         val push = calls(repoFile("$sourceRoot/fcm/PushService.kt")).map(::normalized)
         assertTrue(push.toString(), "(TAG, \"Push token registered\")" in push)
