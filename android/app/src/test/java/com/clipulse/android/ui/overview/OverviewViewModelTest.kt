@@ -265,6 +265,20 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `the same export error twice is reported twice`() = runTest {
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+        val before = vm.state.value.errorEvent
+
+        vm.export(ExportKind.Alerts) { exportFile }
+        vm.export(ExportKind.Alerts) { exportFile }
+
+        assertEquals(UiError.Offline, vm.state.value.error)
+        assertEquals("the snackbar is keyed by this, so the second shows too", before + 2, vm.state.value.errorEvent)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `an export whose writer wrote nothing shows an error and shares nothing`() = runTest {
         exportsWork()
         val vm = OverviewViewModel(repository)

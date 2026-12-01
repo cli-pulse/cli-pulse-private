@@ -48,7 +48,8 @@ fun OverviewScreen(
     var showExportMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val errorText = state.error?.text()
-    LaunchedEffect(state.error) {
+    // Keyed by the error's occurrence, so the same error again shows again.
+    LaunchedEffect(state.errorEvent) {
         errorText?.let { snackbar.showSnackbar(it) }
     }
 

@@ -17,6 +17,8 @@ import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -184,5 +186,27 @@ class DashboardRepositoryExportTest {
 
         assertEquals(listOf("writing", "written", "teardown deletes exports"), events)
         assertFalse(repo.isCurrent(rows))
+    }
+
+    /** Runs what it is given at once, and counts it. */
+    private class RecordingDispatcher : CoroutineDispatcher() {
+        var dispatched = 0
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            dispatched++
+            block.run()
+        }
+    }
+
+    @Test
+    fun `the export file is written on the export dispatcher, not the caller's thread`() = runTest {
+        val io = RecordingDispatcher()
+        val repo = DashboardRepository(supabase, FakeCacheDao(), store, lifecycle, io)
+        signIn("A")
+        val rows = repo.exportRows(ExportKind.Alerts)
+
+        val written = repo.writeExport(rows) { "file" }
+
+        assertEquals("file", written)
+        assertTrue("the writer ran on the export dispatcher (production: Dispatchers.IO)", io.dispatched > 0)
     }
 }

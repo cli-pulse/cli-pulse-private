@@ -24,6 +24,12 @@ data class OverviewUiState(
     val error: UiError? = null,
     /** An export is fetching or writing; the export button waits. */
     val isExporting: Boolean = false,
+    /**
+     * Counts the errors reported. The snackbar is keyed by it, not by [error]: the same error
+     * twice in a row (two failed exports offline, say) compares equal, and keyed by the error
+     * the second would show nothing.
+     */
+    val errorEvent: Int = 0,
 )
 
 @HiltViewModel
@@ -57,9 +63,16 @@ class OverviewViewModel @Inject constructor(
                     costForecast = forecast,
                 )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                _state.value = _state.value.copy(isLoading = false)
+                reportError(UiError.from(e))
             }
         }
+    }
+
+    /** Shows [error] (nothing for null: an operation of a session that has ended). */
+    private fun reportError(error: UiError?) {
+        error ?: return
+        _state.value = _state.value.copy(error = error, errorEvent = _state.value.errorEvent + 1)
     }
 
     /** An export started here and not finished (main thread only). */
@@ -84,7 +97,7 @@ class OverviewViewModel @Inject constructor(
             when {
                 !repository.isCurrent(rows) -> null
                 file == null -> {
-                    _state.value = _state.value.copy(error = UiError.Unknown(null))
+                    reportError(UiError.Unknown(null))
                     null
                 }
                 else -> file
@@ -92,7 +105,7 @@ class OverviewViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            UiError.from(e)?.let { _state.value = _state.value.copy(error = it) }
+            reportError(UiError.from(e))
             null
         } finally {
             exporting = false
@@ -109,7 +122,7 @@ class OverviewViewModel @Inject constructor(
                     repository.refreshDashboard()
                     _state.value = _state.value.copy(dashboard = repository.dashboard.value, error = null)
                 } catch (e: ApiError.TokenExpired) {
-                    _state.value = _state.value.copy(error = UiError.SessionExpired)
+                    reportError(UiError.SessionExpired)
                     break // Stop auto-refresh on auth failure
                 } catch (e: ApiError.SessionSuperseded) {
                     // The session this screen belongs to was replaced or signed out; its screens
