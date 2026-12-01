@@ -251,6 +251,20 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `a new export clears the last one's error`() = runTest {
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+        vm.export(ExportKind.Alerts) { exportFile }
+        assertEquals(UiError.Offline, vm.state.value.error)
+
+        exportsWork()
+        assertEquals(exportFile, vm.export(ExportKind.Alerts) { exportFile })
+
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `an export whose writer wrote nothing shows an error and shares nothing`() = runTest {
         exportsWork()
         val vm = OverviewViewModel(repository)

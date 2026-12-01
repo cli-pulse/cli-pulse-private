@@ -9,11 +9,14 @@ import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
 import com.clipulse.android.data.session.SessionScopedState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +51,8 @@ class DashboardRepository(
     private val cache: CacheDao,
     private val tokenStore: TokenStore,
     private val lifecycle: SessionLifecycle,
+    /** Where an export file is written and rendered: off the main thread (tests pass their own). */
+    private val exportDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SessionScopedState {
     init {
         lifecycle.register(this)
@@ -278,9 +283,11 @@ class DashboardRepository(
     /**
      * Runs [write] (which writes the export file) under the session lock, only while [rows]'
      * session is current: [ApiError.SessionSuperseded] once it has ended. So a file is either
-     * written before that session's teardown (which deletes it) or not at all.
+     * written before that session's teardown (which deletes it) or not at all. The writing
+     * and the PDF's rendering run on [exportDispatcher], not on the main thread that taps.
      */
-    suspend fun <T> writeExport(rows: ExportRows, write: suspend () -> T): T = lifecycle.write(rows.ctx) { write() }
+    suspend fun <T> writeExport(rows: ExportRows, write: suspend () -> T): T =
+        lifecycle.write(rows.ctx) { withContext(exportDispatcher) { write() } }
 
     /** Whether [rows]' session is still the current one (checked again before sharing). */
     fun isCurrent(rows: ExportRows): Boolean = tokenStore.sessionId == rows.ctx.sessionId

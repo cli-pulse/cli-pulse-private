@@ -42,7 +42,8 @@ class DashboardRepositoryExportTest {
         CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         Dispatchers.Unconfined,
     )
-    private val repository = DashboardRepository(supabase, FakeCacheDao(), store, lifecycle)
+    // Writes inline (production writes on Dispatchers.IO), so the tests see them in order.
+    private val repository = DashboardRepository(supabase, FakeCacheDao(), store, lifecycle, Dispatchers.Unconfined)
 
     private suspend fun signIn(user: String): String = lifecycle.install("access-$user", "refresh-$user", user)!!
 
@@ -159,7 +160,7 @@ class DashboardRepositoryExportTest {
             CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             Dispatchers.Unconfined,
         ) { events += "teardown deletes exports"; true }
-        val repo = DashboardRepository(supabase, FakeCacheDao(), store, locked)
+        val repo = DashboardRepository(supabase, FakeCacheDao(), store, locked, Dispatchers.Unconfined)
         val id = locked.install("access-A", "refresh-A", "A")!!
         val rows = repo.exportRows(ExportKind.Alerts)
         events.clear()

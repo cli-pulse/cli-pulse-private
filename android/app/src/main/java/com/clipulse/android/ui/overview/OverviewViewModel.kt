@@ -76,7 +76,8 @@ class OverviewViewModel @Inject constructor(
     suspend fun export(kind: ExportKind, write: (ExportRows) -> File?): File? {
         if (exporting) return null
         exporting = true
-        _state.value = _state.value.copy(isExporting = true)
+        // A new try: an old error must not stay on screen (and the same error again must show).
+        _state.value = _state.value.copy(isExporting = true, error = null)
         return try {
             val rows = repository.exportRows(kind)
             val file = repository.writeExport(rows) { write(rows) }
