@@ -347,6 +347,34 @@ class SessionGateViewModelTest {
     }
 
     @Test
+    fun `the restore error is forgotten once the tabs have shown it`() = runTest {
+        val a = store.installSession("access-A", "refresh-A", "user-A")!!
+        coEvery { supabase.me(any()) } throws IOException("offline")
+        val g = gate()
+        assertEquals(UiError.OfflineUsingCachedSession, g.state.value.restoreError)
+
+        g.restoreErrorShown(a)
+
+        assertEquals(GateState(GateScreen.Tabs, a, 0), g.state.value)
+        g.restoreErrorShown(a)   // nothing left to forget
+        assertNull(g.state.value.restoreError)
+        g.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a restore error is not forgotten for another session`() = runTest {
+        val a = store.installSession("access-A", "refresh-A", "user-A")!!
+        coEvery { supabase.me(any()) } throws IOException("offline")
+        val g = gate()
+
+        g.restoreErrorShown("some-other-session")
+        g.restoreErrorShown(null)
+
+        assertEquals(GateState(GateScreen.Tabs, a, 0, restoreError = UiError.OfflineUsingCachedSession), g.state.value)
+        g.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a network or server error keeps the session and shows the tabs`() = runTest {
         val cases = listOf(
             IOException("offline") to UiError.OfflineUsingCachedSession,

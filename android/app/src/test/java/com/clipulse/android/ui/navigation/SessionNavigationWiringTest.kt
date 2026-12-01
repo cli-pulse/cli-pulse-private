@@ -68,4 +68,17 @@ class SessionNavigationWiringTest {
             .toList()
         assertTrue("session transitions outside SessionLifecycle: $offenders", offenders.isEmpty())
     }
+
+    @Test
+    fun `the tabs show the restore error once and tell the gate`() {
+        val nav = source("navigation/AppNavigation.kt").replace(Regex("""\s+"""), " ")
+        assertTrue(
+            "AppNavigation must hand the gate's restore error to the tabs",
+            nav.contains("restoreError = gateState.restoreError, onRestoreErrorShown = { gate.restoreErrorShown(gateState.activeSessionId) },"),
+        )
+        val shown = Regex(
+            """LaunchedEffect\(Unit\) \{ val text = restoreErrorText \?: return@LaunchedEffect onRestoreErrorShown\(\) snackbarHostState\.showSnackbar\(text\) \}""",
+        )
+        assertTrue("SignedInApp must show it once (key Unit), telling the gate first", shown.containsMatchIn(nav))
+    }
 }
