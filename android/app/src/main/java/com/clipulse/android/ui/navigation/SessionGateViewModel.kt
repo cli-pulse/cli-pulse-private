@@ -94,6 +94,16 @@ class SessionGateViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The tabs of [sessionId] have shown [GateState.restoreError]: forget it, so the same
+     * start-up check is not reported twice (a rotation, say). Ignored for any other session.
+     */
+    fun restoreErrorShown(sessionId: String?) {
+        val now = _state.value
+        if (now.restoreError == null || now.activeSessionId != sessionId) return
+        update(now.copy(restoreError = null))
+    }
+
     /** A sign-in on the sign-in screen installed [sessionId]. */
     fun onLoggedIn(sessionId: String) {
         val current = tokenStore.state.value

@@ -25,6 +25,8 @@ import com.clipulse.android.ui.theme.providerColor
 import com.clipulse.android.ui.common.text
 import com.clipulse.android.ui.common.DataTokenDisplay
 import com.clipulse.android.ui.common.tokenLabel
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,9 +52,11 @@ fun SessionsScreen(
         ) {
             // ── Historical usage / analytics log ──
             item(key = "sessions-history-header") {
+                // The same title style as the other tabs, and a heading for TalkBack.
                 Text(
                     stringResource(R.string.screen_sessions),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
 

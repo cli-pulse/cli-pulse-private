@@ -37,6 +37,8 @@ import com.clipulse.android.ui.devices.DevicesScreen
 import com.clipulse.android.ui.settings.SettingsScreen
 import com.clipulse.android.ui.settings.SubscriptionScreen
 import com.clipulse.android.ui.usage.CostAnalysisScreen
+import com.clipulse.android.ui.common.UiError
+import com.clipulse.android.ui.common.text
 
 val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState> {
     error("No SnackbarHostState provided")
@@ -119,6 +121,8 @@ fun AppNavigation(
             SignedInApp(
                 linkCallback = linkCallback,
                 linkNotice = linkNotice,
+                restoreError = gateState.restoreError,
+                onRestoreErrorShown = { gate.restoreErrorShown(gateState.activeSessionId) },
             )
         }
     }
@@ -128,9 +132,23 @@ fun AppNavigation(
 private fun SignedInApp(
     linkCallback: OAuthDeepLinkCallback?,
     linkNotice: OAuthDeepLinkNotice?,
+    restoreError: UiError?,
+    onRestoreErrorShown: () -> Unit,
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // What the start-up check ran into while it kept the session (offline, a server error),
+    // e.g. "Offline — using your saved session." It was set and never shown. The gate sets it
+    // as the tabs appear, so it is known at this first composition: show it once per session
+    // (key Unit; this is keyed by epoch above), and tell the gate first, so a rotation or a
+    // later composition does not show it again.
+    val restoreErrorText = restoreError?.text()
+    LaunchedEffect(Unit) {
+        val text = restoreErrorText ?: return@LaunchedEffect
+        onRestoreErrorShown()
+        snackbarHostState.showSnackbar(text)
+    }
     val tabs = Screen.entries
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
