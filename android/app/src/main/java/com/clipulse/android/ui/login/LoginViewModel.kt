@@ -1,5 +1,6 @@
 package com.clipulse.android.ui.login
 
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipulse.android.data.remote.ApiError
@@ -46,12 +47,23 @@ class LoginViewModel @Inject constructor(
     private var attempt = 0
 
     /**
+     * Counts everything the screen starts: a sign-in (a browser sign-in's code exchange
+     * included), a code request, going back, demo mode, a browser sign-in, a Google account
+     * lookup (main thread only). A code request's answer and a Google lookup's failure change
+     * the screen only if nothing newer started meanwhile (see [sendOTP], [googleSignInFailed]):
+     * neither may reopen the code form, clear another operation's spinner or cover it with an
+     * old error.
+     */
+    private var screenOperation = 0
+
+    /**
      * Runs one sign-in attempt. Only the latest attempt may change the screen: an older one
      * that answers last neither completes nor shows its error. [ApiError.SessionSuperseded]
      * (a newer sign-in won in the client) is not an error.
      */
     private fun signIn(work: suspend () -> String) {
         val mine = ++attempt
+        ++screenOperation
         _state.value = _state.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             try {
@@ -74,22 +86,60 @@ class LoginViewModel @Inject constructor(
     fun signInWithGoogle(idToken: String, name: String?, email: String?) =
         signIn { installed(supabase.signInWithGoogle(idToken, name, email).sessionId) }
 
+    /** A Google account lookup the screen started; hand it back to [googleSignInFailed]. */
+    class GoogleLookup internal constructor(internal val operation: Int)
+
+    /** Call when the Google button starts a Credential Manager lookup (main thread only). */
+    fun googleLookupStarted(): GoogleLookup = GoogleLookup(++screenOperation)
+
+    /**
+     * A Google sign-in that failed on the device, before our server saw a token: no Google
+     * account on it, Play services missing or out of date, an interrupted request. It used to
+     * be logged and nothing else, so the button seemed to do nothing. It is shown only if
+     * nothing newer started after [lookup]: a lookup can fail late, after the user went on to a
+     * code request or a password sign-in, and must not clear that one's spinner or cover it
+     * with an old error. Returns false for a cancel (the user's choice: nothing to show or
+     * log), true for a failure, shown or not.
+     */
+    fun googleSignInFailed(lookup: GoogleLookup, e: Exception): Boolean {
+        if (e is GetCredentialCancellationException) return false
+        if (lookup.operation == screenOperation) {
+            _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+        }
+        return true
+    }
+
     fun sendOTP(email: String) {
+        val mine = ++screenOperation
+        // Before launching, as signIn does: on a dispatcher that does not start it at once, a
+        // resetOtp() in between must not be followed by a spinner it can never clear.
+        _state.value = _state.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true, error = null)
             try {
                 supabase.sendOTP(email)
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    showOtpInput = true,
-                    otpEmail = email,
-                )
+                if (mine == screenOperation) {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        showOtpInput = true,
+                        otpEmail = email,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == screenOperation) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
             }
         }
+    }
+
+    /**
+     * Back from the code form to the email form. Nothing else ever turns
+     * [LoginUiState.showOtpInput] off, and the form lives in the Activity's view model, so a
+     * mistyped address or an expired code could only be escaped by killing the app.
+     */
+    fun resetOtp() {
+        ++screenOperation
+        _state.value = _state.value.copy(isLoading = false, showOtpInput = false, otpEmail = "", error = null)
     }
 
     fun verifyOTP(code: String) {
@@ -118,6 +168,7 @@ class LoginViewModel @Inject constructor(
     suspend fun startOAuthLogin(provider: String, open: (String) -> Unit) {
         if (oauthStarting) return
         oauthStarting = true
+        ++screenOperation
         try {
             val (url, verifier, state) = supabase.oauthAuthorizeUrl(provider)
             tokenStore.beginOAuthLogin(
@@ -148,6 +199,7 @@ class LoginViewModel @Inject constructor(
      */
     fun enterDemoMode() {
         val mine = ++attempt
+        ++screenOperation
         viewModelScope.launch {
             val sessionId = lifecycle.enterDemoMode()
             if (mine == attempt) {

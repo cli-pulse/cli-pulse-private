@@ -10,6 +10,8 @@ import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.session.SessionLifecycle
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,6 +119,169 @@ class LoginViewModelTest {
         vm.verifyOTP("123456")
 
         assertEquals("session-O", vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `resetOtp goes back from the code form to the email form`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP(any(), any()) } throws ApiError.Http(403, """{"error_code":"otp_expired"}""")
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.verifyOTP("123456")
+        assertTrue(vm.state.value.showOtpInput)
+        assertEquals(UiError.CodeInvalidOrExpired, vm.state.value.error)
+
+        vm.resetOtp()
+
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals("", vm.state.value.otpEmail)
+        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `after resetOtp a code goes to the address sent next, not the mistyped one`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP("user-2@example.test", "123456") } returns auth("session-O2")
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.resetOtp()
+        vm.sendOTP("user-2@example.test")
+        vm.verifyOTP("123456")
+
+        assertEquals("session-O2", vm.state.value.completedSessionId)
+        coVerify(exactly = 0) { supabase.verifyOTP("user-2@exmaple.test", any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request answered after going back does not reopen the code form`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")   // still out
+        vm.resetOtp()
+        answer.complete(Unit)
+
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals("", vm.state.value.otpEmail)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request that fails after going back shows nothing`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.resetOtp()
+        answer.completeExceptionally(java.io.IOException("offline"))
+
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.showOtpInput)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request answered after a browser sign-in started leaves that sign-in alone`() = runTest {
+        val code = CompletableDeferred<Unit>()
+        val exchange = CompletableDeferred<String>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
+        coEvery { supabase.exchangeOAuthCode(any(), any(), any()) } coAnswers { exchange.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@example.test")                 // still out
+        vm.exchangeOAuthCode("code-1", "verifier-1", 7L)   // a browser sign-in's callback arrives
+        code.complete(Unit)
+
+        assertFalse("the late answer does not open the code form", vm.state.value.showOtpInput)
+        assertTrue("the sign-in keeps its spinner", vm.state.value.isLoading)
+        exchange.complete("session-X")
+        assertEquals("session-X", vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request that fails after demo mode started shows nothing`() = runTest {
+        val code = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@example.test")
+        vm.enterDemoMode()
+        code.completeExceptionally(java.io.IOException("offline"))
+
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.showOtpInput)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google sign-in that fails on the device shows an error`() = runTest {
+        val vm = vm()
+
+        val lookup = vm.googleLookupStarted()
+        val failed = vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
+
+        assertTrue(failed)
+        assertFalse(vm.state.value.isLoading)
+        assertEquals(UiError.Unknown("no credentials available"), vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `cancelling the Google account picker shows nothing`() = runTest {
+        val vm = vm()
+        val before = vm.state.value
+
+        val lookup = vm.googleLookupStarted()
+        val failed = vm.googleSignInFailed(lookup, GetCredentialCancellationException("user cancelled"))
+
+        assertFalse(failed)
+        assertEquals(before, vm.state.value)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google lookup that fails after a newer code request leaves that request alone`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        val lookup = vm.googleLookupStarted()
+        vm.sendOTP("user-2@example.test")   // newer, still out
+        val failed = vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
+
+        assertTrue("still a failure to log", failed)
+        assertTrue("the newer request keeps its spinner", vm.state.value.isLoading)
+        assertNull("and gets no old error", vm.state.value.error)
+        answer.complete(Unit)
+        assertTrue(vm.state.value.showOtpInput)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google lookup that fails after a newer password sign-in leaves that sign-in alone`() = runTest {
+        val answer = CompletableDeferred<AuthResponse>()
+        coEvery { supabase.signInWithPassword(any(), any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        val lookup = vm.googleLookupStarted()
+        vm.signInWithPassword("user-1@example.test", "pass123")
+        vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
+
+        assertTrue(vm.state.value.isLoading)
+        assertNull(vm.state.value.error)
+        answer.complete(auth("session-P2"))
+        assertEquals("session-P2", vm.state.value.completedSessionId)
         vm.viewModelScope.cancel()
     }
 

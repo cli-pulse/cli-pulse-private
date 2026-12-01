@@ -3,6 +3,7 @@ package com.clipulse.android.ui.login
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +20,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -28,10 +28,12 @@ import com.clipulse.android.R
 import com.clipulse.android.data.remote.OAuthDeepLinkCallback
 import com.clipulse.android.data.remote.OAuthDeepLinkNotice
 import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.clipulse.android.ui.common.PrivacyPolicyLink
 import com.clipulse.android.ui.common.UiError
 import com.clipulse.android.ui.common.text
+import com.clipulse.android.util.failureSummary
 
 /**
  * The sign-in form, and the spinner while the gate checks a saved session ([restoring]).
@@ -84,6 +86,13 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
     var showPasswordLogin by remember { mutableStateOf(false) }
+
+    // System Back on the code form returns to the email form, as the button there does. On
+    // Android 12+ Back would otherwise only send the app to the background, form and all.
+    BackHandler(enabled = state.showOtpInput && !state.isLoading) {
+        otpCode = ""
+        viewModel.resetOtp()
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -161,6 +170,15 @@ fun LoginScreen(
                 ) {
                     Text(stringResource(R.string.verify))
                 }
+                Spacer(Modifier.height(8.dp))
+                // A mistyped address or an expired code: back to the email form, which still
+                // holds the address as typed.
+                TextButton(onClick = {
+                    otpCode = ""
+                    viewModel.resetOtp()
+                }) {
+                    Text(stringResource(R.string.auth_back_to_email))
+                }
             } else if (showPasswordLogin) {
                 // Password login
                 OutlinedTextField(
@@ -217,6 +235,7 @@ fun LoginScreen(
                 // Google Sign-In via Credential Manager
                 OutlinedButton(
                     onClick = {
+                        val lookup = viewModel.googleLookupStarted()
                         scope.launch {
                             try {
                                 val googleIdOption = GetGoogleIdOption.Builder()
@@ -235,10 +254,15 @@ fun LoginScreen(
                                     name = googleIdToken.displayName,
                                     email = googleIdToken.id,
                                 )
-                            } catch (_: GetCredentialCancellationException) {
-                                // User cancelled
+                            } catch (e: CancellationException) {
+                                throw e   // the screen left composition: not a sign-in failure
                             } catch (e: Exception) {
-                                Log.w("LoginScreen", "Google Sign-In failed", e)
+                                // A cancel in the account picker shows nothing; any other
+                                // failure on the device now shows an error on this screen,
+                                // unless something newer started after this lookup.
+                                if (viewModel.googleSignInFailed(lookup, e)) {
+                                    Log.w("LoginScreen", "Google Sign-In failed: ${failureSummary(e)}")
+                                }
                             }
                         }
                     },
