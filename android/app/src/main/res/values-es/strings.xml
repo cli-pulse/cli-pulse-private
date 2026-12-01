@@ -44,6 +44,12 @@
     <string name="settings_test">Probar</string>
     <string name="settings_event_filter">Filtro de eventos</string>
     <string name="settings_event_filter_hint">Solo enviar webhooks para alertas coincidentes (vacío = todas)</string>
+    <string name="settings_save_failed">No se pudo guardar el ajuste. %1$s</string>
+    <string name="settings_load_failed">No se pudieron cargar los ajustes. %1$s</string>
+    <string name="webhook_test_sent">Webhook de prueba enviado.</string>
+    <string name="webhook_test_not_configured">No se envió el webhook de prueba: guarda primero una URL de webhook.</string>
+    <string name="webhook_test_filtered">No se envió el webhook de prueba: tu filtro de eventos lo excluye.</string>
+    <string name="webhook_test_failed">No se pudo enviar el webhook de prueba. %1$s</string>
     <string name="settings_filter_severities">Severidades</string>
     <string name="settings_filter_types">Tipos de alerta</string>
     <string name="settings_exit_demo">Salir del modo demo</string>

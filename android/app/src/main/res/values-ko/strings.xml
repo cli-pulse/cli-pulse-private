@@ -44,6 +44,12 @@
     <string name="settings_test">테스트</string>
     <string name="settings_event_filter">이벤트 필터</string>
     <string name="settings_event_filter_hint">일치하는 알림에만 Webhook 전송 (비어있으면 = 전체)</string>
+    <string name="settings_save_failed">설정을 저장하지 못했습니다. %1$s</string>
+    <string name="settings_load_failed">설정을 불러오지 못했습니다. %1$s</string>
+    <string name="webhook_test_sent">테스트 Webhook을 보냈습니다.</string>
+    <string name="webhook_test_not_configured">테스트 Webhook을 보내지 않았습니다. 먼저 Webhook URL을 저장하세요.</string>
+    <string name="webhook_test_filtered">테스트 Webhook을 보내지 않았습니다. 이벤트 필터 조건에 맞지 않습니다.</string>
+    <string name="webhook_test_failed">테스트 Webhook을 보내지 못했습니다. %1$s</string>
     <string name="settings_filter_severities">심각도</string>
     <string name="settings_filter_types">알림 유형</string>
     <string name="settings_exit_demo">데모 모드 종료</string>

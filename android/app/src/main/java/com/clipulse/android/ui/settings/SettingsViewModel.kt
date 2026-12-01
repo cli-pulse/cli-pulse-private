@@ -9,6 +9,7 @@ import com.clipulse.android.data.remote.EndReason
 import com.clipulse.android.data.remote.SessionContext
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
+import com.clipulse.android.data.remote.WebhookTestResult
 import com.clipulse.android.data.session.SessionLifecycle
 import com.clipulse.android.di.ApplicationScope
 import kotlinx.coroutines.CancellationException
@@ -18,6 +19,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import com.clipulse.android.ui.common.UiError
 
@@ -36,7 +39,19 @@ data class SettingsUiState(
     val linkedIdentities: List<UserIdentity> = emptyList(),
     val isLinkingIdentity: Boolean = false,
     val linkIdentityError: UiError? = null,
+    /** One message for the settings and webhook controls, shown once as a snackbar. */
+    val message: SettingsMessage? = null,
 )
+
+/** What a settings or webhook action reports (it used to fail, or be skipped, silently). */
+sealed class SettingsMessage {
+    data class LoadFailed(val cause: UiError) : SettingsMessage()
+    data class SaveFailed(val cause: UiError) : SettingsMessage()
+    data object WebhookTestSent : SettingsMessage()
+    data object WebhookTestNotConfigured : SettingsMessage()
+    data object WebhookTestFiltered : SettingsMessage()
+    data class WebhookTestFailed(val cause: UiError) : SettingsMessage()
+}
 
 /**
  * Settings for ONE session: the one current when the view model was created ([owner]).
@@ -67,9 +82,34 @@ class SettingsViewModel @Inject constructor(
     )
     val state: StateFlow<SettingsUiState> = _state
 
+    /**
+     * Every write to the account's settings goes through this, one at a time and in tap order
+     * (the lock is fair): two quick chip taps, or Save and Test, used to race, and the server
+     * could keep the older one.
+     */
+    private val writes = Mutex()
+
+    /**
+     * Counts local edits (main thread only). A reload or a rollback applies only if no newer
+     * edit started after the one it follows, so an older answer never covers a newer choice.
+     */
+    private var editRevision = 0
+
+    /** The webhook filter the server holds, as last read or written; a failed write goes back to it. */
+    private var confirmedFilter: Pair<List<String>, List<String>> = emptyList<String>() to emptyList()
+
     init {
         loadSettings()
         refreshLinkedIdentities()
+    }
+
+    /** The screen has shown [shown]; forget it unless a newer one replaced it meanwhile. */
+    fun messageShown(shown: SettingsMessage) {
+        if (_state.value.message == shown) _state.value = _state.value.copy(message = null)
+    }
+
+    private fun report(message: SettingsMessage) {
+        _state.value = _state.value.copy(message = message)
     }
 
     // ── Identity linking ─────────────────────────────
@@ -160,7 +200,11 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun loadSettings() {
+    /**
+     * Reads the account's settings. [after] is the edit this reload follows (null: the first
+     * load); the answer is applied only if no newer edit started meanwhile.
+     */
+    private fun loadSettings(after: Int? = null) {
         // Demo mode has no account settings: leaving `settings` null keeps the notification
         // and threshold cards, which only edit a real account, off the screen.
         val session = owner
@@ -172,7 +216,9 @@ class SettingsViewModel @Inject constructor(
             try {
                 val tier = supabase.serverTier(session)
                 val settings = supabase.settings(session)
+                if (after != null && after != editRevision) return@launch
                 val filter = settings.webhookEventFilter
+                confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
                 _state.value = _state.value.copy(
                     tier = tier,
                     settings = settings,
@@ -184,25 +230,71 @@ class SettingsViewModel @Inject constructor(
                 )
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
+                if (after == null || after == editRevision) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
             }
         }
     }
 
+    /**
+     * Writes one setting, then reloads so the screen shows what the server holds (a failed
+     * write is reported, and the reload shows the old value again).
+     */
     fun updateSetting(key: String, value: Any) {
         val session = owner ?: return
+        val edit = ++editRevision
         viewModelScope.launch {
             try {
                 val patch = org.json.JSONObject().apply { put(key, value) }
-                supabase.updateSettings(patch, session)
-                // Reload to reflect server state
-                loadSettings()
+                writes.withLock { supabase.updateSettings(patch, session) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // Silently fail — setting will revert on next load
+            } catch (e: Exception) {
+                UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
             }
+            loadSettings(after = edit)
+        }
+    }
+
+    /**
+     * The Test button: saves [url], then, only if that worked, sends a test alert and says
+     * what happened (sent, not sent and why, or failed). Both run in one turn of [writes], so
+     * the test cannot overtake the save of the URL it is meant to test, nor another edit
+     * slip between them. They used to start at the same moment.
+     */
+    fun saveAndTestWebhook(url: String) {
+        val session = owner ?: return
+        val edit = ++editRevision
+        viewModelScope.launch {
+            writes.withLock {
+                try {
+                    val patch = org.json.JSONObject().apply { put("webhook_url", url) }
+                    supabase.updateSettings(patch, session)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
+                    return@withLock
+                }
+                val result = try {
+                    supabase.testWebhook(session)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    UiError.from(e)?.let { report(SettingsMessage.WebhookTestFailed(it)) }
+                    return@withLock
+                }
+                report(
+                    when (result) {
+                        WebhookTestResult.Sent -> SettingsMessage.WebhookTestSent
+                        WebhookTestResult.NotConfigured -> SettingsMessage.WebhookTestNotConfigured
+                        WebhookTestResult.Filtered -> SettingsMessage.WebhookTestFiltered
+                        WebhookTestResult.NotSent -> SettingsMessage.WebhookTestFailed(UiError.Unknown(null))
+                    }
+                )
+            }
+            loadSettings(after = edit)
         }
     }
 
@@ -216,19 +308,6 @@ class SettingsViewModel @Inject constructor(
         supabase.clearDemoState()
         appScope.launch {
             lifecycle.endIfCurrent(demo.sessionId, EndReason.DemoExit)
-        }
-    }
-
-    fun testWebhook() {
-        val session = owner ?: return
-        viewModelScope.launch {
-            try {
-                supabase.testWebhook(session)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Best-effort test
-            }
         }
     }
 
@@ -246,8 +325,14 @@ class SettingsViewModel @Inject constructor(
         pushWebhookFilter(_state.value.webhookFilterSeverities, current)
     }
 
+    /**
+     * Writes the chips as they are now. The chips change at once; if the write fails, they go
+     * back to what the server holds, unless a newer tap came after this one (its write carries
+     * this change too, and settles the chips).
+     */
     private fun pushWebhookFilter(severities: List<String>, types: List<String>) {
         val session = owner ?: return
+        val edit = ++editRevision
         viewModelScope.launch {
             try {
                 val filterJson = org.json.JSONObject().apply {
@@ -257,10 +342,22 @@ class SettingsViewModel @Inject constructor(
                 val patch = org.json.JSONObject().apply {
                     put("webhook_event_filter", if (severities.isEmpty() && types.isEmpty()) org.json.JSONObject.NULL else filterJson)
                 }
-                supabase.updateSettings(patch, session)
+                writes.withLock {
+                    supabase.updateSettings(patch, session)
+                    // Written in tap order, so the server now holds this filter.
+                    confirmedFilter = severities to types
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                if (edit == editRevision) {
+                    _state.value = _state.value.copy(
+                        webhookFilterSeverities = confirmedFilter.first,
+                        webhookFilterTypes = confirmedFilter.second,
+                    )
+                }
+                UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
+            }
         }
     }
 
