@@ -193,9 +193,10 @@ class LoginViewModelTest {
     fun `a Google sign-in that fails on the device shows an error`() = runTest {
         val vm = vm()
 
-        val shown = vm.googleSignInFailed(NoCredentialException("no credentials available"))
+        val lookup = vm.googleLookupStarted()
+        val failed = vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
 
-        assertTrue(shown)
+        assertTrue(failed)
         assertFalse(vm.state.value.isLoading)
         assertEquals(UiError.Unknown("no credentials available"), vm.state.value.error)
         vm.viewModelScope.cancel()
@@ -206,10 +207,47 @@ class LoginViewModelTest {
         val vm = vm()
         val before = vm.state.value
 
-        val shown = vm.googleSignInFailed(GetCredentialCancellationException("user cancelled"))
+        val lookup = vm.googleLookupStarted()
+        val failed = vm.googleSignInFailed(lookup, GetCredentialCancellationException("user cancelled"))
 
-        assertFalse(shown)
+        assertFalse(failed)
         assertEquals(before, vm.state.value)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google lookup that fails after a newer code request leaves that request alone`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        val lookup = vm.googleLookupStarted()
+        vm.sendOTP("user-2@example.test")   // newer, still out
+        val failed = vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
+
+        assertTrue("still a failure to log", failed)
+        assertTrue("the newer request keeps its spinner", vm.state.value.isLoading)
+        assertNull("and gets no old error", vm.state.value.error)
+        answer.complete(Unit)
+        assertTrue(vm.state.value.showOtpInput)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google lookup that fails after a newer password sign-in leaves that sign-in alone`() = runTest {
+        val answer = CompletableDeferred<AuthResponse>()
+        coEvery { supabase.signInWithPassword(any(), any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        val lookup = vm.googleLookupStarted()
+        vm.signInWithPassword("user-1@example.test", "pass123")
+        vm.googleSignInFailed(lookup, NoCredentialException("no credentials available"))
+
+        assertTrue(vm.state.value.isLoading)
+        assertNull(vm.state.value.error)
+        answer.complete(auth("session-P2"))
+        assertEquals("session-P2", vm.state.value.completedSessionId)
         vm.viewModelScope.cancel()
     }
 

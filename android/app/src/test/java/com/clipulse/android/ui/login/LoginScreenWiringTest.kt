@@ -39,8 +39,10 @@ class LoginScreenWiringTest {
         val generic = source.indexOf("} catch (e: Exception) {", startIndex = maxOf(cancel, 0))
         assertTrue("coroutine cancellation is not rethrown", cancel >= 0)
         assertTrue("no generic catch after the cancellation catch", generic > cancel)
-        val failed = source.indexOf("viewModel.googleSignInFailed(e)", startIndex = generic)
+        val failed = source.indexOf("viewModel.googleSignInFailed(lookup, e)", startIndex = generic)
         assertTrue("the generic catch no longer hands the failure to the view model", failed > generic)
+        val started = source.indexOf("val lookup = viewModel.googleLookupStarted() scope.launch {")
+        assertTrue("the lookup is not registered before it starts", started in 0 until cancel)
         assertTrue(
             "the Credential Manager cancel must stay with the view model, not a screen catch",
             !source.contains("catch (_: GetCredentialCancellationException)"),

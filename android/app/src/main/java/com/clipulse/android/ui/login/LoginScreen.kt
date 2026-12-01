@@ -235,6 +235,7 @@ fun LoginScreen(
                 // Google Sign-In via Credential Manager
                 OutlinedButton(
                     onClick = {
+                        val lookup = viewModel.googleLookupStarted()
                         scope.launch {
                             try {
                                 val googleIdOption = GetGoogleIdOption.Builder()
@@ -257,8 +258,9 @@ fun LoginScreen(
                                 throw e   // the screen left composition: not a sign-in failure
                             } catch (e: Exception) {
                                 // A cancel in the account picker shows nothing; any other
-                                // failure on the device now shows an error on this screen.
-                                if (viewModel.googleSignInFailed(e)) {
+                                // failure on the device now shows an error on this screen,
+                                // unless something newer started after this lookup.
+                                if (viewModel.googleSignInFailed(lookup, e)) {
                                     Log.w("LoginScreen", "Google Sign-In failed: ${failureSummary(e)}")
                                 }
                             }
