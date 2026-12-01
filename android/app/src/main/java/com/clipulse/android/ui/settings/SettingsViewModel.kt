@@ -120,6 +120,13 @@ class SettingsViewModel @Inject constructor(
     /** The server may hold something the screen does not show (true until the first load). */
     private var needsReload = true
 
+    /**
+     * A load has answered (applied, or failed while current). [SettingsUiState.isLoading] is the
+     * first load's spinner: only that clears it, never a later reload (the field is shared with
+     * account deletion's spinner).
+     */
+    private var firstLoadDone = false
+
     /** Chip taps so far: a failed chip write rolls back only if no newer tap came after it. */
     private var filterRevision = 0
     private var noticeId = 0
@@ -140,7 +147,7 @@ class SettingsViewModel @Inject constructor(
     private var confirmedFilter: Pair<List<String>, List<String>> = emptyList<String>() to emptyList()
 
     init {
-        loadSettings(initial = true)
+        loadSettings()
         refreshLinkedIdentities()
     }
 
@@ -242,11 +249,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Reads the account's settings and applies the answer under the rule above. Only the first
-     * load reports a failure: a reload follows an edit that has already reported its own
-     * outcome, which a failed reload must not cover.
+     * Reads the account's settings and applies the answer under the rule above. An answer that
+     * is not current is a no-op, tier and spinner included. A current failure is reported only
+     * while the screen has no settings: otherwise a reload follows an edit that has already
+     * reported its own outcome, which a failed reload must not cover.
      */
-    private fun loadSettings(initial: Boolean = false) {
+    private fun loadSettings() {
         // Demo mode has no account settings: leaving `settings` null keeps the notification
         // and threshold cards, which only edit a real account, off the screen.
         val session = owner
@@ -262,29 +270,32 @@ class SettingsViewModel @Inject constructor(
             try {
                 val tier = supabase.serverTier(session)
                 val settings = supabase.settings(session)
-                var next = _state.value.copy(tier = tier, isLoading = false)
                 // load > appliedLoad is defensive: an older reload also has an older editSeq.
-                if (editsAtStart == editSeq && load > appliedLoad) {
-                    appliedLoad = load
-                    needsReload = false
-                    val filter = settings.webhookEventFilter
-                    confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
-                    next = next.copy(
-                        settings = settings,
-                        webhookEnabled = settings.webhookEnabled,
-                        webhookUrl = settings.webhookUrl,
-                        webhookFilterSeverities = confirmedFilter.first,
-                        webhookFilterTypes = confirmedFilter.second,
-                    )
-                }
-                _state.value = next
+                if (editsAtStart != editSeq || load <= appliedLoad) return@launch
+                appliedLoad = load
+                needsReload = false
+                val filter = settings.webhookEventFilter
+                confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
+                val spinner = if (firstLoadDone) _state.value.isLoading else false
+                firstLoadDone = true
+                _state.value = _state.value.copy(
+                    tier = tier,
+                    isLoading = spinner,
+                    settings = settings,
+                    webhookEnabled = settings.webhookEnabled,
+                    webhookUrl = settings.webhookUrl,
+                    webhookFilterSeverities = confirmedFilter.first,
+                    webhookFilterTypes = confirmedFilter.second,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
-                // Only while the screen has no settings: a first load that fails after a reload
-                // already brought them must not cover a notice that matters (a failed save).
-                if (initial && _state.value.settings == null) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
+                if (editsAtStart != editSeq || load <= appliedLoad) return@launch
+                if (!firstLoadDone) {
+                    firstLoadDone = true
+                    _state.value = _state.value.copy(isLoading = false)
+                }
+                if (_state.value.settings == null) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
             }
         }
     }
@@ -295,7 +306,8 @@ class SettingsViewModel @Inject constructor(
      * answer, so it still shows the old value.
      */
     fun updateSetting(key: String, value: Any) {
-        val session = owner ?: return
+        // Demo mode has no account settings (the screen shows no controls for them).
+        val session = owner?.takeIf { !it.isDemo } ?: return
         editStarted()
         viewModelScope.launch {
             var saved = false
@@ -320,7 +332,7 @@ class SettingsViewModel @Inject constructor(
      * slip between them. They used to start at the same moment.
      */
     fun saveAndTestWebhook(url: String) {
-        val session = owner ?: return
+        val session = owner?.takeIf { !it.isDemo } ?: return
         editStarted()
         viewModelScope.launch {
             var saved = false
@@ -375,6 +387,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleWebhookFilterSeverity(severity: String) {
+        if (owner == null || isDemo) return
         val current = _state.value.webhookFilterSeverities.toMutableList()
         if (current.contains(severity)) current.remove(severity) else current.add(severity)
         _state.value = _state.value.copy(webhookFilterSeverities = current)
@@ -382,6 +395,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleWebhookFilterType(type: String) {
+        if (owner == null || isDemo) return
         val current = _state.value.webhookFilterTypes.toMutableList()
         if (current.contains(type)) current.remove(type) else current.add(type)
         _state.value = _state.value.copy(webhookFilterTypes = current)
@@ -394,7 +408,7 @@ class SettingsViewModel @Inject constructor(
      * this change too, and settles the chips).
      */
     private fun pushWebhookFilter(severities: List<String>, types: List<String>) {
-        val session = owner ?: return
+        val session = owner?.takeIf { !it.isDemo } ?: return
         editStarted()
         val edit = ++filterRevision
         viewModelScope.launch {

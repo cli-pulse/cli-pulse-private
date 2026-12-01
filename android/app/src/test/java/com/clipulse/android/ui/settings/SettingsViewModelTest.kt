@@ -507,6 +507,40 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `a stale load changes nothing, not even the tier`() = runTest {
+        installA()
+        val server = FakeServer(testSettings)
+        val firstLoad = CompletableDeferred<Unit>().also { server.readGates[1] = it }
+        var tiers = 0
+        coEvery { supabase.serverTier(any()) } coAnswers { if (++tiers == 1) "free" else "pro" }
+        val vm = vm()
+
+        vm.toggleWebhookFilterSeverity("Critical")   // the first load is now stale; a reload answers "pro"
+        firstLoad.complete(Unit)                     // the stale first load answers "free" last
+
+        assertEquals("pro", vm.state.value.tier)
+        assertEquals(listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `demo mode edits nothing`() = runTest {
+        store.enterDemoMode()
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)
+        vm.saveAndTestWebhook("https://hooks.example.test/a")
+        vm.toggleWebhookFilterSeverity("Critical")
+        vm.toggleWebhookFilterType("cost_spike")
+
+        coVerify(exactly = 0) { supabase.updateSettings(any(), any()) }
+        coVerify(exactly = 0) { supabase.testWebhook(any()) }
+        assertTrue(vm.state.value.webhookFilterSeverities.isEmpty())
+        assertTrue(vm.state.value.webhookFilterTypes.isEmpty())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a failed chip write rolls back even when a newer edit of another kind follows`() = runTest {
         installA()
         coEvery { supabase.settings(any()) } returns testSettings.copy(
