@@ -1248,6 +1248,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
                        "the link's own new session is ended, never the held one")
         SessionRestoreStub.assertEveryLogoutIsLocal()
         XCTAssertTrue(SessionRestoreStub.refreshTokensSent().isEmpty, "no refresh to end it")
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// A read for a session the iPhone renews gets a 401. While the iPhone is
@@ -1314,6 +1315,13 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     }
 
     // MARK: - 1.64 (A1b): an identity link ends the server session it replaced
+    //
+    // A link (Google or GitHub through the PKCE grant, Apple through the
+    // id_token grant) answers with the pair of a new server session. Up to
+    // 1.63 the client installed it and nothing ended the session it replaced;
+    // since Sign Out ends this device's session only, that one stayed on the
+    // server. Tokens here: A (session s-a), A2 (a rotation of A, same session),
+    // L (the link's new session, s-l).
 
     /// Every link cleanup finished and let go of what it held: no revocation
     /// still counted, no flight still referenced. A leaked count would keep
@@ -1324,13 +1332,6 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(revocations, 0, "a revocation is still counted", file: file, line: line)
         XCTAssertEqual(references, 0, "a flight is still referenced", file: file, line: line)
     }
-    //
-    // A link (Google or GitHub through the PKCE grant, Apple through the
-    // id_token grant) answers with the pair of a new server session. Up to
-    // 1.63 the client installed it and nothing ended the session it replaced;
-    // since Sign Out ends this device's session only, that one stayed on the
-    // server. Tokens here: A (session s-a), A2 (a rotation of A, same session),
-    // L (the link's new session, s-l).
 
     /// The new pair is written, then announced, and only then is the session
     /// it replaced ended, with that session's own token.
