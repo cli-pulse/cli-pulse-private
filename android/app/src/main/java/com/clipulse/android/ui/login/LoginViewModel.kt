@@ -1,5 +1,6 @@
 package com.clipulse.android.ui.login
 
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipulse.android.data.remote.ApiError
@@ -74,6 +75,18 @@ class LoginViewModel @Inject constructor(
     fun signInWithGoogle(idToken: String, name: String?, email: String?) =
         signIn { installed(supabase.signInWithGoogle(idToken, name, email).sessionId) }
 
+    /**
+     * A Google sign-in that failed on the device, before our server saw a token: no Google
+     * account on it, Play services missing or out of date, an interrupted request. It used to
+     * be logged and nothing else, so the button seemed to do nothing. Returns false for a
+     * cancel, which is the user's choice and shows nothing.
+     */
+    fun googleSignInFailed(e: Exception): Boolean {
+        if (e is GetCredentialCancellationException) return false
+        _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+        return true
+    }
+
     fun sendOTP(email: String) {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
@@ -90,6 +103,15 @@ class LoginViewModel @Inject constructor(
                 _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
             }
         }
+    }
+
+    /**
+     * Back from the code form to the email form. Nothing else ever turns
+     * [LoginUiState.showOtpInput] off, and the form lives in the Activity's view model, so a
+     * mistyped address or an expired code could only be escaped by killing the app.
+     */
+    fun resetOtp() {
+        _state.value = _state.value.copy(showOtpInput = false, otpEmail = "", error = null)
     }
 
     fun verifyOTP(code: String) {

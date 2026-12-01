@@ -10,6 +10,8 @@ import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.session.SessionLifecycle
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,6 +119,66 @@ class LoginViewModelTest {
         vm.verifyOTP("123456")
 
         assertEquals("session-O", vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `resetOtp goes back from the code form to the email form`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP(any(), any()) } throws ApiError.Http(403, """{"error_code":"otp_expired"}""")
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.verifyOTP("123456")
+        assertTrue(vm.state.value.showOtpInput)
+        assertEquals(UiError.CodeInvalidOrExpired, vm.state.value.error)
+
+        vm.resetOtp()
+
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals("", vm.state.value.otpEmail)
+        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `after resetOtp a code goes to the address sent next, not the mistyped one`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP("user-2@example.test", "123456") } returns auth("session-O2")
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.resetOtp()
+        vm.sendOTP("user-2@example.test")
+        vm.verifyOTP("123456")
+
+        assertEquals("session-O2", vm.state.value.completedSessionId)
+        coVerify(exactly = 0) { supabase.verifyOTP("user-2@exmaple.test", any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a Google sign-in that fails on the device shows an error`() = runTest {
+        val vm = vm()
+
+        val shown = vm.googleSignInFailed(NoCredentialException("no credentials available"))
+
+        assertTrue(shown)
+        assertFalse(vm.state.value.isLoading)
+        assertEquals(UiError.Unknown("no credentials available"), vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `cancelling the Google account picker shows nothing`() = runTest {
+        val vm = vm()
+        val before = vm.state.value
+
+        val shown = vm.googleSignInFailed(GetCredentialCancellationException("user cancelled"))
+
+        assertFalse(shown)
+        assertEquals(before, vm.state.value)
         vm.viewModelScope.cancel()
     }
 
