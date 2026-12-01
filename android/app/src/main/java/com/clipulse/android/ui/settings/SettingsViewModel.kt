@@ -295,7 +295,12 @@ class SettingsViewModel @Inject constructor(
                     firstLoadDone = true
                     _state.value = _state.value.copy(isLoading = false)
                 }
-                if (_state.value.settings == null) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
+                // Only while the screen has no settings and nothing else waits to be shown: an
+                // edit's own outcome (a sent test, a failed save) matters more than the reload
+                // that followed it, and the single notice slot would lose it.
+                if (_state.value.settings == null && _state.value.notice == null) {
+                    UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
+                }
             }
         }
     }
@@ -490,6 +495,8 @@ class SettingsViewModel @Inject constructor(
      */
     fun deleteAccount() {
         val session = owner?.takeIf { !it.isDemo } ?: return
+        // The spinner is deletion's from here: a first load still out must not clear it.
+        firstLoadDone = true
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, deleteError = null)
             val deletion = appScope.async {

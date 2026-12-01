@@ -541,6 +541,44 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `an edit's notice survives a reload that fails while the screen has no settings`() = runTest {
+        installA()
+        val firstLoad = CompletableDeferred<Unit>()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers {
+            if (++reads == 1) firstLoad.await()
+            throw IOException("offline")
+        }
+        coEvery { supabase.testWebhook(any()) } returns WebhookTestResult.Sent
+        val vm = vm()
+
+        vm.saveAndTestWebhook("https://hooks.example.test/a")   // sent; its reload fails
+        firstLoad.complete(Unit)                                 // the stale first load fails too
+
+        assertNull(vm.state.value.settings)
+        assertEquals(SettingsMessage.WebhookTestSent, vm.state.value.notice?.message)
+        assertFalse("the replacing reload's failure ends the first-load spinner", vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a first load answering during account deletion leaves deletion's spinner`() = runTest {
+        installA()
+        val firstLoad = CompletableDeferred<Unit>()
+        coEvery { supabase.settings(any()) } coAnswers { firstLoad.await(); testSettings }
+        coEvery { supabase.deleteAccount(any()) } coAnswers { awaitCancellation() }
+        val vm = vm()
+
+        vm.deleteAccount()
+        assertTrue(vm.state.value.isLoading)
+        firstLoad.complete(Unit)
+
+        assertTrue("deleting still shows its spinner", vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+        appScope.cancel()
+    }
+
+    @Test
     fun `a failed chip write rolls back even when a newer edit of another kind follows`() = runTest {
         installA()
         coEvery { supabase.settings(any()) } returns testSettings.copy(
