@@ -640,6 +640,11 @@ final class WatchRotationPersistenceWiringTests: XCTestCase {
         XCTAssertLessThan(gate.lowerBound, retry.lowerBound, "after the refresh gate")
         XCTAssertLessThan(retry.lowerBound, phone.lowerBound)
         XCTAssertLessThan(phone.lowerBound, fetch.lowerBound, "before anything is fetched")
+        // The retry hops off the main actor: the gate is checked again right after it.
+        XCTAssertNotNil(refresh.range(
+            of: #"await rotationPersistence\.retryUnsaved\(through: api\)\s*guard refreshGate\.canCommit\(lease, isAuthenticated: isAuthenticated\) else \{ return \}"#,
+            options: .regularExpression
+        ), "a sign-out or sign-in during the retry ends the refresh before it sends anything")
     }
 
     /// The persist step runs under the API client's fence lock: it only

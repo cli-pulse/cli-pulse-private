@@ -664,8 +664,11 @@ public final class WatchAppState: ObservableObject {
         isLoading = true
         lastError = nil
         // 1.64 (P2-7): a rotation the Keychain refused is written now, from the
-        // pair the client holds, under its sign-out fence.
+        // pair the client holds, under its sign-out fence. That hops off the
+        // main actor: a sign-out or a new sign-in in the meantime ends this
+        // refresh here, before it sends anything.
         await rotationPersistence.retryUnsaved(through: api)
+        guard refreshGate.canCommit(lease, isAuthenticated: isAuthenticated) else { return }
         // 1.61: holding the token the server refused while the iPhone could
         // not renew it, the refresh asks the iPhone only, as each refused
         // request would have, and calls the server once it holds another
