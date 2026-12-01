@@ -1295,6 +1295,8 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     /// fence's lock is a non-recursive NSLock: if a later change moved the
     /// announce under it, this observer would deadlock. Bounded, so that
     /// regression fails here in 5 s instead of hanging CI (A1 review note).
+    /// The observer's own fence is a sign-out, so the refresh's caller then
+    /// gets a cancellation, not the pair: that is asserted too.
     func test_a_rotation_observer_may_use_the_fence_api_without_deadlocking() async throws {
         SessionRestoreStub.respond { request in
             request.url?.path == Self.tokenPath ? .status(200, Self.rotated("access-new", "refresh-new")) : .status(500)
@@ -1306,20 +1308,31 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         await api.setTokenRefreshHandler { access, _ in log.add("write \(access)") }
         await api.setTokenRotationObserver { access in
             let before = api.signOutFenceValue
-            _ = api.hasPendingSignOut
+            let pendingBefore = api.hasPendingSignOut
             let fence = api.fenceCurrentSession()
+            let pendingDuring = api.hasPendingSignOut
             api.releaseFence(fence)
-            log.add("announce \(access) fence \(before)->\(fence) pending \(api.hasPendingSignOut)")
+            log.add("announce \(access) fence \(before)->\(fence) pending \(pendingBefore)/\(pendingDuring)/\(api.hasPendingSignOut)")
         }
 
         let finished = expectation(description: "the refresh returns")
-        Task {
-            _ = try? await api.refreshAccessToken()
+        let refresh = Task {
+            do {
+                _ = try await api.refreshAccessToken()
+                log.add("refresh returned the pair")
+            } catch {
+                log.add("refresh threw \(type(of: error))")
+            }
             finished.fulfill()
         }
+        defer { refresh.cancel() }
         await fulfillment(of: [finished], timeout: 5)
 
-        XCTAssertEqual(log.entries, ["write access-new", "announce access-new fence 0->1 pending false"])
+        XCTAssertEqual(log.entries, [
+            "write access-new",
+            "announce access-new fence 0->1 pending false/true/false",
+            "refresh threw CancellationError",
+        ])
     }
 
     /// A request a sign-out or a new sign-in overtook shows nothing; any other
