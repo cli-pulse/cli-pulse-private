@@ -55,15 +55,20 @@ fun SettingsScreen(
     var oauthLinkNoticeMessage by remember { mutableStateOf<String?>(null) }
 
     // A settings or webhook action's result (a failed save or load; the test webhook sent, not
-    // sent and why, or failed), once as a snackbar. Forgotten after it was shown; a newer
-    // message replaces one still showing.
+    // sent and why, or failed), once as a snackbar. Keyed by the notice's id, so two equal
+    // results in a row both show. It is acknowledged when the snackbar ends however it ends
+    // (finally: a rotation or a tab switch cancels it), so it never shows twice; a newer
+    // notice replaces one still showing.
     val snackbar = LocalSnackbarHostState.current
-    val message = state.message
-    val messageText = message?.text()
-    LaunchedEffect(message) {
-        val shown = message ?: return@LaunchedEffect
-        messageText?.let { snackbar.showSnackbar(it) }
-        viewModel.messageShown(shown)
+    val notice = state.notice
+    val noticeText = notice?.message?.text()
+    LaunchedEffect(notice?.id) {
+        val shown = notice ?: return@LaunchedEffect
+        try {
+            noticeText?.let { snackbar.showSnackbar(it) }
+        } finally {
+            viewModel.noticeShown(shown.id)
+        }
     }
 
     // Handle deep-link callback from identity-linking OAuth flow.

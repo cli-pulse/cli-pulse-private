@@ -40,8 +40,14 @@ data class SettingsUiState(
     val isLinkingIdentity: Boolean = false,
     val linkIdentityError: UiError? = null,
     /** One message for the settings and webhook controls, shown once as a snackbar. */
-    val message: SettingsMessage? = null,
+    val notice: SettingsNotice? = null,
 )
+
+/**
+ * A [message] with its own [id]: two equal outcomes in a row (two sent tests, two failed saves
+ * offline) are two notices, each shown, and acknowledging one never clears the next.
+ */
+data class SettingsNotice(val id: Int, val message: SettingsMessage)
 
 /** What a settings or webhook action reports (it used to fail, or be skipped, silently). */
 sealed class SettingsMessage {
@@ -90,26 +96,31 @@ class SettingsViewModel @Inject constructor(
     private val writes = Mutex()
 
     /**
-     * Counts local edits (main thread only). A reload or a rollback applies only if no newer
-     * edit started after the one it follows, so an older answer never covers a newer choice.
+     * Local edits, counted per kind (main thread only): [settingsRevision] for a saved setting
+     * or URL, [filterRevision] for a filter chip. A reload applies each kind of field only if no
+     * edit of that kind started after the reload did, so an older answer never covers a newer
+     * choice, and a chip tap never throws away a reload of the other fields (a new retention,
+     * say). A failed chip write rolls back only if no newer chip tap came after it.
      */
-    private var editRevision = 0
+    private var settingsRevision = 0
+    private var filterRevision = 0
+    private var noticeId = 0
 
     /** The webhook filter the server holds, as last read or written; a failed write goes back to it. */
     private var confirmedFilter: Pair<List<String>, List<String>> = emptyList<String>() to emptyList()
 
     init {
-        loadSettings()
+        loadSettings(initial = true)
         refreshLinkedIdentities()
     }
 
-    /** The screen has shown [shown]; forget it unless a newer one replaced it meanwhile. */
-    fun messageShown(shown: SettingsMessage) {
-        if (_state.value.message == shown) _state.value = _state.value.copy(message = null)
+    /** The screen is done with notice [id]; forget it unless a newer one replaced it meanwhile. */
+    fun noticeShown(id: Int) {
+        if (_state.value.notice?.id == id) _state.value = _state.value.copy(notice = null)
     }
 
     private fun report(message: SettingsMessage) {
-        _state.value = _state.value.copy(message = message)
+        _state.value = _state.value.copy(notice = SettingsNotice(++noticeId, message))
     }
 
     // ── Identity linking ─────────────────────────────
@@ -201,10 +212,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Reads the account's settings. [after] is the edit this reload follows (null: the first
-     * load); the answer is applied only if no newer edit started meanwhile.
+     * Reads the account's settings and applies each kind of field only if no edit of that kind
+     * started meanwhile (see [settingsRevision]). Only the first load reports a failure: a
+     * reload follows an edit that has already reported its own outcome, which a failed reload
+     * must not cover.
      */
-    private fun loadSettings(after: Int? = null) {
+    private fun loadSettings(initial: Boolean = false) {
         // Demo mode has no account settings: leaving `settings` null keeps the notification
         // and threshold cards, which only edit a real account, off the screen.
         val session = owner
@@ -212,38 +225,46 @@ class SettingsViewModel @Inject constructor(
             _state.value = _state.value.copy(tier = "free", isLoading = false)
             return
         }
+        val settingsAt = settingsRevision
+        val filterAt = filterRevision
         viewModelScope.launch {
             try {
                 val tier = supabase.serverTier(session)
                 val settings = supabase.settings(session)
-                if (after != null && after != editRevision) return@launch
-                val filter = settings.webhookEventFilter
-                confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
-                _state.value = _state.value.copy(
-                    tier = tier,
-                    settings = settings,
-                    isLoading = false,
-                    webhookEnabled = settings.webhookEnabled,
-                    webhookUrl = settings.webhookUrl,
-                    webhookFilterSeverities = filter?.severities ?: emptyList(),
-                    webhookFilterTypes = filter?.types ?: emptyList(),
-                )
+                var next = _state.value.copy(tier = tier, isLoading = false)
+                if (settingsAt == settingsRevision) {
+                    next = next.copy(
+                        settings = settings,
+                        webhookEnabled = settings.webhookEnabled,
+                        webhookUrl = settings.webhookUrl,
+                    )
+                }
+                if (filterAt == filterRevision) {
+                    val filter = settings.webhookEventFilter
+                    confirmedFilter = (filter?.severities ?: emptyList()) to (filter?.types ?: emptyList())
+                    next = next.copy(
+                        webhookFilterSeverities = confirmedFilter.first,
+                        webhookFilterTypes = confirmedFilter.second,
+                    )
+                }
+                _state.value = next
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
-                if (after == null || after == editRevision) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
+                if (initial) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
             }
         }
     }
 
     /**
-     * Writes one setting, then reloads so the screen shows what the server holds (a failed
-     * write is reported, and the reload shows the old value again).
+     * Writes one setting, then reloads so the screen shows what the server holds. A failed
+     * write is reported and not reloaded: the screen changes a setting only from the server's
+     * answer, so it still shows the old value.
      */
     fun updateSetting(key: String, value: Any) {
         val session = owner ?: return
-        val edit = ++editRevision
+        ++settingsRevision
         viewModelScope.launch {
             try {
                 val patch = org.json.JSONObject().apply { put(key, value) }
@@ -252,8 +273,9 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
+                return@launch
             }
-            loadSettings(after = edit)
+            loadSettings()
         }
     }
 
@@ -265,9 +287,9 @@ class SettingsViewModel @Inject constructor(
      */
     fun saveAndTestWebhook(url: String) {
         val session = owner ?: return
-        val edit = ++editRevision
+        ++settingsRevision
         viewModelScope.launch {
-            writes.withLock {
+            val saved = writes.withLock {
                 try {
                     val patch = org.json.JSONObject().apply { put("webhook_url", url) }
                     supabase.updateSettings(patch, session)
@@ -275,7 +297,7 @@ class SettingsViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     UiError.from(e)?.let { report(SettingsMessage.SaveFailed(it)) }
-                    return@withLock
+                    return@withLock false
                 }
                 val result = try {
                     supabase.testWebhook(session)
@@ -283,7 +305,7 @@ class SettingsViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     UiError.from(e)?.let { report(SettingsMessage.WebhookTestFailed(it)) }
-                    return@withLock
+                    return@withLock true
                 }
                 report(
                     when (result) {
@@ -293,8 +315,11 @@ class SettingsViewModel @Inject constructor(
                         WebhookTestResult.NotSent -> SettingsMessage.WebhookTestFailed(UiError.Unknown(null))
                     }
                 )
+                true
             }
-            loadSettings(after = edit)
+            // The URL was saved: show the server's settings. A URL that could not be saved
+            // changed nothing there.
+            if (saved) loadSettings()
         }
     }
 
@@ -332,7 +357,7 @@ class SettingsViewModel @Inject constructor(
      */
     private fun pushWebhookFilter(severities: List<String>, types: List<String>) {
         val session = owner ?: return
-        val edit = ++editRevision
+        val edit = ++filterRevision
         viewModelScope.launch {
             try {
                 val filterJson = org.json.JSONObject().apply {
@@ -350,7 +375,7 @@ class SettingsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (edit == editRevision) {
+                if (edit == filterRevision) {
                     _state.value = _state.value.copy(
                         webhookFilterSeverities = confirmedFilter.first,
                         webhookFilterTypes = confirmedFilter.second,
