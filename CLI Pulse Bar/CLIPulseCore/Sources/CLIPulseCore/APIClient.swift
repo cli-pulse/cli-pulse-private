@@ -1266,6 +1266,10 @@ public actor APIClient {
     /// Tests only.
     var refreshObserverCountForTesting: Int { refreshFlights.values.reduce(0) { $0 + $1.observers.count } }
     var parkedRotationCountForTesting: Int { parkedRotations.count }
+    /// Tests only (1.64, A1b): revocations begun and not finished, and the
+    /// flight references held for them; both 0 once every cleanup is done.
+    var activeRevocationCountForTesting: Int { activeRevocations }
+    var revocationFlightReferenceCountForTesting: Int { revocationFlightReferences.values.reduce(0, +) }
     var refreshFlightCountForTesting: Int { refreshFlights.count }
 
     /// Ends the session a sign-out leaves (`beginRevocation`, then `revoke`).

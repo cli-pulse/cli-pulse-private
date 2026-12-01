@@ -1314,6 +1314,16 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     }
 
     // MARK: - 1.64 (A1b): an identity link ends the server session it replaced
+
+    /// Every link cleanup finished and let go of what it held: no revocation
+    /// still counted, no flight still referenced. A leaked count would keep
+    /// every later stale refresh answer parked.
+    private static func assertNoRevocationLeft(_ api: APIClient, file: StaticString = #filePath, line: UInt = #line) async {
+        let revocations = await api.activeRevocationCountForTesting
+        let references = await api.revocationFlightReferenceCountForTesting
+        XCTAssertEqual(revocations, 0, "a revocation is still counted", file: file, line: line)
+        XCTAssertEqual(references, 0, "a flight is still referenced", file: file, line: line)
+    }
     //
     // A link (Google or GitHub through the PKCE grant, Apple through the
     // id_token grant) answers with the pair of a new server session. Up to
@@ -1355,6 +1365,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         let parked = await api.parkedRotationCountForTesting
         XCTAssertEqual(parked, 0)
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     func test_an_Apple_link_ends_the_session_it_replaced() async throws {
@@ -1520,6 +1531,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(access, accessA, "nothing installed")
         XCTAssertEqual(rotations.count, 0)
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// Another session (B) is installed while the link is out. The link's
@@ -1561,6 +1573,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(rotations.count, 0)
         XCTAssertFalse(SessionRestoreStub.requests().contains { Self.bearer($0) == accessB }, "B's token is sent nowhere")
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// A dropped pair that belongs to the session held now (the link made no
@@ -1688,6 +1701,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(observers, 0)
         XCTAssertEqual(deadlines.armedCount, 0)
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// As above, and a sign-out of the link's session reaches the client while
@@ -1740,6 +1754,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         let parked = await api.parkedRotationCountForTesting
         XCTAssertEqual(parked, 0)
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// The link's caller is cancelled once the answer is in. The new pair is
@@ -1775,6 +1790,7 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
                        "the caller's cancellation does not reach the cleanup")
         XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"])
         SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// A logout that never answers: the cleanup ends at the revocation's
@@ -1798,15 +1814,24 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         await api.setDeadlineTriggerForTesting(deadlines.trigger)
         let finished = expectation(description: "the link returns")
 
+        let outcome = EventLog()
         let link = Task {
             defer { finished.fulfill() }
-            try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+            do {
+                try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+                outcome.add("linked")
+            } catch {
+                outcome.add("threw \(type(of: error))")
+            }
         }
+        defer { link.cancel() }
         await fulfillment(of: [logoutOut], timeout: 5)
         await Self.until { deadlines.armed(APIClient.revocationBudgetNanoseconds) == 1 }
         XCTAssertEqual(deadlines.fire(APIClient.revocationBudgetNanoseconds), 1, "control: the budget was armed")
+        // Through the expectation only: if the cleanup ignored its budget, the
+        // link would never return, and a bare await would hang the run.
         await fulfillment(of: [finished], timeout: 5)
-        try await link.value
+        XCTAssertEqual(outcome.entries, ["linked"])
 
         let access = await api.getToken()
         XCTAssertEqual(access, accessL)
