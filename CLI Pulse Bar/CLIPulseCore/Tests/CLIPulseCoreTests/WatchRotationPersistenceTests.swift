@@ -232,6 +232,19 @@ final class WatchRotationPersistenceTests: XCTestCase {
             XCTAssertFalse(api.hasPendingSignOut, "(b)")
             let began = await api.beginExternalAuthorizationTransition(generation: 2)
             XCTAssertTrue(began, "(b) the sign-in goes on")
+
+            // The next session (design I9): the retry, still flagged from the
+            // refused rotation, writes the NEW session's pair once it is
+            // installed and its record saved, and then clears the flag.
+            XCTAssertTrue(persistence.hasUnsavedRotation, "(b) still flagged: nothing was written")
+            let installed = await api.installExternalAuthenticatedSession(
+                accessToken: "watch-a1", refreshToken: "watch-r1", userID: Fixture.userID, transitionGeneration: 2
+            )
+            XCTAssertTrue(installed, "(b) control: the new session is installed")
+            KeychainHelper.save(key: Fixture.recordKey, value: Fixture.record)
+            await persistence.retryUnsaved(through: api)
+            assertStored("watch-a1", "watch-r1", note: "(b) the next session's pair is written by the retry")
+            XCTAssertFalse(persistence.hasUnsavedRotation, "(b) and the flag clears")
         }
     }
 
@@ -401,6 +414,13 @@ final class WatchRotationPersistenceTests: XCTestCase {
         XCTAssertFalse(wrote, "nothing is written again for a session renewed elsewhere")
         XCTAssertEqual(calls.count, 0)
         XCTAssertFalse(persistence.hasUnsavedRotation)
+
+        // The refresh-token guard alone would also stop the call above. With a
+        // refresh token held as well, only the renewer guard can.
+        await api.updateRefreshToken("phone-r-stale")
+        let wroteHoldingRefresh = await api.persistHeldPairAgain()
+        XCTAssertFalse(wroteHoldingRefresh, "a session the iPhone renews is never written, even holding a refresh token")
+        XCTAssertEqual(calls.count, 0)
     }
 
     // MARK: - Helpers
