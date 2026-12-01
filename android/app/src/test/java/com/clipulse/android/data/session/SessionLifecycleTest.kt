@@ -60,11 +60,15 @@ class SessionLifecycleTest {
      * cancelled when the test ends, even when an assertion failed first (otherwise virtual
      * time would run a teardown that keeps failing forever).
      */
-    private class Env(testScope: TestScope, val prefs: InMemorySharedPreferences = InMemorySharedPreferences()) {
+    private class Env(
+        testScope: TestScope,
+        val prefs: InMemorySharedPreferences = InMemorySharedPreferences(),
+        deleteExports: () -> Boolean = { true },
+    ) {
         val store = TokenStore(prefs)
         val dao = FakeCacheDao()
         val scope = testScope.childScope()
-        val lifecycle = SessionLifecycle(store, dao, scope, StandardTestDispatcher(testScope.testScheduler))
+        val lifecycle = SessionLifecycle(store, dao, scope, StandardTestDispatcher(testScope.testScheduler), deleteExports)
         val supabase = mockk<SupabaseClient>(relaxed = true)
         val repo = DashboardRepository(supabase, dao, store, lifecycle)
 
@@ -188,6 +192,55 @@ class SessionLifecycleTest {
         runCurrent()
         assertTrue(env.allTablesEmpty())
         assertNull(env.store.teardownPending)
+        env.scope.cancel()
+    }
+
+    // ── export files ────────────────────────────────
+
+    @Test
+    fun `a teardown deletes the export files along with the cache`() = runTest {
+        var deletions = 0
+        val env = Env(this, deleteExports = { deletions++; true })
+        val a = env.installA()
+        env.dao.fill("A")
+
+        env.lifecycle.endIfCurrent(a, EndReason.UserSignedOut)
+
+        assertEquals(1, deletions)
+        assertTrue(env.allTablesEmpty())
+        assertNull(env.store.teardownPending)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun `export files that could not be deleted keep the teardown pending until a retry deletes them`() = runTest {
+        var failing = true
+        var deletions = 0
+        val env = Env(this, deleteExports = { deletions++; !failing })
+        val a = env.installA()
+        env.dao.fill("A")
+
+        env.lifecycle.endIfCurrent(a, EndReason.UserSignedOut)
+        assertEquals("the marker stays, so writers stay refused", a, env.store.teardownPending)
+        assertTrue("the tables are deleted all the same", env.allTablesEmpty())
+
+        failing = false
+        advanceTimeBy(env.lifecycle.retryMaxMillis + 1)
+        runCurrent()
+
+        assertNull(env.store.teardownPending)
+        assertTrue("retried", deletions >= 2)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun `a deletion that throws counts as a failed deletion`() = runTest {
+        val env = Env(this, deleteExports = { throw java.io.IOException("disk") })
+        val a = env.installA()
+
+        env.lifecycle.endIfCurrent(a, EndReason.AccountDeleted)
+
+        assertEquals(a, env.store.teardownPending)
         env.scope.cancel()
     }
 

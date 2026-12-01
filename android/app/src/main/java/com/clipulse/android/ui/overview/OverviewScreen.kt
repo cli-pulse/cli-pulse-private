@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.clipulse.android.R
 import com.clipulse.android.data.model.CostForecast
+import com.clipulse.android.data.model.CostForecastEngine
+import com.clipulse.android.data.repository.ExportKind
 import com.clipulse.android.ui.components.LifecyclePollingEffect
 import com.clipulse.android.ui.components.MetricCard
 import com.clipulse.android.ui.components.formatCost
@@ -31,6 +33,7 @@ import androidx.compose.foundation.background
 import com.clipulse.android.ui.common.text
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +46,7 @@ fun OverviewScreen(
     val context = LocalContext.current
     val snackbar = LocalSnackbarHostState.current
     var showExportMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val errorText = state.error?.text()
     LaunchedEffect(state.error) {
         errorText?.let { snackbar.showSnackbar(it) }
@@ -69,40 +73,50 @@ fun OverviewScreen(
                     modifier = Modifier.semantics { heading() },
                 )
                 Box {
-                    IconButton(onClick = { showExportMenu = true }) {
+                    IconButton(onClick = { showExportMenu = true }, enabled = !state.isExporting) {
                         Icon(Icons.Default.FileDownload, contentDescription = stringResource(R.string.export_data))
                     }
                     DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                        // Each export fetches its rows for the current session first, then writes
+                        // the file under the session lock (OverviewViewModel.export).
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_sessions)) },
                             onClick = {
                                 showExportMenu = false
-                                val sessions = viewModel.getSessions()
-                                ExportUtil.exportSessionsCSV(context, sessions)?.let { ExportUtil.shareFile(context, it) }
+                                scope.launch {
+                                    viewModel.export(ExportKind.Sessions) { ExportUtil.exportSessionsCSV(context, it.sessions) }
+                                        ?.let { ExportUtil.shareFile(context, it) }
+                                }
                             },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_providers)) },
                             onClick = {
                                 showExportMenu = false
-                                val providers = viewModel.getProviders()
-                                ExportUtil.exportProviderSummaryCSV(context, providers)?.let { ExportUtil.shareFile(context, it) }
+                                scope.launch {
+                                    viewModel.export(ExportKind.Providers) { ExportUtil.exportProviderSummaryCSV(context, it.providers) }
+                                        ?.let { ExportUtil.shareFile(context, it) }
+                                }
                             },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_alerts)) },
                             onClick = {
                                 showExportMenu = false
-                                val alerts = viewModel.getAlerts()
-                                ExportUtil.exportAlertsCSV(context, alerts)?.let { ExportUtil.shareFile(context, it) }
+                                scope.launch {
+                                    viewModel.export(ExportKind.Alerts) { ExportUtil.exportAlertsCSV(context, it.alerts) }
+                                        ?.let { ExportUtil.shareFile(context, it) }
+                                }
                             },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_cost_report)) },
                             onClick = {
                                 showExportMenu = false
-                                val usage = viewModel.getDailyUsage()
-                                ExportUtil.exportCostReportCSV(context, usage)?.let { ExportUtil.shareFile(context, it) }
+                                scope.launch {
+                                    viewModel.export(ExportKind.CostReport) { ExportUtil.exportCostReportCSV(context, it.dailyUsage) }
+                                        ?.let { ExportUtil.shareFile(context, it) }
+                                }
                             },
                         )
                         HorizontalDivider()
@@ -110,15 +124,18 @@ fun OverviewScreen(
                             text = { Text(stringResource(R.string.export_pdf_report)) },
                             onClick = {
                                 showExportMenu = false
-                                val d = state.dashboard
-                                PdfReportGenerator.generate(
-                                    context = context,
-                                    dashboard = d,
-                                    providers = viewModel.getProviders(),
-                                    sessions = viewModel.getSessions(),
-                                    dailyUsage = viewModel.getDailyUsage(),
-                                    costForecast = state.costForecast,
-                                )?.let { ExportUtil.shareFile(context, it, "application/pdf") }
+                                scope.launch {
+                                    viewModel.export(ExportKind.PdfReport) { rows ->
+                                        PdfReportGenerator.generate(
+                                            context = context,
+                                            dashboard = rows.dashboard,
+                                            providers = rows.providers,
+                                            sessions = rows.sessions,
+                                            dailyUsage = rows.dailyUsage,
+                                            costForecast = CostForecastEngine.forecast(rows.dailyUsage),
+                                        )
+                                    }?.let { ExportUtil.shareFile(context, it, "application/pdf") }
+                                }
                             },
                         )
                     }

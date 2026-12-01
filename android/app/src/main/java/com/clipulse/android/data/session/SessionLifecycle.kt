@@ -1,5 +1,6 @@
 package com.clipulse.android.data.session
 
+import android.content.Context
 import android.util.Log
 import com.clipulse.android.data.local.CacheDao
 import com.clipulse.android.data.remote.ApiError
@@ -8,6 +9,8 @@ import com.clipulse.android.data.remote.EndedSession
 import com.clipulse.android.data.remote.SessionContext
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.di.ApplicationScope
+import com.clipulse.android.util.ExportUtil
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,13 +62,20 @@ class SessionLifecycle internal constructor(
     private val cache: CacheDao,
     private val appScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
+    /**
+     * Deletes the export files (CSV and PDF from Overview); true when none is left. Part of
+     * every teardown, like the cache tables: exports are written under the same lock
+     * (DashboardRepository.writeExport), so none can appear after its session's teardown.
+     */
+    private val deleteExports: () -> Boolean = { true },
 ) {
     @Inject
     constructor(
         tokenStore: TokenStore,
         cache: CacheDao,
         @ApplicationScope appScope: CoroutineScope,
-    ) : this(tokenStore, cache, appScope, Dispatchers.IO)
+        @ApplicationContext context: Context,
+    ) : this(tokenStore, cache, appScope, Dispatchers.IO, { ExportUtil.deleteExports(context.cacheDir) })
 
     private val stateMutex = Mutex()
     private val scopedStates = CopyOnWriteArrayList<SessionScopedState>()
@@ -243,6 +253,17 @@ class SessionLifecycle internal constructor(
                 allDeleted = false
                 logTeardownFailure(table)
             }
+        }
+        // The ended session's export files: a failure keeps the marker, like a table's, and
+        // the retry tries again.
+        val exportsDeleted = try {
+            deleteExports()
+        } catch (e: Exception) {
+            false
+        }
+        if (!exportsDeleted) {
+            allDeleted = false
+            runCatching { Log.w(TAG, "Session teardown: deleting the export files failed") }
         }
         return allDeleted && tokenStore.clearPendingIfEquals(marker)
     }

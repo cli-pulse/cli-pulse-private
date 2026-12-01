@@ -5,11 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.clipulse.android.data.model.*
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.repository.DashboardRepository
+import com.clipulse.android.data.repository.ExportKind
+import com.clipulse.android.data.repository.ExportRows
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import com.clipulse.android.ui.common.UiError
 
@@ -18,6 +22,8 @@ data class OverviewUiState(
     val dashboard: DashboardSummary? = null,
     val costForecast: CostForecast? = null,
     val error: UiError? = null,
+    /** An export is fetching or writing; the export button waits. */
+    val isExporting: Boolean = false,
 )
 
 @HiltViewModel
@@ -56,10 +62,34 @@ class OverviewViewModel @Inject constructor(
         }
     }
 
-    fun getSessions(): List<SessionRecord> = repository.sessions.value
-    fun getProviders(): List<ProviderUsage> = repository.providers.value
-    fun getAlerts(): List<AlertRecord> = repository.alerts.value
-    fun getDailyUsage(): List<DailyUsage> = repository.dailyUsage.value
+    /** An export started here and not finished (main thread only). */
+    private var exporting = false
+
+    /**
+     * Fetches what [kind] needs for the current session, has [write] write the file under the
+     * session lock, and returns the file to share. Null when another export is still running,
+     * when a fetch or the write failed (the error is shown), or when the session ended
+     * meanwhile (nothing is shown: its screens are going). The file is never written for, or
+     * shared after, a session other than the one its rows came from.
+     */
+    suspend fun export(kind: ExportKind, write: (ExportRows) -> File?): File? {
+        if (exporting) return null
+        exporting = true
+        _state.value = _state.value.copy(isExporting = true)
+        return try {
+            val rows = repository.exportRows(kind)
+            val file = repository.writeExport(rows) { write(rows) }
+            if (repository.isCurrent(rows)) file else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            UiError.from(e)?.let { _state.value = _state.value.copy(error = it) }
+            null
+        } finally {
+            exporting = false
+            _state.value = _state.value.copy(isExporting = false)
+        }
+    }
 
     private fun startAutoRefresh() {
         viewModelScope.launch {

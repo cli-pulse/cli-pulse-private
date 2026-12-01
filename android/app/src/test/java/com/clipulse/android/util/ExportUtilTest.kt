@@ -77,4 +77,32 @@ class ExportUtilTest {
         assertTrue(out.startsWith("\""))
         assertTrue(out.contains("\r"))
     }
+
+    @Test
+    fun `deleteExports removes every export file and the folder`() {
+        val cache = java.nio.file.Files.createTempDirectory("cache").toFile()
+        try {
+            val dir = java.io.File(cache, ExportUtil.EXPORT_DIR).apply { mkdirs() }
+            java.io.File(dir, "cli-pulse-sessions.csv").writeText("ID\n")
+            java.io.File(dir, "cli-pulse-report-2026-12-02.pdf").writeText("%PDF")
+            java.io.File(cache, "other.txt").writeText("not an export")
+
+            assertTrue(ExportUtil.deleteExports(cache))
+
+            assertFalse(dir.exists())
+            assertTrue("only the export folder goes", java.io.File(cache, "other.txt").exists())
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `deleteExports with no export folder is a success`() {
+        val cache = java.nio.file.Files.createTempDirectory("cache").toFile()
+        try {
+            assertTrue(ExportUtil.deleteExports(cache))
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
 }
