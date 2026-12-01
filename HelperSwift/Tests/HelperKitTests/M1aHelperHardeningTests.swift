@@ -82,8 +82,11 @@ final class M1aHelperHardeningTests: XCTestCase {
     // that never read sleep 60 s (they used to sleep 5), so a stalled runner
     // cannot find the child already gone; teardown kills them either way.
 
+    /// A marker path in this test's own directory (`dir`, made in setUp and
+    /// removed in tearDown), so a marker a slow child creates after a timeout
+    /// does not outlive the test, and the path holds no quote.
     private func rawModeMarker() -> String {
-        NSTemporaryDirectory() + "clipulse-pty-raw-\(UUID().uuidString)"
+        dir.appendingPathComponent("pty-raw-\(UUID().uuidString)").path
     }
 
     /// `/bin/sh -c "[<before>;] stty raw -echo && : > <marker>; <rest>"`.
@@ -114,7 +117,9 @@ final class M1aHelperHardeningTests: XCTestCase {
     /// the master side: the tty is no longer canonical.
     private func assertNotCanonical(_ h: PtyTransport.Handle, file: StaticString = #filePath, line: UInt = #line) {
         var tio = termios()
-        XCTAssertEqual(tcgetattr(h.masterFD, &tio), 0, "tcgetattr: \(String(cString: strerror(errno)))", file: file, line: line)
+        let rc = tcgetattr(h.masterFD, &tio)
+        let err = errno   // before XCTest's own calls can change it
+        XCTAssertEqual(rc, 0, "tcgetattr: \(String(cString: strerror(err)))", file: file, line: line)
         XCTAssertEqual(tio.c_lflag & tcflag_t(ICANON), 0, "the pty is still canonical", file: file, line: line)
     }
 
@@ -178,6 +183,7 @@ final class M1aHelperHardeningTests: XCTestCase {
         let payload = Data(String(repeating: "y", count: 8192).utf8)
         let t0 = Date()
         let n = try t.writeStdin(h, payload)
+        XCTAssertGreaterThan(n, 0, "the raw input queue takes part of the write (0 would mean the child is gone)")
         XCTAssertLessThan(n, payload.count)
         XCTAssertLessThan(Date().timeIntervalSince(t0), 2.0, "must not block past the deadline")
     }
@@ -196,6 +202,7 @@ final class M1aHelperHardeningTests: XCTestCase {
         assertNotCanonical(h)
         let payload = Data(String(repeating: "y", count: 8192).utf8)
         let n = try t.writeStdin(h, payload)
+        XCTAssertGreaterThan(n, 0, "the raw input queue takes part of the write (0 would mean the child is gone)")
         XCTAssertLessThan(n, payload.count, "a raw tty whose reader never reads must not take the whole write")
     }
 
