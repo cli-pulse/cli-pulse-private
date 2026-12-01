@@ -9,12 +9,36 @@ import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
 import com.clipulse.android.data.session.SessionScopedState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Days of daily usage an export covers (the Overview's range). */
+private const val EXPORT_DAYS = 30
+
+/** What an Overview export holds. */
+enum class ExportKind { Sessions, Providers, Alerts, CostReport, PdfReport }
+
+/**
+ * The rows of one export, all fetched for one session ([ctx]): an export never mixes two
+ * accounts' rows, and its file is written only while that session is current
+ * ([DashboardRepository.writeExport]).
+ */
+class ExportRows internal constructor(
+    val ctx: SessionContext,
+    val dashboard: DashboardSummary?,
+    val providers: List<ProviderUsage>,
+    val sessions: List<SessionRecord>,
+    val alerts: List<AlertRecord>,
+    val dailyUsage: List<DailyUsage>,
+)
 
 /**
  * The signed-in session's rows, in memory (the flows) and in Room. Every write goes through
@@ -27,6 +51,8 @@ class DashboardRepository(
     private val cache: CacheDao,
     private val tokenStore: TokenStore,
     private val lifecycle: SessionLifecycle,
+    /** Where an export file is written and rendered: off the main thread (tests pass their own). */
+    private val exportDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SessionScopedState {
     init {
         lifecycle.register(this)
@@ -216,6 +242,55 @@ class DashboardRepository(
             })
         }
     }
+
+    // ── Exports ──────────────────────────────────────────────────────────
+
+    /**
+     * Fetches what [kind] needs, all for the session current now (read once). Exports used to
+     * read the flows, which nothing fills for sessions, providers and alerts (their tabs fetch
+     * through their own view models), so a signed-in account's CSV held only its header and
+     * the PDF's provider and session tables were empty. Demo mode gets the demo rows and no
+     * request. The flows and Room are left as they are: an export is not a refresh.
+     */
+    suspend fun exportRows(kind: ExportKind): ExportRows = coroutineScope {
+        val ctx = currentSession()
+        if (ctx.isDemo) {
+            return@coroutineScope ExportRows(
+                ctx = ctx,
+                dashboard = DemoDataProvider.dashboard(),
+                providers = DemoDataProvider.providers(),
+                sessions = DemoDataProvider.sessions(),
+                alerts = DemoDataProvider.alerts(),
+                dailyUsage = DemoDataProvider.dailyUsage(EXPORT_DAYS),
+            )
+        }
+        val pdf = kind == ExportKind.PdfReport
+        val dashboard = if (pdf) async { supabase.dashboard(ctx) } else null
+        val providers = if (pdf || kind == ExportKind.Providers) async { supabase.providers(ctx) } else null
+        val sessions = if (pdf || kind == ExportKind.Sessions) async { supabase.sessions(ctx) } else null
+        val alerts = if (kind == ExportKind.Alerts) async { supabase.alerts(ctx) } else null
+        val dailyUsage = if (pdf || kind == ExportKind.CostReport) async { supabase.dailyUsage(EXPORT_DAYS, ctx) } else null
+        ExportRows(
+            ctx = ctx,
+            dashboard = dashboard?.await(),
+            providers = providers?.await().orEmpty(),
+            sessions = sessions?.await().orEmpty(),
+            alerts = alerts?.await().orEmpty(),
+            dailyUsage = dailyUsage?.await().orEmpty(),
+        )
+    }
+
+    /**
+     * Runs [write] (which writes the export file) under the session lock, only while [rows]'
+     * session is current: [ApiError.SessionSuperseded] once it has ended. So a file is either
+     * written before that session's teardown (which deletes it) or not at all. The writing
+     * and the PDF's rendering run on [exportDispatcher], not on the main thread that taps.
+     */
+    suspend fun <T> writeExport(rows: ExportRows, write: suspend () -> T): T =
+        lifecycle.write(rows.ctx) { withContext(exportDispatcher) { write() } }
+
+    /** Whether [rows]' session is still the current one (checked again before sharing). */
+    fun isCurrent(rows: ExportRows): Boolean = tokenStore.sessionId == rows.ctx.sessionId
 
     suspend fun acknowledgeAlert(id: String) {
         supabase.acknowledgeAlert(id)

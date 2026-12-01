@@ -228,7 +228,7 @@ object PdfReportGenerator {
         doc.finishPage(page)
 
         // Write to file
-        val exportDir = File(context.cacheDir, "cli_pulse_exports").also { it.mkdirs() }
+        val exportDir = ExportUtil.exportDir(context)
         val file = File(exportDir, "cli-pulse-report-${dateFormat.format(Date())}.pdf")
         return try {
             FileOutputStream(file).use { doc.writeTo(it) }

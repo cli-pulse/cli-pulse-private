@@ -7,6 +7,12 @@ import com.clipulse.android.data.model.DailyUsage
 import com.clipulse.android.data.model.DashboardSummary
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.repository.DashboardRepository
+import com.clipulse.android.data.repository.ExportKind
+import com.clipulse.android.data.repository.ExportRows
+import com.clipulse.android.data.remote.SessionContext
+import kotlinx.coroutines.CompletableDeferred
+import java.io.File
+import java.io.IOException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -14,6 +20,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -173,6 +180,135 @@ class OverviewViewModelTest {
         mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(300_000)
         mainDispatcherRule.testDispatcher.scheduler.runCurrent()
         assertEquals("the poll stopped", 2, calls)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── exports (AND-8) ─────────────────────────────────────────────
+
+    private val exportCtx = SessionContext(
+        sessionId = "session-A", accessToken = "access", refreshToken = "refresh", userId = "user-A", isDemo = false,
+    )
+    private fun rows() = ExportRows(exportCtx, null, emptyList(), emptyList(), emptyList(), emptyList())
+    private val exportFile = File("cli-pulse-sessions.csv")
+
+    private fun exportsWork(current: Boolean = true) {
+        coEvery { repository.exportRows(any()) } returns rows()
+        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<suspend () -> File?>().invoke() }
+        every { repository.isCurrent(any()) } returns current
+    }
+
+    @Test
+    fun `an export fetches its rows, writes them under the session lock and returns the file`() = runTest {
+        exportsWork()
+        val vm = OverviewViewModel(repository)
+        var wrote: ExportRows? = null
+
+        val file = vm.export(ExportKind.Sessions) { wrote = it; exportFile }
+
+        assertEquals(exportFile, file)
+        assertNotNull("the writer got the fetched rows", wrote)
+        coVerify(exactly = 1) { repository.exportRows(ExportKind.Sessions) }
+        coVerify(exactly = 1) { repository.writeExport<File?>(any(), any()) }
+        assertFalse(vm.state.value.isExporting)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an export whose fetch fails shows the error and shares nothing`() = runTest {
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+
+        val file = vm.export(ExportKind.Alerts) { exportFile }
+
+        assertNull(file)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        assertFalse(vm.state.value.isExporting)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an export whose session ended before the write shares nothing and shows nothing`() = runTest {
+        coEvery { repository.exportRows(any()) } returns rows()
+        coEvery { repository.writeExport<File?>(any(), any()) } throws ApiError.SessionSuperseded
+        val vm = OverviewViewModel(repository)
+        var wrote = false
+
+        val file = vm.export(ExportKind.Sessions) { wrote = true; exportFile }
+
+        assertNull(file)
+        assertFalse(wrote)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an export whose session ended after the write is not shared`() = runTest {
+        exportsWork(current = false)
+        val vm = OverviewViewModel(repository)
+
+        assertNull(vm.export(ExportKind.Providers) { exportFile })
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a new export clears the last one's error`() = runTest {
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+        vm.export(ExportKind.Alerts) { exportFile }
+        assertEquals(UiError.Offline, vm.state.value.error)
+
+        exportsWork()
+        assertEquals(exportFile, vm.export(ExportKind.Alerts) { exportFile })
+
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the same export error twice is reported twice`() = runTest {
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+        val before = vm.state.value.errorEvent
+
+        vm.export(ExportKind.Alerts) { exportFile }
+        vm.export(ExportKind.Alerts) { exportFile }
+
+        assertEquals(UiError.Offline, vm.state.value.error)
+        assertEquals("the snackbar is keyed by this, so the second shows too", before + 2, vm.state.value.errorEvent)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an export whose writer wrote nothing shows an error and shares nothing`() = runTest {
+        exportsWork()
+        val vm = OverviewViewModel(repository)
+
+        val file = vm.export(ExportKind.CostReport) { null }   // what the writers return on a disk error
+
+        assertNull(file)
+        assertEquals(UiError.Unknown(null), vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a second export while one is running does nothing`() = runTest {
+        val first = CompletableDeferred<ExportRows>()
+        coEvery { repository.exportRows(any()) } coAnswers { first.await() }
+        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<suspend () -> File?>().invoke() }
+        every { repository.isCurrent(any()) } returns true
+        val vm = OverviewViewModel(repository)
+
+        var firstFile: File? = null
+        val job = vm.viewModelScope.launch { firstFile = vm.export(ExportKind.Sessions) { exportFile } }
+        assertTrue(vm.state.value.isExporting)
+
+        assertNull("the second tap", vm.export(ExportKind.Sessions) { exportFile })
+        coVerify(exactly = 1) { repository.exportRows(any()) }
+
+        first.complete(rows())
+        job.join()
+        assertEquals(exportFile, firstFile)
+        assertFalse(vm.state.value.isExporting)
         vm.viewModelScope.cancel()
     }
 }

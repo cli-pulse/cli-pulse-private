@@ -12,8 +12,24 @@ import java.io.FileWriter
 
 object ExportUtil {
 
+    /** The one folder every export (CSV and PDF) is written to, in the app's cache. */
+    const val EXPORT_DIR = "cli_pulse_exports"
+
+    fun exportDir(context: Context): File = File(context.cacheDir, EXPORT_DIR).also { it.mkdirs() }
+
+    /**
+     * Deletes every export file. True when none is left (also when there never was one).
+     * SessionLifecycle calls it in a session's teardown: an export belongs to the session
+     * it was made in.
+     */
+    fun deleteExports(cacheDir: File): Boolean {
+        val dir = File(cacheDir, EXPORT_DIR)
+        dir.deleteRecursively()
+        return !dir.exists()
+    }
+
     fun exportSessionsCSV(context: Context, sessions: List<SessionRecord>): File? {
-        val exportDir = File(context.cacheDir, "cli_pulse_exports").also { it.mkdirs() }
+        val exportDir = exportDir(context)
         val file = File(exportDir, "cli-pulse-sessions.csv")
         return try {
             BufferedWriter(FileWriter(file)).use { w ->
@@ -29,7 +45,7 @@ object ExportUtil {
     }
 
     fun exportProviderSummaryCSV(context: Context, providers: List<ProviderUsage>): File? {
-        val exportDir = File(context.cacheDir, "cli_pulse_exports").also { it.mkdirs() }
+        val exportDir = exportDir(context)
         val file = File(exportDir, "cli-pulse-providers.csv")
         return try {
             BufferedWriter(FileWriter(file)).use { w ->
@@ -45,7 +61,7 @@ object ExportUtil {
     }
 
     fun exportAlertsCSV(context: Context, alerts: List<com.clipulse.android.data.model.AlertRecord>): File? {
-        val exportDir = File(context.cacheDir, "cli_pulse_exports").also { it.mkdirs() }
+        val exportDir = exportDir(context)
         val file = File(exportDir, "cli-pulse-alerts.csv")
         return try {
             BufferedWriter(FileWriter(file)).use { w ->
@@ -64,7 +80,7 @@ object ExportUtil {
         context: Context,
         dailyUsage: List<com.clipulse.android.data.model.DailyUsage>,
     ): File? {
-        val exportDir = File(context.cacheDir, "cli_pulse_exports").also { it.mkdirs() }
+        val exportDir = exportDir(context)
         val file = File(exportDir, "cli-pulse-cost-report.csv")
         return try {
             BufferedWriter(FileWriter(file)).use { w ->
