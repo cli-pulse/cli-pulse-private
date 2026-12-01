@@ -488,6 +488,25 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `a first load that fails after a reload brought the settings does not cover the save failure`() = runTest {
+        installA()
+        val server = FakeServer(testSettings).apply { failWrites = true }
+        val firstLoad = CompletableDeferred<Unit>()
+        var reads = 0
+        coEvery { supabase.settings(any()) } coAnswers {
+            if (++reads == 1) { firstLoad.await(); throw IOException("offline") } else server.held
+        }
+        val vm = vm()
+
+        vm.updateSetting("data_retention_days", 14)   // fails; a reload brings the settings
+        firstLoad.complete(Unit)                      // the first load fails afterwards
+
+        assertNotNull(vm.state.value.settings)
+        assertEquals(SettingsMessage.SaveFailed(UiError.Offline), vm.state.value.notice?.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a failed chip write rolls back even when a newer edit of another kind follows`() = runTest {
         installA()
         coEvery { supabase.settings(any()) } returns testSettings.copy(

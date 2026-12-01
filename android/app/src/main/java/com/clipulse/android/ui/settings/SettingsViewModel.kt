@@ -254,15 +254,17 @@ class SettingsViewModel @Inject constructor(
             _state.value = _state.value.copy(tier = "free", isLoading = false)
             return
         }
+        // Only called with no edit in flight (init, and editFinished at zero), so an edit
+        // started since is what makes the answer stale.
         val load = ++loadSeq
-        val startedClean = editsInFlight == 0
         val editsAtStart = editSeq
         viewModelScope.launch {
             try {
                 val tier = supabase.serverTier(session)
                 val settings = supabase.settings(session)
                 var next = _state.value.copy(tier = tier, isLoading = false)
-                if (startedClean && editsAtStart == editSeq && load > appliedLoad) {
+                // load > appliedLoad is defensive: an older reload also has an older editSeq.
+                if (editsAtStart == editSeq && load > appliedLoad) {
                     appliedLoad = load
                     needsReload = false
                     val filter = settings.webhookEventFilter
@@ -280,7 +282,9 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
-                if (initial) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
+                // Only while the screen has no settings: a first load that fails after a reload
+                // already brought them must not cover a notice that matters (a failed save).
+                if (initial && _state.value.settings == null) UiError.from(e)?.let { report(SettingsMessage.LoadFailed(it)) }
             }
         }
     }
