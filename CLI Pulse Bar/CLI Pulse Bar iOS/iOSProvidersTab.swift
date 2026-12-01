@@ -204,28 +204,41 @@ struct iOSProvidersTab: View {
     }
 
     private var costBar: some View {
-        HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.dashboard.today)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Text(CostFormatter.format(providerState.costSummary.todayTotal))
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(.green)
+        // Side by side while both amounts fit, today's above the 30-day figure
+        // when they do not, as the Overview's Cost Summary does: at the larger
+        // text sizes the two amounts outgrow the card, and SwiftUI used to
+        // break an amount across two lines. No spacer inside `ViewThatFits`:
+        // it compares ideal widths; the frame takes the rest of the row.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                costBarFigure(L10n.dashboard.today, providerState.costSummary.todayTotal)
+                costBarFigure(L10n.dashboard.thirtyDayEst, providerState.costSummary.thirtyDayTotal)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.dashboard.thirtyDayEst)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Text(CostFormatter.format(providerState.costSummary.thirtyDayTotal))
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 8) {
+                costBarFigure(L10n.dashboard.today, providerState.costSummary.todayTotal)
+                costBarFigure(L10n.dashboard.thirtyDayEst, providerState.costSummary.thirtyDayTotal)
             }
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(PulseTheme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// One of the cost bar's two amounts under its label. One line, always:
+    /// if even the stacked layout is too wide, the amount shrinks rather than
+    /// split its digits across two lines.
+    private func costBarFigure(_ label: String, _ amount: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Text(CostFormatter.format(amount))
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(.green)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
     }
 }
 
