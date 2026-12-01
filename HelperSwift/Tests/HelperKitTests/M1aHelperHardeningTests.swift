@@ -78,7 +78,9 @@ final class M1aHelperHardeningTests: XCTestCase {
     // On a stalled CI runner the sleep lost: n == 8192 at the transport
     // assert (2026-11-11) and no throw from the manager (2026-11-17).
     // Now the child creates a marker file only after stty has returned, and
-    // the test waits for the marker instead of guessing a delay.
+    // the test waits for the marker instead of guessing a delay. The children
+    // that never read sleep 60 s (they used to sleep 5), so a stalled runner
+    // cannot find the child already gone; teardown kills them either way.
 
     private func rawModeMarker() -> String {
         NSTemporaryDirectory() + "clipulse-pty-raw-\(UUID().uuidString)"
@@ -169,7 +171,7 @@ final class M1aHelperHardeningTests: XCTestCase {
         // not claim success.
         let t = PtyTransport(writeDeadlineSeconds: 0.3)
         let marker = rawModeMarker()
-        let h = try t.start(sessionId: "w2", argv: rawShell(marker, "sleep 5"), env: [:], cwd: nil)
+        let h = try t.start(sessionId: "w2", argv: rawShell(marker, "sleep 60"), env: [:], cwd: nil)
         defer { t.terminate(h); t.close(h) }
         guard waitForRawMode(marker) else { return }
         assertNotCanonical(h)
@@ -181,13 +183,14 @@ final class M1aHelperHardeningTests: XCTestCase {
     }
 
     func testTheShortWriteCheckWaitsForAChildThatIsSlowToGoRaw() throws {
-        // The race above, made deterministic: this child takes a full second
-        // to reach `stty`, far past the old fixed 300 ms sleep. That sleep
-        // would have written into a still-canonical pty and seen n == 8192
-        // every time; the wait must hold the write until raw mode is on.
+        // A controlled reproduction of the race above: this child takes a
+        // full second to reach `stty`, far past the old fixed 300 ms sleep,
+        // which would have written into a still-canonical pty and seen
+        // n == 8192 (unless the test itself stalled past that second). The
+        // wait must hold the write until raw mode is on.
         let t = PtyTransport(writeDeadlineSeconds: 0.3)
         let marker = rawModeMarker()
-        let h = try t.start(sessionId: "w3", argv: rawShell(marker, "sleep 5", before: "sleep 1"), env: [:], cwd: nil)
+        let h = try t.start(sessionId: "w3", argv: rawShell(marker, "sleep 60", before: "sleep 1"), env: [:], cwd: nil)
         defer { t.terminate(h); t.close(h) }
         guard waitForRawMode(marker) else { return }
         assertNotCanonical(h)
@@ -206,7 +209,7 @@ final class M1aHelperHardeningTests: XCTestCase {
         }
         let marker = rawModeMarker()
         let manager = ManagedSessionManager(transport: PtyTransport(writeDeadlineSeconds: 0.3),
-                                            providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper(shell: rawShell(marker, "sleep 5"))]))
+                                            providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper(shell: rawShell(marker, "sleep 60"))]))
         let s = try manager.startSession(provider: "sleeper", clientLabel: nil)
         defer { _ = manager.stopSession(s.sessionId) }
         guard waitForRawMode(marker) else { return }
