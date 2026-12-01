@@ -84,10 +84,12 @@ final class M1aHelperHardeningTests: XCTestCase {
         NSTemporaryDirectory() + "clipulse-pty-raw-\(UUID().uuidString)"
     }
 
-    /// `/bin/sh -c "stty raw -echo && : > <marker>; <rest>"`. With `&&`, a
-    /// failed stty leaves no marker and the wait below fails loudly.
-    private func rawShell(_ marker: String, _ rest: String) -> [String] {
-        ["/bin/sh", "-c", "stty raw -echo && : > '\(marker)'; \(rest)"]
+    /// `/bin/sh -c "[<before>;] stty raw -echo && : > <marker>; <rest>"`.
+    /// With `&&`, a failed stty leaves no marker and the wait below fails
+    /// loudly. `before` delays stty, to test the wait itself.
+    private func rawShell(_ marker: String, _ rest: String, before: String? = nil) -> [String] {
+        let prefix = before.map { "\($0); " } ?? ""
+        return ["/bin/sh", "-c", "\(prefix)stty raw -echo && : > '\(marker)'; \(rest)"]
     }
 
     /// Waits until the child has confirmed `stty raw`. Returns false (after
@@ -176,6 +178,22 @@ final class M1aHelperHardeningTests: XCTestCase {
         let n = try t.writeStdin(h, payload)
         XCTAssertLessThan(n, payload.count)
         XCTAssertLessThan(Date().timeIntervalSince(t0), 2.0, "must not block past the deadline")
+    }
+
+    func testTheShortWriteCheckWaitsForAChildThatIsSlowToGoRaw() throws {
+        // The race above, made deterministic: this child takes a full second
+        // to reach `stty`, far past the old fixed 300 ms sleep. That sleep
+        // would have written into a still-canonical pty and seen n == 8192
+        // every time; the wait must hold the write until raw mode is on.
+        let t = PtyTransport(writeDeadlineSeconds: 0.3)
+        let marker = rawModeMarker()
+        let h = try t.start(sessionId: "w3", argv: rawShell(marker, "sleep 5", before: "sleep 1"), env: [:], cwd: nil)
+        defer { t.terminate(h); t.close(h) }
+        guard waitForRawMode(marker) else { return }
+        assertNotCanonical(h)
+        let payload = Data(String(repeating: "y", count: 8192).utf8)
+        let n = try t.writeStdin(h, payload)
+        XCTAssertLessThan(n, payload.count, "a raw tty whose reader never reads must not take the whole write")
     }
 
     func testManagerTreatsAShortWriteAsAFailureNotASuccess() throws {
