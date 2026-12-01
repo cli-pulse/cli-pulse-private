@@ -115,8 +115,10 @@ class LoginViewModel @Inject constructor(
     fun sendOTP(email: String) {
         val mine = ++otpRequest
         ++screenOperation
+        // Before launching, as signIn does: on a dispatcher that does not start it at once, a
+        // resetOtp() in between must not be followed by a spinner it can never clear.
+        _state.value = _state.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true, error = null)
             try {
                 supabase.sendOTP(email)
                 if (mine == otpRequest) {

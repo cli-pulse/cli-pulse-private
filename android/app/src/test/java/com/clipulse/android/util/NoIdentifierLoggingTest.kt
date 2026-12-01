@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * Release builds keep every Log call (no ProGuard stripping), so a log line is a disclosure.
  *
- * In `fcm/`, `worker/` and `data/remote/` every `Log.<level>(` call must have this exact shape:
+ * In `fcm/`, `worker/`, `data/remote/` and `ui/login/` every `Log.<level>(` call must have this exact shape:
  * two arguments, a tag and ONE ordinary (not raw `"""`) string literal. The only things the
  * literal may interpolate are the expressions in an explicit allowlist (`signedIn`, `status`,
  * `results.size`, `payloads.size`, `r.code`, `e.javaClass.simpleName`, `failureSummary(e)`).
