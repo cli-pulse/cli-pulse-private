@@ -47,9 +47,12 @@ class LoginViewModel @Inject constructor(
     private var attempt = 0
 
     /**
-     * Counts everything the screen starts: a sign-in, a code request, going back, demo mode, a
-     * browser sign-in, a Google account lookup (main thread only). A Google lookup's failure is
-     * shown only if nothing newer started meanwhile; see [googleSignInFailed].
+     * Counts everything the screen starts: a sign-in (a browser sign-in's code exchange
+     * included), a code request, going back, demo mode, a browser sign-in, a Google account
+     * lookup (main thread only). A code request's answer and a Google lookup's failure change
+     * the screen only if nothing newer started meanwhile (see [sendOTP], [googleSignInFailed]):
+     * neither may reopen the code form, clear another operation's spinner or cover it with an
+     * old error.
      */
     private var screenOperation = 0
 
@@ -106,22 +109,15 @@ class LoginViewModel @Inject constructor(
         return true
     }
 
-    /**
-     * The latest code request (main thread only). [resetOtp] moves it on, so a request still
-     * out when the user went back cannot reopen the code form or show its error afterwards.
-     */
-    private var otpRequest = 0
-
     fun sendOTP(email: String) {
-        val mine = ++otpRequest
-        ++screenOperation
+        val mine = ++screenOperation
         // Before launching, as signIn does: on a dispatcher that does not start it at once, a
         // resetOtp() in between must not be followed by a spinner it can never clear.
         _state.value = _state.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             try {
                 supabase.sendOTP(email)
-                if (mine == otpRequest) {
+                if (mine == screenOperation) {
                     _state.value = _state.value.copy(
                         isLoading = false,
                         showOtpInput = true,
@@ -131,7 +127,7 @@ class LoginViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (mine == otpRequest) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == screenOperation) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
             }
         }
     }
@@ -142,7 +138,6 @@ class LoginViewModel @Inject constructor(
      * mistyped address or an expired code could only be escaped by killing the app.
      */
     fun resetOtp() {
-        ++otpRequest
         ++screenOperation
         _state.value = _state.value.copy(isLoading = false, showOtpInput = false, otpEmail = "", error = null)
     }

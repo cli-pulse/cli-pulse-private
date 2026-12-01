@@ -190,6 +190,40 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun `a code request answered after a browser sign-in started leaves that sign-in alone`() = runTest {
+        val code = CompletableDeferred<Unit>()
+        val exchange = CompletableDeferred<String>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
+        coEvery { supabase.exchangeOAuthCode(any(), any(), any()) } coAnswers { exchange.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@example.test")                 // still out
+        vm.exchangeOAuthCode("code-1", "verifier-1", 7L)   // a browser sign-in's callback arrives
+        code.complete(Unit)
+
+        assertFalse("the late answer does not open the code form", vm.state.value.showOtpInput)
+        assertTrue("the sign-in keeps its spinner", vm.state.value.isLoading)
+        exchange.complete("session-X")
+        assertEquals("session-X", vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code request that fails after demo mode started shows nothing`() = runTest {
+        val code = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
+        val vm = vm()
+
+        vm.sendOTP("user-2@example.test")
+        vm.enterDemoMode()
+        code.completeExceptionally(java.io.IOException("offline"))
+
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.showOtpInput)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a Google sign-in that fails on the device shows an error`() = runTest {
         val vm = vm()
 
