@@ -16,7 +16,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,5 +146,42 @@ class DashboardRepositoryExportTest {
         assertTrue(rows.ctx.isDemo)
         assertTrue(rows.sessions.isNotEmpty() && rows.providers.isNotEmpty() && rows.dailyUsage.isNotEmpty())
         verify { supabase wasNot Called }
+    }
+
+    @Test
+    fun `a teardown that starts while an export is being written waits for it, then deletes it`() = runTest {
+        // A real lock, not a mock: the writer holds SessionLifecycle's lock, so the sign-out's
+        // teardown (which deletes the export files) can only run after the file is written.
+        val events = mutableListOf<String>()
+        val locked = SessionLifecycle(
+            store,
+            FakeCacheDao(),
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+        ) { events += "teardown deletes exports"; true }
+        val repo = DashboardRepository(supabase, FakeCacheDao(), store, locked)
+        val id = locked.install("access-A", "refresh-A", "A")!!
+        val rows = repo.exportRows(ExportKind.Alerts)
+        events.clear()
+
+        val release = CompletableDeferred<Unit>()
+        val export = launch {
+            repo.writeExport(rows) {
+                events += "writing"
+                release.await()
+                events += "written"
+            }
+        }
+        runCurrent()
+        val signOut = launch { locked.endIfCurrent(id, EndReason.UserSignedOut) }
+        runCurrent()
+        assertEquals("the teardown waits for the writer", listOf("writing"), events)
+
+        release.complete(Unit)
+        export.join()
+        signOut.join()
+
+        assertEquals(listOf("writing", "written", "teardown deletes exports"), events)
+        assertFalse(repo.isCurrent(rows))
     }
 }

@@ -280,7 +280,7 @@ class DashboardRepository(
      * session is current: [ApiError.SessionSuperseded] once it has ended. So a file is either
      * written before that session's teardown (which deletes it) or not at all.
      */
-    suspend fun <T> writeExport(rows: ExportRows, write: () -> T): T = lifecycle.write(rows.ctx) { write() }
+    suspend fun <T> writeExport(rows: ExportRows, write: suspend () -> T): T = lifecycle.write(rows.ctx) { write() }
 
     /** Whether [rows]' session is still the current one (checked again before sharing). */
     fun isCurrent(rows: ExportRows): Boolean = tokenStore.sessionId == rows.ctx.sessionId

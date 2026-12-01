@@ -68,9 +68,10 @@ class OverviewViewModel @Inject constructor(
     /**
      * Fetches what [kind] needs for the current session, has [write] write the file under the
      * session lock, and returns the file to share. Null when another export is still running,
-     * when a fetch or the write failed (the error is shown), or when the session ended
-     * meanwhile (nothing is shown: its screens are going). The file is never written for, or
-     * shared after, a session other than the one its rows came from.
+     * when a fetch failed or [write] wrote nothing (the writers return null on a disk error;
+     * either way an error is shown), or when the session ended meanwhile (nothing is shown: its
+     * screens are going). The file is never written for, or shared after, a session other than
+     * the one its rows came from.
      */
     suspend fun export(kind: ExportKind, write: (ExportRows) -> File?): File? {
         if (exporting) return null
@@ -79,7 +80,14 @@ class OverviewViewModel @Inject constructor(
         return try {
             val rows = repository.exportRows(kind)
             val file = repository.writeExport(rows) { write(rows) }
-            if (repository.isCurrent(rows)) file else null
+            when {
+                !repository.isCurrent(rows) -> null
+                file == null -> {
+                    _state.value = _state.value.copy(error = UiError.Unknown(null))
+                    null
+                }
+                else -> file
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

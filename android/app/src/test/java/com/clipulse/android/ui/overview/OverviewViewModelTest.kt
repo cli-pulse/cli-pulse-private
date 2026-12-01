@@ -193,7 +193,7 @@ class OverviewViewModelTest {
 
     private fun exportsWork(current: Boolean = true) {
         coEvery { repository.exportRows(any()) } returns rows()
-        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<() -> File?>().invoke() }
+        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<suspend () -> File?>().invoke() }
         every { repository.isCurrent(any()) } returns current
     }
 
@@ -251,10 +251,22 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `an export whose writer wrote nothing shows an error and shares nothing`() = runTest {
+        exportsWork()
+        val vm = OverviewViewModel(repository)
+
+        val file = vm.export(ExportKind.CostReport) { null }   // what the writers return on a disk error
+
+        assertNull(file)
+        assertEquals(UiError.Unknown(null), vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a second export while one is running does nothing`() = runTest {
         val first = CompletableDeferred<ExportRows>()
         coEvery { repository.exportRows(any()) } coAnswers { first.await() }
-        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<() -> File?>().invoke() }
+        coEvery { repository.writeExport<File?>(any(), any()) } coAnswers { secondArg<suspend () -> File?>().invoke() }
         every { repository.isCurrent(any()) } returns true
         val vm = OverviewViewModel(repository)
 
