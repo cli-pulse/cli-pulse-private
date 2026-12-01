@@ -271,8 +271,8 @@ final class WatchSignOutTests: XCTestCase {
     }
 
     /// After a refresh in the session the client holds a2/r2 while the Watch's
-    /// Keychain still holds a1/r1 (the Watch writes no rotation of its own
-    /// session yet; a follow-up). The revocation uses the client's pair, and
+    /// Keychain still holds a1/r1 (a rotation the Watch's Keychain refused,
+    /// `WatchRotationPersistence`). The revocation uses the client's pair, and
     /// r1, spent by that refresh, is never sent again.
     func test_a_Watch_sign_out_revokes_with_the_clients_newer_pair_not_the_stored_one() async throws {
         let expired = Self.jwt(expiresIn: -3_600)
@@ -404,7 +404,7 @@ final class WatchSignOutTests: XCTestCase {
     /// The Watch's client and auth manager as `WatchAppState` builds them, with
     /// the session installed by an earlier transition (generation 1). The
     /// tokens the auth manager writes go to the in-memory Keychain.
-    private static func watchClient(
+    static func watchClient(
         access: String?, refresh: String?, relayed: Bool = false
     ) async -> (APIClient, AuthManager) {
         let api = APIClient(supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon",

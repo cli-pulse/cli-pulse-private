@@ -66,6 +66,9 @@ public final class WatchAppState: ObservableObject {
     // MARK: - Internal
     private let api: APIClient
     private let authManager: AuthManager
+    /// 1.64 (P2-7): writes each rotation of the Watch's own session to its
+    /// Keychain (the client's token handler, set in `init`).
+    private let rotationPersistence = WatchRotationPersistence()
     private var refreshTimer: Timer?
     private var refreshGate = WatchRefreshGate()
     private var authTransitionGate =
@@ -123,7 +126,16 @@ public final class WatchAppState: ObservableObject {
         }
         #endif
 
-        Task { await restoreSession() }
+        // 1.64 (P2-7): the Watch writes each rotation of its own session. Set in
+        // the restore's own task, before the restore starts, so no refresh on this
+        // client rotates unwritten. It is not set on the restore's or the code
+        // sign-in's separate client: a Watch sign-out fences this client only, so
+        // a write from those could land after its deletes. Their pair is written
+        // by the sign-in's commit.
+        Task {
+            await api.setTokenRefreshHandler(rotationPersistence.handler)
+            await restoreSession()
+        }
 
         // Listen for iPhone auth
         NotificationCenter.default.addObserver(forName: .watchDidReceiveAuth, object: nil, queue: .main) { [weak self] notif in
@@ -396,11 +408,9 @@ public final class WatchAppState: ObservableObject {
         refreshGate.authDidChange()
         if kind.clearsPersistedCredentials {
             deliveredPhoneToken.clear()
-            KeychainHelper.delete(key: "cli_pulse_token")
-            KeychainHelper.delete(
-                key: "cli_pulse_refresh_token"
-            )
-            KeychainHelper.delete(key: WatchSessionRecord.keychainKey)
+            // 1.64 (P2-7): fenced, so a refresh of the session being replaced
+            // writes nothing back after these deletes.
+            WatchSignOut.clearForNewSession(.keychain, api: api)
         }
         currentUserID = ""
         remoteSessionEpoch = nil
@@ -653,6 +663,9 @@ public final class WatchAppState: ObservableObject {
         }
         isLoading = true
         lastError = nil
+        // 1.64 (P2-7): a rotation the Keychain refused is written now, from the
+        // pair the client holds, under its sign-out fence.
+        await rotationPersistence.retryUnsaved(through: api)
         // 1.61: holding the token the server refused while the iPhone could
         // not renew it, the refresh asks the iPhone only, as each refused
         // request would have, and calls the server once it holds another

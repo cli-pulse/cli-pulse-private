@@ -125,7 +125,8 @@ public struct SessionRefreshPostponed: Error, Equatable {
 /// refresh of a session that was left keeps its new pair for it
 /// (`APIClient.parkRotation`).
 ///
-/// Lock order: this lock → `SessionTokenStore`'s lock → the Keychain.
+/// Lock order: this lock → `SessionTokenStore`'s lock → the Keychain (the
+/// Watch: this lock → `WatchRotationPersistence`'s lock → the Keychain).
 /// `ifNotAdvanced` runs the token handler's persist step
 /// (`APIClient.setTokenRefreshHandler`) under this lock, and that writes
 /// through `SessionTokenStore`, which writes the Keychain under its own
@@ -285,7 +286,8 @@ public actor APIClient {
     private var replaceDailyUsageUnavailableUntil: Date?
 
     /// Called after a successful token refresh with (newAccessToken, newRefreshToken).
-    /// Set by AppState to persist rotated tokens to Keychain.
+    /// Set by AppState, and on the Watch by `WatchAppState`
+    /// (`WatchRotationPersistence`), to persist rotated tokens to Keychain.
     /// 1.63 (A1): runs under the sign-out fence's lock (`setTokenRefreshHandler`).
     public var onTokenRefreshed: (@Sendable (String, String) -> Void)?
     /// 1.63 (A1): `setTokenRotationObserver`.
@@ -401,13 +403,16 @@ public actor APIClient {
     /// 1.63 (A1): returns the fence value it advanced to. The caller hands it
     /// to `beginRevocation(fence:snapshot:)`: the session the client holds
     /// then is the one this sign-out leaves only if it was installed before it.
-    /// The Watch fences each of its sign-outs too.
+    /// The Watch fences each of its sign-outs too, and each sign-in that
+    /// replaces its stored session (`WatchSignOut.clearForNewSession`).
     public nonisolated func fenceCurrentSession() -> UInt64 {
         signOutFence.advance()
     }
 
     /// 1.63 (A1): a fenced sign-out that revokes nothing (the Watch's, of a
-    /// session the iPhone relayed or of none) is done at once.
+    /// session the iPhone relayed or of none) is done at once, and so is a
+    /// Watch sign-in's clear of the session it replaces, which revokes
+    /// nothing either (1.64, P2-7).
     public nonisolated func releaseFence(_ fence: UInt64) {
         signOutFence.complete(fence)
     }
@@ -448,10 +453,13 @@ public actor APIClient {
     /// 1.63 (A1): it runs under the sign-out fence's lock (see
     /// `SignOutFence`), so that no sign-out can come between the decision to
     /// keep the pair and its write. It must only write the pair (AppState:
-    /// `persistRotatedTokens`, which goes through `SessionTokenStore`): never
-    /// call the fence API (`fenceCurrentSession`, `signOutFenceValue`,
+    /// `persistRotatedTokens`, which goes through `SessionTokenStore`; the
+    /// Watch, 1.64 (P2-7): `WatchRotationPersistence.persist`): never call
+    /// the fence API (`fenceCurrentSession`, `signOutFenceValue`,
     /// `hasPendingSignOut`, `releaseFence`), and never hop to or wait for the
     /// main thread. Anything else goes in `setTokenRotationObserver`.
+    /// `persistHeldPairAgain` calls it too, under the same lock, for a pair
+    /// the Watch's Keychain refused.
     public func setTokenRefreshHandler(_ handler: @escaping @Sendable (String, String) -> Void) {
         self.onTokenRefreshed = handler
     }
@@ -462,6 +470,25 @@ public actor APIClient {
     /// `announceRotatedAccessToken`, which tells the paired Watch).
     public func setTokenRotationObserver(_ observer: (@Sendable (String) -> Void)?) {
         self.onTokenRotated = observer
+    }
+
+    /// 1.64 (P2-7): hands the held session's pair to the token handler again,
+    /// for a write the Keychain refused (the Watch's `WatchRotationPersistence`).
+    /// It runs under the sign-out fence's lock, as a refresh's install and
+    /// write do (`refreshAccessToken`), so nothing is written once a sign-out
+    /// or a new sign-in has fenced the session. The pair is the client's
+    /// newest, and this and every install run on this actor, so it never puts
+    /// back a pair older than one already written. Nothing for a session
+    /// renewed elsewhere or none held. Not announced: nothing rotated. True
+    /// when the handler ran, whatever its write did.
+    @discardableResult
+    func persistHeldPairAgain() -> Bool {
+        guard sessionRenewer == nil,
+              let access = accessToken, !access.isEmpty,
+              let refresh = refreshToken, !refresh.isEmpty,
+              let handler = onTokenRefreshed
+        else { return false }
+        return signOutFence.ifNotAdvanced(since: sessionFenceMark) { handler(access, refresh) }
     }
 
     public func getToken() -> String? {
@@ -925,8 +952,10 @@ public actor APIClient {
         // after the write, and reads the pair it wrote, or before it, and the
         // pair is parked for its revocation instead. Nothing is written back
         // after a sign-out has read and deleted the stored session (the Watch
-        // fences before it reads and deletes). Only the install and the write
-        // run under that lock; the Watch is told after (`onTokenRotated`).
+        // fences before it reads and deletes, and, 1.64 (P2-7), before a
+        // sign-in that replaces the stored session deletes it). Only the
+        // install and the write run under that lock; the Watch is told after
+        // (`onTokenRotated`).
         fenceCheckHookForTesting?(.refreshInstall)
         let installed = signOutFence.ifNotAdvanced(since: sessionFenceMark) {
             self.accessToken = newAccess
