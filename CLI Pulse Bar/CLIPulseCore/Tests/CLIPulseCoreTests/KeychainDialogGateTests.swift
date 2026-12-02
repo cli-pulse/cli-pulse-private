@@ -154,7 +154,10 @@ final class KeychainDialogGateTests: XCTestCase {
             label: "test.keychain-dialog.handover.\(UUID().uuidString)",
             testHooks: .init(handedOver: { busyAtHandOver.mutate { $0.append(box.value?.isBusy ?? true) } }))
         box.value = gate
-        defer { XCTAssertTrue(Self.waitUntilFree(gate)) }
+        defer {
+            XCTAssertTrue(Self.waitUntilFree(gate))
+            box.value = nil   // the hook captures the box; this breaks the cycle
+        }
 
         let lateCount = LockedValue(0)
         let answer = onWorker("read") {

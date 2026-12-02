@@ -155,7 +155,8 @@ final class KeychainDialogGate: @unchecked Sendable {
     ) -> Answer<Value> {
         let claimed: Bool = lock.withLock { () -> Bool in
             guard pendingItem == nil else { return false }
-            let own = ownHold.map { $0.isHeld && $0.item == item } ?? false
+            // The hold must be this gate's own, for this item, and still held.
+            let own = ownHold.map { $0.gate === self && $0.isHeld && $0.item == item } ?? false
             guard (holds[item] ?? 0) == (own ? 1 : 0) else { return false }
             if own, let ownHold {
                 ownHold.isHeld = false

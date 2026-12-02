@@ -472,6 +472,12 @@ enum ChromeCookieImporter {
         account: String,
         allowInteraction: Bool) -> (status: OSStatus, password: String?)
     {
+        // 1.64 (SEN-1): under XCTest the real keychain is never read, as for
+        // Claude's readers (KeychainTestBoundary); every test injects its own.
+        if KeychainTestBoundary.refusesRealReads {
+            KeychainTestBoundary.noteRefused("ChromeCookieImporter.findGenericPassword")
+            return (errSecItemNotFound, nil)
+        }
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
