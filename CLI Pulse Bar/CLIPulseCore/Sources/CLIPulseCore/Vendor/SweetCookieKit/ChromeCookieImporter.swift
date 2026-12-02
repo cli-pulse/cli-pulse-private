@@ -106,11 +106,17 @@ enum ChromeCookieImporter {
         guard rows.contains(where: \.needsSafeStorageKey) else {
             return rows.compactMap { $0.record(key: nil) }
         }
+        // CLI Pulse (1.64, SEN-1): the live lookup goes through
+        // `gatedPasswordLookup`, so a dialog nobody answers does not park this
+        // importer's thread until someone does.
         let chromeKey = try Self.chromeSafeStorageKey(
             for: store.browser,
             allowInteraction: allowKeychainInteraction,
             passwordLookup: Self.passwordLookupOverrideForTesting ?? { service, account, allowInteraction in
-                Self.findGenericPassword(service: service, account: account, allowInteraction: allowInteraction)
+                Self.gatedPasswordLookup(
+                    service: service, account: account, allowInteraction: allowInteraction,
+                    gate: .shared,
+                    raw: { Self.findGenericPassword(service: $0, account: $1, allowInteraction: $2) })
             })
         return rows.compactMap { $0.record(key: chromeKey) }
     }
@@ -431,11 +437,47 @@ enum ChromeCookieImporter {
         return BrowserCatalog.safeStorageLabels
     }
 
+    /// CLI Pulse (1.64, SEN-1): the dialog read (`allowInteraction`, only on a refresh a
+    /// person started) goes through `KeychainDialogGate`: one dialog at a time, a bounded
+    /// wait, and the importer actor's thread is not parked until someone answers. Busy or
+    /// unanswered reads as errSecInteractionNotAllowed, which `chromeSafeStorageKey` reports
+    /// as `.keychainApprovalNeeded` and does not remember as a denial. While the item's
+    /// dialog is open, it is not read at all, not even quietly; and a quiet read holds the
+    /// item (`KeychainDialogGate.quietly`), so no dialog for it opens while it runs.
+    ///
+    /// An answer that comes after the wait is dropped (`late` does nothing): the key is
+    /// cached in `chromeSafeStorageKey`, out of reach here. Only an "Always Allow" lasts,
+    /// in the item's own access list, so the next read finds it. Claude Code's read is the
+    /// one that keeps a late answer (`ClaudeCredentials.readKeychainCredentials`).
+    static func gatedPasswordLookup(
+        service: String, account: String, allowInteraction: Bool,
+        gate: KeychainDialogGate, raw: @escaping SafeStoragePasswordLookup
+    ) -> (status: OSStatus, password: String?) {
+        let item = "safe-storage|\(service)|\(account)"
+        guard allowInteraction else {
+            guard let answer = gate.quietly(item: item, { raw(service, account, false) }) else {
+                return (errSecInteractionNotAllowed, nil)
+            }
+            return answer
+        }
+        switch gate.read(item: item, waitingAtMost: KeychainDialogGate.refreshWait,
+                         { raw(service, account, true) }, late: { _ in }) {
+        case .answered(let result): return result
+        case .busy, .stillOpen: return (errSecInteractionNotAllowed, nil)
+        }
+    }
+
     private static func findGenericPassword(
         service: String,
         account: String,
         allowInteraction: Bool) -> (status: OSStatus, password: String?)
     {
+        // 1.64 (SEN-1): under XCTest the real keychain is never read, as for
+        // Claude's readers (KeychainTestBoundary); every test injects its own.
+        if KeychainTestBoundary.refusesRealReads {
+            KeychainTestBoundary.noteRefused("ChromeCookieImporter.findGenericPassword")
+            return (errSecItemNotFound, nil)
+        }
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

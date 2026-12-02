@@ -79,3 +79,93 @@ final class CollectorConcurrencyTests: XCTestCase {
         XCTAssertEqual(seen.count, n, "every message must appear exactly once and intact")
     }
 }
+
+#if os(macOS)
+/// 1.64 (SEN-1): `waitForValue`, the bounded wait a refresh makes for its
+/// collector pass. Not a task group, which would wait for a child that never
+/// returns; the deadline is a GCD timer, which needs no cooperative-pool thread.
+///
+/// Each wait runs in a task of its own and is watched by an expectation with
+/// its own deadline, and the task being waited for is released or cancelled
+/// afterwards whatever happened: a `waitForValue` that stopped being bounded
+/// fails these tests instead of hanging them.
+@MainActor
+final class WaitForValueTests: XCTestCase {
+
+    /// A `waitForValue` running in a task of its own (`caller`). `result` is
+    /// nil until it returns, then `.some` of what it returned.
+    private struct Watched<T> {
+        let done: XCTestExpectation
+        let result: LockedValue<T??>
+        let caller: Task<Void, Never>
+    }
+
+    private func watch<T: Sendable>(_ task: Task<T, Never>, atMost seconds: TimeInterval) -> Watched<T> {
+        let done = expectation(description: "waitForValue returned")
+        let result = LockedValue<T??>(nil)
+        let caller = Task { @MainActor in
+            let value = await waitForValue(of: task, atMost: seconds)
+            result.value = .some(value)
+            done.fulfill()
+        }
+        return Watched(done: done, result: result, caller: caller)
+    }
+
+    func test_waitForValue_returnsTheValueInTime_andNilAfterIt() async {
+        let quick = Task<Int, Never> { 7 }
+        let inTime = watch(quick, atMost: 5)
+        await fulfillment(of: [inTime.done], timeout: 2)
+        XCTAssertEqual(inTime.result.value, .some(7))
+
+        let gate = RefreshOutcomeGate()
+        let stuck = Task<Int, Never> {
+            await gate.wait()
+            return 1
+        }
+        let start = Date()
+        let late = watch(stuck, atMost: 0.1)
+        await fulfillment(of: [late.done], timeout: 2)
+        let elapsed = Date().timeIntervalSince(start)
+        // Released whatever happened, so neither task outlives the test.
+        await gate.open()
+        XCTAssertEqual(late.result.value, .some(nil), "the deadline did not end the wait")
+        XCTAssertGreaterThanOrEqual(elapsed, 0.09)
+        XCTAssertLessThan(elapsed, 2, "the deadline did not end the wait")
+        let finished = await stuck.value
+        XCTAssertEqual(finished, 1, "control: the task itself was left to finish")
+    }
+
+    func test_waitForValue_passesTheCallersCancellationOn_andStillWaitsForTheValue() async {
+        let task = Task<Bool, Never> {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            return Task.isCancelled
+        }
+        let watched = watch(task, atMost: 60)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let start = Date()
+        watched.caller.cancel()
+        await fulfillment(of: [watched.done], timeout: 3)
+        // Ended whatever happened, so the 30 s sleep does not outlive the test.
+        task.cancel()
+        XCTAssertEqual(watched.result.value, .some(true),
+                       "the caller gave up instead of waiting for the cancelled task's value")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2, "the caller's cancellation did not reach the task")
+    }
+
+    func test_waitForValue_fromACallerAlreadyCancelled_returnsPromptly() async {
+        let task = Task<Bool, Never> {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            return Task.isCancelled
+        }
+        let start = Date()
+        let watched = watch(task, atMost: 60)
+        // Cancelled before it starts: it runs on the main actor, which this
+        // test holds until its next `await`.
+        watched.caller.cancel()
+        await fulfillment(of: [watched.done], timeout: 3)
+        task.cancel()
+        XCTAssertEqual(watched.result.value, .some(true))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+}
+#endif

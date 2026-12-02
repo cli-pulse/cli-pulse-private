@@ -338,7 +338,8 @@ public enum ClaudeCredentials {
     /// - Parameter bypassCooldown: pass `true` for USER-initiated reads
     ///   (the Settings "Connect Claude Code" button) so a cooldown armed by a
     ///   background 401 never blocks an explicit reconnect/re-auth. Background
-    ///   refreshers leave it `false`.
+    ///   refreshers leave it `false`. Since 1.64 (SEN-1) it is also the one
+    ///   read outside a refresh that may show macOS's dialog.
     /// - Parameter cacheResult: pass `false` when importing into one account's
     ///   staged editor state. This avoids creating a provider-global cache when
     ///   the user may still cancel the account draft.
@@ -353,11 +354,26 @@ public enum ClaudeCredentials {
         cacheResult: Bool = true,
         quietOnly: Bool = false
     ) -> Creds? {
+        // 1.64 (SEN-1): what this read reaches the keychain through, taken once,
+        // here: a test that swaps one cannot change it under a read already
+        // running.
+        let gate = keychainDialogGate
+        let copyItem = copyKeychainItem
+        let readItemDate = keychainItemModified
+        // 1.64 (SEN-1): a hold on the item for this whole read. While macOS
+        // shows its dialog for the item there is none (`dialogOpen`), and
+        // nothing here opens the item again, not even for its date: whether a
+        // second request would wait behind the open dialog is not known, and
+        // not asking is the point. While the hold lasts no dialog for the item
+        // opens, so what is decided here still holds when the item is read.
+        let hold = gate.admit(item: claudeCodeItemService)
+        defer { hold?.release() }
+        let dialogOpen = hold == nil
         // When Claude Code last wrote its item, from the item's attributes,
         // which macOS gives without a dialog. Read before the item itself, so
         // a write landing between the two leaves a date older than the copy
         // (one more read later), never a newer one (a missed write).
-        let itemModified = keychainItemModified()
+        let itemModified = dialogOpen ? nil : readItemDate()
 
         // 1. The app's own copy (never triggers a prompt), while it can still
         //    be Claude Code's login. It used to be handed out whatever it
@@ -370,7 +386,10 @@ public enum ClaudeCredentials {
         //    waits out the cooldown before reading the renewed login.
         var read = ItemRead.mayAsk
         var workingCopy: Creds?
-        if let cached = KeychainHelper.load(key: keychainCacheKey),
+        // 1.64 (SEN-1): quiet: the app and the LoginItem helper keep this copy
+        // under one service with no access group, so the one that did not write
+        // it would be asked about it (`KeychainHelper.load`).
+        if let cached = KeychainHelper.load(key: keychainCacheKey, quiet: true),
            let data = cached.data(using: .utf8),
            let creds = parseCredentialsJSON(data) {
             // The Connect button's read (`bypassCooldown`) only needs to know
@@ -420,6 +439,23 @@ public enum ClaudeCredentials {
             return nil
         }
 
+        // 1c. 1.64 (SEN-1): macOS's dialog only on a read a person asked for: a
+        // refresh they started (`RefreshInteraction.userInitiated`: the Refresh
+        // buttons and ⌘R) or the Connect button (`bypassCooldown`, which runs
+        // outside any refresh). On 2026-12-01 a timer refresh's read waited 1 h 57 min
+        // on a dialog nobody answered, and every refresh after it was skipped. Every
+        // other read is quiet and, when macOS would have had to ask, says so. After
+        // the cooldown on purpose: a cooldown still holds a background read back, so
+        // a refused token is not read again and sent every tick.
+        let dialogHeldBack = read == .mayAsk
+            && !(bypassCooldown || RefreshInteraction.current == .userInitiated)
+        if dialogHeldBack { read = .quiet }
+        if dialogOpen {
+            if let workingCopy { return workingCopy }
+            ClaudeKeychainReadLog.note(.needsApproval)
+            return nil
+        }
+
         // 2. Read from Claude Code's keychain (may trigger one-time prompt,
         //    unless quiet)
         var query: [String: Any] = [
@@ -431,13 +467,69 @@ public enum ClaudeCredentials {
         if read == .quiet {
             query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
         }
-        let (status, item) = copyKeychainItem(query as CFDictionary)
+        let answer: (OSStatus, CFTypeRef?)
+        if read == .mayAsk {
+            // 1.64 (SEN-1): one dialog at a time, read on the gate's own queue;
+            // this thread waits a bounded time. An answer after that is kept by
+            // `late`, through the same code as one in time. This read's hold
+            // becomes the dialog's claim; anyone else holding the item makes
+            // it busy.
+            let itemQuery = query as CFDictionary
+            switch gate.read(
+                item: claudeCodeItemService,
+                waitingAtMost: bypassCooldown ? KeychainDialogGate.connectWait : KeychainDialogGate.refreshWait,
+                converting: hold,
+                { copyItem(itemQuery) },
+                late: { lateAnswer in
+                    _ = ClaudeCredentials.takeItemAnswer(
+                        lateAnswer, read: .mayAsk, dialogHeldBack: false, workingCopy: nil,
+                        itemModified: itemModified, bypassCooldown: bypassCooldown,
+                        cacheResult: cacheResult, quietOnly: false)
+                }
+            ) {
+            case .answered(let inTime):
+                answer = inTime
+            case .busy, .stillOpen:
+                // Another read's dialog is up, another read holds the item, or
+                // this one is still waiting for its answer (which `late`
+                // keeps). Nobody said no.
+                ClaudeKeychainReadLog.note(.needsApproval)
+                return nil
+            }
+        } else {
+            answer = copyItem(query as CFDictionary)
+        }
+        return takeItemAnswer(
+            answer, read: read, dialogHeldBack: dialogHeldBack, workingCopy: workingCopy,
+            itemModified: itemModified, bypassCooldown: bypassCooldown,
+            cacheResult: cacheResult, quietOnly: quietOnly)
+    }
+
+    /// What a read of the item does with macOS's answer. 1.64 (SEN-1): moved out of
+    /// `readKeychainCredentials` so an answer that comes after the read stopped
+    /// waiting (`KeychainDialogGate`) is kept exactly as one that came in time.
+    /// On that late path nothing is bound: `ClaudeKeychainReadLog.note` notes
+    /// nothing and `RefreshInteraction` reads `.background`.
+    private static func takeItemAnswer(
+        _ answer: (OSStatus, CFTypeRef?), read: ItemRead, dialogHeldBack: Bool,
+        workingCopy: Creds?, itemModified: Date?,
+        bypassCooldown: Bool, cacheResult: Bool, quietOnly: Bool
+    ) -> Creds? {
+        let (status, item) = answer
         guard status == errSecSuccess else {
             if read == .quiet {
                 // macOS would have had to ask. Nobody said no, so no cooldown;
                 // the copy, while it lasts, is still a working token.
                 if let workingCopy { return workingCopy }
-                ClaudeKeychainReadLog.note(.status(status))
+                // 1.64 (SEN-1): a read that was not allowed to ask failed. Only
+                // `errSecItemNotFound` says there is no login; anything else is
+                // for a dialog to settle, and nobody said no.
+                if dialogHeldBack, status != errSecItemNotFound {
+                    keychainLogger.notice("Claude Code keychain read held back macOS's dialog, status \(status, privacy: .public)")
+                    ClaudeKeychainReadLog.note(.needsApproval)
+                } else {
+                    ClaudeKeychainReadLog.note(.status(status))
+                }
                 return nil
             }
             // 1.59 (59-15 F6): the user said no in macOS's dialog. Without a
@@ -470,14 +562,17 @@ public enum ClaudeCredentials {
         if cacheResult,
            let jsonStr = String(data: data, encoding: .utf8) {
             keptWithDate = copyLock.withLock {
-                let copySaved = KeychainHelper.save(key: keychainCacheKey, value: jsonStr)
+                // 1.64 (SEN-1): quiet, as the copy is read: an update of the
+                // other process's item would ask about it (`KeychainHelper.save`).
+                let copySaved = KeychainHelper.save(key: keychainCacheKey, value: jsonStr, quiet: true)
                 guard let itemModified else {
                     KeychainHelper.delete(key: keychainCacheItemModifiedKey)
                     return false
                 }
                 let dateSaved = KeychainHelper.save(
                     key: keychainCacheItemModifiedKey,
-                    value: copyDateRecord(itemModified: itemModified, token: creds.accessToken)
+                    value: copyDateRecord(itemModified: itemModified, token: creds.accessToken),
+                    quiet: true
                 )
                 return copySaved && dateSaved
             }
@@ -535,7 +630,8 @@ public enum ClaudeCredentials {
         let expired = copy.isExpired(now: nowProvider())
         guard let current = itemModified.map(wholeSeconds) else {
             // No date to go by: no item, or a locked keychain, where the read
-            // finds nothing or cannot ask either.
+            // finds nothing or cannot ask either, or (1.64, SEN-1) a dialog for
+            // the item is open, where nothing reads it.
             return expired ? .readAndMayAsk : .current
         }
         // A copy from a build before this one has no date.
@@ -561,7 +657,8 @@ public enum ClaudeCredentials {
     }
 
     static func recordedItemDate(forCopyHolding token: String) -> Int? {
-        guard let record = KeychainHelper.load(key: keychainCacheItemModifiedKey) else { return nil }
+        // 1.64 (SEN-1): quiet, as the copy beside it is read.
+        guard let record = KeychainHelper.load(key: keychainCacheItemModifiedKey, quiet: true) else { return nil }
         let parts = record.split(separator: " ")
         guard parts.count == 2,
               parts[1] == ClaudeOAuthBackoffState.fingerprint(forToken: token) else { return nil }
@@ -593,8 +690,13 @@ public enum ClaudeCredentials {
     /// item's access list, and the query is told to fail rather than ask.
     /// nil when there is no item or the answer is anything else. Called only
     /// from `readKeychainCredentials`, so Settings › Privacy's switches cover
-    /// it as they cover the read. Tests replace it.
+    /// it as they cover the read. Tests replace it; 1.64 (SEN-1): under XCTest
+    /// the real one reads nothing (`KeychainTestBoundary`).
     static var keychainItemModified: () -> Date? = {
+        guard !KeychainTestBoundary.refusesRealReads else {
+            KeychainTestBoundary.noteRefused("Claude Code's item's date")
+            return nil
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: ClaudeCredentials.claudeCodeItemService,
@@ -613,6 +715,10 @@ public enum ClaudeCredentials {
     /// (`PrivacySettings.skipsClaudeKeychainOnItsOwn`: the app's own switches
     /// in the app, the app's copy in the LoginItem helper), and returns nil
     /// without reading anything while either says skip.
+    ///
+    /// 1.64 (SEN-1): background reads are quiet. Only a refresh the user
+    /// started (`RefreshInteraction.userInitiated`) lets this read show
+    /// macOS's dialog, through `KeychainDialogGate`.
     ///
     /// Callers: the OAuth token resolver and the rate-limit tier lookups of the
     /// OAuth and CLI strategies. The only direct caller of
@@ -650,7 +756,11 @@ public enum ClaudeCredentials {
         privacy: PrivacySettings = .shared
     ) -> Date? {
         guard !privacy.skipsClaudeKeychainOnItsOwn else { return nil }
-        return keychainItemModified()
+        let readItemDate = keychainItemModified
+        // 1.64 (SEN-1): under a hold, as in `readKeychainCredentials`; none while the item's dialog is open.
+        guard let hold = keychainDialogGate.admit(item: claudeCodeItemService) else { return nil }
+        defer { hold.release() }
+        return readItemDate()
     }
 
     /// Clear the cached Claude Code credentials (cache-only — does NOT arm the
@@ -735,12 +845,22 @@ public enum ClaudeCredentials {
     /// The cross-app read itself: `SecItemCopyMatching`, with the item it
     /// returned. Tests replace it, so no test opens the real item (a test
     /// binary is not in its access list, so macOS would show a dialog nobody
-    /// answers, and the suite would hang).
+    /// answers, and the suite would hang). 1.64 (SEN-1): and under XCTest the
+    /// real one reads nothing, should a test's worker reach it after the stub
+    /// was put back (`KeychainTestBoundary`).
     static var copyKeychainItem: (CFDictionary) -> (OSStatus, CFTypeRef?) = { query in
+        guard !KeychainTestBoundary.refusesRealReads else {
+            KeychainTestBoundary.noteRefused("Claude Code's item")
+            return (errSecItemNotFound, nil)
+        }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query, &item)
         return (status, item)
     }
+
+    /// 1.64 (SEN-1): the gate every read that may show macOS's dialog goes
+    /// through (`KeychainDialogGate`). Tests give each test its own.
+    static var keychainDialogGate = KeychainDialogGate.shared
 
     /// The background lookup the token resolver makes: the guarded read
     /// (`readKeychainCredentialsIfAllowed`), and, when it found no token, why.
@@ -764,7 +884,8 @@ public enum ClaudeCredentials {
     /// cross-app prompt. Used by UI to show "Connected" status without
     /// side effects. Returns nil if no cached credentials exist.
     public static func readCachedKeychainCredentials() -> Creds? {
-        guard let cached = KeychainHelper.load(key: keychainCacheKey),
+        // 1.64 (SEN-1): quiet, as `readKeychainCredentials` reads it.
+        guard let cached = KeychainHelper.load(key: keychainCacheKey, quiet: true),
               let data = cached.data(using: .utf8),
               let creds = parseCredentialsJSON(data) else { return nil }
         return creds

@@ -1139,6 +1139,9 @@ This switch used to also enable remote CLI sessions and remote permission approv
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "Keychain access declined";
 "collector_status.keychain_denied_hint" = "macOS will ask again later. Click Always Allow so CLI Pulse can read your Claude Code login. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
+/* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
+"collector_status.keychain_approval_needed" = "Keychain access needs approval";
+"collector_status.keychain_approval_needed_hint" = "Click Refresh (⌘R), then Always Allow, so CLI Pulse can read your Claude Code login. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
 "collector_status.not_set_up" = "Not set up";
 "collector_status.not_set_up_hint" = "Open Settings to connect this provider.";
 "collector_status.no_data" = "No data returned";

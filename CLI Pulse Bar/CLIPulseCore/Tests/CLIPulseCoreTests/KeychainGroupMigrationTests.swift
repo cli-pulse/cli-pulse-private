@@ -5,10 +5,12 @@ import XCTest
 
 /// Covers `KeychainHelper.migrateToSharedGroup(key:)` — the one-time
 /// re-homing of legacy no-access-group keychain items into the shared
-/// app-group keychain (`group.yyh.CLI-Pulse`). That migration is what stops
-/// the recurring "CLIPulseHelper wants to use information stored by ... in
-/// your keychain" consent prompt: once a per-provider apiKey/cookie lives in
-/// the shared group, the LoginItem helper reads it prompt-free.
+/// app-group keychain (`group.yyh.CLI-Pulse`), meant to stop the recurring
+/// "CLIPulseHelper wants to use information stored by ... in your keychain"
+/// consent prompt. 1.64 (SEN-1) correction: this used to say the LoginItem
+/// helper then reads it prompt-free. These items are in the legacy keychain,
+/// where the group alone does not ensure that (`KeychainHelper.sharedAccessGroup`;
+/// follow-up SEN-1b).
 ///
 /// NOTE: under an unsigned `swift test` host the macOS file keychain does not
 /// strictly partition by `kSecAttrAccessGroup` (the same loose behavior the

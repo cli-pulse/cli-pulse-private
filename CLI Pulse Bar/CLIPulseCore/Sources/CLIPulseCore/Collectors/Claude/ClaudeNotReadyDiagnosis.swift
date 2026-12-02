@@ -43,6 +43,10 @@ enum ClaudeKeychainMiss: Sendable, Equatable {
     /// Code has not rewritten since, or the item just read. Claude Code
     /// renews it when it next runs.
     case expiredLogin
+    /// 1.64 (SEN-1): macOS would have had to ask, and this read did not let it: no person
+    /// started the refresh (only Refresh, ⌘R and Connect may show the dialog), or a dialog
+    /// was already open and this read did not open a second. Nobody said no: not `.declined`.
+    case needsApproval
 
     /// Deny, or Cancel, in macOS's "CLI Pulse wants to use …" dialog.
     /// `errSecAuthFailed` (-25293) is what Deny and a refused password give;
@@ -191,6 +195,11 @@ enum ClaudeNotReadyDiagnosis {
     ) -> CollectorNotReadyReason? {
         guard case .keychain(let miss)? = absence else { return nil }
         switch miss {
+        case .needsApproval:
+            // 1.64 (SEN-1): the OAuth source did not run only because CLI Pulse kept macOS
+            // from asking. Refresh is the next step whatever else failed: the CLI probe reads
+            // no quota, and once allowed the OAuth source answers.
+            return failures.isEmpty ? nil : CollectorNotReadyReason.keychainApprovalNeeded
         case .onCooldown, .expiredLogin:
             break
         case .status(let status) where ClaudeKeychainMiss.isDeclined(status):
@@ -261,6 +270,10 @@ enum ClaudeNotReadyDiagnosis {
             return .missingCredentials
         case .status(let status) where ClaudeKeychainMiss.isDeclined(status):
             return .keychainDenied
+        case .needsApproval:
+            // 1.64 (SEN-1): macOS has to ask, and only a Refresh the user starts
+            // (or Connect) lets it.
+            return .keychainApprovalNeeded
         case .status(errSecItemNotFound):
             // No Claude.ai login on this Mac. The keychain's answer does not
             // depend on the sandbox, so "not signed in" holds there too; only

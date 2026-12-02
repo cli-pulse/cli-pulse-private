@@ -27,11 +27,14 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         ChromeCookieImporter.resetSafeStorageKeyCacheForTesting()
+        // 1.64 (SEN-1): the dialog's wait, short for the gate tests below.
+        KeychainDialogGate.refreshWait = 0.3
         home = FileManager.default.temporaryDirectory
             .appendingPathComponent("safe-storage-order-\(UUID().uuidString)", isDirectory: true)
     }
 
     override func tearDownWithError() throws {
+        KeychainDialogGate.refreshWait = 60
         ChromeCookieImporter.resetSafeStorageKeyCacheForTesting()
         if let home { try? FileManager.default.removeItem(at: home) }
         try super.tearDownWithError()
@@ -305,6 +308,145 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
         XCTAssertEqual(second.interactive, [])
     }
 
+    // MARK: - 1.64 (SEN-1): the dialog read goes through the keychain dialog gate
+
+    /// The Safe Storage read itself, as `gatedPasswordLookup` is given it: the
+    /// no-UI read finds an item this app is not trusted for yet, and the
+    /// dialog read is one nobody answers until `releaseAll`. Called on the
+    /// gate's queue, so its record is kept under a lock.
+    private final class UnansweredLookup: @unchecked Sendable {
+        private let lock = NSLock()
+        private var recorded: [Bool] = []
+        private let answer = DispatchSemaphore(value: 0)
+
+        var calls: [Bool] { lock.withLock { recorded } }
+
+        var lookup: ChromeCookieImporter.SafeStoragePasswordLookup {
+            { [self] _, _, allowInteraction in
+                lock.withLock { recorded.append(allowInteraction) }
+                // Bounded, so a test that forgot to answer cannot hang the suite.
+                if allowInteraction { _ = answer.wait(timeout: .now() + 10) }
+                return (errSecInteractionNotAllowed, nil)
+            }
+        }
+
+        func releaseAll() { for _ in 0..<8 { answer.signal() } }
+    }
+
+    private func dialogGate() -> KeychainDialogGate {
+        KeychainDialogGate(label: "test.safe-storage.\(UUID().uuidString)")
+    }
+
+    /// `body` on a worker; its result, or nil when it has not returned within
+    /// `timeout` seconds, so a lookup whose wait stopped being bounded fails
+    /// the test instead of hanging it. The caller releases what the worker
+    /// waits on, and joins `workers`, in a `defer`.
+    private func onWorker<T>(
+        _ name: String, joining workers: DispatchGroup, timeout: TimeInterval = 2, _ body: @escaping () -> T
+    ) -> T? {
+        let result = LockedValue<T?>(nil)
+        let done = expectation(description: name)
+        workers.enter()
+        DispatchQueue.global().async {
+            result.value = body()
+            done.fulfill()
+            workers.leave()
+        }
+        wait(for: [done], timeout: timeout)
+        return result.value
+    }
+
+    func test_interactiveSafeStorage_withTheGateBusy_readsAsApprovalNeeded() {
+        let gate = dialogGate()
+        let other = DispatchSemaphore(value: 0)
+        let workers = DispatchGroup()
+        defer {
+            for _ in 0..<4 { other.signal() }
+            XCTAssertEqual(workers.wait(timeout: .now() + 5), .success)
+            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
+        }
+        let opened = onWorker("another item's unanswered dialog", joining: workers) {
+            gate.read(item: "another item", waitingAtMost: 0.05,
+                      { () -> Int in _ = other.wait(timeout: .now() + 10); return 0 }, late: { _ in })
+        }
+        guard case .stillOpen? = opened else { return XCTFail("the other item's read was not left open") }
+        let raw = UnansweredLookup()
+        let result = onWorker("Safe Storage dialog read", joining: workers) {
+            ChromeCookieImporter.gatedPasswordLookup(
+                service: "Chrome Safe Storage", account: "Chrome", allowInteraction: true,
+                gate: gate, raw: raw.lookup)
+        }
+        XCTAssertEqual(result?.status, errSecInteractionNotAllowed)
+        XCTAssertNil(result?.password)
+        XCTAssertEqual(raw.calls, [], "a second dialog while another was open")
+    }
+
+    func test_anUnansweredSafeStorageDialog_endsInApprovalNeeded_notADenial() {
+        let gate = dialogGate()
+        let raw = UnansweredLookup()
+        let workers = DispatchGroup()
+        defer {
+            raw.releaseAll()
+            XCTAssertEqual(workers.wait(timeout: .now() + 5), .success)
+            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
+        }
+        let start = Date()
+        let outcome = onWorker("Safe Storage key", joining: workers, timeout: 3) { () -> Error? in
+            do {
+                _ = try ChromeCookieImporter.chromeSafeStorageKey(
+                    for: .chrome,
+                    allowInteraction: true,
+                    passwordLookup: { service, account, allowInteraction in
+                        ChromeCookieImporter.gatedPasswordLookup(
+                            service: service, account: account, allowInteraction: allowInteraction,
+                            gate: gate, raw: raw.lookup)
+                    })
+                return nil
+            } catch {
+                return error
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3, "the wait for the dialog was not bounded")
+        guard let error = outcome ?? nil, case ChromeCookieImporter.ImportError.keychainApprovalNeeded = error else {
+            return XCTFail("expected keychainApprovalNeeded, got \(String(describing: outcome))")
+        }
+        XCTAssertEqual(raw.calls.filter { $0 }.count, 1, "one dialog, and only one")
+    }
+
+    func test_whileItsDialogIsOpen_theSafeStorageItemIsNotReadEvenQuietly() {
+        let gate = dialogGate()
+        let raw = UnansweredLookup()
+        let workers = DispatchGroup()
+        defer {
+            raw.releaseAll()
+            XCTAssertEqual(workers.wait(timeout: .now() + 5), .success)
+            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
+        }
+        let asked = onWorker("Safe Storage dialog read", joining: workers) {
+            ChromeCookieImporter.gatedPasswordLookup(
+                service: "Chrome Safe Storage", account: "Chrome", allowInteraction: true,
+                gate: gate, raw: raw.lookup)
+        }
+        XCTAssertEqual(asked?.status, errSecInteractionNotAllowed)
+        XCTAssertEqual(raw.calls, [true])
+
+        let quiet = onWorker("Safe Storage quiet read", joining: workers) {
+            ChromeCookieImporter.gatedPasswordLookup(
+                service: "Chrome Safe Storage", account: "Chrome", allowInteraction: false,
+                gate: gate, raw: raw.lookup)
+        }
+        XCTAssertEqual(quiet?.status, errSecInteractionNotAllowed)
+        XCTAssertEqual(raw.calls, [true], "the item was read while its dialog was open")
+
+        // Control: another browser's item is still read without a dialog.
+        _ = onWorker("another browser's quiet read", joining: workers) {
+            ChromeCookieImporter.gatedPasswordLookup(
+                service: "Brave Safe Storage", account: "Brave", allowInteraction: false,
+                gate: gate, raw: raw.lookup)
+        }
+        XCTAssertEqual(raw.calls, [true, false])
+    }
+
     // MARK: - The refresh's origin reaches the Keychain read
 
     private func importer() -> BrowserCookieAutoImporter {
@@ -392,6 +534,24 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
             guard let comment = line.range(of: "//") else { return line }
             return String(line[..<comment.lowerBound])
         }.joined(separator: "\n")
+    }
+
+    /// 1.64 (SEN-1): the tests above call `gatedPasswordLookup` directly, and
+    /// every test that loads cookies replaces the lookup, so none of them sees
+    /// whether the importer's live lookup goes through the gate at all.
+    func test_theLiveSafeStorageLookup_goesThroughTheDialogGate() throws {
+        let importer = try source("CLIPulseCore/Sources/CLIPulseCore/Vendor/SweetCookieKit/ChromeCookieImporter.swift")
+        let start = try XCTUnwrap(importer.range(of: "static func loadCookies("), "loadCookies is gone")
+        let end = try XCTUnwrap(importer.range(of: "struct CookieRow", range: start.upperBound..<importer.endIndex))
+        let body = importer[start.upperBound..<end.lowerBound]
+        let gated = try XCTUnwrap(body.range(of: "Self.gatedPasswordLookup("),
+                                  "the live Safe Storage lookup no longer goes through the dialog gate")
+        let call = body[gated.upperBound...]
+        XCTAssertTrue(call.contains("gate: .shared"), "the live lookup uses a gate of its own")
+        XCTAssertTrue(call.contains("Self.findGenericPassword("), "the gate no longer wraps the Keychain read")
+        // The read is reached only through the gate: its declaration and that one call.
+        XCTAssertEqual(importer.components(separatedBy: "findGenericPassword(").count - 1, 2,
+                       "findGenericPassword is called outside the gate")
     }
 
     /// The Mac's three refresh controls are the manual refresh, and the

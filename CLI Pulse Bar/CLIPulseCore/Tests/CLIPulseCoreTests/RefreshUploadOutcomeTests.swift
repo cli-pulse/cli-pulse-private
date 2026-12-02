@@ -262,14 +262,29 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         let manager: DataRefreshManager
         let uploadLog: UploadCallLog
         private(set) var signOuts = 0
+        /// 1.64 (SEN-1): every `setLoading` the refreshes made, in order, and
+        /// the flag they leave, as `AppState.isLoading` would hold it.
+        private(set) var loading: [Bool] = []
+        private(set) var isLoading = false
+        /// 1.64 (SEN-1): how many times a refresh published collector outcomes.
+        private(set) var outcomePublications = 0
         private let box: LineBox
 
+        /// - Parameters:
+        ///   - collectorPassDeadline: 1.64 (SEN-1): the manager's wait for
+        ///     its collector pass; nil for the default.
+        ///   - passProbe: 1.64 (SEN-1): what the pass sees, and how it ends.
+        ///   - scanGate: 1.64 (SEN-1): holds the cost scan, which every refresh
+        ///     that reads this Mac reaches after its pass.
         init(
             costEntries: [CostUsageScanResult.DailyEntry] = [],
             needsFolderAccess: Bool = false,
             upload: UploadOutcome = .uploaded(rows: 1, status: 200, afterTokenRefresh: false),
             collectorGate: RefreshOutcomeGate? = nil,
-            uptime: (() -> TimeInterval)? = nil
+            uptime: (() -> TimeInterval)? = nil,
+            collectorPassDeadline: TimeInterval? = nil,
+            passProbe: PassProbe? = nil,
+            scanGate: RefreshOutcomeGate? = nil
         ) async {
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UploadOutcomeStubProtocol.self]
@@ -295,7 +310,9 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                     needsFolderAccess: needsFolderAccess,
                     upload: upload,
                     uploadLog: uploadLog,
-                    collectorGate: collectorGate
+                    collectorGate: collectorGate,
+                    passProbe: passProbe,
+                    scanGate: scanGate
                 ),
                 hostIdentity: HostIdentity(provider: { "test-mac" }),
                 uploadOutcomes: UploadOutcomeTracker(
@@ -303,14 +320,24 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                     defaults: UploadOutcomeTests.freshDefaults(),
                     log: { box.lines.append($0) }
                 ),
-                uptime: uptime ?? { DataRefreshManager.systemUptime() }
+                uptime: uptime ?? { DataRefreshManager.systemUptime() },
+                collectorPassDeadline: collectorPassDeadline ?? DataRefreshManager.defaultCollectorPassDeadline
             )
+        }
+
+        /// 1.64 (SEN-1): what `AppState.applySignedOutState` does to the flag
+        /// when the user signs out.
+        func clearLoadingAsTheSignOutDoes() {
+            isLoading = false
         }
 
         func callbacks() -> DataRefreshManager.Callbacks {
             DataRefreshManager.Callbacks(
                 isAuthenticated: { true },
-                setLoading: { _ in },
+                setLoading: { [weak self] isLoading in
+                    self?.loading.append(isLoading)
+                    self?.isLoading = isLoading
+                },
                 setLastError: { _ in },
                 setServerOnline: { _ in },
                 applyPayload: { _ in },
@@ -319,7 +346,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                 handleTokenExpired: { [weak self] _ in self?.signOuts += 1 },
                 activeSuppressedAlertIDs: { [] },
                 setNeedsFolderAccess: { _ in },
-                setCollectorOutcomes: { _ in }
+                setCollectorOutcomes: { [weak self] _ in self?.outcomePublications += 1 }
             )
         }
 
@@ -437,11 +464,14 @@ extension DataRefreshManager.LocalRefreshRuntime {
         needsFolderAccess: Bool = false,
         upload: UploadOutcome = .uploaded(rows: 1, status: 200, afterTokenRefresh: false),
         uploadLog: UploadCallLog = UploadCallLog(),
-        collectorGate: RefreshOutcomeGate? = nil
+        collectorGate: RefreshOutcomeGate? = nil,
+        passProbe: PassProbe? = nil,
+        scanGate: RefreshOutcomeGate? = nil
     ) -> Self {
         Self(
             prepareCredentials: {},
             collectAccountPass: { _ in
+                if let passProbe { await passProbe.run(interaction: RefreshInteraction.current) }
                 if let collectorGate { await collectorGate.wait() }
                 return .empty
             },
@@ -449,7 +479,10 @@ extension DataRefreshManager.LocalRefreshRuntime {
             scanLocal: {
                 LocalScanResult(sessions: [], providers: [], totalUsage: 0, totalCost: 0, activeSessionCount: 0)
             },
-            scanCostUsage: { CostUsageScanResult(entries: costEntries) },
+            scanCostUsage: {
+                if let scanGate { await scanGate.wait() }
+                return CostUsageScanResult(entries: costEntries)
+            },
             needsFolderAccessNudge: { scanIsEmpty in scanIsEmpty && needsFolderAccess },
             syncLegacyQuotas: { _, _ in },
             syncDailyUsage: { _, _ in

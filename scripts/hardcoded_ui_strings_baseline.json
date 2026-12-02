@@ -1572,6 +1572,12 @@
    "literal": "\"not ready (\\(notReady.reason.rawValue)): \\(logText(for: notReady.underlying))\"",
    "count": 1,
    "reason": "KEEP_NOT_USER_VISIBLE: CollectorError.logText(for:), English for log lines by design (its doc comment: a log written in Chinese on one Mac cannot be grepped against one in English on another). Its only callers are DataRefreshManager's collector-failure log line and CollectorErrorLog file, and HelperDaemon's logger; no view shows it. The Test button shows CollectorNotReadyFailure.errorDescription, which is L10n."
+  },
+  {
+   "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/KeychainDialogGate.swift",
+   "literal": "\"com.clipulse.keychain-dialog\"",
+   "count": 1,
+   "reason": "KEEP_NOT_USER_VISIBLE: the GCD queue label of KeychainDialogGate (1.64, SEN-1); it appears only in thread names in samples and crash reports, never on screen"
   }
  ]
 }

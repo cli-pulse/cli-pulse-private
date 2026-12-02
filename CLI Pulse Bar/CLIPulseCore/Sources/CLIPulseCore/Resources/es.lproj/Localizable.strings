@@ -1072,6 +1072,9 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "Acceso al Llavero denegado";
 "collector_status.keychain_denied_hint" = "macOS volverá a preguntar más tarde. Haz clic en «Permitir siempre» para que CLI Pulse pueda leer tu inicio de sesión de Claude Code. Para que no vuelva a preguntar, activa «Omitir el acceso al Llavero para Claude Code» en Ajustes › Privacidad.";
+/* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
+"collector_status.keychain_approval_needed" = "Acceso al Llavero pendiente de aprobación";
+"collector_status.keychain_approval_needed_hint" = "Haz clic en «Actualizar» (⌘R) y luego en «Permitir siempre» para que CLI Pulse pueda leer tu inicio de sesión de Claude Code. Para que no vuelva a preguntar, activa «Omitir el acceso al Llavero para Claude Code» en Ajustes › Privacidad.";
 "collector_status.not_set_up" = "Sin configurar";
 "collector_status.not_set_up_hint" = "Abre Ajustes para conectar este proveedor.";
 "collector_status.no_data" = "Sin datos";
