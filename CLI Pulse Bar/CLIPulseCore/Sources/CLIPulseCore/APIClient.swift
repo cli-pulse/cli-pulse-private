@@ -181,6 +181,9 @@ public struct RevocationSnapshot: Equatable, Sendable {
 /// 1.63 (A1): one sign-out's revocation, bound to the session it leaves.
 /// `APIClient.beginRevocation` makes it (and takes that session out of the
 /// client); `APIClient.revoke` finishes it. Opaque outside CLIPulseCore.
+/// 1.64 (A1b): `APIClient.beginLinkRevocation` makes one too, for the server
+/// session an identity link left, with no fence and nothing removed from the
+/// client.
 public struct RevocationHandle: Sendable {
     /// The access token of the session taken out of the client, as the client
     /// held it; nil when the client did not hold the session being left.
@@ -732,7 +735,8 @@ public actor APIClient {
     private var parkedRotations: [ParkedRotation] = []
     private static let parkedRotationLimit = 4
 
-    /// 1.63 (A1): revocations begun and not finished (`beginRevocation`).
+    /// 1.63 (A1): revocations begun and not finished (`beginRevocation`;
+    /// 1.64 (A1b): and `beginLinkRevocation`).
     private var activeRevocations = 0
 
     /// Tests only: right before each step whose decision a sign-out's fence
@@ -819,13 +823,25 @@ public actor APIClient {
         for observer in flight.observers.values { observer.fire() }
     }
 
-    /// 1.63 (A1): flights a revocation is bound to (`beginRevocation`), by
-    /// id, with how many revocations are: kept when their session is gone.
+    /// 1.63 (A1): flights a revocation is bound to (`bindRevocationFlight`;
+    /// 1.64 (A1b): a link's cleanup too), by id, with how many revocations
+    /// are: kept when their session is gone.
     private var revocationFlightReferences: [UInt64: Int] = [:]
 
     private func releaseFlightReference(_ id: UInt64) {
         guard let count = revocationFlightReferences[id] else { return }
         revocationFlightReferences[id] = count > 1 ? count - 1 : nil
+    }
+
+    /// 1.63 (A1): binds a revocation to the refresh still out that spends
+    /// `refreshToken`, if any: `revoke` waits for it, and it is kept when its
+    /// session is gone (`retireSupersededFlights`).
+    private func bindRevocationFlight(spending refreshToken: String?) -> UInt64? {
+        let flightID = refreshToken.flatMap { spending in
+            refreshFlights.values.first { $0.identity.refreshToken == spending }?.identity.id
+        }
+        if let flightID { revocationFlightReferences[flightID, default: 0] += 1 }
+        return flightID
     }
 
     /// 1.63 (A1): a flight of a session that is gone, and that no revocation
@@ -1079,6 +1095,53 @@ public actor APIClient {
         jwtClaims(token)?["sub"] as? String
     }
 
+    /// 1.64 (A1b): the `session_id` claim of an access token, read WITHOUT
+    /// checking its signature: which server session it belongs to. Nil for
+    /// anything that is not a readable JWT or names no session.
+    static func jwtSessionID(_ token: String) -> String? {
+        (jwtClaims(token)?["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// 1.64 (A1b): the two tokens of an identity link's 2xx answer, read on
+    /// their own. Up to 1.63 the whole answer was decoded, `user` included, so
+    /// a `user` this client could not decode lost a pair the server had
+    /// issued: nothing installed it and nothing could end its session. Empty
+    /// strings and non-strings read as nil.
+    static func linkAnswerPair(_ data: Data) -> RevocationSnapshot {
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return RevocationSnapshot(accessToken: object?["access_token"] as? String,
+                                  refreshToken: object?["refresh_token"] as? String)
+    }
+
+    /// 1.64 (A1b): after a link installed its pair, the session it replaced,
+    /// when nothing on this device can use or end it any more: the link
+    /// brought its own refresh token (so no token of the replaced session is
+    /// held), and both access tokens name their server sessions and the two
+    /// differ. Unknown is not different: ending a session that may be the one
+    /// in use would sign this iPhone out.
+    static func sessionLeftByLink(replaced: RevocationSnapshot, installed: RevocationSnapshot) -> RevocationSnapshot? {
+        guard let replacedAccess = replaced.accessToken, let installedAccess = installed.accessToken,
+              let installedRefresh = installed.refreshToken, installedRefresh != replaced.refreshToken,
+              let replacedSession = jwtSessionID(replacedAccess),
+              let installedSession = jwtSessionID(installedAccess),
+              replacedSession != installedSession
+        else { return nil }
+        return replaced
+    }
+
+    /// 1.64 (A1b): a link's pair that was not installed: a server session
+    /// nothing here holds, ended unless it is known to be the session held now
+    /// (which would mean the link made no session of its own; unverified for
+    /// the Apple grant).
+    static func sessionDroppedByLink(_ pair: RevocationSnapshot, heldAccessToken: String?) -> RevocationSnapshot? {
+        guard let access = pair.accessToken else { return nil }
+        if let held = heldAccessToken {
+            if held == access { return nil }
+            if let heldSession = jwtSessionID(held), heldSession == jwtSessionID(access) { return nil }
+        }
+        return pair
+    }
+
     private static func jwtClaims(_ token: String) -> [String: Any]? {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3 else { return nil }
@@ -1092,6 +1155,8 @@ public actor APIClient {
 
     /// Send a request authorized by the user's access token to Supabase Auth
     /// (`/auth/v1/user…`), refreshing once if the token is rejected.
+    /// 1.64 (A1b): also the Apple link's `id_token` grant with
+    /// `link_identity`, which the user's token authorizes.
     ///
     /// - A token whose `exp` has already passed is refreshed before it is sent,
     ///   saving the server a 403 on every cold launch.
@@ -1230,6 +1295,10 @@ public actor APIClient {
     /// Tests only.
     var refreshObserverCountForTesting: Int { refreshFlights.values.reduce(0) { $0 + $1.observers.count } }
     var parkedRotationCountForTesting: Int { parkedRotations.count }
+    /// Tests only (1.64, A1b): revocations begun and not finished, and the
+    /// flight references held for them; both 0 once every cleanup is done.
+    var activeRevocationCountForTesting: Int { activeRevocations }
+    var revocationFlightReferenceCountForTesting: Int { revocationFlightReferences.values.reduce(0, +) }
     var refreshFlightCountForTesting: Int { refreshFlights.count }
 
     /// Ends the session a sign-out leaves (`beginRevocation`, then `revoke`).
@@ -1282,12 +1351,7 @@ public actor APIClient {
         } else {
             pair = (snapshot.accessToken, snapshot.refreshToken)
         }
-        let flightID = pair.refreshToken.flatMap { spending in
-            refreshFlights.values.first { $0.identity.refreshToken == spending }?.identity.id
-        }
-        if let flightID {
-            revocationFlightReferences[flightID, default: 0] += 1
-        }
+        let flightID = bindRevocationFlight(spending: pair.refreshToken)
         let removed: String?
         let epoch: UInt64?
         if heldIsLeft {
@@ -1318,6 +1382,32 @@ public actor APIClient {
         )
     }
 
+    /// 1.64 (A1b): the first half of ending a session an identity link left
+    /// (`settleLinkAnswer`): no sign-out, so no fence to complete, and nothing
+    /// taken out of the client. Bound to a refresh of that session still out,
+    /// and counted in `activeRevocations`, in the same actor step as the
+    /// link's install, so that refresh's answer, which can no longer be
+    /// installed, is parked for this revocation instead of dropped.
+    ///
+    /// Not `beginRevocation(fence: nil, …)`: that is account deletion's, which
+    /// takes the held session out whenever the snapshot is nil or matches it,
+    /// so a single comparison would stand between a link and a sign-out.
+    private func beginLinkRevocation(_ left: RevocationSnapshot) -> RevocationHandle {
+        let flightID = bindRevocationFlight(spending: left.refreshToken)
+        activeRevocations += 1
+        // epoch nil: the parked pair is found by the refresh token it was
+        // minted from, which names one server session.
+        return RevocationHandle(
+            removedAccessToken: nil,
+            snapshotAccessToken: nil,
+            fence: nil,
+            epoch: nil,
+            accessToken: left.accessToken,
+            refreshToken: left.refreshToken,
+            flightID: flightID
+        )
+    }
+
     /// 1.63 (A1): the second half: revokes the session `handle` is bound to
     /// on the server, `scope=local` (that session only; up to 1.62 no scope
     /// was sent, and Supabase Auth's default `global` ended every session of
@@ -1335,6 +1425,10 @@ public actor APIClient {
     ///   `revocationBudgetNanoseconds` on the network in all.
     ///
     /// Best effort throughout: the sign-out has already happened here.
+    ///
+    /// 1.64 (A1b): a handle can also come from `beginLinkRevocation`, for the
+    /// server session an identity link left: no fence, and nothing was taken
+    /// out of the client.
     public func revoke(_ handle: RevocationHandle) async {
         if let flightID = handle.flightID {
             await waitForFlight(flightID)
@@ -3230,9 +3324,80 @@ public actor APIClient {
         return (authURL, verifier)
     }
 
+    /// 1.64 (A1b): an identity link's 2xx answer, for the session held when it
+    /// was sent (`epoch`). GoTrue issues a new server session for a link (its
+    /// PKCE grant does, per Android #765; the Apple id_token grant is assumed
+    /// to), and since 1.63 Sign Out ends this device's session only
+    /// (`scope=local`), so the session a link leaves would stay on the server
+    /// with nothing on this iPhone to use or end it.
+    /// - Installed (still that session, no sign-out since): written under the
+    ///   fence's lock, as a refresh's rotation is. The replaced pair is read in
+    ///   that same locked step, so it is the newest the client had, a rotation
+    ///   that landed while the link was out included; it is ended when
+    ///   `sessionLeftByLink` says so.
+    /// - Dropped (a sign-out, or another session installed meanwhile): the
+    ///   link's own new session is ended instead, unless it is the session
+    ///   held now (`sessionDroppedByLink`).
+    /// Not async, so nothing comes between reading the replaced pair, the
+    /// install and `beginLinkRevocation`: a refresh of the replaced session
+    /// that lands afterwards finds the revocation counted and parks its pair
+    /// for it.
+    private func settleLinkAnswer(
+        access: String,
+        refresh: String?,
+        epoch: UInt64
+    ) -> (installed: Bool, leftover: RevocationHandle?) {
+        var replaced = RevocationSnapshot(accessToken: nil, refreshToken: nil)
+        var installed = false
+        if sessionEpoch == epoch {
+            fenceCheckHookForTesting?(.linkInstall)
+            installed = signOutFence.ifNotAdvanced(since: sessionFenceMark) {
+                // The fence's lock is held: nothing here reads the fence.
+                replaced = RevocationSnapshot(accessToken: self.accessToken, refreshToken: self.refreshToken)
+                self.accessToken = access
+                if let refresh {
+                    self.refreshToken = refresh
+                }
+                self.onTokenRefreshed?(access, refresh ?? self.refreshToken ?? "")
+            }
+        }
+        let linked = RevocationSnapshot(accessToken: access, refreshToken: refresh)
+        let left: RevocationSnapshot?
+        if installed {
+            // The Watch has the new token before the old session ends.
+            onTokenRotated?(access)
+            left = Self.sessionLeftByLink(replaced: replaced, installed: linked)
+        } else {
+            left = Self.sessionDroppedByLink(linked, heldAccessToken: accessToken)
+        }
+        if let left {
+            return (installed, beginLinkRevocation(left))
+        }
+        return (installed, nil)
+    }
+
+    /// 1.64 (A1b): settles a link's answer (`settleLinkAnswer`) and ends the
+    /// session it left; then throws `CancellationError` if the pair was
+    /// dropped, as up to 1.63. The revocation runs in a task of its own,
+    /// which the caller's cancellation does not reach: `revoke` stops when the
+    /// task running it is cancelled (`waitForFlight`, `revokeWithinBudget`),
+    /// and the session must not stay on the server because the caller went
+    /// away. The caller still waits; `revoke` bounds it
+    /// (`signOutRefreshWaitNanoseconds`, then `revocationBudgetNanoseconds`).
+    private func adoptLinkAnswer(access: String, refresh: String?, epoch: UInt64) async throws {
+        let (installed, leftover) = settleLinkAnswer(access: access, refresh: refresh, epoch: epoch)
+        if let leftover {
+            await Task { await self.revoke(leftover) }.value
+        }
+        guard installed else { throw CancellationError() }
+    }
+
     /// Exchange a link-identity PKCE code. Updates the session to reflect the newly linked identity.
     /// Unlike exchangeOAuthCode, this does not fetch the profile or return an AuthResponse —
     /// identity linking preserves the current user, so the caller just needs updated tokens.
+    ///
+    /// 1.64 (A1b): and ends the server session the link replaced
+    /// (`adoptLinkAnswer`).
     public func exchangeOAuthCodeForLink(code: String, codeVerifier: String) async throws {
         guard let url = URL(string: "\(supabaseURL)/auth/v1/token?grant_type=pkce") else {
             throw APIError.invalidResponse
@@ -3251,68 +3416,67 @@ public actor APIClient {
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw Self.httpFailure(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: String(data: data, encoding: .utf8) ?? "")
         }
-        let auth = try decode(SupabaseAuthResponse.self, from: data)
-        guard sessionEpoch == epoch else { throw CancellationError() }
-        // 1.63 (A1): installed and written under the sign-out fence's lock, as
-        // a refresh's rotation is: never written back after a sign-out.
-        fenceCheckHookForTesting?(.linkInstall)
-        let installed = signOutFence.ifNotAdvanced(since: sessionFenceMark) {
-            self.accessToken = auth.access_token
-            if let refresh = auth.refresh_token {
-                self.refreshToken = refresh
-            }
-            self.onTokenRefreshed?(auth.access_token, auth.refresh_token ?? self.refreshToken ?? "")
-        }
-        guard installed else { throw CancellationError() }
-        onTokenRotated?(auth.access_token)
+        // 1.64 (A1b): the tokens only (`linkAnswerPair`). Installed under the
+        // sign-out fence's lock, as a refresh's rotation is (1.63, A1), and the
+        // session it replaced or the one it brought is ended (`adoptLinkAnswer`).
+        let pair = Self.linkAnswerPair(data)
+        guard let access = pair.accessToken else { throw APIError.invalidResponse }
+        try await adoptLinkAnswer(access: access, refresh: pair.refreshToken, epoch: epoch)
     }
 
     /// Link an Apple identity to the current user using an Apple identity token.
     /// Requires a valid current session.
+    ///
+    /// 1.64 (A1b): and ends the server session the link replaced
+    /// (`adoptLinkAnswer`).
     public func linkAppleIdentity(identityToken: String, nonce: String?) async throws {
-        guard let token = accessToken else { throw APIError.tokenExpired }
+        guard accessToken != nil else { throw APIError.tokenExpired }
         guard let url = URL(string: "\(supabaseURL)/auth/v1/token?grant_type=id_token") else {
             throw APIError.invalidResponse
         }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(supabaseAnonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
         struct LinkAppleRequest: Encodable {
             let provider: String
             let id_token: String
             let nonce: String?
             let link_identity: Bool
         }
-        request.httpBody = try encoder.encode(LinkAppleRequest(
+        let body = try encoder.encode(LinkAppleRequest(
             provider: "apple",
             id_token: identityToken,
             nonce: nonce,
             link_identity: true
         ))
-
+        let anonKey = supabaseAnonKey
+        // 1.61: the session this link is for (a rotation keeps the epoch).
         let epoch = sessionEpoch
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw Self.httpFailure(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: String(data: data, encoding: .utf8) ?? "")
+        // 1.64 (A1b): sent as the other identity calls are. Up to 1.63 the
+        // held token was read once and sent as it was, so a token that expired
+        // while the screen stayed open failed the link. The one retry sends
+        // the same identity token and nonce again: right only if GoTrue
+        // refuses the bearer before it uses them (unverified; iPhone smoke).
+        let (data, response) = try await sendAuthorizedAuthRequest { token in
+            guard let token else { throw APIError.tokenExpired }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(anonKey, forHTTPHeaderField: "apikey")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.httpBody = body
+            return request
         }
-        // 1.61: as in `exchangeOAuthCodeForLink`.
-        guard sessionEpoch == epoch, !isSessionFenced else { throw CancellationError() }
-        if let auth = try? decode(SupabaseAuthResponse.self, from: data) {
-            // 1.63 (A1): as in `exchangeOAuthCodeForLink`.
-            fenceCheckHookForTesting?(.linkInstall)
-            let installed = signOutFence.ifNotAdvanced(since: sessionFenceMark) {
-                self.accessToken = auth.access_token
-                if let refresh = auth.refresh_token {
-                    self.refreshToken = refresh
-                }
-                self.onTokenRefreshed?(auth.access_token, auth.refresh_token ?? self.refreshToken ?? "")
-            }
-            guard installed else { throw CancellationError() }
-            onTokenRotated?(auth.access_token)
+        guard let http = response, (200...299).contains(http.statusCode) else {
+            throw Self.httpFailure(status: response?.statusCode ?? 0, body: String(data: data, encoding: .utf8) ?? "")
         }
+        // 1.64 (A1b): the tokens only (`linkAnswerPair`).
+        let pair = Self.linkAnswerPair(data)
+        guard let access = pair.accessToken else {
+            // As up to 1.63: linked on the server; nothing to install, and no
+            // token to end a session with.
+            guard sessionEpoch == epoch, !isSessionFenced else { throw CancellationError() }
+            apiLogger.warning("identity link answered without an access token")
+            return
+        }
+        try await adoptLinkAnswer(access: access, refresh: pair.refreshToken, epoch: epoch)
     }
 
     /// Unlink a given identity from the current user.

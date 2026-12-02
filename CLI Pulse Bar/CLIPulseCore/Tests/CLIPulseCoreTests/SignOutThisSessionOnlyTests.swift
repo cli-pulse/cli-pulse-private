@@ -22,6 +22,10 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     private static let tokenPath = "/auth/v1/token"
     private static let logoutPath = "/auth/v1/logout"
     private static let tierPath = "/rest/v1/rpc/get_user_tier"
+    /// 1.64 (A1b): the query of each kind of `/auth/v1/token` request.
+    private static let refreshGrant = "grant_type=refresh_token"
+    private static let pkceGrant = "grant_type=pkce"
+    private static let idTokenGrant = "grant_type=id_token"
 
     private static let badJWT = #"{"code":403,"error_code":"bad_jwt","msg":"invalid JWT: token has invalid claims: token is expired"}"#
     private static let sessionNotFound = #"{"code":403,"error_code":"session_not_found","msg":"Session from session_id claim in JWT does not exist"}"#
@@ -1214,10 +1218,17 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     }
 
     /// An identity link's new pair arrives; a sign-out comes between its check
-    /// and its write. Nothing is installed or written.
+    /// and its write. Nothing is installed or written. 1.64 (A1b): the server
+    /// session the link brought is ended with that pair (nothing here holds
+    /// it, and it is not the session held now); the held one is the
+    /// sign-out's to end.
     func test_an_identity_link_answered_across_a_sign_out_writes_nothing() async throws {
         SessionRestoreStub.respond { request in
-            request.url?.path == Self.tokenPath ? .status(200, Self.rotated("access-linked", "refresh-linked")) : .status(500)
+            switch request.url?.path {
+            case Self.tokenPath: return .status(200, Self.rotated("access-linked", "refresh-linked"))
+            case Self.logoutPath: return .status(204, "")
+            default: return .status(500)
+            }
         }
         let (api, rotations) = await Self.makeClient(access: "access-a", refresh: "refresh-a")
         await api.setFenceCheckHookForTesting { site in
@@ -1233,6 +1244,11 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(rotations.count, 0, "an identity link's pair is never written after a sign-out")
         let access = await api.getToken()
         XCTAssertEqual(access, "access-a")
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), ["access-linked"],
+                       "the link's own new session is ended, never the held one")
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        XCTAssertTrue(SessionRestoreStub.refreshTokensSent().isEmpty, "no refresh to end it")
+        await Self.assertNoRevocationLeft(api)
     }
 
     /// A read for a session the iPhone renews gets a 401. While the iPhone is
@@ -1296,6 +1312,715 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertNil(AppState.shownError(for: CancellationError(), "Swift.CancellationError error 1."),
                      "a cancellation is never shown")
         XCTAssertEqual(AppState.shownError(for: URLError(.timedOut), "could not save"), "could not save")
+    }
+
+    // MARK: - 1.64 (A1b): an identity link ends the server session it replaced
+    //
+    // A link (Google or GitHub through the PKCE grant, Apple through the
+    // id_token grant) answers with the pair of a new server session. Up to
+    // 1.63 the client installed it and nothing ended the session it replaced;
+    // since Sign Out ends this device's session only, that one stayed on the
+    // server. Tokens here: A (session s-a), A2 (a rotation of A, same session),
+    // L (the link's new session, s-l).
+
+    /// Every link cleanup finished and let go of what it held: no revocation
+    /// still counted, no flight still referenced. A leaked count would keep
+    /// every later stale refresh answer parked.
+    private static func assertNoRevocationLeft(_ api: APIClient, file: StaticString = #filePath, line: UInt = #line) async {
+        let revocations = await api.activeRevocationCountForTesting
+        let references = await api.revocationFlightReferenceCountForTesting
+        XCTAssertEqual(revocations, 0, "a revocation is still counted", file: file, line: line)
+        XCTAssertEqual(references, 0, "a flight is still referenced", file: file, line: line)
+    }
+
+    /// The new pair is written, then announced, and only then is the session
+    /// it replaced ended, with that session's own token.
+    func test_a_PKCE_link_ends_the_session_it_replaced_after_writing_and_announcing_the_new_one() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        let log = EventLog()
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _):
+                log.add("logout \(Self.bearer(request) ?? "")")
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a", log: log)
+
+        try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+
+        XCTAssertEqual(SessionRestoreStub.paths(), [Self.tokenPath, Self.logoutPath])
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA], "the replaced session, never the new one")
+        let access = await api.getToken()
+        let refresh = await api.getRefreshToken()
+        XCTAssertEqual(access, accessL)
+        XCTAssertEqual(refresh, "refresh-l")
+        XCTAssertEqual(log.entries, ["write \(accessL)", "announce \(accessL)", "logout \(accessA)"],
+                       "the new pair is written and announced before the old session ends")
+        XCTAssertEqual(rotations.accessTokens, [accessL])
+        XCTAssertTrue(SessionRestoreStub.refreshTokensSent().isEmpty, "a fresh token is ended without a refresh")
+        let parked = await api.parkedRotationCountForTesting
+        XCTAssertEqual(parked, 0)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    func test_an_Apple_link_ends_the_session_it_replaced() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.idTokenGrant): return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _): return .status(204, "")
+            default: return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+        try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+
+        let linkRequests = SessionRestoreStub.requests().filter { $0.url?.query == Self.idTokenGrant }
+        XCTAssertEqual(linkRequests.count, 1)
+        XCTAssertEqual(linkRequests.first.flatMap { Self.bearer($0) }, accessA, "sent with the held token")
+        let body = linkRequests.first.flatMap { Self.jsonBody($0) }
+        XCTAssertEqual(body?["provider"] as? String, "apple")
+        XCTAssertEqual(body?["id_token"] as? String, "apple-identity-token")
+        XCTAssertEqual(body?["nonce"] as? String, "nonce")
+        XCTAssertEqual(body?["link_identity"] as? Bool, true)
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA])
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+    }
+
+    /// Nothing is ended when the link kept the session, or when either
+    /// session cannot be named (unknown is not different), or when the answer
+    /// brought no refresh token (the replaced one is still held and used).
+    func test_a_link_that_keeps_its_session_or_cannot_name_it_ends_nothing() async throws {
+        struct Case {
+            let label: String
+            let held: String
+            let answerAccess: String
+            let answerRefresh: String?
+        }
+        let (accessA, _, accessL) = Self.linkTokens()
+        let cases = [
+            Case(label: "the answer names the same session", held: accessA,
+                 answerAccess: Self.jwt("a", expiresIn: 5_400, session: "s-a"), answerRefresh: "refresh-l"),
+            Case(label: "the answer names no session", held: accessA,
+                 answerAccess: Self.jwt("a", expiresIn: 3_600), answerRefresh: "refresh-l"),
+            Case(label: "the held token is not a JWT", held: "access-a",
+                 answerAccess: accessL, answerRefresh: "refresh-l"),
+            Case(label: "the answer has no refresh token", held: accessA,
+                 answerAccess: accessL, answerRefresh: nil),
+        ]
+        for testCase in cases {
+            SessionRestoreStub.reset()
+            let body: String
+            if let answerRefresh = testCase.answerRefresh {
+                body = Self.rotated(testCase.answerAccess, answerRefresh)
+            } else {
+                body = "{\"access_token\":\"\(testCase.answerAccess)\"}"
+            }
+            SessionRestoreStub.respond { request in
+                switch (request.url?.path, request.url?.query) {
+                case (Self.tokenPath, Self.pkceGrant): return .status(200, body)
+                case (Self.logoutPath, _): return .status(204, "")
+                default: return .status(500)
+                }
+            }
+            let (api, _) = await Self.makeClient(access: testCase.held, refresh: "refresh-a")
+
+            try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+
+            let access = await api.getToken()
+            let refresh = await api.getRefreshToken()
+            XCTAssertEqual(access, testCase.answerAccess, "\(testCase.label): installed")
+            XCTAssertEqual(refresh, testCase.answerRefresh ?? "refresh-a", testCase.label)
+            XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0, "\(testCase.label): nothing ended")
+        }
+    }
+
+    func test_which_link_answers_leave_a_session_to_end() {
+        let (accessA, _, accessL) = Self.linkTokens()
+        let noSession = Self.jwt("a", expiresIn: 3_600)
+
+        XCTAssertEqual(APIClient.jwtSessionID(accessA), "s-a")
+        XCTAssertNil(APIClient.jwtSessionID("access-a"), "not a JWT")
+        XCTAssertNil(APIClient.jwtSessionID(noSession), "no session_id claim")
+        XCTAssertNil(APIClient.jwtSessionID(Self.jwt("a", expiresIn: 3_600, session: "")), "an empty session_id")
+
+        func pair(_ json: String) -> RevocationSnapshot { APIClient.linkAnswerPair(Data(json.utf8)) }
+        let none = RevocationSnapshot(accessToken: nil, refreshToken: nil)
+        XCTAssertEqual(pair(#"{"access_token":"x","refresh_token":"r"}"#), RevocationSnapshot(accessToken: "x", refreshToken: "r"))
+        XCTAssertEqual(pair("{}"), none)
+        XCTAssertEqual(pair(#"{"access_token":"","refresh_token":""}"#), none, "empty reads as none")
+        XCTAssertEqual(pair(#"{"access_token":42,"refresh_token":"r"}"#), RevocationSnapshot(accessToken: nil, refreshToken: "r"),
+                       "a field that is not a string reads as none, and the other is still read")
+        XCTAssertEqual(pair("not json"), none)
+        XCTAssertEqual(pair(#"{"access_token":"x","refresh_token":"r","user":{"email":"x"}}"#),
+                       RevocationSnapshot(accessToken: "x", refreshToken: "r"), "a user this client cannot decode is not read")
+
+        let replaced = RevocationSnapshot(accessToken: accessA, refreshToken: "refresh-a")
+        let installed = RevocationSnapshot(accessToken: accessL, refreshToken: "refresh-l")
+        XCTAssertEqual(APIClient.sessionLeftByLink(replaced: replaced, installed: installed), replaced, "control: ended")
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: RevocationSnapshot(accessToken: nil, refreshToken: "refresh-a"),
+                                                 installed: installed), "no access token was held")
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: replaced,
+                                                 installed: RevocationSnapshot(accessToken: nil, refreshToken: "refresh-l")))
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: replaced,
+                                                 installed: RevocationSnapshot(accessToken: accessL, refreshToken: nil)),
+                     "no refresh token in the answer: the replaced one is still held")
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: replaced,
+                                                 installed: RevocationSnapshot(accessToken: accessL, refreshToken: "refresh-a")),
+                     "the replaced refresh token is still held")
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: RevocationSnapshot(accessToken: "access-a", refreshToken: "refresh-a"),
+                                                 installed: installed), "the replaced session cannot be named")
+        XCTAssertNil(APIClient.sessionLeftByLink(replaced: replaced,
+                                                 installed: RevocationSnapshot(accessToken: noSession, refreshToken: "refresh-l")),
+                     "the new session cannot be named")
+        XCTAssertNil(APIClient.sessionLeftByLink(
+            replaced: replaced,
+            installed: RevocationSnapshot(accessToken: Self.jwt("a", expiresIn: 5_400, session: "s-a"), refreshToken: "refresh-l")),
+                     "the same session")
+        let noRefresh = RevocationSnapshot(accessToken: accessA, refreshToken: nil)
+        XCTAssertEqual(APIClient.sessionLeftByLink(replaced: noRefresh, installed: installed), noRefresh,
+                       "a replaced session with no refresh token is ended with its access token")
+
+        let dropped = RevocationSnapshot(accessToken: accessL, refreshToken: "refresh-l")
+        XCTAssertEqual(APIClient.sessionDroppedByLink(dropped, heldAccessToken: nil), dropped, "nothing held: ended")
+        XCTAssertNil(APIClient.sessionDroppedByLink(dropped, heldAccessToken: accessL), "the token held now")
+        XCTAssertNil(APIClient.sessionDroppedByLink(dropped, heldAccessToken: Self.jwt("a", expiresIn: 7_200, session: "s-l")),
+                     "the session held now")
+        XCTAssertEqual(APIClient.sessionDroppedByLink(dropped, heldAccessToken: accessA), dropped, "another session held: ended")
+        XCTAssertEqual(APIClient.sessionDroppedByLink(dropped, heldAccessToken: "access-b"), dropped,
+                       "the held session cannot be named: ended")
+        let unnamed = RevocationSnapshot(accessToken: "access-linked", refreshToken: "refresh-linked")
+        XCTAssertEqual(APIClient.sessionDroppedByLink(unnamed, heldAccessToken: accessA), unnamed,
+                       "the dropped session cannot be named: ended")
+        XCTAssertNil(APIClient.sessionDroppedByLink(RevocationSnapshot(accessToken: nil, refreshToken: "refresh-l"),
+                                                    heldAccessToken: accessA), "no access token to end it with")
+    }
+
+    /// The Apple path, with a sign-out between its check and its write: the
+    /// link's own new session is ended; the held one is the sign-out's.
+    func test_an_Apple_link_answered_across_a_sign_out_ends_its_own_new_session() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.idTokenGrant): return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _): return .status(204, "")
+            default: return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        await api.setFenceCheckHookForTesting { site in
+            if site == .linkInstall { _ = api.fenceCurrentSession() }
+        }
+
+        do {
+            try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+            XCTFail("a link answered across a sign-out is dropped")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessL])
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessA, "nothing installed")
+        XCTAssertEqual(rotations.count, 0)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    /// Another session (B) is installed while the link is out. The link's
+    /// pair is dropped and its own new session ended; B is never touched.
+    func test_a_link_answered_after_another_sign_in_ends_only_its_own_new_session() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        let accessB = Self.jwt("b", expiresIn: 3_600, session: "s-b")
+        let linkOut = expectation(description: "the link's exchange is out")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                linkOut.fulfill()
+                return .held(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        await fulfillment(of: [linkOut], timeout: 5)
+        await api.updateToken(accessB)
+        await api.updateRefreshToken("refresh-b")
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+
+        do {
+            try await link.value
+            XCTFail("a link answered for a session that was replaced is dropped")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessL], "the link's own session only")
+        let access = await api.getToken()
+        let refresh = await api.getRefreshToken()
+        XCTAssertEqual(access, accessB, "B is untouched")
+        XCTAssertEqual(refresh, "refresh-b")
+        XCTAssertEqual(rotations.count, 0)
+        XCTAssertFalse(SessionRestoreStub.requests().contains { Self.bearer($0) == accessB }, "B's token is sent nowhere")
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    /// A dropped pair that belongs to the session held now (the link made no
+    /// session of its own) is not ended: that would sign this device out.
+    func test_a_dropped_link_pair_of_the_session_held_now_is_not_ended() async throws {
+        let (accessA, _, _) = Self.linkTokens()
+        let accessB = Self.jwt("b", expiresIn: 3_600, session: "s-b")
+        let answeredB = Self.jwt("b", expiresIn: 7_200, session: "s-b")
+        let linkOut = expectation(description: "the link's exchange is out")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                linkOut.fulfill()
+                return .held(200, Self.rotated(answeredB, "refresh-b2"))
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        await fulfillment(of: [linkOut], timeout: 5)
+        await api.updateToken(accessB)
+        await api.updateRefreshToken("refresh-b")
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+
+        do {
+            try await link.value
+            XCTFail("a link answered for a session that was replaced is dropped")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0, "the session held now is not ended")
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessB)
+    }
+
+    /// The session's refresh lands while the link is out. The pair ended is
+    /// the rotated one, read when the link installs, not the one held when
+    /// the link was sent (whose refresh token is spent).
+    func test_a_rotation_while_the_link_is_out_is_the_pair_ended() async throws {
+        let (accessA, accessA2, accessL) = Self.linkTokens()
+        let linkOut = expectation(description: "the link's exchange is out")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                linkOut.fulfill()
+                return .held(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.tokenPath, Self.refreshGrant):
+                return .status(200, Self.rotated(accessA2, "refresh-a2"))
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        await fulfillment(of: [linkOut], timeout: 5)
+        _ = try await api.refreshAccessToken()
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        try await link.value
+
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA2], "the rotated pair, not A")
+        XCTAssertEqual(rotations.accessTokens, [accessA2, accessL])
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"], "no second refresh")
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+    }
+
+    /// A refresh of the replaced session is out when the link installs. The
+    /// cleanup is bound to it and counted in the same step, so its answer,
+    /// which can no longer be installed, is parked for the cleanup and used
+    /// to end that session; its caller gets nothing.
+    func test_a_refresh_still_out_when_a_link_installs_is_waited_for_and_its_pair_ended() async throws {
+        let (accessA, accessA2, accessL) = Self.linkTokens()
+        let refreshOut = expectation(description: "the refresh of the session being replaced is out")
+        let waiting = expectation(description: "the link's cleanup waits for it")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.refreshGrant):
+                refreshOut.fulfill()
+                return .held(200, Self.rotated(accessA2, "refresh-a2"))
+            case (Self.tokenPath, Self.pkceGrant):
+                return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        let deadlines = ManualDeadlines()
+        await api.setDeadlineTriggerForTesting(deadlines.trigger)
+        await api.setSignOutWaitHookForTesting { waiting.fulfill() }
+
+        let refresh = Task { try await api.refreshAccessToken() }
+        await fulfillment(of: [refreshOut], timeout: 5)
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        await fulfillment(of: [waiting], timeout: 5)
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0, "nothing is ended while that refresh is out")
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        try await link.value
+
+        do {
+            _ = try await refresh.value
+            XCTFail("the refresh's caller gets no pair of the session the link replaced")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA2], "ended with the refresh's pair")
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"], "its spent refresh token is not sent again")
+        XCTAssertEqual(rotations.accessTokens, [accessL], "the refresh's pair is never written")
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        let parked = await api.parkedRotationCountForTesting
+        let flights = await api.refreshFlightCountForTesting
+        let observers = await api.refreshObserverCountForTesting
+        XCTAssertEqual(parked, 0)
+        XCTAssertEqual(flights, 0)
+        XCTAssertEqual(observers, 0)
+        XCTAssertEqual(deadlines.armedCount, 0)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    /// As above, and a sign-out of the link's session reaches the client while
+    /// the cleanup waits. The sign-out's new epoch does not retire the refresh
+    /// the cleanup is bound to, and does not clear the pair it parks: each
+    /// session is ended once, with its own pair.
+    func test_a_sign_out_while_a_link_cleanup_waits_ends_both_sessions_once() async throws {
+        let (accessA, accessA2, accessL) = Self.linkTokens()
+        let refreshOut = expectation(description: "the refresh of the session being replaced is out")
+        let waiting = expectation(description: "the link's cleanup waits for it")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.refreshGrant):
+                refreshOut.fulfill()
+                return .held(200, Self.rotated(accessA2, "refresh-a2"))
+            case (Self.tokenPath, Self.pkceGrant):
+                return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        let deadlines = ManualDeadlines()
+        await api.setDeadlineTriggerForTesting(deadlines.trigger)
+        await api.setSignOutWaitHookForTesting { waiting.fulfill() }
+
+        let refresh = Task { try await api.refreshAccessToken() }
+        await fulfillment(of: [refreshOut], timeout: 5)
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        await fulfillment(of: [waiting], timeout: 5)
+        let removed = await api.signOutServer(fence: api.fenceCurrentSession(),
+                                              snapshot: RevocationSnapshot(accessToken: accessL, refreshToken: "refresh-l"))
+        XCTAssertEqual(removed, accessL, "control: the sign-out took the link's session")
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        try await link.value
+
+        do {
+            _ = try await refresh.value
+            XCTFail("the refresh's caller gets no pair of a session that is gone")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessL, accessA2],
+                       "the sign-out ends L; the link's cleanup ends A with the refresh's pair")
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"])
+        let access = await api.getToken()
+        XCTAssertNil(access)
+        let parked = await api.parkedRotationCountForTesting
+        XCTAssertEqual(parked, 0)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    /// The link's caller is cancelled once the answer is in. The new pair is
+    /// still installed, and the cleanup runs in a task of its own: its logout
+    /// is answered 401 and still gets its one refresh and one retry.
+    func test_a_link_ends_the_replaced_session_even_when_its_caller_is_cancelled() async throws {
+        let (accessA, accessA2, accessL) = Self.linkTokens()
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.tokenPath, Self.refreshGrant):
+                return .status(200, Self.rotated(accessA2, "refresh-a2"))
+            case (Self.logoutPath, _):
+                return Self.bearer(request) == accessA ? .status(401, Self.unauthorized) : .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        await api.setFenceCheckHookForTesting { site in
+            // The link's own task: its caller goes away once the answer is in.
+            if site == .linkInstall { _ = withUnsafeCurrentTask { $0?.cancel() } }
+        }
+
+        let link = Task { try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier") }
+        try await link.value
+
+        XCTAssertTrue(link.isCancelled, "control: the caller was cancelled")
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA, accessA2],
+                       "the caller's cancellation does not reach the cleanup")
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"])
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+        await Self.assertNoRevocationLeft(api)
+    }
+
+    /// A logout that never answers: the cleanup ends at the revocation's
+    /// network budget, and the link returns.
+    func test_a_link_cleanup_without_an_answer_ends_at_the_revocation_budget() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        let logoutOut = expectation(description: "the logout of the replaced session is out")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.pkceGrant):
+                return .status(200, Self.rotated(accessL, "refresh-l"))
+            case (Self.logoutPath, _):
+                logoutOut.fulfill()
+                return .held(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        let deadlines = ManualDeadlines()
+        await api.setDeadlineTriggerForTesting(deadlines.trigger)
+        let finished = expectation(description: "the link returns")
+
+        let outcome = EventLog()
+        let link = Task {
+            defer { finished.fulfill() }
+            do {
+                try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+                outcome.add("linked")
+            } catch {
+                outcome.add("threw \(type(of: error))")
+            }
+        }
+        defer { link.cancel() }
+        await fulfillment(of: [logoutOut], timeout: 5)
+        await Self.until { deadlines.armed(APIClient.revocationBudgetNanoseconds) == 1 }
+        XCTAssertEqual(deadlines.fire(APIClient.revocationBudgetNanoseconds), 1, "control: the budget was armed")
+        // Through the expectation only: if the cleanup ignored its budget, the
+        // link would never return, and a bare await would hang the run.
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(outcome.entries, ["linked"])
+
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 1)
+        XCTAssertEqual(deadlines.armedCount, 0)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+    }
+
+    /// The Apple link goes through `sendAuthorizedAuthRequest`: an expired
+    /// token is refreshed before it is sent. Up to 1.63 it was sent as it was
+    /// and refused.
+    func test_an_Apple_link_with_an_expired_token_refreshes_first() async throws {
+        let (_, accessA2, accessL) = Self.linkTokens()
+        let expiredA = Self.jwt("a", expiresIn: -3_600, session: "s-a")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.refreshGrant):
+                return .status(200, Self.rotated(accessA2, "refresh-a2"))
+            case (Self.tokenPath, Self.idTokenGrant):
+                return Self.bearer(request) == accessA2
+                    ? .status(200, Self.rotated(accessL, "refresh-l"))
+                    : .status(403, Self.badJWT)
+            case (Self.logoutPath, _):
+                return .status(204, "")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: expiredA, refresh: "refresh-a")
+
+        try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+
+        XCTAssertEqual(Self.grantTypes(), [Self.refreshGrant, Self.idTokenGrant], "the refresh goes first")
+        XCTAssertEqual(Self.bearers(Self.idTokenGrant), [accessA2])
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA2], "the replaced session, as rotated")
+        XCTAssertEqual(rotations.accessTokens, [accessA2, accessL])
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"])
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessL)
+        SessionRestoreStub.assertEveryLogoutIsLocal()
+    }
+
+    /// A refused bearer (403 `bad_jwt`, or 401) gets one refresh and the same
+    /// request once more, with the same identity token and nonce.
+    func test_an_Apple_link_whose_token_is_refused_is_refreshed_once_and_sent_once_more() async throws {
+        let (accessA, accessA2, accessL) = Self.linkTokens()
+        for (status, refusal) in [(403, Self.badJWT), (401, Self.unauthorized)] {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { request in
+                switch (request.url?.path, request.url?.query) {
+                case (Self.tokenPath, Self.refreshGrant):
+                    return .status(200, Self.rotated(accessA2, "refresh-a2"))
+                case (Self.tokenPath, Self.idTokenGrant):
+                    return Self.bearer(request) == accessA2
+                        ? .status(200, Self.rotated(accessL, "refresh-l"))
+                        : .status(status, refusal)
+                case (Self.logoutPath, _):
+                    return .status(204, "")
+                default:
+                    return .status(500)
+                }
+            }
+            let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+            try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+
+            let linkRequests = SessionRestoreStub.requests().filter { $0.url?.query == Self.idTokenGrant }
+            XCTAssertEqual(linkRequests.compactMap { Self.bearer($0) }, [accessA, accessA2], "\(status): one resend")
+            XCTAssertEqual(linkRequests.count, 2, "\(status)")
+            if linkRequests.count == 2 {
+                XCTAssertNotNil(Self.jsonBody(linkRequests[0]), "\(status)")
+                XCTAssertEqual(Self.jsonBody(linkRequests[0]), Self.jsonBody(linkRequests[1]),
+                               "\(status): the same identity token and nonce")
+            }
+            XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), ["refresh-a"], "\(status): one refresh")
+            XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA2], "\(status)")
+            let access = await api.getToken()
+            XCTAssertEqual(access, accessL, "\(status)")
+            SessionRestoreStub.assertEveryLogoutIsLocal()
+        }
+    }
+
+    func test_an_Apple_link_refused_for_another_reason_is_neither_retried_nor_followed_by_a_logout() async throws {
+        let (accessA, _, _) = Self.linkTokens()
+        let refusal = #"{"code":422,"error_code":"identity_already_exists","msg":"Identity is already linked to another user"}"#
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.idTokenGrant): return .status(422, refusal)
+            default: return .status(500)
+            }
+        }
+        let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+        do {
+            try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+            XCTFail("a refused link throws")
+        } catch {
+            XCTAssertEqual(error as? APIError, .httpError(status: 422, body: refusal))
+        }
+        XCTAssertEqual(SessionRestoreStub.count(Self.tokenPath), 1, "no refresh, no resend")
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0)
+        let access = await api.getToken()
+        XCTAssertEqual(access, accessA)
+        XCTAssertEqual(rotations.count, 0)
+    }
+
+    /// Only the tokens are read. Up to 1.63 the whole answer was decoded, so a
+    /// `user` this client could not decode lost the pair: the PKCE path threw,
+    /// the Apple path skipped it, and the session the server had issued
+    /// stayed with nothing to end it.
+    func test_a_link_answer_whose_user_does_not_decode_still_installs_and_ends_the_replaced_session() async throws {
+        let (accessA, _, accessL) = Self.linkTokens()
+        let answer = "{\"access_token\":\"\(accessL)\",\"refresh_token\":\"refresh-l\",\"user\":{\"email\":\"x\"}}"
+        for path in LinkPath.allCases {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { request in
+                switch (request.url?.path, request.url?.query) {
+                case (Self.tokenPath, Self.pkceGrant), (Self.tokenPath, Self.idTokenGrant): return .status(200, answer)
+                case (Self.logoutPath, _): return .status(204, "")
+                default: return .status(500)
+                }
+            }
+            let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+            try await Self.link(api, via: path)
+
+            let access = await api.getToken()
+            XCTAssertEqual(access, accessL, "\(path): installed")
+            XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), [accessA], "\(path)")
+            SessionRestoreStub.assertEveryLogoutIsLocal()
+        }
+    }
+
+    /// A 2xx without an access token installs and ends nothing: the PKCE path
+    /// throws, as up to 1.63; the Apple path returns (linked on the server),
+    /// unless the session changed while it was out.
+    func test_a_link_answer_without_an_access_token_installs_and_ends_nothing() async throws {
+        let (accessA, _, _) = Self.linkTokens()
+        for body in ["{}", #"{"access_token":""}"#, "not json", #"{"refresh_token":"r"}"#] {
+            for path in LinkPath.allCases {
+                SessionRestoreStub.reset()
+                SessionRestoreStub.respond { request in
+                    switch (request.url?.path, request.url?.query) {
+                    case (Self.tokenPath, Self.pkceGrant), (Self.tokenPath, Self.idTokenGrant): return .status(200, body)
+                    case (Self.logoutPath, _): return .status(204, "")
+                    default: return .status(500)
+                    }
+                }
+                let (api, rotations) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+
+                do {
+                    try await Self.link(api, via: path)
+                    XCTAssertEqual(path, .apple, "\(body): the PKCE path has nothing to install")
+                } catch {
+                    XCTAssertEqual(path, .pkce, "\(body): \(error)")
+                    XCTAssertEqual(error as? APIError, .invalidResponse, "\(body)")
+                }
+                XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0, "\(path) \(body)")
+                let access = await api.getToken()
+                XCTAssertEqual(access, accessA, "\(path) \(body)")
+                XCTAssertEqual(rotations.count, 0, "\(path) \(body)")
+            }
+        }
+
+        // The Apple path, signed out of while its answer was out.
+        SessionRestoreStub.reset()
+        let linkOut = expectation(description: "the Apple link is out")
+        SessionRestoreStub.respond { request in
+            switch (request.url?.path, request.url?.query) {
+            case (Self.tokenPath, Self.idTokenGrant):
+                linkOut.fulfill()
+                return .held(200, "{}")
+            default:
+                return .status(500)
+            }
+        }
+        let (api, _) = await Self.makeClient(access: accessA, refresh: "refresh-a")
+        let link = Task { try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce") }
+        await fulfillment(of: [linkOut], timeout: 5)
+        _ = api.fenceCurrentSession()
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        do {
+            try await link.value
+            XCTFail("an answer for a session signed out of is dropped")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0)
     }
 
     // MARK: - Helpers
@@ -1432,14 +2157,61 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
     }
 
     /// A client holding the session `access`/`refresh`, installed before any
-    /// sign-out, with each rotation it would persist recorded.
-    private static func makeClient(access: String, refresh: String?) async -> (APIClient, Rotations) {
+    /// sign-out, with each rotation it would persist recorded. 1.64 (A1b):
+    /// with a `log`, each write is logged (`write X`) and so is each
+    /// announcement to the Watch (`announce X`).
+    private static func makeClient(access: String, refresh: String?, log: EventLog? = nil) async -> (APIClient, Rotations) {
         let api = APIClient(supabaseURL: base, supabaseAnonKey: "anon", session: SessionRestoreStub.session())
         await api.updateToken(access)
         await api.updateRefreshToken(refresh)
         let rotations = Rotations()
-        await api.setTokenRefreshHandler { rotations.record($0, $1) }
+        await api.setTokenRefreshHandler { newAccess, newRefresh in
+            rotations.record(newAccess, newRefresh)
+            log?.add("write \(newAccess)")
+        }
+        if let log {
+            await api.setTokenRotationObserver { log.add("announce \($0)") }
+        }
         return (api, rotations)
+    }
+
+    /// 1.64 (A1b): session A's access token, a rotation of it (same session,
+    /// a later `exp`), and the access token of the new session a link brings.
+    private static func linkTokens() -> (a: String, a2: String, l: String) {
+        (jwt("a", expiresIn: 3_600, session: "s-a"),
+         jwt("a", expiresIn: 7_200, session: "s-a"),
+         jwt("a", expiresIn: 3_600, session: "s-l"))
+    }
+
+    /// 1.64 (A1b): the two ways an identity is linked on the iPhone.
+    private enum LinkPath: CaseIterable { case pkce, apple }
+
+    private static func link(_ api: APIClient, via path: LinkPath) async throws {
+        switch path {
+        case .pkce: try await api.exchangeOAuthCodeForLink(code: "code", codeVerifier: "verifier")
+        case .apple: try await api.linkAppleIdentity(identityToken: "apple-identity-token", nonce: "nonce")
+        }
+    }
+
+    /// 1.64 (A1b): the query (`grant_type=…`) of each `/auth/v1/token`
+    /// request, in order.
+    private static func grantTypes() -> [String] {
+        SessionRestoreStub.requests()
+            .filter { $0.url?.path == tokenPath }
+            .map { $0.url?.query ?? "" }
+    }
+
+    /// 1.64 (A1b): the bearer of each `/auth/v1/token` request with that query.
+    private static func bearers(_ grant: String) -> [String] {
+        SessionRestoreStub.requests()
+            .filter { $0.url?.path == tokenPath && $0.url?.query == grant }
+            .compactMap { bearer($0) }
+    }
+
+    /// 1.64 (A1b): a request's JSON body.
+    private static func jsonBody(_ request: URLRequest) -> NSDictionary? {
+        guard let body = request.httpBody else { return nil }
+        return (try? JSONSerialization.jsonObject(with: body)) as? NSDictionary
     }
 
     private static func rotated(_ access: String, _ refresh: String) -> String {
@@ -1458,14 +2230,17 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         return object["refresh_token"] as? String
     }
 
-    /// An unsigned, made-up JWT whose `exp` is `seconds` from now.
-    private static func jwt(_ subject: String, expiresIn seconds: TimeInterval) -> String {
+    /// An unsigned, made-up JWT whose `exp` is `seconds` from now. 1.64 (A1b):
+    /// with `session`, it also names that server session (`session_id`).
+    private static func jwt(_ subject: String, expiresIn seconds: TimeInterval, session: String? = nil) -> String {
         func b64(_ json: String) -> String {
             Data(json.utf8).base64EncodedString()
                 .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
                 .replacingOccurrences(of: "=", with: "")
         }
         let exp = Int(Date().addingTimeInterval(seconds).timeIntervalSince1970)
-        return "\(b64(#"{"alg":"ES256","typ":"JWT"}"#)).\(b64("{\"sub\":\"\(subject)\",\"exp\":\(exp)}")).signature"
+        let sessionClaim = session.map { ",\"session_id\":\"\($0)\"" } ?? ""
+        let payload = "{\"sub\":\"\(subject)\",\"exp\":\(exp)\(sessionClaim)}"
+        return "\(b64(#"{"alg":"ES256","typ":"JWT"}"#)).\(b64(payload)).signature"
     }
 }
