@@ -48,7 +48,7 @@
     <string name="settings_load_failed">無法載入設定。%1$s</string>
     <string name="webhook_test_sent">測試 Webhook 已傳送。</string>
     <string name="webhook_test_not_configured">測試 Webhook 未傳送：請先儲存 Webhook URL。</string>
-    <string name="webhook_test_filtered">測試 Webhook 未傳送：它不符合你的事件過濾條件。</string>
+    <string name="webhook_test_filtered">測試 Webhook 未傳送：不符合事件過濾條件。</string>
     <string name="webhook_test_failed">無法傳送測試 Webhook。%1$s</string>
     <string name="settings_filter_severities">嚴重級別</string>
     <string name="settings_filter_types">警示類型</string>
