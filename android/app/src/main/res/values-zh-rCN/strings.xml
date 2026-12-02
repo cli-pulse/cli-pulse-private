@@ -48,7 +48,7 @@
     <string name="settings_load_failed">无法加载设置。%1$s</string>
     <string name="webhook_test_sent">测试 Webhook 已发送。</string>
     <string name="webhook_test_not_configured">测试 Webhook 未发送：请先保存 Webhook URL。</string>
-    <string name="webhook_test_filtered">测试 Webhook 未发送：它不符合你的事件过滤条件。</string>
+    <string name="webhook_test_filtered">测试 Webhook 未发送：不符合事件过滤条件。</string>
     <string name="webhook_test_failed">无法发送测试 Webhook。%1$s</string>
     <string name="settings_filter_severities">严重级别</string>
     <string name="settings_filter_types">告警类型</string>
