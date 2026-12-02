@@ -4,5 +4,5 @@ Claude, paced the way each plan is metered, and an Apple Watch that stays signed
 • The medium and large Home Screen widgets no longer show a "5h" row for a plan without a 5-hour window. Before, that row repeated the weekly figure. Where a 5-hour window exists, the row now shows that window's own figure.
 • Claude Ultra now counts as $200 a month in Overview › Cost Summary, under Subscriptions and Total Monthly. Before, it counted as half that.
 • Amounts in Overview's Cost Summary and Cost Forecast, and at the top of the Providers tab, no longer break across two lines at larger text sizes or with long amounts. When two figures don't fit side by side, the second now sits below the first.
-• An Apple Watch signed in with its own code no longer signs you out when you open it after its sign-in has renewed in the background. A Watch that uses your iPhone's sign-in was not affected.
+• An Apple Watch signed in with its own code no longer signs you out when you open it after its sign-in has renewed. A Watch that uses your iPhone's sign-in was not affected.
 • Linking your Apple Account in Settings › Linked Accounts no longer fails if the app's sign-in expired while that screen was open. Linking a Google, GitHub or Apple account there now also ends the server sign-in it replaces. Before, that sign-in stayed valid on the server.
