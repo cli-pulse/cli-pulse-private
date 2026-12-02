@@ -354,15 +354,26 @@ public enum ClaudeCredentials {
         cacheResult: Bool = true,
         quietOnly: Bool = false
     ) -> Creds? {
+        // 1.64 (SEN-1): what this read reaches the keychain through, taken once,
+        // here: a test that swaps one cannot change it under a read already
+        // running.
+        let gate = keychainDialogGate
+        let copyItem = copyKeychainItem
+        let readItemDate = keychainItemModified
+        // 1.64 (SEN-1): a hold on the item for this whole read. While macOS
+        // shows its dialog for the item there is none (`dialogOpen`), and
+        // nothing here opens the item again, not even for its date: whether a
+        // second request would wait behind the open dialog is not known, and
+        // not asking is the point. While the hold lasts no dialog for the item
+        // opens, so what is decided here still holds when the item is read.
+        let hold = gate.admit(item: claudeCodeItemService)
+        defer { hold?.release() }
+        let dialogOpen = hold == nil
         // When Claude Code last wrote its item, from the item's attributes,
         // which macOS gives without a dialog. Read before the item itself, so
         // a write landing between the two leaves a date older than the copy
         // (one more read later), never a newer one (a missed write).
-        // 1.64 (SEN-1): while macOS shows its dialog for this item, nothing here
-        // opens the item again, not even for its date. Whether a second request
-        // would wait behind the open dialog is not known, and not asking is the point.
-        let dialogOpen = keychainDialogGate.isPending(item: claudeCodeItemService)
-        let itemModified = dialogOpen ? nil : keychainItemModified()
+        let itemModified = dialogOpen ? nil : readItemDate()
 
         // 1. The app's own copy (never triggers a prompt), while it can still
         //    be Claude Code's login. It used to be handed out whatever it
@@ -460,13 +471,15 @@ public enum ClaudeCredentials {
         if read == .mayAsk {
             // 1.64 (SEN-1): one dialog at a time, read on the gate's own queue;
             // this thread waits a bounded time. An answer after that is kept by
-            // `late`, through the same code as one in time.
-            let copy = copyKeychainItem
+            // `late`, through the same code as one in time. This read's hold
+            // becomes the dialog's claim; anyone else holding the item makes
+            // it busy.
             let itemQuery = query as CFDictionary
-            switch keychainDialogGate.read(
+            switch gate.read(
                 item: claudeCodeItemService,
                 waitingAtMost: bypassCooldown ? KeychainDialogGate.connectWait : KeychainDialogGate.refreshWait,
-                { copy(itemQuery) },
+                converting: hold,
+                { copyItem(itemQuery) },
                 late: { lateAnswer in
                     _ = ClaudeCredentials.takeItemAnswer(
                         lateAnswer, read: .mayAsk, dialogHeldBack: false, workingCopy: nil,
@@ -477,13 +490,14 @@ public enum ClaudeCredentials {
             case .answered(let inTime):
                 answer = inTime
             case .busy, .stillOpen:
-                // Another read's dialog is up, or this one is still waiting
-                // for its answer (which `late` keeps). Nobody said no.
+                // Another read's dialog is up, another read holds the item, or
+                // this one is still waiting for its answer (which `late`
+                // keeps). Nobody said no.
                 ClaudeKeychainReadLog.note(.needsApproval)
                 return nil
             }
         } else {
-            answer = copyKeychainItem(query as CFDictionary)
+            answer = copyItem(query as CFDictionary)
         }
         return takeItemAnswer(
             answer, read: read, dialogHeldBack: dialogHeldBack, workingCopy: workingCopy,
@@ -548,14 +562,17 @@ public enum ClaudeCredentials {
         if cacheResult,
            let jsonStr = String(data: data, encoding: .utf8) {
             keptWithDate = copyLock.withLock {
-                let copySaved = KeychainHelper.save(key: keychainCacheKey, value: jsonStr)
+                // 1.64 (SEN-1): quiet, as the copy is read: an update of the
+                // other process's item would ask about it (`KeychainHelper.save`).
+                let copySaved = KeychainHelper.save(key: keychainCacheKey, value: jsonStr, quiet: true)
                 guard let itemModified else {
                     KeychainHelper.delete(key: keychainCacheItemModifiedKey)
                     return false
                 }
                 let dateSaved = KeychainHelper.save(
                     key: keychainCacheItemModifiedKey,
-                    value: copyDateRecord(itemModified: itemModified, token: creds.accessToken)
+                    value: copyDateRecord(itemModified: itemModified, token: creds.accessToken),
+                    quiet: true
                 )
                 return copySaved && dateSaved
             }
@@ -673,8 +690,13 @@ public enum ClaudeCredentials {
     /// item's access list, and the query is told to fail rather than ask.
     /// nil when there is no item or the answer is anything else. Called only
     /// from `readKeychainCredentials`, so Settings › Privacy's switches cover
-    /// it as they cover the read. Tests replace it.
+    /// it as they cover the read. Tests replace it; 1.64 (SEN-1): under XCTest
+    /// the real one reads nothing (`KeychainTestBoundary`).
     static var keychainItemModified: () -> Date? = {
+        guard !KeychainTestBoundary.refusesRealReads else {
+            KeychainTestBoundary.noteRefused("Claude Code's item's date")
+            return nil
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: ClaudeCredentials.claudeCodeItemService,
@@ -734,9 +756,11 @@ public enum ClaudeCredentials {
         privacy: PrivacySettings = .shared
     ) -> Date? {
         guard !privacy.skipsClaudeKeychainOnItsOwn else { return nil }
-        // 1.64 (SEN-1): not while macOS's dialog for the item is open (`readKeychainCredentials`).
-        guard !keychainDialogGate.isPending(item: claudeCodeItemService) else { return nil }
-        return keychainItemModified()
+        let readItemDate = keychainItemModified
+        // 1.64 (SEN-1): under a hold, as in `readKeychainCredentials`; none while the item's dialog is open.
+        guard let hold = keychainDialogGate.admit(item: claudeCodeItemService) else { return nil }
+        defer { hold.release() }
+        return readItemDate()
     }
 
     /// Clear the cached Claude Code credentials (cache-only — does NOT arm the
@@ -821,8 +845,14 @@ public enum ClaudeCredentials {
     /// The cross-app read itself: `SecItemCopyMatching`, with the item it
     /// returned. Tests replace it, so no test opens the real item (a test
     /// binary is not in its access list, so macOS would show a dialog nobody
-    /// answers, and the suite would hang).
+    /// answers, and the suite would hang). 1.64 (SEN-1): and under XCTest the
+    /// real one reads nothing, should a test's worker reach it after the stub
+    /// was put back (`KeychainTestBoundary`).
     static var copyKeychainItem: (CFDictionary) -> (OSStatus, CFTypeRef?) = { query in
+        guard !KeychainTestBoundary.refusesRealReads else {
+            KeychainTestBoundary.noteRefused("Claude Code's item")
+            return (errSecItemNotFound, nil)
+        }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query, &item)
         return (status, item)

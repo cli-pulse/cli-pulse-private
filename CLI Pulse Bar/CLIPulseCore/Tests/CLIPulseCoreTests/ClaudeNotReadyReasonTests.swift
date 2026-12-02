@@ -35,7 +35,9 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
     private let readLog = LockedValue<[Bool]>([])
     private var keychainReads: Int { readLog.value.count }
     private var gate: KeychainDialogGate!
+    private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
+    private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
 
     private let accountID = UUID(uuidString: "5E5E5E5E-0000-4000-8000-000000000159")!
 
@@ -47,6 +49,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60
         ClaudeCredentials.clearKeychainReadCooldown()
         ClaudeCredentials.clearCachedKeychainCredentials()
+        refusedAtStart = KeychainTestBoundary.refusedReads.count
         readLog.value = []
         keychainAnswer = (errSecItemNotFound, nil)
         // 1.64 (SEN-1): a gate of this test's own, and short waits.
@@ -55,6 +58,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         KeychainDialogGate.refreshWait = 0.3
         KeychainDialogGate.connectWait = 0.3
         let log = self.readLog
+        originalCopyKeychainItem = ClaudeCredentials.copyKeychainItem
         ClaudeCredentials.copyKeychainItem = { [weak self] query in
             guard let self else { return (errSecItemNotFound, nil) }
             let quiet = ((query as NSDictionary)[kSecUseAuthenticationUI as String] as? String)
@@ -83,17 +87,17 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
 
     override func tearDown() {
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
+        XCTAssertEqual(KeychainTestBoundary.refusedReads.count, refusedAtStart, "a read reached the real keychain")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
         LocaleOverrideStore.shared.set(savedLocaleOverride)
         // A successful read cached its token; no other test may find it.
         ClaudeCredentials.clearCachedKeychainCredentials()
-        ClaudeCredentials.copyKeychainItem = { query in
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query, &item)
-            return (status, item)
-        }
+        // 1.64 (SEN-1): the reader that was there, not a raw
+        // `SecItemCopyMatching` of this test's own: the real one reads nothing
+        // under XCTest (`KeychainTestBoundary`).
+        ClaudeCredentials.copyKeychainItem = originalCopyKeychainItem
         ClaudeCredentials.keychainItemModified = originalItemModified
         ClaudeCredentials.nowProvider = { Date() }
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: "group.yyh.CLI-Pulse") ?? .standard

@@ -11,11 +11,15 @@ import XCTest
 /// dialog nobody answered, and every refresh after it was skipped. A
 /// background read is now quiet and says when macOS would have had to ask
 /// (`ClaudeKeychainMiss.needsApproval`); Refresh, ⌘R and Connect may ask,
-/// through `KeychainDialogGate`.
+/// through `KeychainDialogGate`, and only while no other read holds the item.
 ///
-/// Every source is injected: the item's date, `SecItemCopyMatching` (a stub
-/// that can hold a dialog read open), the clock, the gate, and the app's copy
-/// (KeychainHelper's in-memory store under XCTest). No test opens the real item.
+/// Every source is injected: the item's date (a stub that can stop a read at
+/// a barrier), `SecItemCopyMatching` (a stub that can hold a dialog read
+/// open), the clock, the gate, and the app's copy (KeychainHelper's in-memory
+/// store under XCTest). No test opens the real item: every read runs on a
+/// worker with its own deadline, every worker is joined before `tearDown`
+/// puts the real readers back, and a real reader reached under XCTest reads
+/// nothing and is noted (`KeychainTestBoundary`), which `tearDown` checks.
 final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     private var now = Date(timeIntervalSinceReferenceDate: 3_000_000)
@@ -23,13 +27,16 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
     private var privacySuites: [String] = []
     private var gate: KeychainDialogGate!
     private var stub: ItemStub!
-    private let itemDate = LockedValue<Date?>(Date(timeIntervalSinceReferenceDate: 2_990_000))
-    private let dateQueries = LockedValue(0)
+    private var dates: DateStub!
+    private var workers: DispatchGroup!
+    private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
     private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
 
     override func setUp() {
         super.setUp()
+        refusedAtStart = KeychainTestBoundary.refusedReads.count
+        workers = DispatchGroup()
         cooldownSuite = "test.claude-dialog-policy.\(UUID().uuidString)"
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!
         ClaudeCredentials.nowProvider = { [weak self] in self?.now ?? Date() }
@@ -43,16 +50,13 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         KeychainDialogGate.connectWait = 0.3
 
         let itemStub = ItemStub()
+        let dateStub = DateStub()
         stub = itemStub
+        dates = dateStub
         let testGate: KeychainDialogGate = gate
         originalItemModified = ClaudeCredentials.keychainItemModified
         originalCopyKeychainItem = ClaudeCredentials.copyKeychainItem
-        let date = itemDate
-        let queries = dateQueries
-        ClaudeCredentials.keychainItemModified = {
-            queries.mutate { $0 += 1 }
-            return date.value
-        }
+        ClaudeCredentials.keychainItemModified = { dateStub.read() }
         ClaudeCredentials.copyKeychainItem = { query in
             let dict = query as NSDictionary
             let quiet = (dict[kSecUseAuthenticationUI as String] as? String)
@@ -62,8 +66,13 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
     }
 
     override func tearDown() {
+        // Every read a test started ends before the real readers come back.
         stub.releaseAsks()
+        dates.openBarrier()
+        XCTAssertEqual(workers.wait(timeout: .now() + 5), .success, "a read on a worker did not end")
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
+        let refused = KeychainTestBoundary.refusedReads
+        XCTAssertEqual(refused.count, refusedAtStart, "a read reached the real keychain: \(refused.dropFirst(refusedAtStart))")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
@@ -77,7 +86,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - The stub
+    // MARK: - The stubs
 
     /// `SecItemCopyMatching` for Claude Code's item: each read, whether it was
     /// told not to show the dialog and whether it ran on the gate's queue, and
@@ -121,14 +130,52 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
                 if !quiet { asked += 1 }
                 return !quiet && holding
             }
-            if holds { askGate.wait() }
+            // Bounded, so a test that forgot to answer cannot hang the suite.
+            if holds { _ = askGate.wait(timeout: .now() + 10) }
             return lock.withLock { quiet ? quietReply : askReply }
         }
 
         /// The person answers: every dialog read held open returns `askAnswer`.
         func releaseAsks() {
             lock.withLock { holding = false }
-            for _ in 0..<4 { askGate.signal() }
+            for _ in 0..<8 { askGate.signal() }
+        }
+    }
+
+    /// The item's modification date (attributes only): how often it was
+    /// asked for, and a barrier that stops the next read of it until
+    /// `openBarrier`, after saying it got there (`entered`).
+    private final class DateStub: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked = 0
+        private var armed = false
+        private let barrier = DispatchSemaphore(value: 0)
+        let date: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
+        /// Signalled when a read reaches the barrier.
+        let entered = DispatchSemaphore(value: 0)
+
+        var queries: Int { lock.withLock { asked } }
+
+        /// The next read of the date (only that one) stops at the barrier.
+        func armBarrier() { lock.withLock { armed = true } }
+
+        func openBarrier() {
+            lock.withLock { armed = false }
+            for _ in 0..<8 { barrier.signal() }
+        }
+
+        func read() -> Date? {
+            let stops: Bool = lock.withLock {
+                asked += 1
+                defer { armed = false }
+                return armed
+            }
+            if stops {
+                entered.signal()
+                // Bounded, so a test that forgot to open it cannot hang the suite.
+                _ = barrier.wait(timeout: .now() + 10)
+            }
+            return date
         }
     }
 
@@ -150,38 +197,53 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         return settings
     }
 
+    /// A read started on a worker: fulfilled when it returns, with its result.
+    private struct Spawned<T> {
+        let done: XCTestExpectation
+        let result: LockedValue<T?>
+    }
+
+    /// `body` on a worker, joined in `tearDown`; returns at once.
+    private func spawn<T>(_ name: String, _ body: @escaping () -> T) -> Spawned<T> {
+        let result = LockedValue<T?>(nil)
+        let done = expectation(description: name)
+        let group: DispatchGroup = workers
+        group.enter()
+        DispatchQueue.global().async {
+            result.value = body()
+            done.fulfill()
+            group.leave()
+        }
+        return Spawned(done: done, result: result)
+    }
+
+    /// `body` on a worker; its result, or nil when it has not returned within
+    /// `timeout` seconds (the test then fails instead of hanging).
+    private func onWorker<T>(_ name: String, timeout: TimeInterval = 2, _ body: @escaping () -> T) -> T? {
+        let spawned = spawn(name, body)
+        wait(for: [spawned.done], timeout: timeout)
+        return spawned.result.value
+    }
+
     /// The token resolver's read, as a timer tick or the helper makes it.
-    private func backgroundRead() -> ClaudeKeychainLookup {
-        ClaudeCredentials.readKeychainForTokenResolver(privacy: privacy())
+    private func backgroundRead() -> ClaudeKeychainLookup? {
+        let settings = privacy()
+        return onWorker("background read") { ClaudeCredentials.readKeychainForTokenResolver(privacy: settings) }
     }
 
     /// The same read inside a refresh the user started (Refresh, ⌘R).
-    private func userRead() -> ClaudeKeychainLookup {
+    private func userRead() -> ClaudeKeychainLookup? {
         let settings = privacy()
-        return RefreshInteraction.$current.withValue(.userInitiated) {
-            ClaudeCredentials.readKeychainForTokenResolver(privacy: settings)
+        return onWorker("read in a Refresh") {
+            RefreshInteraction.$current.withValue(.userInitiated) {
+                ClaudeCredentials.readKeychainForTokenResolver(privacy: settings)
+            }
         }
     }
 
     /// The Connect button's read: nothing bound (it runs detached).
     private func connectRead() -> ClaudeCredentials.Creds? {
-        ClaudeCredentials.readKeychainCredentials(bypassCooldown: true, cacheResult: false)
-    }
-
-    /// `userRead` on another thread, so a read that never returned would fail
-    /// the test instead of hanging it.
-    private func userReadOffTheTestThread(within timeout: TimeInterval = 2) -> ClaudeKeychainLookup? {
-        let settings = privacy()
-        let result = LockedValue<ClaudeKeychainLookup?>(nil)
-        let done = expectation(description: "the dialog read returned")
-        DispatchQueue.global().async {
-            result.value = RefreshInteraction.$current.withValue(.userInitiated) {
-                ClaudeCredentials.readKeychainForTokenResolver(privacy: settings)
-            }
-            done.fulfill()
-        }
-        wait(for: [done], timeout: timeout)
-        return result.value
+        onWorker("Connect") { ClaudeCredentials.readKeychainCredentials(bypassCooldown: true, cacheResult: false) } ?? nil
     }
 
     private func token(_ lookup: ClaudeKeychainLookup?) -> String? {
@@ -258,8 +320,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         stub.askAnswer = item("sk-ant-oat01-a")
 
         // A: Refresh; the dialog stays up.
-        let a = userReadOffTheTestThread()
-        XCTAssertEqual(miss(a), .needsApproval)
+        XCTAssertEqual(miss(userRead()), .needsApproval)
         XCTAssertEqual(stub.askCalls, 1)
         XCTAssertTrue(gate.isBusy, "the unanswered read let go of the gate")
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
@@ -276,10 +337,10 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         XCTAssertEqual(stub.askCalls, 1)
 
         // D: a timer tick, while the dialog is up: not even the item's date.
-        let datesBefore = dateQueries.value
+        let datesBefore = dates.queries
         XCTAssertEqual(miss(backgroundRead()), .needsApproval)
         XCTAssertEqual(stub.reads.count, 1, "D read the item while its dialog was open")
-        XCTAssertEqual(dateQueries.value, datesBefore, "D asked for the item's date while its dialog was open")
+        XCTAssertEqual(dates.queries, datesBefore, "D asked for the item's date while its dialog was open")
 
         // The person answers, late.
         stub.releaseAsks()
@@ -294,7 +355,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         stub.holdsAsks = true
         stub.askAnswer = (errSecAuthFailed, nil)
 
-        XCTAssertEqual(miss(userReadOffTheTestThread()), .needsApproval)
+        XCTAssertEqual(miss(userRead()), .needsApproval)
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
         stub.releaseAsks()
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
@@ -304,14 +365,16 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     func test_anotherItemsDialog_makesTheClaudeDialogReadBusy_butNotItsQuietRead() {
         let other = DispatchSemaphore(value: 0)
+        let gate = self.gate!
         defer {
             other.signal()
             XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
         }
-        guard case .stillOpen = gate.read(item: "another item", waitingAtMost: 0.05,
-                                          { () -> Int in other.wait(); return 0 }, late: { _ in }) else {
-            return XCTFail("the other item's read was not left open")
+        let opened = onWorker("another item's unanswered dialog") {
+            gate.read(item: "another item", waitingAtMost: 0.05,
+                      { () -> Int in _ = other.wait(timeout: .now() + 10); return 0 }, late: { _ in })
         }
+        guard case .stillOpen? = opened else { return XCTFail("the other item's read was not left open") }
         stub.quietAnswer = (errSecInteractionNotAllowed, nil)
         stub.askAnswer = item("sk-ant-oat01-a")
 
@@ -326,17 +389,66 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     func test_theItemsDate_isNotAskedWhileItsDialogIsOpen() {
         stub.holdsAsks = true
-        XCTAssertEqual(miss(userReadOffTheTestThread()), .needsApproval)
+        XCTAssertEqual(miss(userRead()), .needsApproval)
         XCTAssertTrue(gate.isBusy)
 
-        let datesBefore = dateQueries.value
-        XCTAssertNil(ClaudeCredentials.keychainItemModifiedIfAllowed(privacy: privacy()))
-        XCTAssertEqual(dateQueries.value, datesBefore)
+        let settings = privacy()
+        let datesBefore = dates.queries
+        XCTAssertNil(onWorker("the renewal's date read") { ClaudeCredentials.keychainItemModifiedIfAllowed(privacy: settings) } ?? nil)
+        XCTAssertEqual(dates.queries, datesBefore)
 
         stub.releaseAsks()
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
-        XCTAssertEqual(ClaudeCredentials.keychainItemModifiedIfAllowed(privacy: privacy()), itemDate.value,
+        XCTAssertEqual(ClaudeCredentials.keychainItemModifiedIfAllowed(privacy: settings), dates.date,
                        "control: once the dialog is answered the date is read again")
+    }
+
+    // MARK: - A read in progress and a dialog for the same item (barriers)
+
+    /// A timer tick's read found no dialog open and is in the middle of
+    /// reading (stopped at the item's date). Connect, now, must not open the
+    /// dialog for the item under it: whether macOS holds the tick's read
+    /// behind an open dialog is not known, and a read that decided "no dialog
+    /// is open" must still be right when it reads.
+    func test_aBackgroundReadInProgress_keepsConnectFromOpeningTheItemsDialog() {
+        stub.quietAnswer = (errSecInteractionNotAllowed, nil)
+        stub.askAnswer = item("sk-ant-oat01-a")
+        dates.armBarrier()
+        let settings = privacy()
+        let tick = spawn("timer tick's read") { ClaudeCredentials.readKeychainForTokenResolver(privacy: settings) }
+        XCTAssertEqual(dates.entered.wait(timeout: .now() + 2), .success, "the tick's read never reached the item's date")
+
+        XCTAssertNil(connectRead(), "Connect opened the dialog while another read was in the middle of the item")
+        XCTAssertEqual(stub.askCalls, 0, "a dialog for an item another read was reading")
+        XCTAssertFalse(gate.isBusy)
+
+        dates.openBarrier()
+        wait(for: [tick.done], timeout: 2)
+        XCTAssertEqual(miss(tick.result.value), .needsApproval)
+        XCTAssertEqual(stub.quietFlags, [true], "the tick's read went on quietly")
+
+        // With nothing else on the item, Connect opens its dialog.
+        XCTAssertEqual(connectRead()?.accessToken, "sk-ant-oat01-a")
+        XCTAssertEqual(stub.askCalls, 1)
+    }
+
+    /// The same for the renewal's look at the item's date and a Refresh.
+    func test_theRenewalsDateRead_keepsARefreshFromOpeningTheItemsDialog() {
+        stub.askAnswer = item("sk-ant-oat01-a")
+        dates.armBarrier()
+        let settings = privacy()
+        let renewal = spawn("the renewal's date read") { ClaudeCredentials.keychainItemModifiedIfAllowed(privacy: settings) }
+        XCTAssertEqual(dates.entered.wait(timeout: .now() + 2), .success, "the renewal never reached the item's date")
+
+        XCTAssertEqual(miss(userRead()), .needsApproval)
+        XCTAssertEqual(stub.askCalls, 0, "a dialog for an item whose date was being read")
+
+        dates.openBarrier()
+        wait(for: [renewal.done], timeout: 2)
+        XCTAssertEqual(renewal.result.value ?? nil, dates.date)
+
+        XCTAssertEqual(token(userRead()), "sk-ant-oat01-a")
+        XCTAssertEqual(stub.askCalls, 1)
     }
 
     // MARK: - Through the refresh entry point

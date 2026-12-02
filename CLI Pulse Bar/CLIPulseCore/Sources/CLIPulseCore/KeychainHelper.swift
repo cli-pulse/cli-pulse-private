@@ -47,8 +47,16 @@ public enum KeychainHelper {
     /// `$(AppIdentifierPrefix)`) — Apple's keychain APIs auto-prepend the
     /// team prefix at query time. Mirrors `HelperConfig.keychainAccessGroup`
     /// and the `keychain-access-groups` entry in the app/LoginItem/.pkg
-    /// entitlements. Items written into this group are readable by every
-    /// process that declares the group, with NO per-item consent prompt.
+    /// entitlements.
+    ///
+    /// 1.64 (SEN-1) correction: this used to say that every process declaring
+    /// the group reads its items with no per-item consent prompt. On macOS
+    /// Apple documents an access group as applying only to data-protection
+    /// keychain items (`kSecUseDataProtectionKeychain`) or synchronizable ones,
+    /// and these queries set neither: the items live in the legacy login
+    /// keychain, where the access-list dialog can still appear in a process
+    /// that did not write them. Reading them quietly needs a "needs approval"
+    /// answer their callers do not have yet (follow-up SEN-1b).
     public static var sharedAccessGroup: String {
         CLIPulseRuntimeEnvironment.current.keychainAccessGroup
     }
@@ -168,10 +176,12 @@ public enum KeychainHelper {
 
     /// One-time migration: re-home a keychain item that was written WITHOUT
     /// an access group (so its ACL trusts only the writing app) into
-    /// `sharedAccessGroup`, so the LoginItem helper can read it without the
-    /// recurring "wants to use information stored by ... in your keychain"
-    /// consent prompt. Safe to call on every launch — idempotent and
-    /// prompt-free, because it runs in the MAIN APP reading its OWN item.
+    /// `sharedAccessGroup`, meant to let the LoginItem helper read it without
+    /// the recurring "wants to use information stored by ... in your keychain"
+    /// consent prompt. 1.64 (SEN-1): for the legacy keychain these queries use,
+    /// the group alone does not ensure that (`sharedAccessGroup`). Safe to call
+    /// on every launch — idempotent and prompt-free, because it runs in the
+    /// MAIN APP reading its OWN item.
     ///
     /// We intentionally do NOT delete the legacy no-group copy afterward: a
     /// `SecItemDelete` that omits `kSecAttrAccessGroup` is not reliably
@@ -189,11 +199,16 @@ public enum KeychainHelper {
         save(key: key, value: legacy, accessGroup: sharedAccessGroup)
     }
 
+    /// - Parameter quiet: 1.64 (SEN-1): an update of an item that exists fails
+    ///   instead of letting macOS ask about it (see `load`). Adding a new item
+    ///   never asks, so the add is unchanged. Claude Code's copy is saved this
+    ///   way; every other caller keeps today's save.
     @discardableResult
     public static func save(
         key: String,
         value: String,
-        accessGroup: String? = nil
+        accessGroup: String? = nil,
+        quiet: Bool = false
     ) -> Bool {
         guard let data = value.data(using: .utf8) else {
             return false
@@ -216,7 +231,10 @@ public enum KeychainHelper {
         let updateAttrs: [String: Any] = [
             kSecValueData as String: data,
         ]
-        let status = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+        // 1.64 (SEN-1): both updates below use this query; the add uses `query`.
+        var updateQuery = query
+        if quiet { addNoDialog(to: &updateQuery) }
+        let status = SecItemUpdate(updateQuery as CFDictionary, updateAttrs as CFDictionary)
         if status == errSecSuccess {
             return true
         }
@@ -241,7 +259,7 @@ public enum KeychainHelper {
             }
             if addStatus == errSecDuplicateItem {
                 return SecItemUpdate(
-                    query as CFDictionary,
+                    updateQuery as CFDictionary,
                     updateAttrs as CFDictionary
                 ) == errSecSuccess
             }
@@ -250,12 +268,12 @@ public enum KeychainHelper {
     }
 
     /// - Parameter quiet: 1.64 (SEN-1): fail (nil) instead of letting macOS
-    ///   show its dialog. An item written with no access group trusts only the
-    ///   process that created it, and the app and the LoginItem helper share
-    ///   this service, so each can find the other's item and be asked about
-    ///   it, in a refresh nobody started. Claude Code's copy
-    ///   (`ClaudeCredentials`) is read this way; every other caller keeps
-    ///   today's read.
+    ///   show its dialog. These items are in the legacy login keychain, whose
+    ///   access list trusts the process that created an item, and the app and
+    ///   the LoginItem helper share this service, so each can find the other's
+    ///   item and be asked about it, in a refresh nobody started. Claude Code's
+    ///   copy (`ClaudeCredentials`) is read this way; every other caller keeps
+    ///   today's read for now (SEN-1b, `sharedAccessGroup`).
     public static func load(key: String, accessGroup: String? = nil, quiet: Bool = false) -> String? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -318,5 +336,39 @@ public enum KeychainHelper {
         }
         let status = SecItemDelete(query as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
+    }
+}
+
+/// 1.64 (SEN-1): the raw keychain reads tests replace (Claude Code's item and
+/// its date, `ClaudeCredentials`) read nothing under XCTest unless a test put
+/// a stub in their place, and note that they were reached.
+///
+/// A test whose worker outlives it (a wait that timed out) can call such a
+/// read after its tearDown has put the real one back. A test binary is not on
+/// the item's access list, so the real read would show macOS's dialog on the
+/// owner's screen. Detected the way `KeychainHelper`'s in-memory store
+/// detects XCTest. `RUN_LIVE_TESTS=1` runs, which read this Mac's real sources
+/// on purpose, are let through.
+enum KeychainTestBoundary {
+    static let isRunningUnderXCTest = NSClassFromString("XCTestCase") != nil
+    static let allowsLiveReads = ProcessInfo.processInfo.environment["RUN_LIVE_TESTS"] == "1"
+
+    /// True when a raw read must read nothing: under XCTest, outside a live run.
+    static var refusesRealReads: Bool { isRunningUnderXCTest && !allowsLiveReads }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var refused: [String] = []
+
+    /// Notes that `read` reached the real keychain under XCTest and was refused.
+    static func noteRefused(_ read: String) {
+        lock.lock(); defer { lock.unlock() }
+        refused.append(read)
+    }
+
+    /// Every read refused so far in this process. The keychain tests check
+    /// that it does not grow while they run.
+    static var refusedReads: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return refused
     }
 }

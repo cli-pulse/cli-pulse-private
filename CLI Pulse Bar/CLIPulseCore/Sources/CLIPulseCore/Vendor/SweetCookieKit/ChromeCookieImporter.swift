@@ -442,7 +442,8 @@ enum ChromeCookieImporter {
     /// wait, and the importer actor's thread is not parked until someone answers. Busy or
     /// unanswered reads as errSecInteractionNotAllowed, which `chromeSafeStorageKey` reports
     /// as `.keychainApprovalNeeded` and does not remember as a denial. While the item's
-    /// dialog is open, it is not read at all, not even quietly.
+    /// dialog is open, it is not read at all, not even quietly; and a quiet read holds the
+    /// item (`KeychainDialogGate.quietly`), so no dialog for it opens while it runs.
     ///
     /// An answer that comes after the wait is dropped (`late` does nothing): the key is
     /// cached in `chromeSafeStorageKey`, out of reach here. Only an "Always Allow" lasts,
@@ -453,8 +454,12 @@ enum ChromeCookieImporter {
         gate: KeychainDialogGate, raw: @escaping SafeStoragePasswordLookup
     ) -> (status: OSStatus, password: String?) {
         let item = "safe-storage|\(service)|\(account)"
-        if gate.isPending(item: item) { return (errSecInteractionNotAllowed, nil) }
-        guard allowInteraction else { return raw(service, account, false) }
+        guard allowInteraction else {
+            guard let answer = gate.quietly(item: item, { raw(service, account, false) }) else {
+                return (errSecInteractionNotAllowed, nil)
+            }
+            return answer
+        }
         switch gate.read(item: item, waitingAtMost: KeychainDialogGate.refreshWait,
                          { raw(service, account, true) }, late: { _ in }) {
         case .answered(let result): return result

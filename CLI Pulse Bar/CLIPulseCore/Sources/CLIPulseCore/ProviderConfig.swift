@@ -135,9 +135,12 @@ public struct ProviderConfig: Codable, Identifiable, Sendable {
         "\(accountKeychainKey(accountID, suffix))_legacy_migrated"
     }
 
-    /// Access group for per-account secrets. On macOS the items live in the
-    /// shared app-group keychain so the LoginItem helper reads them prompt-free
-    /// (see `KeychainHelper.migrateToSharedGroup`). On iOS/watchOS there is no
+    /// Access group for per-account secrets. On macOS the items are written
+    /// with the shared app-group access group so the LoginItem helper can read
+    /// them (see `KeychainHelper.migrateToSharedGroup`). 1.64 (SEN-1): that
+    /// alone does not keep macOS's access-list dialog away for these
+    /// legacy-keychain items (`KeychainHelper.sharedAccessGroup`; reading them
+    /// quietly is follow-up SEN-1b). On iOS/watchOS there is no
     /// cross-process helper reading these items, so we keep `nil` (no group) —
     /// byte-identical to pre-2026-06-26 behavior, and no iOS entitlement change
     /// is required.

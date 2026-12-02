@@ -148,7 +148,7 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         let probe = PassProbe(hold: .sleep(30))
         let harness = await RefreshUploadOutcomeTests.Harness(collectorPassDeadline: 60, passProbe: probe)
         let refresh = harness.manager.requestRefresh { await harness.refresh(self.context()) }
-        await probe.waitUntilEntered()
+        await bounded("the pass started") { await probe.waitUntilEntered() }
 
         let start = Date()
         harness.manager.cancelInFlightRefresh()
@@ -162,13 +162,14 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
 
     /// As today: a refresh a newer request cancels holds `isLoading` while its
     /// pass winds down, so the next tick is skipped rather than run with no pass.
-    /// Now that wait has an end.
+    /// Now that wait has an end. A deadline of 1 s leaves the check at 100 ms
+    /// room on a loaded runner.
     func testACancelledRefresh_keepsLoadingUntilItsPassReturns_atMostTheDeadline() async {
         let gate = RefreshOutcomeGate()
-        let harness = await RefreshUploadOutcomeTests.Harness(collectorGate: gate, collectorPassDeadline: 0.5)
+        let harness = await RefreshUploadOutcomeTests.Harness(collectorGate: gate, collectorPassDeadline: 1.0)
         let start = Date()
         let refresh = harness.manager.requestRefresh { await harness.refresh(self.context()) }
-        await gate.waitUntilEntered()
+        await bounded("the pass started") { await gate.waitUntilEntered() }
 
         // What `requestRefresh` does to the refresh in flight when a newer one comes.
         refresh.cancel()
@@ -177,7 +178,7 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
 
         await bounded("the cancelled refresh") { await refresh.value }
         let elapsed = Date().timeIntervalSince(start)
-        XCTAssertGreaterThanOrEqual(elapsed, 0.4, "the refresh did not wait for its pass")
+        XCTAssertGreaterThanOrEqual(elapsed, 0.8, "the refresh did not wait for its pass")
         XCTAssertLessThan(elapsed, 3, "the refresh waited past its deadline")
         XCTAssertEqual(harness.reasons, [.cancelled])
         XCTAssertEqual(harness.loading.last, false)
@@ -196,7 +197,7 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
 
         // A: its pass never returns.
         let old = harness.manager.requestRefresh { await harness.refresh(self.context()) }
-        await passGate.waitUntilEntered()
+        await bounded("A's pass started") { await passGate.waitUntilEntered() }
 
         // The sign-out.
         harness.manager.cancelInFlightRefresh()
@@ -205,15 +206,16 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         // B: signed in again. A's pass is still running, so B runs without
         // one, and is held in its scan.
         let new = Task { @MainActor in await harness.refresh(self.context(isLoading: harness.isLoading)) }
-        await scanGate.waitUntilEntered()
+        await bounded("B reached its scan") { await scanGate.waitUntilEntered() }
         XCTAssertTrue(harness.isLoading, "control: B holds the flag")
 
         // A reaches its deadline and ends.
         await bounded("the cancelled refresh") { await old.value }
         XCTAssertTrue(harness.isLoading, "the cancelled refresh cleared the flag of the refresh after it")
 
-        // A tick now is skipped behind B, not run beside it.
-        await harness.refresh(context(isLoading: harness.isLoading))
+        // A tick now is skipped behind B, not run beside it. Bounded: run
+        // beside it, it would wait at the scan gate.
+        await bounded("a tick behind B") { await harness.refresh(self.context(isLoading: harness.isLoading)) }
 
         await scanGate.open()
         await bounded("the new refresh") { await new.value }

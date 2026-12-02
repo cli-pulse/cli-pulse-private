@@ -56,16 +56,26 @@ func mapWithConcurrencyLimit<Item: Sendable, Output: Sendable>(
 /// cancellation is passed on to `task`, and the caller still waits for its value or the
 /// deadline, as it did when `task`'s work was its child.
 ///
-/// The timer is a work item cancelled as soon as the value wins, so a refresh that
-/// finishes in time leaves nothing behind it for the rest of the deadline.
+/// The timer is a one-shot dispatch source, cancelled as soon as the value wins.
+/// Cancelling a source releases its handler (and the wait it would resume) at once,
+/// so a refresh that finishes in time leaves nothing behind for the rest of the
+/// deadline; a work item given to `asyncAfter` stayed queued until then.
 @MainActor
 func waitForValue<T: Sendable>(of task: Task<T, Never>, atMost seconds: TimeInterval) async -> T? {
     await withTaskCancellationHandler {
         await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
             let first = FirstClaim()
-            let deadline = DispatchWorkItem {
+            let deadline = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+            deadline.schedule(deadline: .now() + seconds)
+            deadline.setEventHandler {
+                // Fires once. Cancelling releases this handler, which holds
+                // the source: nothing is kept after it.
+                deadline.cancel()
                 if first.claim() { continuation.resume(returning: nil) }
             }
+            // Started before anything can cancel it: a source must not be
+            // released before it is resumed.
+            deadline.resume()
             Task {
                 let value = await task.value
                 if first.claim() {
@@ -73,7 +83,6 @@ func waitForValue<T: Sendable>(of task: Task<T, Never>, atMost seconds: TimeInte
                     continuation.resume(returning: value)
                 }
             }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: deadline)
         }
     } onCancel: {
         task.cancel()

@@ -2669,12 +2669,15 @@ public final class AppState: ObservableObject {
 
     /// One-time (macOS) migration of per-provider apiKey/cookie keychain items
     /// written before `keychain-access-groups` existed into the shared
-    /// app-group keychain. This is what stops the LoginItem helper's recurring
-    /// "wants to use information stored by ... in your keychain" consent prompt:
-    /// once the secrets live in the shared group, the helper reads them
-    /// prompt-free. Runs in the MAIN APP on its own items, so the migration
-    /// reads themselves never prompt. iOS/watchOS keep secrets in the no-group
-    /// keychain (no cross-process helper there), so this is macOS-only.
+    /// app-group keychain, meant to stop the LoginItem helper's recurring
+    /// "wants to use information stored by ... in your keychain" consent prompt.
+    /// 1.64 (SEN-1) correction: this used to say that once the secrets live in
+    /// the shared group the helper reads them prompt-free. For these
+    /// legacy-keychain items the group alone does not ensure that
+    /// (`KeychainHelper.sharedAccessGroup`; follow-up SEN-1b). Runs in the
+    /// MAIN APP on its own items, so the migration reads themselves never
+    /// prompt. iOS/watchOS keep secrets in the no-group keychain (no
+    /// cross-process helper there), so this is macOS-only.
     private func migrateProviderSecretsToSharedGroup() {
         #if os(macOS)
         guard !UserDefaults.standard.bool(forKey: Self.keychainGroupMigratedKey) else { return }

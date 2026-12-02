@@ -135,12 +135,14 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
             try swiftFiles(under: Self.coreSources).first { $0.name == "ClaudeSourceStrategy.swift" }
         )
         let text = strategy.lines.joined(separator: "\n")
+        // 1.64 (SEN-1): the date read takes the reader once (`readItemDate`)
+        // and holds the item first, so its window is longer.
         for (function, call) in [
             ("func readKeychainCredentialsQuietlyIfAllowed(", "return readKeychainCredentials(quietOnly: true)"),
-            ("func keychainItemModifiedIfAllowed(", "return keychainItemModified()"),
+            ("func keychainItemModifiedIfAllowed(", "return readItemDate()"),
         ] {
             let start = try XCTUnwrap(text.range(of: function), function)
-            let body = text[start.lowerBound...].prefix(400)
+            let body = text[start.lowerBound...].prefix(600)
             let ask = try XCTUnwrap(
                 body.range(of: "guard !privacy.skipsClaudeKeychainOnItsOwn else { return nil }"), function)
             let read = try XCTUnwrap(body.range(of: call), function)
@@ -180,10 +182,13 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         // copy is still Claude Code's login. Reading it shows no dialog, but it
         // is still a look at the item: only `readKeychainCredentials`, which
         // the guard covers, may ask for it.
+        // 1.64 (SEN-1): each read takes the reader once, at its start
+        // (`let readItemDate = keychainItemModified`), and calls that; its
+        // declaration (`keychainItemModified:`) is not a read.
         var callers: [String] = []
         for file in try productionFiles() {
             for (index, line) in file.lines.enumerated()
-            where line.range(of: #"\bkeychainItemModified\(\)"#, options: .regularExpression) != nil {
+            where line.range(of: #"\bkeychainItemModified\b(?!\s*:)"#, options: .regularExpression) != nil {
                 callers.append(file.location(index))
             }
         }
@@ -195,7 +200,7 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
 
     /// 1.64 (SEN-1): a keychain read that may show macOS's dialog either says
     /// it must not (`kSecUseAuthenticationUIFail`), goes through
-    /// `KeychainDialogGate`, or is listed here with the reason it is safe.
+    /// `KeychainDialogGate`, or is listed here with the reason it is allowed to.
     ///
     /// On 2026-12-01 a background refresh waited 1 h 57 min on a dialog
     /// nobody answered. A new reader without the flag or the gate fails here,
@@ -204,8 +209,10 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         let allowlist: [String: String] = [
             "CredentialBridge.swift":
                 "reads the data-protection keychain (`kSecUseDataProtectionKeychain`), which has no access-list dialog",
+            // Not safe: an access group does not keep the legacy keychain's
+            // access-list dialog away. Left as it is in 1.64 on purpose.
             "AppGroupConfigReader.swift":
-                "the bundled helper reads an item in its own keychain access group, with no access-list dialog",
+                "follow-up SEN-1b: reading it quietly needs a \"needs approval\" answer its callers do not have yet",
         ]
         var readers: Set<String> = []
         for file in try productionFiles() {
@@ -233,39 +240,83 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
 
         let core = try swiftFiles(under: Self.coreSources)
 
-        // Claude Code's item: the read that may ask goes through the gate, and
-        // the one read outside it is the quiet one.
+        // Nothing decides from a look at the gate and reads later: that is the
+        // gap a dialog can open in. Readers take a hold (`admit`, `quietly`)
+        // or go through `read`; `isPending` is for tests.
+        for file in core where file.name != "KeychainDialogGate.swift" {
+            for (index, line) in file.lines.enumerated() where line.contains("isPending(") {
+                XCTFail("\(file.location(index)): decides from a snapshot of the gate; take a hold instead")
+            }
+        }
+
+        // Claude Code's item: one hold for the whole read, taken before the
+        // item's date; the read that may ask goes through the gate on that
+        // hold; the one read outside the gate is the quiet one.
         let strategy = try XCTUnwrap(core.first { $0.name == "ClaudeSourceStrategy.swift" })
         let text = strategy.lines.joined(separator: "\n")
         let start = try XCTUnwrap(text.range(of: "public static func readKeychainCredentials("))
         let end = try XCTUnwrap(text.range(of: "private static func takeItemAnswer(", range: start.upperBound..<text.endIndex))
         let read = text[start.upperBound..<end.lowerBound]
+        let admitted = try XCTUnwrap(read.range(of: "let hold = gate.admit(item: claudeCodeItemService)"),
+                                     "the read no longer holds the item")
+        let dated = try XCTUnwrap(read.range(of: "readItemDate()"), "the item's date is no longer read")
+        XCTAssertLessThan(admitted.lowerBound, dated.lowerBound, "the date is read before the item is held")
         let mayAsk = try XCTUnwrap(read.range(of: "if read == .mayAsk {"), "the dialog read is no longer told apart")
-        let gated = try XCTUnwrap(read.range(of: "keychainDialogGate.read("), "the dialog read no longer goes through the gate")
-        let quietBranch = try XCTUnwrap(read.range(of: "} else {\n            answer = copyKeychainItem(query as CFDictionary)"),
+        let gated = try XCTUnwrap(read.range(of: "gate.read("), "the dialog read no longer goes through the gate")
+        let converted = try XCTUnwrap(read.range(of: "converting: hold,"), "the dialog read does not start from this read's hold")
+        let quietBranch = try XCTUnwrap(read.range(of: "} else {\n            answer = copyItem(query as CFDictionary)"),
                                         "the read outside the gate is no longer the quiet branch")
-        XCTAssertTrue(mayAsk.upperBound <= gated.lowerBound && gated.upperBound <= quietBranch.lowerBound)
-        XCTAssertEqual(read.components(separatedBy: "copyKeychainItem(").count - 1, 1,
+        XCTAssertTrue(mayAsk.upperBound <= gated.lowerBound && gated.upperBound <= converted.lowerBound
+                      && converted.upperBound <= quietBranch.lowerBound)
+        // `{ copyItem(itemQuery) }` inside `gate.read(`, and the quiet branch.
+        XCTAssertEqual(read.components(separatedBy: "copyItem(").count - 1, 2,
                        "Claude Code's item is read outside the gate somewhere else")
+        XCTAssertFalse(read.contains("copyKeychainItem("), "the read uses the reader it took at its start")
         let demotion = try XCTUnwrap(read.range(of: "if dialogHeldBack { read = .quiet }"),
                                      "a background read is no longer made quiet")
         XCTAssertLessThan(demotion.lowerBound, mayAsk.lowerBound)
 
         // The app's copy of it: the app and the LoginItem helper share the
-        // service with no access group, so each read is quiet.
-        let copyReads = strategy.lines.enumerated().filter { $0.element.contains("KeychainHelper.load(") }
-        XCTAssertGreaterThanOrEqual(copyReads.count, 3, "the scan no longer sees the copy's reads")
-        for (index, line) in copyReads {
-            XCTAssertTrue(line.contains("quiet: true"), "\(strategy.location(index)): the copy is read with the dialog allowed")
+        // service, and the copy is in the legacy keychain, so each read and
+        // each update of it is quiet.
+        for (callee, atLeast) in [("KeychainHelper.load(", 3), ("KeychainHelper.save(", 2)] {
+            let found = Self.calls(to: callee, in: text)
+            XCTAssertGreaterThanOrEqual(found.count, atLeast, "the scan no longer sees the copy's \(callee)")
+            for call in found {
+                XCTAssertTrue(call.contains("quiet: true"), "the copy is handled with the dialog allowed: \(call)")
+            }
         }
 
-        // Chrome Safe Storage: the live lookup goes through the gate
-        // (`ChromeSafeStorageOrderTests` pins the call itself).
+        // Chrome Safe Storage: the live lookup goes through the gate, for the
+        // quiet read and the dialog read (`ChromeSafeStorageOrderTests` pins the call itself).
         let chrome = try XCTUnwrap(core.first { $0.name == "ChromeCookieImporter.swift" })
         let chromeText = chrome.lines.joined(separator: "\n")
         let lookup = try XCTUnwrap(chromeText.range(of: "static func gatedPasswordLookup("))
-        XCTAssertTrue(chromeText[lookup.upperBound...].prefix(900).contains("gate.read("),
-                      "the Safe Storage dialog read no longer goes through the gate")
+        let lookupBody = chromeText[lookup.upperBound...].prefix(900)
+        XCTAssertTrue(lookupBody.contains("gate.quietly("), "the Safe Storage quiet read no longer holds the item")
+        XCTAssertTrue(lookupBody.contains("gate.read("), "the Safe Storage dialog read no longer goes through the gate")
+    }
+
+    /// The text of each call to `callee` (which ends in `(`), up to its
+    /// matching `)`, so a call spread over several lines is read whole.
+    private static func calls(to callee: String, in text: String) -> [Substring] {
+        var found: [Substring] = []
+        var from = text.startIndex
+        while let call = text.range(of: callee, range: from..<text.endIndex) {
+            var depth = 1
+            var index = call.upperBound
+            while index < text.endIndex, depth > 0 {
+                switch text[index] {
+                case "(": depth += 1
+                case ")": depth -= 1
+                default: break
+                }
+                index = text.index(after: index)
+            }
+            found.append(text[call.lowerBound..<index])
+            from = index
+        }
+        return found
     }
 
     func testTheBundledSwiftHelperNeverRunsItsKeychainQuotaFetcher() throws {

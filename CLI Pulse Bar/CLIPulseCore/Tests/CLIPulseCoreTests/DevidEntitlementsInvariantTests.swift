@@ -69,7 +69,7 @@ final class DevidEntitlementsInvariantTests: XCTestCase {
         XCTAssertTrue(hasGroup(devid, appGroupsKey, suffix: groupSuffix),
                       "DEVID app MUST keep the app-group (helper UDS/token)")
         XCTAssertTrue(hasGroup(devid, keychainKey, suffix: groupSuffix),
-                      "DEVID app MUST keep the keychain group (prompt-free secrets)")
+                      "DEVID app MUST keep the keychain group (secrets shared with the helper)")
     }
 
     // MARK: - LoginItem entitlements

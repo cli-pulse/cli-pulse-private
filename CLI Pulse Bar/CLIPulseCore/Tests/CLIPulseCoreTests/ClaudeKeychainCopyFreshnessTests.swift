@@ -36,6 +36,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
     }
     private var dateQueries = 0
     private var gate: KeychainDialogGate!
+    private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
     private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
 
@@ -49,6 +50,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         ClaudeCredentials.clearCachedKeychainCredentials()
         reads = []
         dateQueries = 0
+        refusedAtStart = KeychainTestBoundary.refusedReads.count
         // 1.64 (SEN-1): a gate of this test's own, and short waits.
         gate = KeychainDialogGate(label: "test.claude-copy-freshness.\(UUID().uuidString)")
         ClaudeCredentials.keychainDialogGate = gate
@@ -74,6 +76,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
 
     override func tearDown() {
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
+        XCTAssertEqual(KeychainTestBoundary.refusedReads.count, refusedAtStart, "a read reached the real keychain")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
