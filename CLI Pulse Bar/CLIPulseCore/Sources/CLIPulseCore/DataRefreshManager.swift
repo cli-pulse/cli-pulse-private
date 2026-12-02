@@ -125,6 +125,27 @@ internal final class DataRefreshManager {
                 setCollectorOutcomes: setCollectorOutcomes
             )
         }
+
+        /// 1.64 (SEN-1): these callbacks, with `setLoading` passed on only
+        /// when `pass` says yes.
+        func passingLoading(only pass: @escaping (Bool) -> Bool) -> Callbacks {
+            let setLoading = self.setLoading
+            return Callbacks(
+                isAuthenticated: isAuthenticated,
+                setLoading: { isLoading in
+                    if pass(isLoading) { setLoading(isLoading) }
+                },
+                setLastError: setLastError,
+                setServerOnline: setServerOnline,
+                applyPayload: applyPayload,
+                sendNotification: sendNotification,
+                afterRefresh: afterRefresh,
+                handleTokenExpired: handleTokenExpired,
+                activeSuppressedAlertIDs: activeSuppressedAlertIDs,
+                setNeedsFolderAccess: setNeedsFolderAccess,
+                setCollectorOutcomes: setCollectorOutcomes
+            )
+        }
     }
 
     #if os(macOS)
@@ -301,6 +322,27 @@ internal final class DataRefreshManager {
     private var refreshTimer: Timer?
     /// Internal read for tests: they await the refresh a request started.
     private(set) var refreshTask: Task<Void, Never>?
+    /// 1.64 (SEN-1): the refresh that set `isLoading`, by the number it drew
+    /// when it did, or nil when none of this manager's refreshes holds it. Only
+    /// that refresh may clear the flag. A refresh a sign-out cancelled keeps
+    /// waiting for its collector pass (up to `collectorPassDeadline`), and when
+    /// it woke it used to clear the flag of whatever held it by then: a refresh
+    /// started after signing in again, or the spinner of the sign-in itself, so
+    /// two refreshes could overlap.
+    private var loadingOwner: UInt64?
+    /// The last number drawn for `loadingOwner`.
+    private var lastLoadingOwner: UInt64 = 0
+    #if os(macOS)
+    /// 1.64 (SEN-1): how long a refresh waits for its collector pass. Under half of
+    /// `UploadOutcome.stuckRefreshSeconds`, and above two keychain dialog waits plus a
+    /// normal pass.
+    nonisolated static let defaultCollectorPassDeadline: TimeInterval = 240
+    private let collectorPassDeadline: TimeInterval
+    /// 1.64 (SEN-1): true from a collector pass's start until it returns. Refreshes do not
+    /// overlap (`isLoading`), so the only pass a refresh can find still running is one an
+    /// earlier refresh stopped waiting for. Internal read for tests.
+    private(set) var collectorPassInFlight = false
+    #endif
     /// 1.61 (B2): a refresh was skipped behind an `isLoading` that no refresh
     /// of this manager set (`loadingSince == nil`): a sign-in, a session
     /// restore or pairing holding the flag for its spinner. That holder owes
@@ -364,13 +406,15 @@ internal final class DataRefreshManager {
         localRuntime: LocalRefreshRuntime? = nil,
         hostIdentity: HostIdentity = .shared,
         uploadOutcomes: UploadOutcomeTracker? = nil,
-        uptime: @escaping () -> TimeInterval = { DataRefreshManager.systemUptime() }
+        uptime: @escaping () -> TimeInterval = { DataRefreshManager.systemUptime() },
+        collectorPassDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline
     ) {
         self.api = api
         self.localRuntime = localRuntime ?? .live(api: api)
         self.hostIdentity = hostIdentity
         self.uploadOutcomes = uploadOutcomes ?? UploadOutcomeTracker()
         self.uptime = uptime
+        self.collectorPassDeadline = collectorPassDeadline
     }
     #else
     init(api: APIClient) {
@@ -388,13 +432,27 @@ internal final class DataRefreshManager {
         // or switch of account came in between (1.60).
         let statusGeneration = uploadOutcomes.statusStore.generation
         #endif
-        let callbacks = callbacks.observingLoading { [weak self] isLoading in
+        let observed = callbacks.observingLoading { [weak self] isLoading in
             guard let self else { return }
             if isLoading {
                 if self.loadingSince == nil { self.loadingSince = self.uptime() }
             } else {
                 self.loadingSince = nil
             }
+        }
+        // 1.64 (SEN-1): this refresh clears `isLoading` only while it is the
+        // one holding it (`loadingOwner`). A refresh that never set it clears
+        // it only while no refresh of this manager holds it, as before.
+        var heldLoadingAs: UInt64?
+        let callbacks = observed.passingLoading { [weak self] isLoading in
+            guard let self else { return true }
+            if isLoading {
+                heldLoadingAs = self.takeLoadingOwnership()
+                return true
+            }
+            guard self.loadingOwner == heldLoadingAs else { return false }
+            self.loadingOwner = nil
+            return true
         }
         // iter17 (2026-04-29): routing is now centralised in
         // `RefreshRouter.decide`, which adds the unauthenticated
@@ -442,6 +500,41 @@ internal final class DataRefreshManager {
             seconds: loadingSince.map { max(0, Int(uptime() - $0)) }
         )
     }
+
+    #if os(macOS)
+    /// 1.64 (SEN-1): this refresh's collector pass, or nil when it has none: the pass ran
+    /// past `collectorPassDeadline`, or the pass an earlier refresh stopped waiting for has
+    /// not returned and no other is started.
+    ///
+    /// The pass used to be awaited with no limit, and one step blocked in synchronous code
+    /// (a keychain dialog nobody answered, 2026-12-01) kept `isLoading` for 1 h 57 min:
+    /// every timer tick and helper notice after it was skipped, and nothing uploaded. A pass
+    /// cut off here is cancelled and left to finish; what is blocked in it stays on the
+    /// thread it blocked. Starting no pass while it runs keeps that to one pass's threads
+    /// however many refreshes follow (the pile-up #781 fixed in the helper).
+    private func collectAccountPassWithinDeadline(_ configs: [ProviderConfig]) async -> AccountCollectorPass? {
+        guard !collectorPassInFlight else {
+            refreshLogger.notice("collector pass skipped: the one an earlier refresh stopped waiting for has not returned")
+            return nil
+        }
+        collectorPassInFlight = true
+        let runtime = localRuntime
+        // `Task`, not `Task.detached`: the pass keeps this refresh's task-locals,
+        // `RefreshInteraction` among them, which decides whether a keychain read may ask.
+        let pass: Task<AccountCollectorPass, Never> = Task { [weak self] in
+            let result = await runtime.collectAccountPass(configs)
+            self?.collectorPassInFlight = false
+            return result
+        }
+        if let result = await waitForValue(of: pass, atMost: collectorPassDeadline) { return result }
+        pass.cancel()
+        if !Task.isCancelled {
+            let seconds = Int(collectorPassDeadline)
+            refreshLogger.notice("collector pass not finished after \(seconds, privacy: .public) s; this refresh goes on without it")
+        }
+        return nil
+    }
+    #endif
 
     /// What a refresh that ran but had no scan to send reports: the reason
     /// nothing was read, or why the scan came back empty.
@@ -587,11 +680,13 @@ internal final class DataRefreshManager {
                 localRuntime.prepareCredentials()
             }
 
-            let mainPass = mayReadThisMac
-                ? await localRuntime.collectAccountPass(
+            // 1.64 (SEN-1): nil when the pass ran out of time or an earlier one has not returned.
+            let collectedPass: AccountCollectorPass? = mayReadThisMac
+                ? await collectAccountPassWithinDeadline(
                     context.providerConfigs
                 )
-                : .empty
+                : AccountCollectorPass.empty
+            let mainPass = collectedPass ?? .empty
             // A cancelled pass can contain cancellation-shaped network
             // failures. Never publish those outcomes or any stale payload.
             guard !Task.isCancelled else {
@@ -840,9 +935,11 @@ internal final class DataRefreshManager {
             // After "Not now" no collector ran, so there is no outcome to
             // publish — and an empty one would be reported upstream as this
             // Mac's collector status. `refreshLocal` publishes none either.
-            if mayReadThisMac {
+            // Nor without a pass (1.64, SEN-1): an empty map would blank every
+            // row and be reported as this Mac's status.
+            if mayReadThisMac, let collectedPass {
                 callbacks.setCollectorOutcomes(
-                    mainPass.providerOutcomes
+                    collectedPass.providerOutcomes
                 )
             }
             #endif
@@ -1090,6 +1187,16 @@ internal final class DataRefreshManager {
         // it), so a skip behind the next holder is that holder's.
         refreshOwedWhenLoadingEnds = false
         loadingSince = nil
+        // 1.64 (SEN-1): and when it ends, it must not clear the flag of what
+        // holds it by then.
+        loadingOwner = nil
+    }
+
+    /// 1.64 (SEN-1): the refresh about to set `isLoading` holds it now.
+    private func takeLoadingOwnership() -> UInt64 {
+        lastLoadingOwner &+= 1
+        loadingOwner = lastLoadingOwner
+        return lastLoadingOwner
     }
 
     func updateRefreshInterval(_ seconds: Int, isAuthenticated: Bool, isLocalMode: Bool = false, onRefreshRequested: @escaping @MainActor () async -> Void) {
@@ -1148,9 +1255,11 @@ internal final class DataRefreshManager {
             return .authorizationChanged
         }
 
-        let mainPass = await localRuntime.collectAccountPass(
+        // 1.64 (SEN-1): nil when the pass ran out of time or an earlier one has not returned.
+        let collectedPass = await collectAccountPassWithinDeadline(
             context.providerConfigs
         )
+        let mainPass = collectedPass ?? .empty
         // A cancelled pass can contain cancellation-shaped network failures.
         // Never publish those outcomes or any stale local payload.
         guard !Task.isCancelled else {
@@ -1344,9 +1453,13 @@ internal final class DataRefreshManager {
             }
         }
 
-        callbacks.setCollectorOutcomes(
-            mainPass.providerOutcomes
-        )
+        // 1.64 (SEN-1): not without a pass: an empty map would blank every
+        // row and be reported as this Mac's status.
+        if let collectedPass {
+            callbacks.setCollectorOutcomes(
+                collectedPass.providerOutcomes
+            )
+        }
         let payload = RefreshPayload(
             dashboard: dashboard,
             providers: providers,
@@ -2683,9 +2796,11 @@ extension AppState {
 
     /// 1.60 (N2): the refresh a person asked for — the refresh buttons and ⌘R
     /// on the Mac. The one refresh allowed to show the macOS Keychain dialog
-    /// for a browser's Safe Storage item (`RefreshInteraction`). A refresh the
-    /// app starts after some other choice (a consent answer, a settings
-    /// switch) stays `requestRefresh()`.
+    /// for a browser's Safe Storage item (`RefreshInteraction`), and since
+    /// 1.64 (SEN-1) for Claude Code's keychain item; the Connect button asks
+    /// on its own (`bypassCooldown`). A refresh the app starts after some
+    /// other choice (a consent answer, a settings switch) stays
+    /// `requestRefresh()`.
     @MainActor
     public func requestManualRefresh() {
         requestRefresh(.userInitiated)

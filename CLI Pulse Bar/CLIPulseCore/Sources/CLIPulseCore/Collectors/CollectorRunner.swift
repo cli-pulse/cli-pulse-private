@@ -157,6 +157,10 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// again once the read's cooldown ends (`ClaudeCredentials`), and Always
     /// Allow then sticks.
     case keychainDenied = "kc_denied"
+    /// 1.64 (SEN-1): macOS has to ask before CLI Pulse can read the provider's keychain item,
+    /// and CLI Pulse lets it ask only on a refresh the user starts (or Connect). Nobody said
+    /// no, so not `keychainDenied`. Only Claude reports this today.
+    case keychainApprovalNeeded = "kc_approval"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }

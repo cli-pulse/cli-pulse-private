@@ -112,7 +112,10 @@ public enum KeychainHelper {
         case failed
     }
 
-    public static func read(key: String, accessGroup: String? = nil) -> Read {
+    /// - Parameter quiet: 1.64 (SEN-1): fail instead of letting macOS show its
+    ///   "wants to use information stored in your keychain" dialog
+    ///   (`errSecInteractionNotAllowed`, read as `.locked`). See `load`.
+    public static func read(key: String, accessGroup: String? = nil, quiet: Bool = false) -> Read {
         if isRunningUnderXCTest {
             if isLockedForTesting(key) { return .locked }
             return inMemoryStoreForTesting[testStoreKey(key, accessGroup)].map(Read.value) ?? .absent
@@ -127,6 +130,7 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
+        if quiet { addNoDialog(to: &query) }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         return read(status: status, data: item as? Data)
@@ -150,6 +154,16 @@ public enum KeychainHelper {
 
     private static func testStoreKey(_ key: String, _ accessGroup: String?) -> String {
         "\(accessGroup ?? "-")|\(key)"
+    }
+
+    /// 1.64 (SEN-1): the no-dialog flag `ClaudeCredentials`, `ZedCollector`
+    /// and the Chrome importer's no-UI read already set. macOS only: the
+    /// legacy keychain's access-list dialog is a Mac thing, and the flag is
+    /// deprecated on iOS.
+    private static func addNoDialog(to query: inout [String: Any]) {
+        #if os(macOS)
+        query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        #endif
     }
 
     /// One-time migration: re-home a keychain item that was written WITHOUT
@@ -235,7 +249,14 @@ public enum KeychainHelper {
         return false
     }
 
-    public static func load(key: String, accessGroup: String? = nil) -> String? {
+    /// - Parameter quiet: 1.64 (SEN-1): fail (nil) instead of letting macOS
+    ///   show its dialog. An item written with no access group trusts only the
+    ///   process that created it, and the app and the LoginItem helper share
+    ///   this service, so each can find the other's item and be asked about
+    ///   it, in a refresh nobody started. Claude Code's copy
+    ///   (`ClaudeCredentials`) is read this way; every other caller keeps
+    ///   today's read.
+    public static func load(key: String, accessGroup: String? = nil, quiet: Bool = false) -> String? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -246,6 +267,7 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
+        if quiet { addNoDialog(to: &query) }
         if isRunningUnderXCTest {
             if isLockedForTesting(key) { return nil }
             return inMemoryStoreForTesting[testStoreKey(key, accessGroup)]

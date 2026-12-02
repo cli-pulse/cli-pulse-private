@@ -706,6 +706,12 @@ public enum L10n {
         public static var keychainDenied: String { tr("collector_status.keychain_denied") }
         /// Names Claude Code: Claude is the only producer of the reason.
         public static var keychainDeniedHint: String { tr("collector_status.keychain_denied_hint") }
+        /// 1.64 (SEN-1): macOS has to ask before CLI Pulse reads Claude Code's
+        /// login, and only a refresh the user starts lets it
+        /// (`CollectorNotReadyReason.keychainApprovalNeeded`).
+        public static var keychainApprovalNeeded: String { tr("collector_status.keychain_approval_needed") }
+        /// Names Claude Code, Refresh (⌘R) and Always Allow: Claude is the only producer.
+        public static var keychainApprovalNeededHint: String { tr("collector_status.keychain_approval_needed_hint") }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
         public static var noData: String { tr("collector_status.no_data") }

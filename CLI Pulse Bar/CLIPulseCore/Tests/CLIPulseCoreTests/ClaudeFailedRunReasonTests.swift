@@ -195,6 +195,54 @@ final class ClaudeFailedRunReasonTests: XCTestCase {
         }
     }
 
+    /// 1.64 (SEN-1): a background refresh reads Claude Code's item quietly, and
+    /// when macOS would have had to ask, the OAuth source did not run only
+    /// because CLI Pulse kept the dialog back. Whatever else failed, the step
+    /// that works is a Refresh: the CLI probe reads no quota, and once allowed
+    /// the OAuth source answers.
+    ///
+    /// The design listed a web 500 as the last case. A 500 does not fall back
+    /// (`ClaudeStrategyError.shouldFallback`), so the resolver throws it before
+    /// any run diagnosis; a 429, which does fall back, stands in for "a web
+    /// failure that has nothing to do with the login".
+    func test_aHeldBackDialog_isApprovalNeeded_whateverElseFailed() async {
+        let runs: [(String, [any ClaudeSourceStrategy])] = [
+            ("OAuth alone", [HeldBackOAuth()]),
+            ("plus a CLI probe that printed something else", [
+                TokenlessOAuth(keychain: .missing(.needsApproval)),
+                Failing(.cli, Self.cliCannotRead),
+            ]),
+            ("plus a throttled CLI probe and a refused cookie", [
+                TokenlessOAuth(keychain: .missing(.needsApproval)),
+                Failing(.cli, .parseFailed("cli-pty probe throttled (~60s backoff remaining); skipping PTY spawn")),
+                Failing(.web, .unauthorized),
+            ]),
+            ("plus a web failure that is not about the login", [
+                TokenlessOAuth(keychain: .missing(.needsApproval)),
+                Failing(.web, .httpError(status: 429, provider: "Claude Web")),
+            ]),
+        ]
+        for (name, strategies) in runs {
+            let (outcome, _) = await run(strategies)
+            XCTAssertEqual(outcome, .notReady(.keychainApprovalNeeded), name)
+        }
+    }
+
+    /// The OAuth strategy when its preflight found a token and its own read in
+    /// `fetch` was held back: it notes why, as `resolveTokenDetails` does, and
+    /// throws `noToken` (`ClaudeOAuthStrategy.fetch`).
+    private struct HeldBackOAuth: ClaudeSourceStrategy {
+        let sourceLabel = "oauth"
+        let sourceType: SourceType = .oauth
+        func isAvailable(config: ProviderConfig) -> Bool { true }
+        func fetch(config: ProviderConfig) async throws -> ClaudeSnapshot {
+            let resolved = ClaudeCredentials.resolveTokenDetails(
+                config: config, environment: [:], credentialsFile: { nil }, keychain: { .missing(.needsApproval) })
+            guard !resolved.token.isEmpty else { throw ClaudeStrategyError.noToken }
+            throw ClaudeStrategyError.parseFailed("a held-back read returned a token")
+        }
+    }
+
     // MARK: - Something else failed: report that
 
     func test_aWebCookieThatWorked_keepsItsOwnFailure() async {

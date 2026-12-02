@@ -1143,6 +1143,9 @@
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "キーチェーンへのアクセスが拒否されました";
 "collector_status.keychain_denied_hint" = "macOS があとでもう一度確認します。CLI Pulse が Claude Code のログイン情報を読み取れるよう、「常に許可」をクリックしてください。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
+/* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
+"collector_status.keychain_approval_needed" = "キーチェーンへのアクセス許可が必要です";
+"collector_status.keychain_approval_needed_hint" = "CLI Pulse が Claude Code のログイン情報を読み取れるよう、「更新」（⌘R）をクリックしてから「常に許可」をクリックしてください。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "設定を開いてこのプロバイダーを接続してください。";
 "collector_status.no_data" = "データが空でした";

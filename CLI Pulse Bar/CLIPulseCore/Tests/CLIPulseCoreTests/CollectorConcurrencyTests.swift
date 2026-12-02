@@ -79,3 +79,66 @@ final class CollectorConcurrencyTests: XCTestCase {
         XCTAssertEqual(seen.count, n, "every message must appear exactly once and intact")
     }
 }
+
+#if os(macOS)
+/// 1.64 (SEN-1): `waitForValue`, the bounded wait a refresh makes for its
+/// collector pass. Not a task group, which would wait for a child that never
+/// returns; the deadline is a GCD timer, which needs no cooperative-pool thread.
+@MainActor
+final class WaitForValueTests: XCTestCase {
+
+    func test_waitForValue_returnsTheValueInTime_andNilAfterIt() async {
+        let quick = Task<Int, Never> { 7 }
+        let inTime = await waitForValue(of: quick, atMost: 5)
+        XCTAssertEqual(inTime, 7)
+
+        let gate = RefreshOutcomeGate()
+        let stuck = Task<Int, Never> {
+            await gate.wait()
+            return 1
+        }
+        let start = Date()
+        let late = await waitForValue(of: stuck, atMost: 0.1)
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertNil(late)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.09)
+        XCTAssertLessThan(elapsed, 2, "the deadline did not end the wait")
+        await gate.open()
+        let finished = await stuck.value
+        XCTAssertEqual(finished, 1, "control: the task itself was left to finish")
+    }
+
+    func test_waitForValue_passesTheCallersCancellationOn_andStillWaitsForTheValue() async {
+        let task = Task<Bool, Never> {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            return Task.isCancelled
+        }
+        let caller = Task { @MainActor in
+            await waitForValue(of: task, atMost: 60)
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let start = Date()
+        caller.cancel()
+        let value = await caller.value
+        XCTAssertEqual(value, true, "the caller gave up instead of waiting for the cancelled task's value")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2, "the caller's cancellation did not reach the task")
+    }
+
+    func test_waitForValue_fromACallerAlreadyCancelled_returnsPromptly() async {
+        let task = Task<Bool, Never> {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            return Task.isCancelled
+        }
+        let start = Date()
+        let caller = Task { @MainActor in
+            await waitForValue(of: task, atMost: 60)
+        }
+        // Cancelled before it starts: it runs on the main actor, which this
+        // test holds until its next `await`.
+        caller.cancel()
+        let value = await caller.value
+        XCTAssertEqual(value, true)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+}
+#endif

@@ -27,8 +27,15 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
     private var itemDate: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
     private var itemAnswer: (OSStatus, CFTypeRef?) = (errSecItemNotFound, nil)
     /// Each read of the item, and whether it was told not to show the dialog.
-    private var reads: [Bool] = []
+    /// 1.64 (SEN-1): a read that may ask runs on the keychain dialog gate's
+    /// queue, so the record is kept under a lock.
+    private let readLog = LockedValue<[Bool]>([])
+    private var reads: [Bool] {
+        get { readLog.value }
+        set { readLog.value = newValue }
+    }
     private var dateQueries = 0
+    private var gate: KeychainDialogGate!
     private var originalItemModified: (() -> Date?)!
     private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
 
@@ -42,6 +49,11 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         ClaudeCredentials.clearCachedKeychainCredentials()
         reads = []
         dateQueries = 0
+        // 1.64 (SEN-1): a gate of this test's own, and short waits.
+        gate = KeychainDialogGate(label: "test.claude-copy-freshness.\(UUID().uuidString)")
+        ClaudeCredentials.keychainDialogGate = gate
+        KeychainDialogGate.refreshWait = 0.3
+        KeychainDialogGate.connectWait = 0.3
         originalItemModified = ClaudeCredentials.keychainItemModified
         originalCopyKeychainItem = ClaudeCredentials.copyKeychainItem
         ClaudeCredentials.keychainItemModified = { [weak self] in
@@ -49,17 +61,22 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
             self.dateQueries += 1
             return self.itemDate
         }
+        let log = self.readLog
         ClaudeCredentials.copyKeychainItem = { [weak self] query in
             guard let self else { return (errSecItemNotFound, nil) }
             let dict = query as NSDictionary
             let quiet = (dict[kSecUseAuthenticationUI as String] as? String)
                 == (kSecUseAuthenticationUIFail as String)
-            self.reads.append(quiet)
+            log.mutate { $0.append(quiet) }
             return self.itemAnswer
         }
     }
 
     override func tearDown() {
+        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
+        ClaudeCredentials.keychainDialogGate = .shared
+        KeychainDialogGate.refreshWait = 60
+        KeychainDialogGate.connectWait = 120
         KeychainHelper.lockedKeysForTesting = []
         ClaudeCredentials.clearCachedKeychainCredentials()
         ClaudeCredentials.copyKeychainItem = originalCopyKeychainItem
@@ -87,6 +104,12 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         let privacy = PrivacySettings(defaults: UserDefaults(suiteName: suite)!)
         privacy.skipClaudeKeychain = skip
         return ClaudeCredentials.readKeychainForTokenResolver(privacy: privacy)
+    }
+
+    /// 1.64 (SEN-1): the same read in a refresh the user started (Refresh,
+    /// ⌘R), the only refresh whose read may show macOS's dialog.
+    private func userRead() -> ClaudeKeychainLookup {
+        RefreshInteraction.$current.withValue(.userInitiated) { backgroundRead() }
     }
 
     private func token(_ lookup: ClaudeKeychainLookup) -> String? {
@@ -168,7 +191,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         itemDate = itemDate!.addingTimeInterval(3600)
         itemAnswer = item("sk-ant-oat01-b")
 
-        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-b",
+        XCTAssertEqual(token(userRead()), "sk-ant-oat01-b",
                        "the renewed login, at once: no refused call, no cooldown")
         XCTAssertEqual(reads, [false], "the read the dialog is for")
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
@@ -197,13 +220,13 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
 
     func test_itemReadWithAnExpiredLogin_isNotHandedOut_norReadAgain_untilRewritten() {
         itemAnswer = item("sk-ant-oat01-a", expiresIn: -60)
-        XCTAssertEqual(miss(backgroundRead()), .expiredLogin)
-        XCTAssertEqual(miss(backgroundRead()), .expiredLogin)
+        XCTAssertEqual(miss(userRead()), .expiredLogin)
+        XCTAssertEqual(miss(userRead()), .expiredLogin)
         XCTAssertEqual(reads, [false], "the unchanged item was read again")
 
         itemDate = itemDate!.addingTimeInterval(3600)
         itemAnswer = item("sk-ant-oat01-b")
-        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-b")
+        XCTAssertEqual(token(userRead()), "sk-ant-oat01-b")
         XCTAssertEqual(reads, [false, false])
     }
 
@@ -217,9 +240,9 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
             reads = []
             itemAnswer = item("sk-ant-oat01-a", expiresIn: -60)
 
-            XCTAssertEqual(miss(backgroundRead()), .expiredLogin, key)
+            XCTAssertEqual(miss(userRead()), .expiredLogin, key)
             XCTAssertEqual(ClaudeCredentials.activeKeychainReadCooldown(), .rejectedToken, key)
-            XCTAssertEqual(miss(backgroundRead()), .onCooldown(.rejectedToken), key)
+            XCTAssertEqual(miss(userRead()), .onCooldown(.rejectedToken), key)
             XCTAssertEqual(reads, [false], "\(key): read again with nothing kept")
         }
     }
@@ -242,9 +265,9 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         now = now.addingTimeInterval(2 * 3600)
         itemAnswer = item("sk-ant-oat01-a", expiresIn: -3600)
 
-        XCTAssertEqual(miss(backgroundRead()), .expiredLogin)
+        XCTAssertEqual(miss(userRead()), .expiredLogin)
         XCTAssertEqual(ClaudeCredentials.activeKeychainReadCooldown(), .rejectedToken)
-        XCTAssertEqual(miss(backgroundRead()), .onCooldown(.rejectedToken))
+        XCTAssertEqual(miss(userRead()), .onCooldown(.rejectedToken))
         XCTAssertEqual(reads, [false])
     }
 
@@ -254,7 +277,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         now = now.addingTimeInterval(2 * 3600)
         itemAnswer = item("sk-ant-oat01-b")
 
-        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-b")
+        XCTAssertEqual(token(userRead()), "sk-ant-oat01-b")
         XCTAssertEqual(reads, [false])
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
     }

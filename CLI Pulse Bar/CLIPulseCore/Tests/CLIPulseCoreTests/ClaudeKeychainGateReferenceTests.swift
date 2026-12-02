@@ -193,6 +193,81 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         XCTAssertTrue(callers.allSatisfy { $0.contains("ClaudeSourceStrategy.swift") }, "\(callers)")
     }
 
+    /// 1.64 (SEN-1): a keychain read that may show macOS's dialog either says
+    /// it must not (`kSecUseAuthenticationUIFail`), goes through
+    /// `KeychainDialogGate`, or is listed here with the reason it is safe.
+    ///
+    /// On 2026-12-01 a background refresh waited 1 h 57 min on a dialog
+    /// nobody answered. A new reader without the flag or the gate fails here,
+    /// and so does removing the flag from UserSecret's read.
+    func test_everyKeychainReadThatCouldAsk_isQuietGatedOrListed() throws {
+        let allowlist: [String: String] = [
+            "CredentialBridge.swift":
+                "reads the data-protection keychain (`kSecUseDataProtectionKeychain`), which has no access-list dialog",
+            "AppGroupConfigReader.swift":
+                "the bundled helper reads an item in its own keychain access group, with no access-list dialog",
+        ]
+        var readers: Set<String> = []
+        for file in try productionFiles() {
+            let code = file.lines.joined(separator: "\n")
+            guard code.contains("SecItemCopyMatching(") else { continue }
+            readers.insert(file.name)
+            if let reason = allowlist[file.name] {
+                XCTAssertFalse(reason.isEmpty, file.name)
+                XCTAssertFalse(code.contains("kSecUseAuthenticationUIFail"),
+                               "\(file.name) is listed but now reads quietly: take it off the list")
+                continue
+            }
+            XCTAssertTrue(code.contains("kSecUseAuthenticationUIFail"),
+                          "\(file.url.path) reads the keychain with no `kSecUseAuthenticationUIFail`, "
+                              + "outside `KeychainDialogGate`; a read nobody started must not show macOS's dialog")
+        }
+        for listed in allowlist.keys {
+            XCTAssertTrue(readers.contains(listed), "\(listed) no longer reads the keychain: take it off the list")
+        }
+        // A lower count means the scan stopped seeing them, not that they are gone.
+        XCTAssertTrue(readers.isSuperset(of: [
+            "KeychainHelper.swift", "UserSecret.swift", "ZedCollector.swift",
+            "ClaudeSourceStrategy.swift", "ChromeCookieImporter.swift",
+        ]), "\(readers.sorted())")
+
+        let core = try swiftFiles(under: Self.coreSources)
+
+        // Claude Code's item: the read that may ask goes through the gate, and
+        // the one read outside it is the quiet one.
+        let strategy = try XCTUnwrap(core.first { $0.name == "ClaudeSourceStrategy.swift" })
+        let text = strategy.lines.joined(separator: "\n")
+        let start = try XCTUnwrap(text.range(of: "public static func readKeychainCredentials("))
+        let end = try XCTUnwrap(text.range(of: "private static func takeItemAnswer(", range: start.upperBound..<text.endIndex))
+        let read = text[start.upperBound..<end.lowerBound]
+        let mayAsk = try XCTUnwrap(read.range(of: "if read == .mayAsk {"), "the dialog read is no longer told apart")
+        let gated = try XCTUnwrap(read.range(of: "keychainDialogGate.read("), "the dialog read no longer goes through the gate")
+        let quietBranch = try XCTUnwrap(read.range(of: "} else {\n            answer = copyKeychainItem(query as CFDictionary)"),
+                                        "the read outside the gate is no longer the quiet branch")
+        XCTAssertTrue(mayAsk.upperBound <= gated.lowerBound && gated.upperBound <= quietBranch.lowerBound)
+        XCTAssertEqual(read.components(separatedBy: "copyKeychainItem(").count - 1, 1,
+                       "Claude Code's item is read outside the gate somewhere else")
+        let demotion = try XCTUnwrap(read.range(of: "if dialogHeldBack { read = .quiet }"),
+                                     "a background read is no longer made quiet")
+        XCTAssertLessThan(demotion.lowerBound, mayAsk.lowerBound)
+
+        // The app's copy of it: the app and the LoginItem helper share the
+        // service with no access group, so each read is quiet.
+        let copyReads = strategy.lines.enumerated().filter { $0.element.contains("KeychainHelper.load(") }
+        XCTAssertGreaterThanOrEqual(copyReads.count, 3, "the scan no longer sees the copy's reads")
+        for (index, line) in copyReads {
+            XCTAssertTrue(line.contains("quiet: true"), "\(strategy.location(index)): the copy is read with the dialog allowed")
+        }
+
+        // Chrome Safe Storage: the live lookup goes through the gate
+        // (`ChromeSafeStorageOrderTests` pins the call itself).
+        let chrome = try XCTUnwrap(core.first { $0.name == "ChromeCookieImporter.swift" })
+        let chromeText = chrome.lines.joined(separator: "\n")
+        let lookup = try XCTUnwrap(chromeText.range(of: "static func gatedPasswordLookup("))
+        XCTAssertTrue(chromeText[lookup.upperBound...].prefix(900).contains("gate.read("),
+                      "the Safe Storage dialog read no longer goes through the gate")
+    }
+
     func testTheBundledSwiftHelperNeverRunsItsKeychainQuotaFetcher() throws {
         // `ClaudeQuotaFetcher` reads the item through `KeychainReader`
         // (`security find-generic-password`) and asks no switch: the bundled

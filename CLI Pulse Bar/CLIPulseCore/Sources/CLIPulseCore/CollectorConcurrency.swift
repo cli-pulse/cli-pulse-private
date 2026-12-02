@@ -46,6 +46,48 @@ func mapWithConcurrencyLimit<Item: Sendable, Output: Sendable>(
     return results
 }
 
+/// 1.64 (SEN-1): `task`'s value, or nil once `seconds` of awake time have passed.
+///
+/// Not a task group, which waits for every child (`LANPairingSession.withDeadline` says
+/// why). The deadline is a GCD timer and the wait is on the main actor, so ending it
+/// needs no cooperative-pool thread: a deadline that does could not fire with the pool
+/// blocked (1.63.1, #781). DispatchTime does not count sleep, like `loadingSince`.
+/// `task` is not cancelled here for running late; the caller decides. The caller's own
+/// cancellation is passed on to `task`, and the caller still waits for its value or the
+/// deadline, as it did when `task`'s work was its child.
+///
+/// The timer is a work item cancelled as soon as the value wins, so a refresh that
+/// finishes in time leaves nothing behind it for the rest of the deadline.
+@MainActor
+func waitForValue<T: Sendable>(of task: Task<T, Never>, atMost seconds: TimeInterval) async -> T? {
+    await withTaskCancellationHandler {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let first = FirstClaim()
+            let deadline = DispatchWorkItem {
+                if first.claim() { continuation.resume(returning: nil) }
+            }
+            Task {
+                let value = await task.value
+                if first.claim() {
+                    deadline.cancel()
+                    continuation.resume(returning: value)
+                }
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: deadline)
+        }
+    } onCancel: {
+        task.cancel()
+    }
+}
+
+/// True for the first caller of `claim()` only: whichever of the value and the
+/// deadline comes first resumes the wait.
+private final class FirstClaim: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    func claim() -> Bool { lock.withLock { defer { claimed = true }; return !claimed } }
+}
+
 /// Serializes appends to the collector error log. Many collectors failing at
 /// once would otherwise each `seekToEndOfFile()`+`write()` the same file from
 /// different threads, interleaving and truncating lines; funnelling every

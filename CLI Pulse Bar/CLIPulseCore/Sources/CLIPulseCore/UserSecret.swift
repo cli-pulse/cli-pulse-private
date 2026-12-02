@@ -81,7 +81,16 @@ public enum UserSecret {
             kSecAttrService: keychainService,
             kSecAttrAccount: keychainAccount,
             kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitOne
+            kSecMatchLimit: kSecMatchLimitOne,
+            // 1.64 (SEN-1): never macOS's dialog. The item is in the legacy login
+            // keychain with no access group, so the process that did not create it
+            // (the app's local scan or the LoginItem helper) is not on its access
+            // list, and the read would ask where nobody started anything, outside
+            // any time limit (`DataRefreshManager.refreshLocal` reads it after the
+            // collector pass). Without it that process's sessions carry no project
+            // hash: the read fails with errSecInteractionNotAllowed, which
+            // `loadOrCreate` passes on without making a new secret.
+            kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)

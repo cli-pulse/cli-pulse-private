@@ -133,6 +133,18 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .attention
             )
 
+        case .notReady(.keychainApprovalNeeded):
+            // 1.64 (SEN-1). macOS has to ask before CLI Pulse can read the
+            // login, and only a refresh the user starts (or Connect) lets it
+            // ask. Nobody said no, so not "declined", and the fix is a click on
+            // Refresh. Only Claude reports this today, so the hint names
+            // Claude Code; a second producer needs its own text here.
+            return .init(
+                label: L10n.collectorStatus.keychainApprovalNeeded,
+                nextStep: L10n.collectorStatus.keychainApprovalNeededHint,
+                severity: .attention
+            )
+
         case .notReady(.notConnected), .notReady(.unknown):
             // `.unknown`: we could not tell why. Do not guess a cause — point
             // at the one screen that can resolve any of them.
