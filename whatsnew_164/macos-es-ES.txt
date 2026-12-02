@@ -1,0 +1,5 @@
+El diálogo del Llavero de macOS para tu inicio de sesión de Claude Code ahora solo aparece cuando tú lo pides.
+
+• CLI Pulse ya no muestra el diálogo de macOS que pide acceso a tu Llavero para tu inicio de sesión de Claude Code cuando se actualiza por su cuenta, incluso en segundo plano. Solo puede aparecer al hacer clic en «Actualizar», presionar Comando + R o hacer clic en «Conectar Claude Code».
+• Cuando Claude necesita esa aprobación, su tarjeta indica «Acceso al Llavero pendiente de aprobación». Haz clic en «Actualizar» (Comando + R) y luego en «Permitir siempre».
+• Un diálogo del Llavero que nadie responde ya no bloquea CLI Pulse. El botón «Actualizar» y las actualizaciones automáticas siguen funcionando. Una actualización que se alarga deja de esperar después de unos minutos, y cada tarjeta conserva su último estado en lugar de quedarse en blanco.
