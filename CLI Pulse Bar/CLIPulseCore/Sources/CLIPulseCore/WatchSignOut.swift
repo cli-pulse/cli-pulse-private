@@ -91,6 +91,24 @@ public enum WatchSignOut {
         return .own(RevocationSnapshot(accessToken: token, refreshToken: refreshToken), fence: fenceValue)
     }
 
+    /// 1.64 (P2-7): a sign-in on the Watch (a code, or the iPhone's) replaces
+    /// the stored session. It is fenced first, as a sign-out is, THEN the
+    /// stored credentials are deleted, THEN the fence is released, since
+    /// nothing is revoked here. The Watch writes each rotation of its own
+    /// session (`WatchRotationPersistence`). Without the fence, a refresh of
+    /// the replaced session that landed after these deletes, before the client
+    /// lets go of it (`beginExternalAuthorizationTransition`), would write that
+    /// session back, and a sign-in that then failed would leave it for the
+    /// next launch. After the release the session stays fenced (the count
+    /// stays ahead of its mark) until a new one is installed.
+    public static func clearForNewSession(_ store: CredentialStore, api: APIClient) {
+        let fence = api.fenceCurrentSession()
+        store.delete(accessTokenKey)
+        store.delete(refreshTokenKey)
+        store.delete(WatchSessionRecord.keychainKey)
+        api.releaseFence(fence)
+    }
+
     /// The rest of the sign-out, after the Watch shows signed out. The Watch's
     /// own session: its revocation is bound to it first, then the client lets
     /// go (a newest-wins transition: a sign-in started since is not undone),

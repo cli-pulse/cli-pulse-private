@@ -168,7 +168,7 @@ final class WatchScreenshotLaunchTests: XCTestCase {
                           "\(function) reaches the network in a capture")
         }
         let initBody = try XCTUnwrap(state.range(of: "applyScreenshotDemo(WatchScreenshotLaunch.demoSnapshot())"))
-        let restore = try XCTUnwrap(state.range(of: "Task { await restoreSession() }"))
+        let restore = try XCTUnwrap(state.range(of: "await restoreSession()"))
         XCTAssertLessThan(initBody.lowerBound, restore.lowerBound, "the capture restores a session first")
     }
 
