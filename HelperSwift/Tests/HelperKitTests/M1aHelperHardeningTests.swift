@@ -70,6 +70,59 @@ final class M1aHelperHardeningTests: XCTestCase {
 
     // MARK: - PTY full write
 
+    // The children below run `stty raw -echo` before the test writes, and
+    // that used to be a race against a fixed 300 ms sleep. Until stty has
+    // run, the pty is still canonical (PtyTransport opens it with default
+    // termios), and a canonical pty accepts a write of any size with no
+    // newline in it: no EAGAIN, so no short write, and the tail is dropped.
+    // On a stalled CI runner the sleep lost: n == 8192 at the transport
+    // assert (2026-11-11) and no throw from the manager (2026-11-17).
+    // Now the child creates a marker file only after stty has returned, and
+    // the test waits for the marker instead of guessing a delay. The children
+    // that never read sleep 60 s (they used to sleep 5), so a stalled runner
+    // cannot find the child already gone; teardown kills them either way.
+
+    /// A marker path in this test's own directory (`dir`, made in setUp and
+    /// removed in tearDown), so a marker a slow child creates after a timeout
+    /// does not outlive the test, and the path holds no quote.
+    private func rawModeMarker() -> String {
+        dir.appendingPathComponent("pty-raw-\(UUID().uuidString)").path
+    }
+
+    /// `/bin/sh -c "[<before>;] stty raw -echo && : > <marker>; <rest>"`.
+    /// With `&&`, a failed stty leaves no marker and the wait below fails
+    /// loudly. `before` delays stty, to test the wait itself.
+    private func rawShell(_ marker: String, _ rest: String, before: String? = nil) -> [String] {
+        let prefix = before.map { "\($0); " } ?? ""
+        return ["/bin/sh", "-c", "\(prefix)stty raw -echo && : > '\(marker)'; \(rest)"]
+    }
+
+    /// Waits until the child has confirmed `stty raw`. Returns false (after
+    /// failing the test) if it never does.
+    private func waitForRawMode(_ marker: String, timeout: TimeInterval = 10,
+                                file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        defer { try? FileManager.default.removeItem(atPath: marker) }
+        let deadline = Date().addingTimeInterval(timeout)
+        while !FileManager.default.fileExists(atPath: marker) {
+            if Date() >= deadline {
+                XCTFail("the child never confirmed `stty raw` within \(timeout) s", file: file, line: line)
+                return false
+            }
+            usleep(5_000)
+        }
+        return true
+    }
+
+    /// The precondition the short-write assertions depend on, checked on
+    /// the master side: the tty is no longer canonical.
+    private func assertNotCanonical(_ h: PtyTransport.Handle, file: StaticString = #filePath, line: UInt = #line) {
+        var tio = termios()
+        let rc = tcgetattr(h.masterFD, &tio)
+        let err = errno   // before XCTest's own calls can change it
+        XCTAssertEqual(rc, 0, "tcgetattr: \(String(cString: strerror(err)))", file: file, line: line)
+        XCTAssertEqual(tio.c_lflag & tcflag_t(ICANON), 0, "the pty is still canonical", file: file, line: line)
+    }
+
     func testWriteStdinDeliversMoreThanOneKernelQueueWhenTheChildReads() throws {
         // `cat` echoes what it reads, so a write larger than the tty input
         // queue (~1 KiB on Darwin) only completes if writeStdin keeps
@@ -82,9 +135,11 @@ final class M1aHelperHardeningTests: XCTestCase {
         // full queue answers EAGAIN and the loop below is what saves the
         // tail.
         let t = PtyTransport()
-        let h = try t.start(sessionId: "w1", argv: ["/bin/sh", "-c", "stty raw -echo; exec /bin/cat"], env: [:], cwd: nil)
+        let marker = rawModeMarker()
+        let h = try t.start(sessionId: "w1", argv: rawShell(marker, "exec /bin/cat"), env: [:], cwd: nil)
         defer { t.terminate(h); t.close(h) }
-        usleep(300_000)   // let stty run before the bytes arrive
+        guard waitForRawMode(marker) else { return }   // stty must run before the bytes arrive
+        assertNotCanonical(h)
         let payload = Data(String(repeating: "x", count: 6000).utf8) + Data("\n".utf8)
         // Drain the master concurrently, as the helper's drain loop does in
         // production: with nobody reading, cat blocks on its own output
@@ -120,28 +175,51 @@ final class M1aHelperHardeningTests: XCTestCase {
         // within its deadline and REPORT the short count — not hang, and
         // not claim success.
         let t = PtyTransport(writeDeadlineSeconds: 0.3)
-        let h = try t.start(sessionId: "w2", argv: ["/bin/sh", "-c", "stty raw -echo; sleep 5"], env: [:], cwd: nil)
+        let marker = rawModeMarker()
+        let h = try t.start(sessionId: "w2", argv: rawShell(marker, "sleep 60"), env: [:], cwd: nil)
         defer { t.terminate(h); t.close(h) }
-        usleep(300_000)
+        guard waitForRawMode(marker) else { return }
+        assertNotCanonical(h)
         let payload = Data(String(repeating: "y", count: 8192).utf8)
         let t0 = Date()
         let n = try t.writeStdin(h, payload)
+        XCTAssertGreaterThan(n, 0, "the raw input queue takes part of the write (0 would mean the child is gone)")
         XCTAssertLessThan(n, payload.count)
         XCTAssertLessThan(Date().timeIntervalSince(t0), 2.0, "must not block past the deadline")
+    }
+
+    func testTheShortWriteCheckWaitsForAChildThatIsSlowToGoRaw() throws {
+        // A controlled reproduction of the race above: this child takes a
+        // full second to reach `stty`, far past the old fixed 300 ms sleep,
+        // which would have written into a still-canonical pty and seen
+        // n == 8192 (unless the test itself stalled past that second). The
+        // wait must hold the write until raw mode is on.
+        let t = PtyTransport(writeDeadlineSeconds: 0.3)
+        let marker = rawModeMarker()
+        let h = try t.start(sessionId: "w3", argv: rawShell(marker, "sleep 60", before: "sleep 1"), env: [:], cwd: nil)
+        defer { t.terminate(h); t.close(h) }
+        guard waitForRawMode(marker) else { return }
+        assertNotCanonical(h)
+        let payload = Data(String(repeating: "y", count: 8192).utf8)
+        let n = try t.writeStdin(h, payload)
+        XCTAssertGreaterThan(n, 0, "the raw input queue takes part of the write (0 would mean the child is gone)")
+        XCTAssertLessThan(n, payload.count, "a raw tty whose reader never reads must not take the whole write")
     }
 
     func testManagerTreatsAShortWriteAsAFailureNotASuccess() throws {
         struct Sleeper: ProviderSpawner {
             let name = "sleeper"
+            let shell: [String]
             func isAvailable() -> Bool { true }
-            func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] { ["/bin/sh", "-c", "stty raw -echo; sleep 5"] }
+            func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] { shell }
             func supportsRemoteApproval() -> Bool { false }
         }
+        let marker = rawModeMarker()
         let manager = ManagedSessionManager(transport: PtyTransport(writeDeadlineSeconds: 0.3),
-                                            providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper()]))
+                                            providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper(shell: rawShell(marker, "sleep 60"))]))
         let s = try manager.startSession(provider: "sleeper", clientLabel: nil)
         defer { _ = manager.stopSession(s.sessionId) }
-        usleep(300_000)
+        guard waitForRawMode(marker) else { return }
         XCTAssertThrowsError(try manager.sendInputRaw(sessionId: s.sessionId, bytes: Data(repeating: 0x7a, count: 8192))) { e in
             guard case ManagedSessionManager.ManagerError.writeFailed(let m) = e else { return XCTFail("\(e)") }
             XCTAssertTrue(m.contains("short write"), m)
