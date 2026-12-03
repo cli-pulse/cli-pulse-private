@@ -1,6 +1,7 @@
 package com.clipulse.android.ui.common
 
 import com.clipulse.android.data.remote.ApiError
+import com.clipulse.android.data.remote.stringOrNull
 import org.json.JSONObject
 import java.io.IOException
 
@@ -63,11 +64,7 @@ sealed class UiError {
         /** `error_code`, else `error`, from a GoTrue JSON body; null when the body is not JSON. */
         private fun errorCode(body: String): String? = try {
             val json = JSONObject(body)
-            // isNull before optString: Android's org.json returns the string "null" for a
-            // JSON null, while the JVM library used by unit tests returns the fallback.
-            listOf("error_code", "error").firstNotNullOfOrNull { key ->
-                if (json.has(key) && !json.isNull(key)) json.optString(key).takeIf { it.isNotBlank() } else null
-            }
+            json.stringOrNull("error_code") ?: json.stringOrNull("error")
         } catch (_: Exception) {
             null
         }

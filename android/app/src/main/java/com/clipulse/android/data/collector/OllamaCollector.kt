@@ -1,6 +1,8 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.nonNullObjects
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -35,9 +37,7 @@ class OllamaCollector : ProviderCollector {
             if (!r.isSuccessful) throw Exception("Ollama API error: ${r.code}")
             val json = JSONObject(r.body?.string() ?: "{}")
             val arr = json.optJSONArray("models") ?: return@use emptyList()
-            (0 until arr.length()).mapNotNull { i ->
-                arr.getJSONObject(i).optString("name").takeIf { it.isNotBlank() }
-            }
+            arr.nonNullObjects().mapNotNull { it.stringOrNull("name") }
         }
 
         // Fetch running models (non-fatal)
@@ -48,9 +48,7 @@ class OllamaCollector : ProviderCollector {
                 if (!r.isSuccessful) return@use emptyList()
                 val json = JSONObject(r.body?.string() ?: "{}")
                 val arr = json.optJSONArray("models") ?: return@use emptyList()
-                (0 until arr.length()).mapNotNull { i ->
-                    arr.getJSONObject(i).optString("name").takeIf { it.isNotBlank() }
-                }
+                arr.nonNullObjects().mapNotNull { it.stringOrNull("name") }
             }
         } catch (_: Exception) {
             emptyList()

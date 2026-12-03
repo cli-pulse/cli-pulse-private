@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -37,8 +38,8 @@ class CursorCollector : ProviderCollector {
             if (!r.isSuccessful) throw Exception("Cursor API error: ${r.code}")
             val json = JSONObject(r.body?.string() ?: "{}")
 
-            val membership = json.optString("membershipType").takeIf { it.isNotBlank() }
-            val cycleEnd = json.optString("billingCycleEnd").takeIf { it.isNotBlank() }
+            val membership = json.stringOrNull("membershipType")
+            val cycleEnd = json.stringOrNull("billingCycleEnd")
 
             val indiv = json.optJSONObject("individualUsage") ?: JSONObject()
             val plan = indiv.optJSONObject("plan") ?: JSONObject()

@@ -573,8 +573,9 @@ class TokenStore internal constructor(
             ),
             session = session,
             deviceId = if (session != null) prefs.getString(KEY_DEVICE_ID, null) else null,
-            userName = if (session != null && !session.isDemo) prefs.getString(KEY_USER_NAME, null) else null,
-            userEmail = if (session != null && !session.isDemo) prefs.getString(KEY_USER_EMAIL, null) else null,
+            // unlessNullWord: before 1.64 a sign-in whose account had no name stored the word "null".
+            userName = if (session != null && !session.isDemo) prefs.getString(KEY_USER_NAME, null)?.unlessNullWord() else null,
+            userEmail = if (session != null && !session.isDemo) prefs.getString(KEY_USER_EMAIL, null)?.unlessNullWord() else null,
             authGeneration = prefs.getLong(KEY_AUTH_GENERATION, 0L),
         )
     }

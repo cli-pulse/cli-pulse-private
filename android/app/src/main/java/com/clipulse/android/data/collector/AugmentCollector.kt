@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -62,8 +63,8 @@ class AugmentCollector : ProviderCollector {
                 if (!r.isSuccessful) return@use null
                 val json = JSONObject(r.body?.string() ?: "{}")
                 Pair(
-                    json.optString("planName").takeIf { it.isNotBlank() },
-                    json.optString("billingPeriodEnd").takeIf { it.isNotBlank() },
+                    json.stringOrNull("planName"),
+                    json.stringOrNull("billingPeriodEnd"),
                 )
             }
         } catch (_: Exception) {

@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.string
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -233,7 +234,7 @@ class MiniMaxCollector(
             val base = body.optJSONObject("base_resp") ?: json.optJSONObject("base_resp")
             val code = number(base?.opt("status_code"))
             if (base != null && code != null && code != 0.0) {
-                val message = base.optString("status_msg", "").lowercase()
+                val message = base.string("status_msg").lowercase()
                 // Only an explicit refusal. A message that merely mentions
                 // logging in ("login service unavailable") is an outage.
                 if (code == 1004.0 || message.contains("invalid api key")) throw CredentialRejection()

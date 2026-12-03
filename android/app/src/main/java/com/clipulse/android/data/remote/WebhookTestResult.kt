@@ -22,7 +22,7 @@ sealed class WebhookTestResult {
         /** `{"sent": true}`, or `{"skipped": true, "reason": "webhook not configured" | "filtered" | …}`. */
         fun from(body: JSONObject): WebhookTestResult {
             if (!body.optBoolean("skipped", false)) return Sent
-            return when (body.optString("reason")) {
+            return when (body.string("reason")) {
                 "webhook not configured" -> NotConfigured
                 "filtered" -> Filtered
                 else -> NotSent

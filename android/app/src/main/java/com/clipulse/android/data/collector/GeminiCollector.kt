@@ -1,6 +1,9 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.nonNullObjects
+import com.clipulse.android.data.remote.string
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,7 +41,7 @@ class GeminiCollector(
             tierResp.use { r ->
                 if (r.isSuccessful) {
                     val json = JSONObject(r.body?.string() ?: "{}")
-                    planType = json.optString("subscriptionPlanType").takeIf { it.isNotBlank() }
+                    planType = json.stringOrNull("subscriptionPlanType")
                 }
             }
         } catch (_: Exception) { }
@@ -58,11 +61,10 @@ class GeminiCollector(
             val buckets = json.optJSONArray("quotaBuckets")
 
             if (buckets != null) {
-                for (i in 0 until buckets.length()) {
-                    val b = buckets.getJSONObject(i)
-                    val name = b.optString("quotaBucketName", "Quota")
+                for (b in buckets.nonNullObjects()) {
+                    val name = b.string("quotaBucketName", "Quota")
                     val remaining = b.optDouble("remainingFraction", 1.0)
-                    val resetTime = b.optString("resetTime").takeIf { it.isNotBlank() }
+                    val resetTime = b.stringOrNull("resetTime")
                     val quotaVal = 100
                     val remainingVal = (remaining * 100).toInt()
                     tiers.add(CollectorTier(name, quotaVal, remainingVal, resetTime))

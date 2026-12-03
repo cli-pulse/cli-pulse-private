@@ -1,6 +1,8 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.string
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -44,10 +46,10 @@ class KimiCollector : ProviderCollector {
             val first = usages?.optJSONObject(0) ?: throw Exception("Kimi: no usages data")
 
             val detail = first.optJSONObject("detail")
-            val weeklyLimit = detail?.optString("limit")?.toIntOrNull()
-            val weeklyUsed = detail?.optString("used")?.toIntOrNull()
-            val weeklyRemaining = detail?.optString("remaining")?.toIntOrNull()
-            val weeklyReset = detail?.optString("resetTime")?.takeIf { it.isNotBlank() }
+            val weeklyLimit = detail?.string("limit")?.toIntOrNull()
+            val weeklyUsed = detail?.string("used")?.toIntOrNull()
+            val weeklyRemaining = detail?.string("remaining")?.toIntOrNull()
+            val weeklyReset = detail?.stringOrNull("resetTime")
 
             val tiers = mutableListOf<CollectorTier>()
             if (weeklyLimit != null && weeklyLimit > 0) {
@@ -64,9 +66,9 @@ class KimiCollector : ProviderCollector {
             val firstLimit = limits?.optJSONObject(0)
             if (firstLimit != null) {
                 val ld = firstLimit.optJSONObject("detail")
-                val rlTotal = ld?.optString("limit")?.toIntOrNull()
-                val rlUsed = ld?.optString("used")?.toIntOrNull()
-                val rlReset = ld?.optString("resetTime")?.takeIf { it.isNotBlank() }
+                val rlTotal = ld?.string("limit")?.toIntOrNull()
+                val rlUsed = ld?.string("used")?.toIntOrNull()
+                val rlReset = ld?.stringOrNull("resetTime")
                 if (rlTotal != null && rlTotal > 0) {
                     tiers.add(CollectorTier(
                         "5h Rate Limit",
