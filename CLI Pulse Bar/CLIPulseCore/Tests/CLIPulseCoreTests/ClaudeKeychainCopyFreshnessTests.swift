@@ -16,7 +16,7 @@ import XCTest
 /// this never asks the user more often than before, and an expired keychain
 /// login is no longer sent.
 ///
-/// Every source is injected: the item's date, `SecItemCopyMatching`, the
+/// Every source is injected: the item's date, the item's read, the
 /// clock, and the copy itself (KeychainHelper's in-memory store under XCTest).
 final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
 
@@ -26,7 +26,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
     /// The item: its date, and what reading it answers.
     private var itemDate: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
     private var itemAnswer: (OSStatus, CFTypeRef?) = (errSecItemNotFound, nil)
-    /// Each read of the item, and whether it was told not to show the dialog.
+    /// Each read of the item, and whether it was a quiet one.
     /// 1.64 (SEN-1): a read that may ask runs on the keychain dialog gate's
     /// queue, so the record is kept under a lock.
     private let readLog = LockedValue<[Bool]>([])
@@ -38,7 +38,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
     private var gate: KeychainDialogGate!
     private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
-    private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
+    private var originalCopyKeychainItem: ((CFDictionary, KeychainInteraction.Mode) -> (OSStatus, CFTypeRef?))!
 
     override func setUp() {
         super.setUp()
@@ -50,7 +50,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
         ClaudeCredentials.clearCachedKeychainCredentials()
         reads = []
         dateQueries = 0
-        refusedAtStart = KeychainTestBoundary.refusedReads.count
+        refusedAtStart = KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials")
         // 1.64 (SEN-1): a gate of this test's own, and short waits.
         gate = KeychainDialogGate(label: "test.claude-copy-freshness.\(UUID().uuidString)")
         ClaudeCredentials.keychainDialogGate = gate
@@ -64,19 +64,17 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
             return self.itemDate
         }
         let log = self.readLog
-        ClaudeCredentials.copyKeychainItem = { [weak self] query in
+        ClaudeCredentials.copyKeychainItem = { [weak self] _, mode in
             guard let self else { return (errSecItemNotFound, nil) }
-            let dict = query as NSDictionary
-            let quiet = (dict[kSecUseAuthenticationUI as String] as? String)
-                == (kSecUseAuthenticationUIFail as String)
-            log.mutate { $0.append(quiet) }
+            log.mutate { $0.append(mode == .quiet) }
             return self.itemAnswer
         }
     }
 
     override func tearDown() {
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
-        XCTAssertEqual(KeychainTestBoundary.refusedReads.count, refusedAtStart, "a read reached the real keychain")
+        XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials"), refusedAtStart,
+                       "a read got past the stubs")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120

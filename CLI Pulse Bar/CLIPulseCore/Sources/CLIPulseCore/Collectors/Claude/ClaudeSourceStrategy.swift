@@ -388,7 +388,9 @@ public enum ClaudeCredentials {
         var workingCopy: Creds?
         // 1.64 (SEN-1): quiet: the app and the LoginItem helper keep this copy
         // under one service with no access group, so the one that did not write
-        // it would be asked about it (`KeychainHelper.load`).
+        // it would be asked about it (`KeychainHelper.load`). While a dialog for
+        // any item is up this finds no copy, and a background read ends in
+        // "needs approval" until it is answered.
         if let cached = KeychainHelper.load(key: keychainCacheKey, quiet: true),
            let data = cached.data(using: .utf8),
            let creds = parseCredentialsJSON(data) {
@@ -465,6 +467,8 @@ public enum ClaudeCredentials {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         if read == .quiet {
+            // 1.64 (SEN-1): for other kinds of item (Touch ID, a passcode). What
+            // keeps the access-list dialog away is the mode the item is copied in.
             query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
         }
         let answer: (OSStatus, CFTypeRef?)
@@ -479,7 +483,7 @@ public enum ClaudeCredentials {
                 item: claudeCodeItemService,
                 waitingAtMost: bypassCooldown ? KeychainDialogGate.connectWait : KeychainDialogGate.refreshWait,
                 converting: hold,
-                { copyItem(itemQuery) },
+                { copyItem(itemQuery, .open) },
                 late: { lateAnswer in
                     _ = ClaudeCredentials.takeItemAnswer(
                         lateAnswer, read: .mayAsk, dialogHeldBack: false, workingCopy: nil,
@@ -497,7 +501,7 @@ public enum ClaudeCredentials {
                 return nil
             }
         } else {
-            answer = copyItem(query as CFDictionary)
+            answer = copyItem(query as CFDictionary, .quiet)
         }
         return takeItemAnswer(
             answer, read: read, dialogHeldBack: dialogHeldBack, workingCopy: workingCopy,
@@ -517,19 +521,21 @@ public enum ClaudeCredentials {
     ) -> Creds? {
         let (status, item) = answer
         guard status == errSecSuccess else {
+            // The copy, while it lasts, is still a working token. Only a quiet
+            // read has one to fall back on.
+            if let workingCopy { return workingCopy }
+            // 1.64 (SEN-1): macOS would have had to ask and could not: the read
+            // was quiet, or no dialog could be shown (`KeychainInteraction`).
+            // Nobody said no, so no cooldown, whoever started the read.
+            // A background read that failed in another way is for a dialog to
+            // settle too; only `errSecItemNotFound` says there is no login.
+            if status == errSecInteractionNotAllowed || (dialogHeldBack && status != errSecItemNotFound) {
+                keychainLogger.notice("Claude Code keychain read needs macOS's dialog, which was not shown; status \(status, privacy: .public)")
+                ClaudeKeychainReadLog.note(.needsApproval)
+                return nil
+            }
             if read == .quiet {
-                // macOS would have had to ask. Nobody said no, so no cooldown;
-                // the copy, while it lasts, is still a working token.
-                if let workingCopy { return workingCopy }
-                // 1.64 (SEN-1): a read that was not allowed to ask failed. Only
-                // `errSecItemNotFound` says there is no login; anything else is
-                // for a dialog to settle, and nobody said no.
-                if dialogHeldBack, status != errSecItemNotFound {
-                    keychainLogger.notice("Claude Code keychain read held back macOS's dialog, status \(status, privacy: .public)")
-                    ClaudeKeychainReadLog.note(.needsApproval)
-                } else {
-                    ClaudeKeychainReadLog.note(.status(status))
-                }
+                ClaudeKeychainReadLog.note(.status(status))
                 return nil
             }
             // 1.59 (59-15 F6): the user said no in macOS's dialog. Without a
@@ -600,7 +606,8 @@ public enum ClaudeCredentials {
     }
 
     /// How `readKeychainCredentials` reads Claude Code's item: allowing
-    /// macOS's dialog, or failing instead of showing it.
+    /// macOS's dialog, or failing instead of showing it
+    /// (`KeychainInteraction.Mode`).
     enum ItemRead: Equatable {
         case mayAsk
         case quiet
@@ -687,16 +694,11 @@ public enum ClaudeCredentials {
 
     /// When Claude Code last wrote its keychain item, read from the item's
     /// attributes only. Never shows a dialog: attributes are not behind the
-    /// item's access list, and the query is told to fail rather than ask.
+    /// item's access list, and the read is quiet (`KeychainInteraction`).
     /// nil when there is no item or the answer is anything else. Called only
     /// from `readKeychainCredentials`, so Settings › Privacy's switches cover
-    /// it as they cover the read. Tests replace it; 1.64 (SEN-1): under XCTest
-    /// the real one reads nothing (`KeychainTestBoundary`).
+    /// it as they cover the read. Tests replace it.
     static var keychainItemModified: () -> Date? = {
-        guard !KeychainTestBoundary.refusesRealReads else {
-            KeychainTestBoundary.noteRefused("Claude Code's item's date")
-            return nil
-        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: ClaudeCredentials.claudeCodeItemService,
@@ -705,7 +707,7 @@ public enum ClaudeCredentials {
             kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+        guard KeychainInteraction.shared.copyMatching(query as CFDictionary, &item, mode: .quiet) == errSecSuccess,
               let attributes = item as? [String: Any] else { return nil }
         return attributes[kSecAttrModificationDate as String] as? Date
     }
@@ -842,19 +844,13 @@ public enum ClaudeCredentials {
             .flatMap(ClaudeKeychainCooldownCause.init(rawValue:)) ?? .rejectedToken
     }
 
-    /// The cross-app read itself: `SecItemCopyMatching`, with the item it
-    /// returned. Tests replace it, so no test opens the real item (a test
-    /// binary is not in its access list, so macOS would show a dialog nobody
-    /// answers, and the suite would hang). 1.64 (SEN-1): and under XCTest the
-    /// real one reads nothing, should a test's worker reach it after the stub
-    /// was put back (`KeychainTestBoundary`).
-    static var copyKeychainItem: (CFDictionary) -> (OSStatus, CFTypeRef?) = { query in
-        guard !KeychainTestBoundary.refusesRealReads else {
-            KeychainTestBoundary.noteRefused("Claude Code's item")
-            return (errSecItemNotFound, nil)
-        }
+    /// The cross-app read itself, in the mode it is given, with the item it
+    /// returned. Tests replace it, or put a fake keychain below it
+    /// (`KeychainInteraction`). 1.64 (SEN-1): should a test's worker reach it
+    /// after either was put back, it reads nothing (`KeychainTestBoundary`).
+    static var copyKeychainItem: (CFDictionary, KeychainInteraction.Mode) -> (OSStatus, CFTypeRef?) = { query, mode in
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query, &item)
+        let status = KeychainInteraction.shared.copyMatching(query, &item, mode: mode)
         return (status, item)
     }
 

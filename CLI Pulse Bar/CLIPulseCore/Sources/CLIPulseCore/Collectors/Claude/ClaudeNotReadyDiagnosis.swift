@@ -35,7 +35,8 @@ enum ClaudeKeychainMiss: Sendable, Equatable {
     case skipped(ClaudeKeychainAccess)
     /// Not read: the cooldown is on, for this cause.
     case onCooldown(ClaudeKeychainCooldownCause)
-    /// Read, and `SecItemCopyMatching` answered this (never `errSecSuccess`).
+    /// Read, and `SecItemCopyMatching` answered this (never `errSecSuccess`,
+    /// and since 1.64 never `errSecInteractionNotAllowed`: see `needsApproval`).
     case status(OSStatus)
     /// Read, and the item held no token we can parse.
     case unreadable
@@ -43,14 +44,16 @@ enum ClaudeKeychainMiss: Sendable, Equatable {
     /// Code has not rewritten since, or the item just read. Claude Code
     /// renews it when it next runs.
     case expiredLogin
-    /// 1.64 (SEN-1): macOS would have had to ask, and this read did not let it: no person
-    /// started the refresh (only Refresh, ⌘R and Connect may show the dialog), or a dialog
-    /// was already open and this read did not open a second. Nobody said no: not `.declined`.
+    /// 1.64 (SEN-1): macOS would have had to ask, and did not: no person started the refresh
+    /// (only Refresh, ⌘R and Connect may show the dialog), a dialog was already open and this
+    /// read did not open a second, or none could be shown (`errSecInteractionNotAllowed`,
+    /// -25308: a locked screen). Nobody said no: not `.declined`, and no cooldown.
     case needsApproval
 
     /// Deny, or Cancel, in macOS's "CLI Pulse wants to use …" dialog.
     /// `errSecAuthFailed` (-25293) is what Deny and a refused password give;
-    /// `errSecUserCanceled` (-128) is Cancel.
+    /// `errSecUserCanceled` (-128) is Cancel. A quiet read that macOS refused
+    /// gets -25293 too, and never reaches here with it (`KeychainInteraction`).
     static func isDeclined(_ status: OSStatus) -> Bool {
         status == errSecAuthFailed || status == errSecUserCanceled
     }
@@ -283,8 +286,7 @@ enum ClaudeNotReadyDiagnosis {
             }
             return .notInstalled
         case .status(let status):
-            // -25308 (`errSecInteractionNotAllowed`, no dialog possible: a
-            // locked screen, a process with no UI) and anything else.
+            // Anything else. "No dialog possible" is `.needsApproval`.
             logger.notice("Claude not ready: keychain read status \(status, privacy: .public)")
             return .unknown
         case .unreadable:

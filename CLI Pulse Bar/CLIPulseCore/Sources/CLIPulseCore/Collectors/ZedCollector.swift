@@ -12,10 +12,13 @@
 // gated `#if DEVID_BUILD`. The descriptor stays present on all builds so the
 // registry-coverage invariant holds; on MAS the provider is simply never
 // available. Keychain queries pass the no-UI flag (`kSecUseAuthenticationUIFail`)
-// so a Touch-ID/passcode-protected item fails fast instead of prompting — but a
-// Zed item with a restrictive cross-app ACL can STILL make macOS show a one-time
-// SecurityAgent "allow access" dialog (upstream docs/zed.md notes the same). To
-// avoid re-triggering that dialog every refresh (the prompt-spam class this
+// so a Touch-ID/passcode-protected item fails fast instead of prompting — but the
+// flag does not hold back the SecurityAgent "allow access" dialog, which macOS
+// shows when the item's access list does not name CLI Pulse (upstream docs/zed.md
+// notes the same). 1.64 (SEN-1): that dialog stays allowed (`KeychainInteraction`'s
+// open mode), in a background refresh too, because it is the only way a Zed user
+// can grant access; asking only on Refresh is follow-up SEN-1b. To avoid
+// re-triggering it every refresh (the prompt-spam class this
 // codebase already fixed for Claude — [[feedback_claude_oauth_keychain_prompt_spam]],
 // [[feedback_keychain_agent_bug_macos26]]), an interaction-denied read arms a
 // 30-min cooldown during which `isAvailable` returns false.
@@ -153,10 +156,11 @@ public struct ZedCollector: ProviderCollector, Sendable {
         #endif
     }
 
-    // MARK: - Keychain (no-UI; reads Zed's own item)
+    // MARK: - Keychain (reads Zed's own item; may ask)
 
-    /// Applies the no-UI flag so a locked/interaction-required item fails fast
-    /// (errSecInteractionNotAllowed) instead of prompting the user.
+    /// Applies the no-UI flag so an item that needs Touch ID or a passcode fails
+    /// fast (errSecInteractionNotAllowed). It does not hold back the access-list
+    /// dialog (see the top of this file).
     private static func noUI(_ query: inout [String: Any]) {
         query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
     }
@@ -171,7 +175,7 @@ public struct ZedCollector: ProviderCollector, Sendable {
                 kSecReturnData as String: false,
             ]
             noUI(&query)
-            let status = SecItemCopyMatching(query as CFDictionary, nil)
+            let status = KeychainInteraction.shared.copyMatching(query as CFDictionary, nil, mode: .open)
             if status == errSecSuccess { return true }
             if status == errSecInteractionNotAllowed { ZedKeychainGate.noteInteractionDenied() }
         }
@@ -195,7 +199,7 @@ public struct ZedCollector: ProviderCollector, Sendable {
         ]
         noUI(&query)
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = KeychainInteraction.shared.copyMatching(query as CFDictionary, &result, mode: .open)
         switch status {
         case errSecSuccess: break
         case errSecItemNotFound: return nil

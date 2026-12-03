@@ -94,7 +94,12 @@ public enum KeychainHelper {
     /// this path: in production, auth tokens come from the Keychain, full stop.
     nonisolated(unsafe) public static var inMemoryStoreForTesting: [String: String] = [:]
 
-    private static let isRunningUnderXCTest = NSClassFromString("XCTestCase") != nil
+    /// 1.64 (SEN-1): under XCTest, unless the test put a fake keychain below
+    /// `KeychainInteraction`: then these functions run as they ship, on that.
+    /// The real keychain is out of reach either way (`KeychainTestBoundary`).
+    private static var usesInMemoryStore: Bool {
+        KeychainTestBoundary.isRunningUnderXCTest && KeychainInteraction.shared === KeychainInteraction.live
+    }
 
     /// 1.61: the in-memory store behaves as a locked iPhone's Keychain does for
     /// `WhenUnlocked` items: reads find nothing readable, writes and deletes
@@ -122,9 +127,10 @@ public enum KeychainHelper {
 
     /// - Parameter quiet: 1.64 (SEN-1): fail instead of letting macOS show its
     ///   "wants to use information stored in your keychain" dialog
-    ///   (`errSecInteractionNotAllowed`, read as `.locked`). See `load`.
+    ///   (`KeychainInteraction`; `errSecInteractionNotAllowed`, read as
+    ///   `.locked`). See `load`.
     public static func read(key: String, accessGroup: String? = nil, quiet: Bool = false) -> Read {
-        if isRunningUnderXCTest {
+        if usesInMemoryStore {
             if isLockedForTesting(key) { return .locked }
             return inMemoryStoreForTesting[testStoreKey(key, accessGroup)].map(Read.value) ?? .absent
         }
@@ -138,9 +144,9 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
-        if quiet { addNoDialog(to: &query) }
+        if quiet { addNoInterface(to: &query) }
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let status = KeychainInteraction.shared.copyMatching(query as CFDictionary, &item, mode: quiet ? .quiet : .open)
         return read(status: status, data: item as? Data)
     }
 
@@ -164,11 +170,11 @@ public enum KeychainHelper {
         "\(accessGroup ?? "-")|\(key)"
     }
 
-    /// 1.64 (SEN-1): the no-dialog flag `ClaudeCredentials`, `ZedCollector`
-    /// and the Chrome importer's no-UI read already set. macOS only: the
-    /// legacy keychain's access-list dialog is a Mac thing, and the flag is
-    /// deprecated on iOS.
-    private static func addNoDialog(to query: inout [String: Any]) {
+    /// 1.64 (SEN-1): `kSecUseAuthenticationUIFail`, for items that ask for
+    /// Touch ID or a passcode. It does not keep the legacy keychain's
+    /// access-list dialog away; the quiet mode does (`KeychainInteraction`).
+    /// macOS only: the flag is deprecated on iOS.
+    private static func addNoInterface(to query: inout [String: Any]) {
         #if os(macOS)
         query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
         #endif
@@ -199,10 +205,10 @@ public enum KeychainHelper {
         save(key: key, value: legacy, accessGroup: sharedAccessGroup)
     }
 
-    /// - Parameter quiet: 1.64 (SEN-1): an update of an item that exists fails
-    ///   instead of letting macOS ask about it (see `load`). Adding a new item
-    ///   never asks, so the add is unchanged. Claude Code's copy is saved this
-    ///   way; every other caller keeps today's save.
+    /// - Parameter quiet: 1.64 (SEN-1): the save fails (false) instead of
+    ///   letting macOS ask: about an item this process may not change (see
+    ///   `load`), or, for a new one, to unlock the login keychain. Claude
+    ///   Code's copy is saved this way; every other caller keeps today's save.
     @discardableResult
     public static func save(
         key: String,
@@ -213,7 +219,7 @@ public enum KeychainHelper {
         guard let data = value.data(using: .utf8) else {
             return false
         }
-        if isRunningUnderXCTest {
+        if usesInMemoryStore {
             if isLockedForTesting(key) { return false }
             inMemoryStoreForTesting[testStoreKey(key, accessGroup)] = value
             return true
@@ -231,10 +237,13 @@ public enum KeychainHelper {
         let updateAttrs: [String: Any] = [
             kSecValueData as String: data,
         ]
-        // 1.64 (SEN-1): both updates below use this query; the add uses `query`.
+        // 1.64 (SEN-1): the update, the add and the update after a duplicate
+        // all run in this mode.
+        let mode: KeychainInteraction.Mode = quiet ? .quiet : .open
+        let keychain = KeychainInteraction.shared
         var updateQuery = query
-        if quiet { addNoDialog(to: &updateQuery) }
-        let status = SecItemUpdate(updateQuery as CFDictionary, updateAttrs as CFDictionary)
+        if quiet { addNoInterface(to: &updateQuery) }
+        let status = keychain.update(updateQuery as CFDictionary, updateAttrs as CFDictionary, mode: mode)
         if status == errSecSuccess {
             return true
         }
@@ -252,15 +261,15 @@ public enum KeychainHelper {
             // in SecItemUpdate with errSecParam, so the safe path is just
             // new writes = tighter, old items continue to work as-is).
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            let addStatus =
-                SecItemAdd(addQuery as CFDictionary, nil)
+            let addStatus = keychain.add(addQuery as CFDictionary, mode: mode)
             if addStatus == errSecSuccess {
                 return true
             }
             if addStatus == errSecDuplicateItem {
-                return SecItemUpdate(
+                return keychain.update(
                     updateQuery as CFDictionary,
-                    updateAttrs as CFDictionary
+                    updateAttrs as CFDictionary,
+                    mode: mode
                 ) == errSecSuccess
             }
         }
@@ -268,7 +277,8 @@ public enum KeychainHelper {
     }
 
     /// - Parameter quiet: 1.64 (SEN-1): fail (nil) instead of letting macOS
-    ///   show its dialog. These items are in the legacy login keychain, whose
+    ///   show its dialog (`KeychainInteraction`), and while a dialog for any
+    ///   item is up. These items are in the legacy login keychain, whose
     ///   access list trusts the process that created an item, and the app and
     ///   the LoginItem helper share this service, so each can find the other's
     ///   item and be asked about it, in a refresh nobody started. Claude Code's
@@ -285,13 +295,13 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
-        if quiet { addNoDialog(to: &query) }
-        if isRunningUnderXCTest {
+        if quiet { addNoInterface(to: &query) }
+        if usesInMemoryStore {
             if isLockedForTesting(key) { return nil }
             return inMemoryStoreForTesting[testStoreKey(key, accessGroup)]
         }
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let status = KeychainInteraction.shared.copyMatching(query as CFDictionary, &item, mode: quiet ? .quiet : .open)
         guard status == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
@@ -300,7 +310,7 @@ public enum KeychainHelper {
     /// to `load` returning nil for any failure (a locked device reads every
     /// `WhenUnlocked` item as missing). True only for `errSecItemNotFound`.
     public static func isAbsent(key: String, accessGroup: String? = nil) -> Bool {
-        if isRunningUnderXCTest {
+        if usesInMemoryStore {
             if isLockedForTesting(key) { return false }
             return inMemoryStoreForTesting[testStoreKey(key, accessGroup)] == nil
         }
@@ -313,7 +323,7 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
-        return SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound
+        return KeychainInteraction.shared.copyMatching(query as CFDictionary, nil, mode: .open) == errSecItemNotFound
     }
 
     @discardableResult
@@ -329,46 +339,12 @@ public enum KeychainHelper {
         if let group = accessGroup {
             query[kSecAttrAccessGroup as String] = group
         }
-        if isRunningUnderXCTest {
+        if usesInMemoryStore {
             if isLockedForTesting(key) { return false }
             inMemoryStoreForTesting[testStoreKey(key, accessGroup)] = nil
             return true
         }
-        let status = SecItemDelete(query as CFDictionary)
+        let status = KeychainInteraction.shared.delete(query as CFDictionary, mode: .open)
         return status == errSecSuccess || status == errSecItemNotFound
-    }
-}
-
-/// 1.64 (SEN-1): the raw keychain reads tests replace (Claude Code's item and
-/// its date, `ClaudeCredentials`) read nothing under XCTest unless a test put
-/// a stub in their place, and note that they were reached.
-///
-/// A test whose worker outlives it (a wait that timed out) can call such a
-/// read after its tearDown has put the real one back. A test binary is not on
-/// the item's access list, so the real read would show macOS's dialog on the
-/// owner's screen. Detected the way `KeychainHelper`'s in-memory store
-/// detects XCTest. `RUN_LIVE_TESTS=1` runs, which read this Mac's real sources
-/// on purpose, are let through.
-enum KeychainTestBoundary {
-    static let isRunningUnderXCTest = NSClassFromString("XCTestCase") != nil
-    static let allowsLiveReads = ProcessInfo.processInfo.environment["RUN_LIVE_TESTS"] == "1"
-
-    /// True when a raw read must read nothing: under XCTest, outside a live run.
-    static var refusesRealReads: Bool { isRunningUnderXCTest && !allowsLiveReads }
-
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var refused: [String] = []
-
-    /// Notes that `read` reached the real keychain under XCTest and was refused.
-    static func noteRefused(_ read: String) {
-        lock.lock(); defer { lock.unlock() }
-        refused.append(read)
-    }
-
-    /// Every read refused so far in this process. The keychain tests check
-    /// that it does not grow while they run.
-    static var refusedReads: [String] {
-        lock.lock(); defer { lock.unlock() }
-        return refused
     }
 }

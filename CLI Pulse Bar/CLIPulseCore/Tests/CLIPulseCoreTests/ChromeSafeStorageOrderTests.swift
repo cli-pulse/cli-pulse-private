@@ -447,6 +447,72 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
         XCTAssertEqual(raw.calls, [true, false])
     }
 
+    // MARK: - 1.64 (SEN-1): the live lookup, down to the Keychain calls
+
+    /// `loadCookies` with nothing replaced above `SecItem…`: the importer's own
+    /// lookup, the dialog gate and `KeychainInteraction`, on a Keychain in
+    /// memory holding Chrome's Safe Storage item, which does not trust this
+    /// process. Chrome's outcome is what the Keychain's status decides: the
+    /// error thrown is the same for any of them.
+    private func loadLive(
+        _ url: URL, interactive: Bool, answer: FakeKeychain.Answer = .allow
+    ) -> (result: Result<[String], Error>, outcomes: [BrowserCookieKeychainOutcome], fake: FakeKeychain) {
+        let fake = FakeKeychain()
+        fake.put(service: "Chrome Safe Storage", account: "Chrome", value: password, trusted: false)
+        fake.answer = answer
+        KeychainInteraction.shared = KeychainInteraction(raw: fake.raw)
+        KeychainDialogGate.refreshWait = 10
+        let outcomes = LockedValue<[BrowserCookieKeychainOutcome]>([])
+        let savedHandler = BrowserCookieKeychainOutcomeHandler.handler
+        BrowserCookieKeychainOutcomeHandler.handler = { _, outcome in outcomes.mutate { $0.append(outcome) } }
+        defer {
+            BrowserCookieKeychainOutcomeHandler.handler = savedHandler
+            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(.shared, timeout: 10))
+            KeychainInteraction.shared = .live
+        }
+        let result = Result {
+            try ChromeCookieImporter.loadCookies(
+                from: store(url), matchingDomains: ["cursor.com"], domainMatch: .contains,
+                allowKeychainInteraction: interactive).map(\.value)
+        }
+        XCTAssertEqual(fake.violations, [])
+        return (result, outcomes.value, fake)
+    }
+
+    private func cursorProfile() throws -> URL {
+        try makeChromeProfile(rows: [
+            Row(host: ".cursor.com", name: "WorkosCursorSessionToken", plain: "", encrypted: encryptV10("tok-1")),
+        ])
+    }
+
+    func test_theLiveLookup_inABackgroundRefresh_showsNoDialog_andReportsApprovalNeeded() throws {
+        let (result, outcomes, fake) = loadLive(try cursorProfile(), interactive: false)
+        guard case .failure(ChromeCookieImporter.ImportError.keychainApprovalNeeded) = result else {
+            return XCTFail("expected keychainApprovalNeeded, got \(result)")
+        }
+        XCTAssertEqual(fake.dialogs, [])
+        XCTAssertEqual(fake.allCalls.map(\.dialogsAllowed), [false], "one read, with the dialogs off")
+        XCTAssertEqual(fake.allCalls.map(\.saysUIFail), [true])
+        XCTAssertEqual(outcomes, [.approvalNeeded])
+    }
+
+    func test_theLiveLookup_inARefreshAPersonStarted_asksOnce() throws {
+        let (result, outcomes, fake) = loadLive(try cursorProfile(), interactive: true)
+        XCTAssertEqual(try result.get(), ["tok-1"])
+        XCTAssertEqual(fake.dialogs, ["Chrome Safe Storage"])
+        XCTAssertEqual(fake.allCalls.map(\.dialogsAllowed), [false, true])
+        XCTAssertEqual(outcomes, [])
+    }
+
+    func test_theLiveLookup_aDenyIsADeny() throws {
+        let (result, outcomes, fake) = loadLive(try cursorProfile(), interactive: true, answer: .deny)
+        guard case .failure(ChromeCookieImporter.ImportError.keychainDenied) = result else {
+            return XCTFail("expected keychainDenied, got \(result)")
+        }
+        XCTAssertEqual(fake.dialogs, ["Chrome Safe Storage"])
+        XCTAssertEqual(outcomes, [.refusedOrAuthFailed])
+    }
+
     // MARK: - The refresh's origin reaches the Keychain read
 
     private func importer() -> BrowserCookieAutoImporter {
