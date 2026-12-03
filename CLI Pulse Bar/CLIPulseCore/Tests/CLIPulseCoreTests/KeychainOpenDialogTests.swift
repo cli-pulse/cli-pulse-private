@@ -301,9 +301,10 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
         let dialog = openDialog(clock: clock)
         AppState.persistAuthTokens(access: "access-b", refresh: "refresh-b")
         XCTAssertEqual(AppState.loadStoredAccessToken(), "access-b", "the app is signed in")
-        // Each look at the dialog reads the clock, and nothing else does here.
-        let clock = self.clock, looks = clock.reads
-        eventually("it looks again for as long as the dialog is up") { clock.reads >= looks + 3 }
+        // Each try is turned away after two looks at the clock, and nothing else
+        // reads it here: three tries.
+        let clock = self.clock, reads = clock.reads
+        eventually("it is tried again for as long as the dialog is up") { clock.reads >= reads + 6 }
         XCTAssertEqual(own(AppState.tokenKeychainKey), before.map { "access-\($0)" }, "control: not saved yet")
         XCTAssertEqual(own(AuthManager.refreshTokenKeychainKey), before.map { "refresh-\($0)" })
 
@@ -323,13 +324,29 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
         signInDuringADialog(over: "a")
     }
 
+    /// What every test of this class relies on: a try the last one left to come
+    /// is gone, and does not stand in the way of the next pair's.
+    func test_aReset_endsTheTriesOfTheLastPair() {
+        SessionTokenStore.dialogLookInterval = Self.noLimit
+        let dialog = openDialog(clock: clock)
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        SessionTokenStore.shared.resetForTesting()
+        SessionTokenStore.dialogLookInterval = 0.05
+        AppState.persistAuthTokens(access: "access-b", refresh: "refresh-b")
+        answer(dialog)
+        eventually("the next pair is saved") { SessionTokenStore.shared.unsavedPair == nil }
+        XCTAssertEqual(own(AppState.tokenKeychainKey), "access-b")
+    }
+
     // MARK: - The app ends
 
     /// Held for another reason than a dialog, so only the notification can be
     /// what saves it.
     func test_aPairStillHeld_isTriedOnceMore_asTheAppEnds() {
         let takesIt = LockedValue(false)
-        let store = SessionTokenStore(defaults: defaults("store"), tracksUnsavedPairs: false) { _ in takesIt.value }
+        let store = SessionTokenStore(defaults: defaults("store"), tracksUnsavedPairs: false) { _ in
+            takesIt.value ? .saved : .needsApproval
+        }
         let center = NotificationCenter()
         store.trySavingAsTheAppEnds(center: center)
         XCTAssertFalse(store.persist(.init(access: "access-2", refresh: "refresh-2")))
@@ -341,6 +358,7 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
 
     /// Quitting waits for no dialog: not for another item's, and not for one
     /// about the tokens, whose write has the store's lock until it is answered.
+    /// Nor does it raise that one itself.
     func test_quitting_waitsForNoDialog() {
         putOwn(AppState.tokenKeychainKey, "access-1", trusted: false)
         putOwn(AuthManager.refreshTokenKeychainKey, "refresh-1", trusted: false)
@@ -350,6 +368,9 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
         XCTAssertNotNil(onWorker("the app ends during another item's dialog") { store.appWillTerminate() })
         XCTAssertEqual(fake.stalls, [])
         answer(other)
+        XCTAssertNotNil(onWorker("the app ends with a pair macOS has to ask about") { store.appWillTerminate() })
+        XCTAssertEqual(fake.dialogs, ["another app's item"], "quitting asked about the tokens")
+        XCTAssertEqual(store.unsavedPair, .init(access: "access-2", refresh: "refresh-2"))
 
         let about = fake.holdDialogs(for: KeychainHelper.service)
         let write = spawn("a renewal's write") { store.persist(.init(access: "access-3", refresh: "refresh-3")) }
@@ -409,8 +430,10 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
 
     /// A quiet call can be turned away with no dialog up: by a row of short open
     /// calls. A pair without a refresh token begins with a delete; turned away,
-    /// it is kept like any other, not written with macOS free to ask.
-    func test_aWriteThatWasOnlyTurnedAway_isNotMadeOpenly() {
+    /// it is kept like any other, not written with macOS free to ask, and saved
+    /// soon after, not at the next refresh.
+    func test_aWriteThatWasOnlyTurnedAway_isNotMadeOpenly_andIsTriedAgain() {
+        SessionTokenStore.dialogLookInterval = 0.05
         limits(quietWait: 1, clock: clock)
         fake.put(service: "busy", value: "x", trusted: true)
         putOwn(AuthManager.refreshTokenKeychainKey, "refresh-1")
@@ -433,14 +456,19 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
         XCTAssertEqual(join(write), false)
         XCTAssertFalse(keychain.isDialogUp, "control")
         XCTAssertEqual(fake.calls(to: KeychainHelper.service).count, 0)
-        XCTAssertEqual(store.unsavedPair, .init(access: "access-2", refresh: nil))
+        // Not a word to the store before this: with the clock standing still
+        // again, its next try waits for the open call, and has its lock.
         inside.open()
         XCTAssertEqual(join(busy), errSecSuccess)
+        eventually("it is saved") { store.unsavedPair == nil }
+        XCTAssertEqual(own(AppState.tokenKeychainKey), "access-2")
+        XCTAssertNil(own(AuthManager.refreshTokenKeychainKey))
+        XCTAssertFalse(fake.calls(to: KeychainHelper.service).contains(where: \.dialogsAllowed), "macOS could have asked")
     }
 
     /// A Keychain that refuses every write does not stop renewals, as before.
     func test_onlyADialogHoldsTheNextRenewalBack() {
-        let store = SessionTokenStore(defaults: defaults("store"), tracksUnsavedPairs: false) { _ in false }
+        let store = SessionTokenStore(defaults: defaults("store"), tracksUnsavedPairs: false) { _ in .failed }
         XCTAssertTrue(store.mayRotateNow())
         XCTAssertFalse(store.persist(.init(access: "access-2", refresh: "refresh-2")))
         XCTAssertTrue(store.mayRotateNow(), "no dialog is up")

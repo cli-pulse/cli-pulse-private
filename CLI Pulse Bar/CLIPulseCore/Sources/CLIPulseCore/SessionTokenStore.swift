@@ -70,9 +70,9 @@ final class SessionTokenStore: @unchecked Sendable {
     private var unsaved: Pair?
     private let defaults: UserDefaults
     private let tracksUnsavedPairs: Bool
-    private let writer: (Pair) -> Bool
+    private let writer: (Pair) -> KeychainHelper.Write
     /// What `retryUnsaved` and `persist(quietly:)` write with.
-    private let retryWriter: (Pair) -> Bool
+    private let retryWriter: (Pair) -> KeychainHelper.Write
     private var launchMarkerConsumed = false
 
     /// 1.62: each hold, late write and leftover from the previous run
@@ -83,9 +83,12 @@ final class SessionTokenStore: @unchecked Sendable {
     }
     private var eventHandler: (@Sendable (KeychainReport.SessionPairOutcome) -> Void)?
     #if os(macOS)
-    /// 1.64 (SEN-1): under `lock`: `lookAgainSoon` has been called and has not
-    /// given up, so there is never more than one at it.
-    private var isWaitingForDialogToEnd = false
+    /// 1.64 (SEN-1): the next try of `saveOnceTheDialogEndsLocked`, while one is
+    /// to come: never more than one. Under `lock`, like its generation, which
+    /// `resetForTesting` advances so that a try already running does nothing.
+    private var nextTry: DispatchWorkItem?
+    private var tryGeneration = 0
+    private let tryQueue = DispatchQueue(label: "cli-pulse.session-pair-tries", qos: .utility)
     private var terminationObserver: NSObjectProtocol?
     #endif
     /// Events leave in the order their transitions happened: queued here while
@@ -94,7 +97,7 @@ final class SessionTokenStore: @unchecked Sendable {
 
     init(
         defaults: UserDefaults, tracksUnsavedPairs: Bool,
-        retryWriter: ((Pair) -> Bool)? = nil, writer: @escaping (Pair) -> Bool
+        retryWriter: ((Pair) -> KeychainHelper.Write)? = nil, writer: @escaping (Pair) -> KeychainHelper.Write
     ) {
         self.defaults = defaults
         self.tracksUnsavedPairs = tracksUnsavedPairs
@@ -113,14 +116,15 @@ final class SessionTokenStore: @unchecked Sendable {
         lock.lock()
         var events = consumeLaunchMarkerLocked()
         let wasHoldingCredentials = unsaved.map { !$0.access.isEmpty } ?? false
-        let wrote = quietly || unsaved == pair ? retryWriter(pair) : writer(pair)
+        let outcome = quietly || unsaved == pair ? retryWriter(pair) : writer(pair)
+        let wrote = outcome == .saved
         if wrote {
             unsaved = nil
             setMarkerLocked(false)
         } else {
             unsaved = pair
             #if os(macOS)
-            saveOnceTheDialogEndsLocked()
+            if outcome == .deferred { saveOnceTheDialogEndsLocked() }
             #endif
             if pair.access.isEmpty {
                 // A sign-out: whatever the Keychain kept, the user meant to
@@ -149,41 +153,46 @@ final class SessionTokenStore: @unchecked Sendable {
 
     private func retryUnsavedLocked(mayAsk: Bool) -> Bool {
         var events = consumeLaunchMarkerLocked()
-        if let pending = unsaved, mayAsk && !pending.access.isEmpty ? writer(pending) : retryWriter(pending) {
-            unsaved = nil
-            setMarkerLocked(false)
-            if !pending.access.isEmpty { events.append(.savedLater) }
+        if let pending = unsaved {
+            let outcome = mayAsk && !pending.access.isEmpty ? writer(pending) : retryWriter(pending)
+            if outcome == .saved {
+                unsaved = nil
+                setMarkerLocked(false)
+                if !pending.access.isEmpty { events.append(.savedLater) }
+            }
+            #if os(macOS)
+            if outcome == .deferred { saveOnceTheDialogEndsLocked() }
+            #endif
         }
         deliverLocked(events)
         return unsaved == nil
     }
 
     #if os(macOS)
-    /// 1.64 (SEN-1): how often a held pair's dialog is looked at. Tests shorten it.
+    /// 1.64 (SEN-1): how long after a write that was turned away the next is
+    /// tried. Tests shorten it.
     nonisolated(unsafe) static var dialogLookInterval: TimeInterval = 1
 
-    /// With a pair just held because a keychain dialog is up: save it when that
-    /// has ended. The next refresh can be half an hour away, and a signed-out
-    /// app has none. Called with the lock held.
+    /// The write of the held pair was turned away: a keychain dialog is up, or
+    /// other calls were in the way. Try again soon, and for as long as that is
+    /// the answer: the next refresh can be half an hour away, and a signed-out
+    /// app has none. Off the main thread, and quiet: never a dialog, and turned
+    /// away at once while one is up. A Keychain that will not take the pair
+    /// without asking is left to the next refresh and renewal. Called with the
+    /// lock held.
     private func saveOnceTheDialogEndsLocked() {
-        guard !isWaitingForDialogToEnd, KeychainInteraction.shared.isDialogUp else { return }
-        isWaitingForDialogToEnd = true
-        lookAgainSoon()
-    }
-
-    /// Off the main thread, and never a dialog: `retryUnsaved` is quiet. Goes on
-    /// while a dialog is up, the same or a next one. A Keychain that will not
-    /// take the pair without one is left to the next refresh and renewal.
-    private func lookAgainSoon() {
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.dialogLookInterval) { [self] in
-            let stillUp = KeychainInteraction.shared.isDialogUp
-            if !stillUp { retryUnsaved() }
+        guard nextTry == nil else { return }
+        let generation = tryGeneration
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
             lock.lock()
-            let goesOn = unsaved != nil && (stillUp || KeychainInteraction.shared.isDialogUp)
-            isWaitingForDialogToEnd = goesOn
-            lock.unlock()
-            if goesOn { lookAgainSoon() }
+            defer { lock.unlock() }
+            guard generation == tryGeneration else { return }
+            nextTry = nil
+            _ = retryUnsavedLocked(mayAsk: false)
         }
+        nextTry = item
+        tryQueue.asyncAfter(deadline: .now() + Self.dialogLookInterval, execute: item)
     }
 
     /// 1.64 (SEN-1): from now on a pair still held is tried once more as the app
@@ -283,23 +292,34 @@ final class SessionTokenStore: @unchecked Sendable {
         )
     }
 
-    /// Tests only.
+    /// Tests only. Ends the tries too, and waits for one that is running: called
+    /// before the keychain or the clock it uses is replaced.
     func resetForTesting() {
-        lock.lock(); unsaved = nil; lock.unlock()
+        lock.lock()
+        unsaved = nil
+        #if os(macOS)
+        nextTry?.cancel()
+        nextTry = nil
+        tryGeneration += 1
+        #endif
+        lock.unlock()
+        #if os(macOS)
+        tryQueue.sync {}
+        #endif
     }
 
     /// The refresh token first: a lock between the two writes then leaves the
     /// new refresh token with an old access token, which only means one more
     /// refresh, rather than the old, spent refresh token with a new access
     /// token, which the next launch would be refused on.
-    private static func write(_ pair: Pair) -> Bool {
+    private static func write(_ pair: Pair) -> KeychainHelper.Write {
         #if os(macOS)
         // A sign-out's empty pair is deleted as before: the user clicked, and
         // the stored session must be gone when the app ends.
         if !pair.access.isEmpty {
-            switch writeQuietly(pair) {
-            case .saved: return true
-            case .deferred: return false
+            let outcome = writeQuietly(pair)
+            switch outcome {
+            case .saved, .deferred: return outcome
             // macOS has to ask about the tokens themselves, or the login
             // keychain is locked: it asks, as before 1.64, and this waits for
             // the answer under the store's lock and, for a renewal, the sign-out
@@ -319,19 +339,20 @@ final class SessionTokenStore: @unchecked Sendable {
         } else {
             wrote = KeychainHelper.save(key: AppState.tokenKeychainKey, value: pair.access) && wrote
         }
-        return wrote
+        return wrote ? .saved : .failed
     }
 
     /// `write` for what runs on its own on the main thread (`retryUnsaved`, a
     /// sign-out nobody clicked). On the Mac it never asks and never waits for a
     /// dialog.
-    private static func writeAgain(_ pair: Pair) -> Bool {
+    private static func writeAgain(_ pair: Pair) -> KeychainHelper.Write {
         #if os(macOS)
-        guard pair.access.isEmpty else { return writeQuietly(pair) == .saved }
-        // Both are tried, as in `write`.
-        let refreshGone = KeychainHelper.delete(key: AuthManager.refreshTokenKeychainKey, quiet: true)
-        let accessGone = KeychainHelper.delete(key: AppState.tokenKeychainKey, quiet: true)
-        return refreshGone && accessGone
+        guard pair.access.isEmpty else { return writeQuietly(pair) }
+        // Both are tried, as in `write`, and again when either was turned away.
+        let refresh = KeychainHelper.remove(key: AuthManager.refreshTokenKeychainKey, quiet: true)
+        let access = KeychainHelper.remove(key: AppState.tokenKeychainKey, quiet: true)
+        if refresh == .deferred || access == .deferred { return .deferred }
+        return refresh == .saved ? access : refresh
         #else
         return write(pair)
         #endif

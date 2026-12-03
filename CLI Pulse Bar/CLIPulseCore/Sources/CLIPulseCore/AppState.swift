@@ -1917,6 +1917,11 @@ public final class AppState: ObservableObject {
         buildProviderDetails()
     }
 
+    #if os(macOS)
+    /// Serial, so that a test can wait for what is on it.
+    nonisolated static let claudeCopyCleanup = DispatchQueue(label: "cli-pulse.claude-copy-cleanup", qos: .utility)
+    #endif
+
     /// Delete exactly one local CLIPulse account configuration and its
     /// account-scoped Keychain entries. This does not cancel or modify the
     /// external provider subscription.
@@ -1958,14 +1963,19 @@ public final class AppState: ObservableObject {
         // 1.64 (SEN-1): the copy of this Mac's Claude Code login is not one
         // account's: it goes with the last account that may use it. Off the main
         // thread, and not on the cooperative pool: the delete may ask, and waits
-        // for any keychain dialog that is up.
+        // for any keychain dialog that is up. The accounts are looked at right
+        // before it: one added since the removal goes on with the copy.
         if config.kind == .claude,
-           runtimeEnvironment.capabilities.allowsLiveCollection,
-           !providerConfigs.contains(where: {
-               $0.kind == .claude && $0.sharedCredentialFallbackDisabled != true
-           }) {
-            DispatchQueue.global(qos: .utility).async {
-                ClaudeCredentials.clearCachedKeychainCredentials()
+           runtimeEnvironment.capabilities.allowsLiveCollection {
+            Self.claudeCopyCleanup.async { [weak self] in
+                let isUnused = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        self?.providerConfigs.contains {
+                            $0.kind == .claude && $0.sharedCredentialFallbackDisabled != true
+                        } == false
+                    }
+                }
+                if isUnused { ClaudeCredentials.clearCachedKeychainCredentials() }
             }
         }
         #endif

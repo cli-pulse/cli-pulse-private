@@ -361,7 +361,8 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     }
 
     /// The copy is of this Mac's Claude Code login, not of one account: it goes
-    /// with the last account that may use it.
+    /// with the last account that may use it. One added before the clean-up gets
+    /// its turn counts.
     @MainActor
     func test_removingTheLastClaudeAccountThatMayUseTheLogin_deletesTheCopy() {
         let originalDefaults = ProviderSharedCredentialOwner.defaults
@@ -390,16 +391,26 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         let withItsOwnKey = ProviderConfig(kind: .claude, accountID: UUID(), sharedCredentialFallbackDisabled: true)
         state.providerConfigs = [first, second, withItsOwnKey]
 
+        // The clean-up asks the main thread, which has to be free for it.
+        func waitForTheCleanUp() {
+            let done = expectation(description: "the clean-up")
+            AppState.claudeCopyCleanup.async { done.fulfill() }
+            wait(for: [done], timeout: Self.deadline)
+        }
+
         XCTAssertTrue(state.removeProviderAccount(first.accountID))
-        // Only to give a wrong delete, made off this thread, time to show.
-        Thread.sleep(forTimeInterval: 0.2)
+        waitForTheCleanUp()
         XCTAssertTrue(copyIsThere(), "another account still uses the login")
 
         XCTAssertTrue(state.removeProviderAccount(second.accountID))
-        eventually("the copy is deleted") {
-            fake.value(service: KeychainHelper.service, account: copyKey) == nil
-                && fake.value(service: KeychainHelper.service, account: copyDateKey) == nil
-        }
+        let replacement = state.addProviderAccount(kind: .claude)
+        waitForTheCleanUp()
+        XCTAssertTrue(copyIsThere(), "the account added in its place lost the login")
+
+        XCTAssertTrue(state.removeProviderAccount(replacement))
+        waitForTheCleanUp()
+        XCTAssertNil(fake.value(service: KeychainHelper.service, account: copyKey))
+        XCTAssertNil(fake.value(service: KeychainHelper.service, account: copyDateKey))
         XCTAssertEqual(state.providerConfigs.map(\.accountID), [withItsOwnKey.accountID])
         XCTAssertNotNil(fake.value(service: claude), "Claude Code's own item is not CLI Pulse's to delete")
     }
