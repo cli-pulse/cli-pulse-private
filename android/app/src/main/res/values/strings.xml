@@ -101,11 +101,9 @@
     <!-- OAuth deep-link feedback -->
     <string name="oauth_sign_in_cancelled">Sign-in cancelled</string>
     <string name="oauth_sign_in_failed">Sign-in failed. Please try again.</string>
-    <string name="oauth_sign_in_state_mismatch">Sign-in failed: security check did not match. Please try again.</string>
     <string name="oauth_sign_in_malformed">Sign-in failed: malformed response. Please try again.</string>
     <string name="oauth_link_cancelled">Linking cancelled</string>
     <string name="oauth_link_failed">Linking failed. Please try again.</string>
-    <string name="oauth_link_state_mismatch">Linking failed: security check did not match. Please try again.</string>
     <string name="oauth_link_malformed">Linking failed: malformed response. Please try again.</string>
 
     <!-- Auth (extended) — P2 localization slice -->

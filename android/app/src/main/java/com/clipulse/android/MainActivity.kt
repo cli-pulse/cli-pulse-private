@@ -47,12 +47,10 @@ class MainActivity : ComponentActivity() {
         // and not the original intent Android hands back when the app is relaunched from
         // Recents (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY, as Android 8 to 11 can do).
         // Either can be an OLD OAuth deep link. After a rotation, what it routed is still
-        // held by [oauthCallbacks]; after a process death it is gone, and replaying the link
-        // cannot bring it back (its flow was claimed). The claim itself only takes a pending
-        // flow whose state matches, so a stale link no longer costs a newer flow its record;
-        // not replaying it is the second line. A deep link that arrives while the Activity
-        // exists, including one that brings a recreated Activity back, comes through
-        // onNewIntent.
+        // held by [oauthCallbacks]; after a process death it is gone, and the codes seen with
+        // it (TokenStore.claimPendingOAuthFlow), so this is what keeps the old link from being
+        // tried again. A deep link that arrives while the Activity exists, including one that
+        // brings a recreated Activity back, comes through onNewIntent.
         val fromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (shouldHandleLaunchIntent(isRecreation = savedInstanceState != null, fromHistory = fromHistory)) {
             handleOAuthDeepLink(intent)
@@ -99,11 +97,11 @@ class MainActivity : ComponentActivity() {
         val isCustom = data.scheme == "clipulse" && data.host == "auth" && data.path == "/callback"
         if (!isHttps && !isCustom) return
 
-        // Claimed, not just read: the record is removed once, by the retained owner (on an
-        // IO thread, in its own scope, so a rotation cannot cancel it half-way), and only by
-        // the callback whose state it holds. A second callback for the same flow (a second
-        // tap on the browser's return) finds nothing; an older flow's callback leaves the
-        // record alone; and a sign-in or sign-out since the flow started has dropped it.
+        // Claimed by the retained owner (on an IO thread, in its own scope, so a rotation
+        // cannot cancel it half-way), once per code: a second delivery of the same callback (a
+        // second tap on the browser's return) finds nothing. An older flow's callback is
+        // refused by the server and leaves the pending flow to its own one; and a sign-in or
+        // sign-out since the flow started has dropped it.
         oauthCallbacks.receive(OAuthCallbackParser.parse(data))
     }
 }

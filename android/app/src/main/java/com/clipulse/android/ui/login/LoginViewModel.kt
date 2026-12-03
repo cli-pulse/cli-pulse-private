@@ -60,6 +60,12 @@ class LoginViewModel @Inject constructor(
      * Runs one sign-in attempt. Only the latest attempt may change the screen: an older one
      * that answers last neither completes nor shows its error. [ApiError.SessionSuperseded]
      * (a newer sign-in won in the client) is not an error.
+     *
+     * One exception: an attempt whose session is the current one completes even if another
+     * started after it. That other one can only be a browser callback that lost (an older
+     * flow's, which the server refuses, or one this sign-in had overtaken): a newer sign-in
+     * would have kept this session from being installed. Without the exception the form would
+     * stay over a signed-in session.
      */
     private fun signIn(work: suspend () -> String) {
         val mine = ++attempt
@@ -68,7 +74,7 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val sessionId = work()
-                if (mine == attempt) {
+                if (mine == attempt || sessionId == tokenStore.sessionId) {
                     _state.value = _state.value.copy(isLoading = false, completedSessionId = sessionId)
                 }
             } catch (e: CancellationException) {
@@ -155,28 +161,27 @@ class LoginViewModel @Inject constructor(
 
     /**
      * Start a login OAuth flow: build the Supabase authorize URL and persist the pending-flow
-     * record (kind/provider/verifier/state) so we survive process death during the browser
+     * record (kind/provider/verifier) so we survive process death during the browser
      * round-trip. The flow starts a new sign-in generation, saved with it: its callback may
      * install a session only if nothing newer started meanwhile. Then [open] gets the URL.
      * Suspends while the store saves the flow on an IO thread, never blocking the main thread
      * on the store's lock.
      *
      * A second tap while one is starting does nothing: two flows would open two browser tabs,
-     * the second overwriting the first's pending record, and finishing in the first tab would
-     * end in a state mismatch.
+     * the second overwriting the first's pending record, and the server would refuse the
+     * first tab's code.
      */
     suspend fun startOAuthLogin(provider: String, open: (String) -> Unit) {
         if (oauthStarting) return
         oauthStarting = true
         ++screenOperation
         try {
-            val (url, verifier, state) = supabase.oauthAuthorizeUrl(provider)
+            val (url, verifier) = supabase.oauthAuthorizeUrl(provider)
             tokenStore.beginOAuthLogin(
                 TokenStore.PendingOAuthFlow(
                     kind = "login",
                     provider = provider,
                     codeVerifier = verifier,
-                    state = state,
                     createdAt = System.currentTimeMillis(),
                 )
             )
@@ -187,8 +192,8 @@ class LoginViewModel @Inject constructor(
     }
 
     /**
-     * Exchange an OAuth authorization code obtained via deep link (MainActivity claimed the
-     * record), under the sign-in generation the browser flow started with.
+     * Exchange an OAuth authorization code obtained via deep link, under the sign-in
+     * generation the browser flow started with.
      */
     fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?) =
         signIn { supabase.exchangeOAuthCode(code, codeVerifier, authGeneration) }

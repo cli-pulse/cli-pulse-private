@@ -61,21 +61,19 @@ fun LoginScreen(
         viewModelState.completedSessionId?.let(onLoggedIn)
     }
 
-    // Handle deep-link OAuth callback (durable — verifier + state already validated by MainActivity).
+    // Handle deep-link OAuth callback (claimed by OAuthCallbackViewModel, with its flow's verifier).
     LaunchedEffect(loginCallback) {
         val cb = loginCallback ?: return@LaunchedEffect
         viewModel.exchangeOAuthCode(cb.code, cb.codeVerifier, cb.authGeneration)
         (context as? MainActivity)?.consumePendingCallback()
     }
 
-    // Surface a non-success deep-link outcome (cancel / error / state mismatch / malformed)
-    // as an inline error. Pending-flow record was already cleared by MainActivity.
+    // Surface a non-success deep-link outcome (cancel / error / malformed) as an inline error.
     LaunchedEffect(loginNotice) {
         val notice = loginNotice ?: return@LaunchedEffect
         val resId = when (notice.reason) {
             OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_sign_in_cancelled
             OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_sign_in_failed
-            OAuthDeepLinkNoticeReason.STATE_MISMATCH -> R.string.oauth_sign_in_state_mismatch
             OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_sign_in_malformed
         }
         oauthNoticeMessage = context.getString(resId)

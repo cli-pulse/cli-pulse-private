@@ -23,8 +23,6 @@ enum class OAuthDeepLinkNoticeReason {
     CANCELLED,
     /** Provider/Supabase returned a non-cancel error or a malformed callback. */
     FAILED,
-    /** Returned `state` did not match the pending flow — possible CSRF or stale flow. */
-    STATE_MISMATCH,
     /** `code` shape rejected by our defence-in-depth validator. */
     MALFORMED,
 }
@@ -46,7 +44,7 @@ data class OAuthDeepLinkNotice(
 sealed class OAuthDeepLinkOutcome {
     /** Deliver a successful callback to the screen matching [callback.kind]. */
     data class DeliverCallback(val callback: OAuthDeepLinkCallback) : OAuthDeepLinkOutcome()
-    /** Surface a user-visible notice (cancel / error / mismatch / malformed). */
+    /** Surface a user-visible notice (cancel / error / malformed). */
     data class DeliverNotice(val notice: OAuthDeepLinkNotice) : OAuthDeepLinkOutcome()
     /** No pending flow → unsolicited deep link → silently drop. */
     data object Drop : OAuthDeepLinkOutcome()
@@ -59,11 +57,11 @@ sealed class OAuthDeepLinkOutcome {
  *
  * Caller responsibilities (kept outside this object so the logic stays pure):
  *  - Build the [OAuthCallbackResult] via `OAuthCallbackParser.parse(uri)`.
- *  - A success claims the pending record before routing, and only if its state matches
- *    ([TokenStore.claimPendingOAuthFlow]): it is handed out once, and another flow's
- *    callback gets nothing (so it is dropped here) and leaves the record for the real one.
- *    The state check below stays as a second line. A cancel or an error carries no state:
- *    it is routed against the record left in place ([TokenStore.peekPendingOAuthFlow]).
+ *  - A success is routed with the pending record its code claimed
+ *    ([TokenStore.claimPendingOAuthFlow]): a code that was here before gets nothing, so it is
+ *    dropped here. Whether the code is that flow's own is for the server to say, in the
+ *    exchange. A cancel or an error has no code: it is routed against
+ *    [TokenStore.peekPendingOAuthFlow].
  */
 object OAuthDeepLinkRouter {
 
@@ -103,10 +101,6 @@ object OAuthDeepLinkRouter {
                     !isCodeWellFormed(parsed.code) ->
                         OAuthDeepLinkOutcome.DeliverNotice(
                             OAuthDeepLinkNotice(pending.kind, OAuthDeepLinkNoticeReason.MALFORMED)
-                        )
-                    pending.state != parsed.state ->
-                        OAuthDeepLinkOutcome.DeliverNotice(
-                            OAuthDeepLinkNotice(pending.kind, OAuthDeepLinkNoticeReason.STATE_MISMATCH)
                         )
                     else ->
                         OAuthDeepLinkOutcome.DeliverCallback(

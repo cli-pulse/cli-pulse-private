@@ -391,13 +391,13 @@ class LoginViewModelTest {
     @Test
     fun `a browser sign-in starts a new generation saved with its flow`() = runTest {
         val vm = vm()
-        every { supabase.oauthAuthorizeUrl("github") } returns Triple("https://example.test/authorize", "verifier-1", "state-1")
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
 
         val opened = mutableListOf<String>()
 
         vm.startOAuthLogin("github") { opened += it }
 
-        coVerify(exactly = 1) { tokenStore.beginOAuthLogin(match { it.kind == "login" && it.state == "state-1" }) }
+        coVerify(exactly = 1) { tokenStore.beginOAuthLogin(match { it.kind == "login" && it.codeVerifier == "verifier-1" }) }
         coVerify(exactly = 0) { tokenStore.savePendingOAuthFlow(any()) }
         assertEquals(listOf("https://example.test/authorize"), opened)
         vm.viewModelScope.cancel()
@@ -406,7 +406,7 @@ class LoginViewModelTest {
     @Test
     fun `a second tap while a browser sign-in is starting starts nothing`() = runTest {
         val vm = vm()
-        every { supabase.oauthAuthorizeUrl("github") } returns Triple("https://example.test/authorize", "verifier-1", "state-1")
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
         val saving = CompletableDeferred<Unit>()
         coEvery { tokenStore.beginOAuthLogin(any()) } coAnswers {
             saving.await()

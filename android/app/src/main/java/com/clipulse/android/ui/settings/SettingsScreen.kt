@@ -71,23 +71,20 @@ fun SettingsScreen(
         }
     }
 
-    // Handle deep-link callback from identity-linking OAuth flow.
-    // The verifier + state have already been validated by MainActivity against the durable
-    // pending-flow record, so we can exchange directly.
+    // Handle deep-link callback from identity-linking OAuth flow (claimed by
+    // OAuthCallbackViewModel, with its flow's verifier and session).
     LaunchedEffect(linkCallback) {
         val cb = linkCallback ?: return@LaunchedEffect
         viewModel.completeLinkIdentity(cb.code, cb.codeVerifier, cb.sessionId)
         (context as? MainActivity)?.consumePendingCallback()
     }
 
-    // Surface non-success link-flow deep-link outcomes inline. The pending-flow
-    // record is already cleared by MainActivity by the time we see a notice.
+    // Surface non-success link-flow deep-link outcomes inline.
     LaunchedEffect(linkNotice) {
         val notice = linkNotice ?: return@LaunchedEffect
         val resId = when (notice.reason) {
             OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_link_cancelled
             OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_link_failed
-            OAuthDeepLinkNoticeReason.STATE_MISMATCH -> R.string.oauth_link_state_mismatch
             OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_link_malformed
         }
         oauthLinkNoticeMessage = context.getString(resId)

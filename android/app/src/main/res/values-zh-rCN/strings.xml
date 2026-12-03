@@ -101,11 +101,9 @@
     <!-- OAuth 深链反馈 -->
     <string name="oauth_sign_in_cancelled">已取消登录</string>
     <string name="oauth_sign_in_failed">登录失败，请重试。</string>
-    <string name="oauth_sign_in_state_mismatch">登录失败：安全校验不匹配，请重试。</string>
     <string name="oauth_sign_in_malformed">登录失败：返回数据格式错误，请重试。</string>
     <string name="oauth_link_cancelled">已取消关联</string>
     <string name="oauth_link_failed">关联失败，请重试。</string>
-    <string name="oauth_link_state_mismatch">关联失败：安全校验不匹配，请重试。</string>
     <string name="oauth_link_malformed">关联失败：返回数据格式错误，请重试。</string>
 
     <!-- 认证（扩展） -->

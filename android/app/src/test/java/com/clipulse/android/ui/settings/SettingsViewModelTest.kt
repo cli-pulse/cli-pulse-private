@@ -753,7 +753,7 @@ class SettingsViewModelTest {
         store.setDeviceIdIfCurrent(a, "device-A")
         store.saveProviderKey("example", "provider-key-A")
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-A", "state-A", System.currentTimeMillis(), sessionId = a),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-A", System.currentTimeMillis(), sessionId = a),
         )
         dao.fill("A")
         val memoryResets = AtomicInteger()

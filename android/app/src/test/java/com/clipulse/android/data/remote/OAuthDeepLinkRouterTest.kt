@@ -8,19 +8,18 @@ import org.junit.Test
  * Covers the deep-link router behaviour MainActivity used to inline:
  *  - silent drop when no pending flow
  *  - cancel / error → notice
- *  - state mismatch → notice (and pending must be cleared by caller)
  *  - malformed code → notice (defence in depth)
- *  - happy path → callback (caller leaves pending in place for ViewModel to clear)
+ *  - happy path → callback, with the pending flow's verifier (whether the code is that flow's
+ *    own is for the server to say)
  *  - login-vs-link routing must not cross
  */
 class OAuthDeepLinkRouterTest {
 
-    private fun pending(kind: String, state: String = "expectedState"): TokenStore.PendingOAuthFlow =
+    private fun pending(kind: String): TokenStore.PendingOAuthFlow =
         TokenStore.PendingOAuthFlow(
             kind = kind,
             provider = "github",
             codeVerifier = "verifier-${kind}",
-            state = state,
             createdAt = 0L,
         )
 
@@ -29,7 +28,7 @@ class OAuthDeepLinkRouterTest {
 
     @Test
     fun `query success delivers callback for login`() {
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("login"))
         assertTrue(outcome is OAuthDeepLinkOutcome.DeliverCallback)
         val cb = (outcome as OAuthDeepLinkOutcome.DeliverCallback).callback
@@ -42,7 +41,7 @@ class OAuthDeepLinkRouterTest {
     fun `fragment success delivers callback for link`() {
         // Same router input regardless of query/fragment provenance — the parser
         // already normalised that. We just assert the link kind survives routing.
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("link"))
         val cb = (outcome as OAuthDeepLinkOutcome.DeliverCallback).callback
         assertEquals("link", cb.kind)
@@ -51,7 +50,7 @@ class OAuthDeepLinkRouterTest {
 
     @Test
     fun `a link flow's session id travels with its callback`() {
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("link").copy(sessionId = "session-A"))
         val cb = (outcome as OAuthDeepLinkOutcome.DeliverCallback).callback
         assertEquals("session-A", cb.sessionId)
@@ -59,7 +58,7 @@ class OAuthDeepLinkRouterTest {
 
     @Test
     fun `a login flow's sign-in generation travels with its callback`() {
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("login").copy(authGeneration = 42L))
         val cb = (outcome as OAuthDeepLinkOutcome.DeliverCallback).callback
         assertEquals(42L, cb.authGeneration)
@@ -87,35 +86,9 @@ class OAuthDeepLinkRouterTest {
     }
 
     @Test
-    fun `missing state from parser becomes failed notice`() {
-        // Parser turns "code without state" into Failed("state missing"). The router
-        // surfaces it as a generic FAILED — we don't leak the specific text into UI,
-        // but we do need a visible notice instead of the previous silent return.
-        val outcome = OAuthDeepLinkRouter.route(
-            parsed = OAuthCallbackResult.Failed("state missing"),
-            pending = pending("login"),
-        )
-        val notice = (outcome as OAuthDeepLinkOutcome.DeliverNotice).notice
-        assertEquals(OAuthDeepLinkNoticeReason.FAILED, notice.reason)
-    }
-
-    @Test
-    fun `state mismatch becomes state mismatch notice`() {
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "tampered")
-        val outcome = OAuthDeepLinkRouter.route(
-            parsed = parsed,
-            pending = pending("login", state = "expectedState"),
-        )
-        val notice = (outcome as OAuthDeepLinkOutcome.DeliverNotice).notice
-        assertEquals(OAuthDeepLinkNoticeReason.STATE_MISMATCH, notice.reason)
-        // The kind comes from the durable pending record, not from the (untrusted) URL.
-        assertEquals("login", notice.kind)
-    }
-
-    @Test
     fun `malformed code becomes malformed notice`() {
         // Code outside the allowed shape (contains '!').
-        val parsed = OAuthCallbackResult.Success(code = "bad!code$$$", state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = "bad!code$$$")
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("link"))
         val notice = (outcome as OAuthDeepLinkOutcome.DeliverNotice).notice
         assertEquals(OAuthDeepLinkNoticeReason.MALFORMED, notice.reason)
@@ -123,9 +96,8 @@ class OAuthDeepLinkRouterTest {
     }
 
     @Test
-    fun `code below min length is malformed not state mismatch`() {
-        // Even with matching state, a too-short code is rejected before the state check.
-        val parsed = OAuthCallbackResult.Success(code = "short", state = "expectedState")
+    fun `a code below the minimum length is malformed`() {
+        val parsed = OAuthCallbackResult.Success(code = "short")
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("link"))
         val notice = (outcome as OAuthDeepLinkOutcome.DeliverNotice).notice
         assertEquals(OAuthDeepLinkNoticeReason.MALFORMED, notice.reason)
@@ -133,7 +105,7 @@ class OAuthDeepLinkRouterTest {
 
     @Test
     fun `no pending flow drops silently`() {
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "anything")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = null)
         assertEquals(OAuthDeepLinkOutcome.Drop, outcome)
     }
@@ -154,7 +126,7 @@ class OAuthDeepLinkRouterTest {
         // The URL has no kind; routing relies entirely on the durable pending record.
         // A successful link-flow callback should never be claimed by the login screen —
         // and vice versa — so the router output's kind must match the pending record.
-        val parsed = OAuthCallbackResult.Success(code = longCode(), state = "expectedState")
+        val parsed = OAuthCallbackResult.Success(code = longCode())
         val outcome = OAuthDeepLinkRouter.route(parsed = parsed, pending = pending("link"))
         val cb = (outcome as OAuthDeepLinkOutcome.DeliverCallback).callback
         assertEquals("link", cb.kind)

@@ -8,13 +8,16 @@ import android.net.Uri
  * in `CLIPulseCore` so iOS and Android treat the same callback identically.
  */
 sealed class OAuthCallbackResult {
-    /** Happy path: exchange `code` for a session (after verifying `state`). */
-    data class Success(val code: String, val state: String) : OAuthCallbackResult()
+    /**
+     * Happy path: exchange `code` for a session. No `state`: Supabase Auth's redirect carries
+     * only the code, and the flow's PKCE verifier is what ties the two together.
+     */
+    data class Success(val code: String) : OAuthCallbackResult()
     /** User cancelled at the provider. Show a friendly "Sign-in cancelled" toast. */
     data object Cancelled : OAuthCallbackResult()
     /**
      * Any other provider / Supabase error. [description] is the best available
-     * human-ish detail we have; it never contains the raw URL, code, or state.
+     * human-ish detail we have; it never contains the raw URL or the code.
      */
     data class Failed(val description: String) : OAuthCallbackResult()
 }
@@ -34,9 +37,10 @@ object OAuthCallbackParser {
      * `android.net.Uri` (which is unavailable in plain JVM unit tests).
      *
      * Supabase returns OAuth params on the query OR the URL fragment, never
-     * mixed in the same response. Pick one source per callback so we can't
-     * synthesize a success by combining a `code` from the query with a `state`
-     * from the fragment.
+     * mixed in the same response. Pick one source per callback.
+     *
+     * A `code` is enough. A `state` beside it is ignored, whatever its value: a flow started
+     * by 1.63 or earlier sent one, and its callback may arrive after the update.
      *
      * The returned [OAuthCallbackResult.Failed.description] is intentionally
      * short and never echoes the raw URL — an OAuth code is short-lived but
@@ -67,15 +71,8 @@ object OAuthCallbackParser {
         }
 
         val code = read("code")
-        val state = read("state")
-        if (!code.isNullOrEmpty() && !state.isNullOrEmpty()) {
-            return OAuthCallbackResult.Success(code = code, state = state)
-        }
-        if (!code.isNullOrEmpty() && state.isNullOrEmpty()) {
-            return OAuthCallbackResult.Failed("state missing")
-        }
-        if (code.isNullOrEmpty() && !state.isNullOrEmpty()) {
-            return OAuthCallbackResult.Failed("code missing")
+        if (!code.isNullOrEmpty()) {
+            return OAuthCallbackResult.Success(code)
         }
         return OAuthCallbackResult.Failed("no OAuth parameters in callback")
     }

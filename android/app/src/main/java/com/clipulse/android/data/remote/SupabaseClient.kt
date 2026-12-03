@@ -872,11 +872,17 @@ class SupabaseClient internal constructor(
 
     // ── OAuth PKCE (GitHub / Google via Supabase) ─────────
 
-    /** Build a Supabase OAuth authorize URL with PKCE challenge. Returns (url, codeVerifier, state). */
-    fun oauthAuthorizeUrl(provider: String): Triple<String, String, String> {
+    /**
+     * Build a Supabase OAuth authorize URL with PKCE challenge. Returns (url, codeVerifier).
+     *
+     * No `state` of our own, as in the Apple apps (`APIClient.oauthAuthorizeURL`): Supabase
+     * Auth manages the OAuth state with the provider itself, and its redirect back to the app
+     * carries only the code. The verifier, which never leaves this phone before the exchange,
+     * is what ties the code to the flow.
+     */
+    fun oauthAuthorizeUrl(provider: String): Pair<String, String> {
         val verifier = generateCodeVerifier()
         val challenge = sha256Base64Url(verifier)
-        val state = generateCodeVerifier().take(32) // random state for CSRF protection
         // Custom scheme until clipulse.app DNS / assetlinks.json is restored. The
         // HTTPS App Link intent-filter in AndroidManifest stays in place so we can
         // flip back to `https://clipulse.app/auth/callback` once the domain is live
@@ -886,9 +892,8 @@ class SupabaseClient internal constructor(
             "?provider=$provider" +
             "&redirect_to=$redirectTo" +
             "&code_challenge=$challenge" +
-            "&code_challenge_method=S256" +
-            "&state=$state"
-        return Triple(url, verifier, state)
+            "&code_challenge_method=S256"
+        return url to verifier
     }
 
     /**
@@ -987,18 +992,16 @@ class SupabaseClient internal constructor(
 
     /**
      * Build a Supabase link-identity authorization URL (PKCE) for Google/GitHub.
-     * Requires a valid current session. Returns (authorizationURL, codeVerifier, state).
-     * The `state` is a CSRF token that Supabase propagates through the OAuth roundtrip
-     * and echoes back in the redirect — callers must verify it matches before exchanging.
+     * Requires a valid current session. Returns (authorizationURL, codeVerifier). No `state`,
+     * for the reasons [oauthAuthorizeUrl] gives.
      */
     suspend fun linkIdentityAuthorizeUrl(
         provider: String,
         ctx: SessionContext? = null,
-    ): Triple<String, String, String> = withContext(Dispatchers.IO) {
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
         val session = sessionOrThrow(ctx)
         val verifier = generateCodeVerifier()
         val challenge = sha256Base64Url(verifier)
-        val state = generateCodeVerifier().take(32)
         // See `OAUTH_REDIRECT_TO` -- same custom-scheme rationale as login.
         val redirectTo = URLEncoder.encode(OAUTH_REDIRECT_TO, "UTF-8")
         val url = "$supabaseUrl/auth/v1/user/identities/authorize" +
@@ -1006,7 +1009,6 @@ class SupabaseClient internal constructor(
             "&redirect_to=$redirectTo" +
             "&code_challenge=$challenge" +
             "&code_challenge_method=S256" +
-            "&state=$state" +
             "&skip_http_redirect=true"
         sendAuthed(session, url) { get() }.use { r ->
             val responseBody = r.body?.string() ?: ""
@@ -1014,13 +1016,13 @@ class SupabaseClient internal constructor(
             val json = JSONObject(responseBody)
             val authUrl = json.optString("url")
             if (authUrl.isNullOrEmpty()) throw ApiError.Http(500, "No url in authorize response")
-            Triple(authUrl, verifier, state)
+            authUrl to verifier
         }
     }
 
     /**
      * Exchange a link-identity PKCE code for the session the link was started from
-     * ([sessionId], from the pending flow MainActivity claimed; TokenStore binds a 1.62 flow
+     * ([sessionId], from the claimed pending flow; TokenStore binds a 1.62 flow
      * to its session at the claim). The rotated tokens are stored only for that session and
      * only while it is current: a callback that arrives after a sign-out, or after the next
      * account signed in, changes nothing.
@@ -1097,7 +1099,9 @@ class SupabaseClient internal constructor(
             return null
         }
         // A caller cancelled while the request was out stores nothing, as with any token answer.
-        if (!currentCoroutineContext().isActive || !tokenStore.rotateIfCurrent(sessionId, at, rt, receivedAt)) {
+        if (!currentCoroutineContext().isActive ||
+            !tokenStore.rotateIfCurrent(sessionId, at, rt, receivedAt, linkVerifier = codeVerifier)
+        ) {
             return LinkLeftover(at, rt, receivedAt, dropped = true)
         }
         val replaced = jwtSessionId(session.accessToken)

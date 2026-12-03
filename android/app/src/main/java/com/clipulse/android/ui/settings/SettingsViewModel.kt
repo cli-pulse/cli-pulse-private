@@ -185,13 +185,12 @@ class SettingsViewModel @Inject constructor(
         _state.value = _state.value.copy(linkIdentityError = null)
         return try {
             val session = owner ?: throw ApiError.TokenExpired
-            val (url, verifier, state) = supabase.linkIdentityAuthorizeUrl(provider, session)
+            val (url, verifier) = supabase.linkIdentityAuthorizeUrl(provider, session)
             tokenStore.savePendingOAuthFlow(
                 TokenStore.PendingOAuthFlow(
                     kind = "link",
                     provider = provider,
                     codeVerifier = verifier,
-                    state = state,
                     createdAt = System.currentTimeMillis(),
                     // The callback completes the link for this session only.
                     sessionId = session.sessionId,
@@ -208,7 +207,7 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Completes a link for the session the flow belongs to ([sessionId], bound when
-     * MainActivity claimed the flow); null means the flow could not be bound and is ignored.
+     * the flow was claimed); null means the flow could not be bound and is ignored.
      */
     fun completeLinkIdentity(code: String, codeVerifier: String, sessionId: String?) {
         if (sessionId == null) return
@@ -217,7 +216,8 @@ class SettingsViewModel @Inject constructor(
             try {
                 supabase.exchangeOAuthCodeForLink(code, codeVerifier, sessionId)
                 val list = supabase.userIdentities(tokenStore.snapshotIfCurrent(sessionId) ?: throw ApiError.SessionSuperseded)
-                _state.value = _state.value.copy(isLinkingIdentity = false, linkedIdentities = list)
+                // The error too: an older link's callback may have been refused while this one was out.
+                _state.value = _state.value.copy(isLinkingIdentity = false, linkedIdentities = list, linkIdentityError = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

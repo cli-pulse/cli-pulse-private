@@ -77,8 +77,7 @@ fun AppNavigation(
     val activityOwner = checkNotNull(LocalViewModelStoreOwner.current)
 
     // Only deliver a callback to the screen whose flow-kind matches. A login callback
-    // received while we're on the authenticated stack, or vice versa, is ignored — the
-    // MainActivity has already claimed the pending-flow record.
+    // received while we're on the authenticated stack, or vice versa, is ignored.
     val loginCallback = pendingCallback?.takeIf { it.kind == "login" }
     val linkCallback = pendingCallback?.takeIf { it.kind == "link" }
     val loginNotice = pendingNotice?.takeIf { it.kind == "login" }
