@@ -58,6 +58,8 @@ bounded() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
 
 TMP="$(mktemp -d)" || cannot "no temporary directory"
 cleanup() {
+    # A second Ctrl-C must not stop the deletion half-way.
+    trap '' INT TERM HUP
     if bounded 20 /usr/bin/security find-generic-password -s "$SERVICE" -a "$ACCOUNT" "$KEYCHAIN" > /dev/null 2>&1; then
         bounded 20 /usr/bin/security delete-generic-password -s "$SERVICE" -a "$ACCOUNT" "$KEYCHAIN" > /dev/null 2>&1 \
             || echo "LEFT BEHIND: delete \"$SERVICE\" in Keychain Access (login keychain)" >&2

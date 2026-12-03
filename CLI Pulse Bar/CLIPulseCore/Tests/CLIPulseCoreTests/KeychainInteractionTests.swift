@@ -23,12 +23,6 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         fake.put(service: theirs, value: "theirs", trusted: false)
     }
 
-    /// The limits out of the way, except those a test names.
-    private func limits(dialogAfter: TimeInterval = 60, quietWait: TimeInterval = 60, stuckAfter: TimeInterval = 60) {
-        install(KeychainInteraction(
-            raw: fake.raw, dialogAfter: dialogAfter, quietWait: quietWait, stuckAfter: stuckAfter))
-    }
-
     private static func item(_ service: String) -> CFDictionary {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -53,8 +47,8 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         return spawn("\(mode) read of \(service)") { Self.read(keychain, service, mode) }
     }
 
-    private func read(_ service: String, _ mode: KeychainInteraction.Mode, timeout: TimeInterval = 10) -> OSStatus? {
-        join(spawnRead(service, mode), timeout: timeout)
+    private func read(_ service: String, _ mode: KeychainInteraction.Mode) -> OSStatus? {
+        join(spawnRead(service, mode))
     }
 
     // MARK: - One call
@@ -94,12 +88,14 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
 
     /// However long the person takes, a Deny is a Deny.
     func test_aLateDeny_isStillADeny() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
         let dialog = fake.holdDialogs()
         fake.answer = .deny
         let asking = spawnRead(theirs, .open)
         XCTAssertTrue(dialog.waitForCall())
+        clock.advance(2 * 3600)
         XCTAssertEqual(read(ours, .quiet), errSecInteractionNotAllowed)
-        Thread.sleep(forTimeInterval: 0.4)
         dialog.open()
         XCTAssertEqual(join(asking), errSecAuthFailed)
     }
@@ -107,7 +103,6 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     // MARK: - One mode at a time
 
     func test_aQuietCallInside_keepsAnOpenOneOut_untilItReturns() {
-        limits()
         let inside = fake.stopCalls(to: ours)
         let quiet = spawnRead(ours, .quiet)
         XCTAssertTrue(inside.waitForCall())
@@ -124,7 +119,6 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     }
 
     func test_anOpenCallInside_keepsAQuietOneOut_untilItReturns() {
-        limits()
         let inside = fake.stopCalls(to: theirs)
         let open = spawnRead(theirs, .open)
         XCTAssertTrue(inside.waitForCall())
@@ -134,12 +128,11 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
 
         inside.open()
         XCTAssertEqual(join(open), errSecSuccess)
-        XCTAssertEqual(join(quiet), errSecSuccess, "a quiet call does not wait for a short open one")
+        XCTAssertEqual(join(quiet), errSecSuccess, "a quiet call did not wait for an open one that had just begun")
         XCTAssertEqual(fake.calls(to: ours).map(\.dialogsAllowed), [false])
     }
 
     func test_overlappingQuietCalls_turnTheSwitchOffOnce_andOnOnce() {
-        limits()
         let inside = fake.stopCalls(to: ours)
         let first = spawnRead(ours, .quiet)
         let second = spawnRead(ours, .quiet)
@@ -155,7 +148,6 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     /// Many threads, both modes, every kind of answer. `FakeKeychain` checks on
     /// each call that the switch stands still and that the modes do not overlap.
     func test_manyThreads_neverMixTheModes() {
-        limits()
         fake.pause = { usleep(UInt32.random(in: 0...300)) }
         fake.answer = .deny
         let keychain = self.keychain, ours = self.ours, theirs = self.theirs
@@ -171,7 +163,7 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
                 return wrong
             }
         }
-        for thread in threads { XCTAssertEqual(join(thread, timeout: 60), []) }
+        for thread in threads { XCTAssertEqual(join(thread, timeout: 4 * Self.deadline), []) }
         XCTAssertEqual(fake.allCalls.count, 800, "a call came back without running")
         XCTAssertEqual(fake.dialogs.count, fake.calls(to: theirs).filter(\.dialogsAllowed).count)
         XCTAssertEqual(keychain.counts.quiet + keychain.counts.open + keychain.counts.openWaiting, 0)
@@ -180,6 +172,7 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     // MARK: - Waiting
 
     func test_whileAnOpenCallWaits_aNewQuietOneStaysOut_andGivesUpAfterItsWait() {
+        // On the real clock: this wait only has to end.
         limits(quietWait: 0.1)
         fake.put(service: "late", value: "late", trusted: true)
         let inside = fake.stopCalls(to: ours)
@@ -196,37 +189,28 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         XCTAssertEqual(join(open), errSecSuccess)
     }
 
+    /// The stream runs on far past the open call's deadline, so the call got
+    /// in between, not after it.
     func test_aWaitingOpenCall_isNotStarvedByAStreamOfQuietOnes() {
         limits(quietWait: 0.05)
         fake.pause = { usleep(2000) }
         let keychain = self.keychain, ours = self.ours
-        let stop = LockedValue(false)
-        let end = Date().addingTimeInterval(20)
-        let stream = (0..<6).map { thread in
-            spawn("stream \(thread)") { () -> Int in
-                var ran = 0
-                while !stop.value, Date() < end { if Self.read(keychain, ours, .quiet) == errSecSuccess { ran += 1 } }
-                return ran
-            }
-        }
-        eventually("the stream runs") { fake.calls(to: ours).count > 50 }
-        let start = Date()
-        let open = read(theirs, .open)
-        let took = Date().timeIntervalSince(start)
-        stop.value = true
-        for thread in stream { XCTAssertGreaterThan(join(thread) ?? 0, 0) }
-        XCTAssertEqual(open, errSecSuccess)
-        XCTAssertLessThan(took, 5, "the open call waited for the stream to end")
+        let quiet = stream(of: 6) { _ = Self.read(keychain, ours, .quiet) }
+        XCTAssertEqual(read(theirs, .open), errSecSuccess, "the open call waited for the stream to end")
+        stopAndJoin(quiet)
+        XCTAssertEqual(fake.calls(to: theirs).map(\.dialogsAllowed), [true])
     }
 
+    /// With the clock standing still, a quiet call that waited for the dialog
+    /// would wait for good.
     func test_whileADialogIsUp_aQuietCallForAnyItem_comesBackAtOnce() {
-        limits(dialogAfter: 0.05)
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
         let dialog = fake.holdDialogs()
         let asking = spawnRead(theirs, .open)
         XCTAssertTrue(dialog.waitForCall())
-        Thread.sleep(forTimeInterval: 0.1)
-        XCTAssertEqual(read(ours, .quiet, timeout: 10), errSecInteractionNotAllowed,
-                       "a quiet call waits as long as the dialog")
+        clock.advance(11)
+        XCTAssertEqual(read(ours, .quiet), errSecInteractionNotAllowed, "a quiet call waits as long as the dialog")
         XCTAssertEqual(fake.calls(to: ours).count, 0)
         XCTAssertEqual(fake.switchSets, [], "the switch was set under an open dialog")
 
@@ -241,23 +225,24 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     /// What counts is the oldest open call still running, not when the first
     /// of a row of them began: short ones one after another are no dialog.
     func test_aRowOfShortOpenCalls_isNotTakenForADialog() {
-        limits(dialogAfter: 1.5)
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
         fake.put(service: "first", value: "1", trusted: true)
         fake.put(service: "second", value: "2", trusted: true)
         let firstInside = fake.stopCalls(to: "first")
         let secondInside = fake.stopCalls(to: "second")
         let first = spawnRead("first", .open)
         XCTAssertTrue(firstInside.waitForCall())
-        Thread.sleep(forTimeInterval: 1.6)
+        clock.advance(11)
         let second = spawnRead("second", .open)
         XCTAssertTrue(secondInside.waitForCall())
         firstInside.open()
         XCTAssertEqual(join(first), errSecSuccess)
-        eventually("the first call is gone") { keychain.counts.open == 1 }
+        XCTAssertEqual(keychain.counts.open, 1)
 
         // The second one began just now. The quiet call waits for it.
         let quiet = spawnRead(ours, .quiet)
-        Thread.sleep(forTimeInterval: 0.05)
+        Thread.sleep(forTimeInterval: 0.2)
         secondInside.open()
         XCTAssertEqual(join(second), errSecSuccess)
         XCTAssertEqual(join(quiet), errSecSuccess, "the quiet call went by the first call's age")
@@ -268,13 +253,18 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     /// The main thread reads session tokens in open mode. It must not wait
     /// for a quiet call that hangs.
     func test_aQuietCallThatHangs_doesNotHoldAnOpenOne_whichThenRunsQuietly() {
-        limits(stuckAfter: 0.2)
+        let clock = ManualClock()
+        limits(stuckAfter: 10, clock: clock)
         fake.put(service: "stuck", value: "stuck", trusted: true)
         let inside = fake.stopCalls(to: "stuck")
         let stuck = spawnRead("stuck", .quiet)
         XCTAssertTrue(inside.waitForCall())
 
-        XCTAssertEqual(read(ours, .open), errSecSuccess, "an item that needs no dialog is read as usual")
+        let token = spawnRead(ours, .open)
+        eventually("the open call waits") { keychain.counts.openWaiting == 1 }
+        XCTAssertEqual(fake.calls(to: ours).count, 0, "it did not wait for a quiet call that had just begun")
+        clock.advance(11)
+        XCTAssertEqual(join(token), errSecSuccess, "an item that needs no dialog is read as usual")
         fake.answer = .deny
         XCTAssertEqual(read(theirs, .open), errSecInteractionNotAllowed, "nobody was asked, so nobody refused")
         XCTAssertEqual(fake.dialogs, [], "macOS asked with a quiet call inside")
@@ -290,18 +280,19 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     }
 
     /// The app reads a hundred items in a row at launch. Each waiting anew
-    /// for the same hung call would hold the main thread for minutes.
+    /// for the same hung call would hold the main thread for minutes. With the
+    /// clock standing still, the first that waited anew would wait for good.
     func test_onceAQuietCallIsStuck_openCallsDoNotEachWaitForIt() {
-        limits(stuckAfter: 0.5)
+        let clock = ManualClock()
+        limits(stuckAfter: 10, clock: clock)
         fake.put(service: "stuck", value: "stuck", trusted: true)
         let inside = fake.stopCalls(to: "stuck")
         let stuck = spawnRead("stuck", .quiet)
         XCTAssertTrue(inside.waitForCall())
+        clock.advance(11)
         let keychain = self.keychain, ours = self.ours
-        let start = Date()
-        let statuses = onWorker("twenty open reads", timeout: 20) { (0..<20).map { _ in Self.read(keychain, ours, .open) } }
+        let statuses = onWorker("twenty open reads") { (0..<20).map { _ in Self.read(keychain, ours, .open) } }
         XCTAssertEqual(statuses, Array(repeating: errSecSuccess, count: 20))
-        XCTAssertLessThan(Date().timeIntervalSince(start), 5, "every call waited its turn behind the stuck one")
         inside.open()
         XCTAssertEqual(join(stuck), errSecSuccess)
     }
@@ -339,7 +330,6 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
     /// After a failed turn-on, an open call runs with the switch off. The next
     /// one can turn it on, but not under the first.
     func test_twoOpenCalls_afterAFailedTurnOn_doNotChangeTheSwitchUnderOneAnother() {
-        limits()
         fake.put(service: "first", value: "1", trusted: false)
         fake.answer = .deny
         fake.failsTurningOn = true
@@ -373,10 +363,13 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         let service = "no such item \(UUID().uuidString)"
         XCTAssertTrue(KeychainTestBoundary.refusesRealReads)
         let query = Self.item(service)
-        XCTAssertEqual(KeychainInteraction.live.copyMatching(query, nil, mode: .open), errSecItemNotFound)
-        XCTAssertEqual(KeychainInteraction.live.copyMatching(query, nil, mode: .quiet), errSecItemNotFound)
-        XCTAssertEqual(KeychainInteraction.live.update(query, query, mode: .open), errSecItemNotFound)
-        XCTAssertEqual(KeychainInteraction.live.delete(query, mode: .open), errSecItemNotFound)
+        // On the real calls, but not the app's own instance, which a call an
+        // earlier test left running could be using.
+        let real = KeychainInteraction(raw: .live)
+        XCTAssertEqual(real.copyMatching(query, nil, mode: .open), errSecItemNotFound)
+        XCTAssertEqual(real.copyMatching(query, nil, mode: .quiet), errSecItemNotFound)
+        XCTAssertEqual(real.update(query, query, mode: .open), errSecItemNotFound)
+        XCTAssertEqual(real.delete(query, mode: .open), errSecItemNotFound)
         XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: service), 4)
     }
 }

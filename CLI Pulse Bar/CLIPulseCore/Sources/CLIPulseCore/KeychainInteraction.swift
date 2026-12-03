@@ -74,6 +74,8 @@ final class KeychainInteraction: @unchecked Sendable {
     private let dialogAfter: TimeInterval
     private let quietWait: TimeInterval
     private let stuckAfter: TimeInterval
+    /// Nanoseconds that only go forward, whatever the Mac's clock is set to.
+    private let now: @Sendable () -> UInt64
 
     /// Guards everything below. Held while the switch is set, never across a
     /// `SecItem…` call.
@@ -93,11 +95,17 @@ final class KeychainInteraction: @unchecked Sendable {
     ///   - quietWait: how long a quiet call waits for open ones at most.
     ///   - stuckAfter: how long an open call waits for quiet ones at most, and
     ///     how long a quiet call has run when open ones no longer wait for it.
-    init(raw: Raw, dialogAfter: TimeInterval = 0.25, quietWait: TimeInterval = 0.25, stuckAfter: TimeInterval = 2) {
+    ///   - now: the clock the three are measured on. Tests pass their own, so
+    ///     that no result depends on how fast the machine is.
+    init(
+        raw: Raw, dialogAfter: TimeInterval = 0.25, quietWait: TimeInterval = 0.25, stuckAfter: TimeInterval = 2,
+        now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
+    ) {
         self.raw = raw
         self.dialogAfter = dialogAfter
         self.quietWait = quietWait
         self.stuckAfter = stuckAfter
+        self.now = now
     }
 
     // MARK: - The calls
@@ -157,10 +165,10 @@ final class KeychainInteraction: @unchecked Sendable {
     private func enterQuiet() -> Entry? {
         state.lock()
         defer { state.unlock() }
-        let arrived = Self.now()
+        let arrived = now()
         while !openStarts.isEmpty || openWaiting > 0 {
-            if let oldest = openStarts.first, Self.seconds(since: oldest) >= dialogAfter { return nil }
-            if Self.seconds(since: arrived) >= quietWait { return nil }
+            if let oldest = openStarts.first, seconds(since: oldest) >= dialogAfter { return nil }
+            if seconds(since: arrived) >= quietWait { return nil }
             waitAMoment()
         }
         if quietStarts.isEmpty {
@@ -173,12 +181,12 @@ final class KeychainInteraction: @unchecked Sendable {
     private func enterOpen() -> Entry {
         state.lock()
         defer { state.unlock() }
-        let arrived = Self.now()
+        let arrived = now()
         openWaiting += 1
         defer { openWaiting -= 1 }
         while let oldest = quietStarts.first {
             // The switch is off and stays off: join them.
-            if Self.seconds(since: min(arrived, oldest)) >= stuckAfter { return began(.quiet) }
+            if seconds(since: min(arrived, oldest)) >= stuckAfter { return began(.quiet) }
             waitAMoment()
         }
         // Off with nobody inside only when the last quiet call could not turn
@@ -204,7 +212,7 @@ final class KeychainInteraction: @unchecked Sendable {
 
     /// Under `state`, like the two below it.
     private func began(_ mode: Mode) -> Entry {
-        let entry = Entry(mode: mode, start: Self.now())
+        let entry = Entry(mode: mode, start: now())
         switch mode {
         case .quiet: quietStarts.append(entry.start)
         case .open: openStarts.append(entry.start)
@@ -216,15 +224,15 @@ final class KeychainInteraction: @unchecked Sendable {
         if raw.setDialogsAllowed(true) == errSecSuccess { switchOn = true }
     }
 
-    /// Short, because the limits above are on a clock that setting the Mac's
-    /// time does not move, and this wait is not.
+    /// Until the last call inside has left, or for 10 ms; then the limits are
+    /// looked at again. They are on `now`, but this wait ends at a time of day:
+    /// if the Mac's clock is set back just then, it can last longer, until that
+    /// call leaves or the clock has caught up.
     private func waitAMoment() {
         _ = state.wait(until: Date(timeIntervalSinceNow: 0.01))
     }
 
-    private static func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
-
-    private static func seconds(since start: UInt64) -> TimeInterval {
+    private func seconds(since start: UInt64) -> TimeInterval {
         TimeInterval(now() - start) / 1_000_000_000
     }
     #endif

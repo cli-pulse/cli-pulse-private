@@ -460,14 +460,18 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
         let fake = FakeKeychain()
         fake.put(service: "Chrome Safe Storage", account: "Chrome", value: password, trusted: false)
         fake.answer = answer
-        KeychainInteraction.shared = KeychainInteraction(raw: fake.raw)
-        KeychainDialogGate.refreshWait = 10
+        // Long limits: a slow machine must not decide what is read. Not endless
+        // ones: this runs on the test's own thread.
+        let limit = 2 * FakeKeychainTestCase.deadline
+        KeychainInteraction.shared = KeychainInteraction(
+            raw: fake.raw, dialogAfter: limit, quietWait: limit, stuckAfter: limit)
+        KeychainDialogGate.refreshWait = limit
         let outcomes = LockedValue<[BrowserCookieKeychainOutcome]>([])
         let savedHandler = BrowserCookieKeychainOutcomeHandler.handler
         BrowserCookieKeychainOutcomeHandler.handler = { _, outcome in outcomes.mutate { $0.append(outcome) } }
         defer {
             BrowserCookieKeychainOutcomeHandler.handler = savedHandler
-            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(.shared, timeout: 10))
+            XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(.shared, timeout: FakeKeychainTestCase.deadline))
             KeychainInteraction.shared = .live
         }
         let result = Result {
@@ -491,8 +495,8 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
             return XCTFail("expected keychainApprovalNeeded, got \(result)")
         }
         XCTAssertEqual(fake.dialogs, [])
-        XCTAssertEqual(fake.allCalls.map(\.dialogsAllowed), [false], "one read, with the dialogs off")
-        XCTAssertEqual(fake.allCalls.map(\.saysUIFail), [true])
+        XCTAssertEqual(fake.calls(to: "Chrome Safe Storage").map(\.dialogsAllowed), [false], "one read, with the dialogs off")
+        XCTAssertEqual(fake.calls(to: "Chrome Safe Storage").map(\.saysUIFail), [true])
         XCTAssertEqual(outcomes, [.approvalNeeded])
     }
 
@@ -500,7 +504,7 @@ final class ChromeSafeStorageOrderTests: XCTestCase {
         let (result, outcomes, fake) = loadLive(try cursorProfile(), interactive: true)
         XCTAssertEqual(try result.get(), ["tok-1"])
         XCTAssertEqual(fake.dialogs, ["Chrome Safe Storage"])
-        XCTAssertEqual(fake.allCalls.map(\.dialogsAllowed), [false, true])
+        XCTAssertEqual(fake.calls(to: "Chrome Safe Storage").map(\.dialogsAllowed), [false, true])
         XCTAssertEqual(outcomes, [])
     }
 

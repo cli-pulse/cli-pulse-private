@@ -20,6 +20,8 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     private var gate: KeychainDialogGate!
     private var suites: [String] = []
 
+    override var installsItInTheApp: Bool { true }
+
     override func setUp() {
         super.setUp()
         suites = []
@@ -27,14 +29,17 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         gate = KeychainDialogGate(label: "test.keychain-quiet.\(UUID().uuidString)")
         ClaudeCredentials.keychainDialogGate = gate
         // Long: an answer in time is given at once. A test of a late one shortens it.
-        KeychainDialogGate.refreshWait = 10
-        KeychainDialogGate.connectWait = 10
+        KeychainDialogGate.refreshWait = 2 * Self.deadline
+        KeychainDialogGate.connectWait = 2 * Self.deadline
         ZedKeychainGate.reset()
     }
 
     override func tearDown() {
-        fake.openBarriers()
-        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: 10), "a dialog read was still pending after the test")
+        // First: a read still running would write to the real app group's
+        // defaults, or go through the app's own gate, once they are back.
+        releaseAndJoinWorkers()
+        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: Self.deadline),
+                      "a dialog read was still pending after the test")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
@@ -193,13 +198,14 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     func test_aDenyAfterTheWait_isADeny() {
         putClaudeItem(trusted: false)
         fake.answer = .deny
+        // This wait only has to end: the dialog stays up until the test answers it.
         KeychainDialogGate.refreshWait = 0.5
         let dialog = fake.holdDialogs()
 
         XCTAssertEqual(miss(userRead()), .needsApproval)
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
         dialog.open()
-        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: 10))
+        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: Self.deadline))
         XCTAssertEqual(ClaudeCredentials.activeKeychainReadCooldown(), .declined)
         XCTAssertEqual(fake.dialogs, [claude])
     }
@@ -223,6 +229,8 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     /// The price of one switch for the process: while any dialog is up, a quiet
     /// read of anything says it would have had to ask. At once, and for now.
     func test_whileAnyDialogIsUp_aBackgroundClaudeRead_saysApprovalIsNeeded() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
         putClaudeItem(trusted: true)
         fake.put(service: "another item", value: "x", trusted: false)
         let dialog = fake.holdDialogs()
@@ -236,6 +244,7 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
             return keychain.copyMatching(query as CFDictionary, &item, mode: .open)
         }
         XCTAssertTrue(dialog.waitForCall())
+        clock.advance(11)
 
         XCTAssertEqual(miss(backgroundRead()), .needsApproval)
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
@@ -285,6 +294,20 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         XCTAssertEqual(fake.dialogs.count, 1, "control: macOS asks to unlock it")
     }
 
+    /// Sign Out and Disconnect: a delete may ask, and waits for the answer. Run
+    /// quietly it would fail while any dialog is up, and leave the item behind.
+    func test_aDelete_andTheLookWhetherAnItemIsThere_mayAsk() {
+        fake.put(service: KeychainHelper.service, account: "key", value: "secret", trusted: false)
+
+        XCTAssertEqual(onWorker("is it absent") { KeychainHelper.isAbsent(key: "key") }, false)
+        XCTAssertEqual(fake.dialogs, [], "looking whether the item is there asks nothing")
+        XCTAssertEqual(onWorker("delete") { KeychainHelper.delete(key: "key") }, true)
+        XCTAssertEqual(fake.dialogs.count, 1)
+        XCTAssertEqual(onWorker("is it absent now") { KeychainHelper.isAbsent(key: "key") }, true)
+        XCTAssertEqual(ownCalls("key").map(\.operation), [.copy, .delete, .copy])
+        XCTAssertEqual(ownCalls("key").map(\.dialogsAllowed), [true, true, true])
+    }
+
     /// The other process adds the item between our update and our add.
     func test_aQuietSave_thatFindsTheItemAddedMeanwhile_showsNoDialog() {
         let fake = self.fake, service = KeychainHelper.service
@@ -302,8 +325,6 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     /// read by the Developer ID app), so a read that ran with the switch off
     /// would come back with nothing, and the app would look signed out.
     func test_aTokenRead_thatOverlapsAQuietRead_waitsForIt_andReturnsTheToken() {
-        // A runner that stalls must not make the quiet read look hung.
-        install(KeychainInteraction(raw: fake.raw, stuckAfter: 60))
         putClaudeItem(trusted: true)
         fake.put(service: KeychainHelper.service, account: "session-token", value: "token", trusted: false)
         let inside = fake.stopCalls(to: claude)
@@ -312,7 +333,7 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         XCTAssertTrue(inside.waitForCall())
 
         let load = spawn("token") { KeychainHelper.load(key: "session-token") }
-        eventually("the token read waits") { keychain.counts.openWaiting == 1 }
+        eventually("the token read waits") { keychain.counts.openWaiting > 0 }
         XCTAssertEqual(ownCalls("session-token").count, 0)
 
         inside.open()
@@ -323,23 +344,14 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     }
 
     func test_tokenReads_amongManyQuietOnes_alwaysReturnTheToken() {
-        install(KeychainInteraction(raw: fake.raw, stuckAfter: 60))
         fake.put(service: KeychainHelper.service, account: "session-token", value: "token", trusted: false)
         fake.put(service: KeychainHelper.service, account: "copy", value: "copy", trusted: true)
         fake.pause = { usleep(UInt32.random(in: 0...500)) }
-        let stop = LockedValue(false)
-        let end = Date().addingTimeInterval(20)
-        let stream = (0..<4).map { thread in
-            spawn("quiet reads \(thread)") { () -> Int in
-                var ran = 0
-                while !stop.value, Date() < end { if KeychainHelper.load(key: "copy", quiet: true) != nil { ran += 1 } }
-                return ran
-            }
+        let quiet = stream(of: 4) { _ = KeychainHelper.load(key: "copy", quiet: true) }
+        let tokens = onWorker("token reads", timeout: 2 * Self.deadline) {
+            (0..<100).map { _ in KeychainHelper.load(key: "session-token") }
         }
-        eventually("the quiet reads run") { ownCalls("copy").count > 20 }
-        let tokens = onWorker("token reads", timeout: 20) { (0..<100).map { _ in KeychainHelper.load(key: "session-token") } }
-        stop.value = true
-        for thread in stream { XCTAssertGreaterThan(join(thread, timeout: 30) ?? 0, 0) }
+        stopAndJoin(quiet)
         XCTAssertEqual(tokens?.filter { $0 == "token" }.count, 100)
         XCTAssertEqual(ownCalls("session-token").map(\.dialogsAllowed), Array(repeating: true, count: 100))
         XCTAssertEqual(ownCalls("copy").filter(\.dialogsAllowed).count, 0)
@@ -387,6 +399,9 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         fake.put(service: ZedCollector.keychainServer, account: "user-1", value: "zed-token", trusted: false)
         XCTAssertEqual(onWorker("presence") { ZedCollector.credentialsPresent() }, true)
         XCTAssertEqual(fake.dialogs, [], "looking whether the item is there asks nothing")
+        // Open all the same: refused because some other dialog is up, the look
+        // would start Zed's 30-minute pause.
+        XCTAssertEqual(fake.calls(to: ZedCollector.keychainServer).map(\.dialogsAllowed), [true])
 
         fake.answer = .allow
         XCTAssertEqual(onWorker("allowed") { (try? ZedCollector.loadCredentials())?.authorizationHeader } ?? nil, "user-1 zed-token")

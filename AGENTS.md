@@ -171,6 +171,11 @@ nothing. `Last Updated` (the date of the last substantive revision) and the
 hosted page, cli-pulse/cli-pulse `docs/privacy.html`, change on release day.
 1.62.0's bump skipped this line, which is why the check exists.
 
+**Before a Mac build is uploaded or published**, to the App Store or as the
+Developer ID DMG, run `scripts/check_keychain_quiet_read.sh` on an unlocked
+Mac. It asks a real keychain, with a throwaway item, whether a background read
+still shows no dialog on that macOS; CI cannot see one. It must exit 0.
+
 Four scripts write to App Store Connect, and the order matters. The listing and
 screenshot pushers write only to an editable version, and a submitted version
 is waiting for review and no longer editable, so the submission goes last. Each
@@ -334,7 +339,8 @@ for `brew` users.
 DEV_ID_APP="Developer ID Application: <Name> (<TEAMID>)" \
     scripts/build_devid_dmg.sh --arch arm64 --output-dir <dir>
 
-# Before publishing: spctl --assess --type open (context:primary-signature) on
+# Before publishing: scripts/check_keychain_quiet_read.sh exits 0 (see the App
+# Store section above), spctl --assess --type open (context:primary-signature) on
 # the DMG, the app against a requirement pinning bundle id AND team,
 # spctl --assess --type execute on the app, its version/build above the last
 # release's, and a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md).

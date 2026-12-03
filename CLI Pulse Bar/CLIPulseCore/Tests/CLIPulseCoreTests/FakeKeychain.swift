@@ -58,7 +58,7 @@ final class FakeKeychain: @unchecked Sendable {
         private let exit = DispatchSemaphore(value: 0)
 
         /// Waits for a call to reach the barrier.
-        func waitForCall(timeout: TimeInterval = 5) -> Bool {
+        func waitForCall(timeout: TimeInterval = 30) -> Bool {
             arrived.wait(timeout: .now() + timeout) == .success
         }
 
@@ -70,8 +70,9 @@ final class FakeKeychain: @unchecked Sendable {
         fileprivate func stop() {
             arrived.signal()
             if lock.withLock({ isOpen }) { return }
-            // Bounded, so a test that forgot to open it cannot hang the suite.
-            _ = exit.wait(timeout: .now() + 20)
+            // Bounded, so a barrier nobody opens cannot hang the suite. Every
+            // test's tearDown opens them all.
+            _ = exit.wait(timeout: .now() + 120)
         }
     }
 
@@ -331,36 +332,76 @@ final class FakeKeychain: @unchecked Sendable {
     }
 }
 
-/// Runs each test with a `FakeKeychain` below the app's own `KeychainInteraction`.
+/// A clock that stands still until a test moves it.
+final class ManualClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var nanoseconds: UInt64 = 1_000_000_000_000
+
+    var now: @Sendable () -> UInt64 { { [self] in lock.withLock { nanoseconds } } }
+
+    func advance(_ seconds: UInt64) { lock.withLock { nanoseconds += seconds * 1_000_000_000 } }
+}
+
+/// Runs each test with a `KeychainInteraction` of its own on a `FakeKeychain`.
 ///
 /// Every call a test makes runs on a worker with a deadline, and every worker
-/// is released and joined before the real `KeychainInteraction` comes back, so
-/// a rule that stopped holding fails the test instead of hanging the suite.
+/// is released and joined before anything is put back, so a rule that stopped
+/// holding fails the test instead of hanging the suite.
+///
+/// The deadlines are for that only: CI's machines are slow and busy, so they
+/// are far longer than anything here takes, and no test passes by being quick.
+/// `KeychainInteraction`'s own limits are out of the way (`noLimit`) unless a
+/// test is about one; then the test moves the clock, or waits for a limit that
+/// only has to pass.
 class FakeKeychainTestCase: XCTestCase {
+    /// Longer than any test runs.
+    static let noLimit: TimeInterval = 100_000
+    static let deadline: TimeInterval = 30
+
     private(set) var fake = FakeKeychain()
     private(set) var keychain = KeychainInteraction.live
     private var workers = DispatchGroup()
+
+    /// Whether the app's own calls reach the fake. Then a call some earlier
+    /// test left running reaches it too, so such a test looks at the items it
+    /// put there, never at every call.
+    var installsItInTheApp: Bool { false }
 
     override func setUp() {
         super.setUp()
         fake = FakeKeychain()
         workers = DispatchGroup()
-        install(KeychainInteraction(raw: fake.raw))
+        limits()
     }
 
     override func tearDown() {
-        fake.openBarriers()
-        XCTAssertEqual(workers.wait(timeout: .now() + 30), .success, "a call on a worker did not end")
+        releaseAndJoinWorkers()
         XCTAssertEqual(fake.violations, [])
         keychain = .live
         KeychainInteraction.shared = .live
         super.tearDown()
     }
 
-    /// Replaces the one `setUp` made: limits a test can tell apart.
-    func install(_ interaction: KeychainInteraction) {
-        keychain = interaction
-        KeychainInteraction.shared = interaction
+    /// Ends every call a test started. Called before anything those calls use
+    /// is put back; calling it again does nothing.
+    func releaseAndJoinWorkers() {
+        fake.openBarriers()
+        XCTAssertEqual(workers.wait(timeout: .now() + 2 * Self.deadline), .success, "a call on a worker did not end")
+    }
+
+    /// The limits a test is about; the others out of the way.
+    func limits(
+        dialogAfter: TimeInterval = noLimit, quietWait: TimeInterval = noLimit, stuckAfter: TimeInterval = noLimit,
+        clock: ManualClock? = nil
+    ) {
+        if let clock {
+            keychain = KeychainInteraction(
+                raw: fake.raw, dialogAfter: dialogAfter, quietWait: quietWait, stuckAfter: stuckAfter, now: clock.now)
+        } else {
+            keychain = KeychainInteraction(
+                raw: fake.raw, dialogAfter: dialogAfter, quietWait: quietWait, stuckAfter: stuckAfter)
+        }
+        if installsItInTheApp { KeychainInteraction.shared = keychain }
     }
 
     struct Spawned<T> {
@@ -382,19 +423,51 @@ class FakeKeychainTestCase: XCTestCase {
         return Spawned(done: done, result: result)
     }
 
-    /// What `spawned` returned, or nil when it has not within `timeout` (the
+    /// What `spawned` returned, or nil when it has not by the deadline (the
     /// test then fails).
-    func join<T>(_ spawned: Spawned<T>, timeout: TimeInterval = 10) -> T? {
+    func join<T>(_ spawned: Spawned<T>, timeout: TimeInterval = deadline) -> T? {
         wait(for: [spawned.done], timeout: timeout)
         return spawned.result.value
     }
 
-    func onWorker<T>(_ name: String, timeout: TimeInterval = 10, _ body: @escaping () -> T) -> T? {
+    func onWorker<T>(_ name: String, timeout: TimeInterval = deadline, _ body: @escaping () -> T) -> T? {
         join(spawn(name, body), timeout: timeout)
     }
 
-    /// Polls `condition` for up to `timeout` seconds.
-    func eventually(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) {
+    /// `body` over and over on `count` threads until `stop()`, once every one
+    /// of them has run it: a thread that had to wait for a processor does not
+    /// count as part of the stream before that.
+    func stream(of count: Int, _ body: @escaping () -> Void) -> Stream {
+        let stream = Stream(count: count)
+        stream.threads = (0..<count).map { thread in
+            spawn("stream \(thread)") {
+                while !stream.stopped.value, Date() < stream.end {
+                    body()
+                    stream.rounds.mutate { $0[thread] += 1 }
+                }
+            }
+        }
+        eventually("every thread of the stream runs") { stream.rounds.value.allSatisfy { $0 > 0 } }
+        return stream
+    }
+
+    final class Stream {
+        fileprivate let stopped = LockedValue(false)
+        fileprivate let rounds: LockedValue<[Int]>
+        /// So that a test that failed to stop it does not leave it running.
+        fileprivate let end = Date().addingTimeInterval(4 * FakeKeychainTestCase.deadline)
+        fileprivate var threads: [Spawned<Void>] = []
+
+        fileprivate init(count: Int) { rounds = LockedValue(Array(repeating: 0, count: count)) }
+    }
+
+    func stopAndJoin(_ stream: Stream) {
+        stream.stopped.value = true
+        for thread in stream.threads { XCTAssertNotNil(join(thread)) }
+    }
+
+    /// Polls `condition` until it holds; the test fails at the deadline.
+    func eventually(_ what: String, timeout: TimeInterval = deadline, _ condition: () -> Bool) {
         let end = Date().addingTimeInterval(timeout)
         while !condition() {
             if Date() > end { return XCTFail("never happened: \(what)") }
