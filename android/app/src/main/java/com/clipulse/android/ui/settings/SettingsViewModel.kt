@@ -175,7 +175,7 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 // Non-fatal — surface via linkIdentityError if something important failed
-                _state.value = _state.value.copy(linkIdentityError = UiError.action(UiError.Action.LoadLinkedAccounts, e))
+                showLinkError(UiError.action(UiError.Action.LoadLinkedAccounts, e))
             }
         }
     }
