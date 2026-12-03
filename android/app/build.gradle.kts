@@ -213,9 +213,9 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // Android's `android.jar` ships `org.json` as throw-only stubs for unit
     // tests; without a real impl, `optJSONArray`/`optJSONObject` etc. raise
-    // `RuntimeException: Method ... not mocked`. The Maven artifact below
-    // provides the real implementation on the test classpath so collectors
-    // that parse JSON (Claude, Codex, Gemini, …) are exercisable in plain
-    // JVM unit tests without pulling in Robolectric.
-    testImplementation("org.json:json:20240303")
+    // `RuntimeException: Method ... not mocked`. The Maven artifact below is
+    // Android's own `org.json`, so the JVM tests see what a device does: a JSON
+    // null read as a string is the word "null" there, while `org.json:json`
+    // returns the fallback and hid that. JsonStringsTest fails if it is swapped.
+    testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
 }

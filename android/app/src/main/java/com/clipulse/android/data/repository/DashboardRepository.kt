@@ -7,6 +7,8 @@ import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.remote.SessionContext
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
+import com.clipulse.android.data.remote.string
+import com.clipulse.android.data.remote.stringOrNull
 import com.clipulse.android.data.session.SessionLifecycle
 import com.clipulse.android.data.session.SessionScopedState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -358,19 +360,19 @@ class DashboardRepository(
         val tiersArr = j.optJSONArray("tiers")
         val tiers = if (tiersArr != null) (0 until tiersArr.length()).map { i ->
             val t = tiersArr.getJSONObject(i)
-            TierDTO(t.optString("name"), t.optInt("quota"), t.optInt("remaining"),
-                t.optString("resetTime").takeIf { it.isNotBlank() })
+            TierDTO(t.string("name"), t.optInt("quota"), t.optInt("remaining"),
+                t.stringOrNull("resetTime"))
         } else emptyList()
         ProviderUsage(
-            provider = j.optString("provider"),
+            provider = j.string("provider"),
             todayUsage = j.optInt("todayUsage"),
             weekUsage = j.optInt("weekUsage"),
             estimatedCostWeek = j.optDouble("estimatedCostWeek", 0.0),
             quota = if (j.has("quota")) j.optInt("quota") else null,
             remaining = if (j.has("remaining")) j.optInt("remaining") else null,
-            planType = j.optString("planType").takeIf { it.isNotBlank() },
-            resetTime = j.optString("resetTime").takeIf { it.isNotBlank() },
-            statusText = j.optString("statusText", "Operational"),
+            planType = j.stringOrNull("planType"),
+            resetTime = j.stringOrNull("resetTime"),
+            statusText = j.string("statusText", "Operational"),
             tiers = tiers,
         )
     } catch (_: Exception) { null }
@@ -387,10 +389,10 @@ class DashboardRepository(
     private fun parseSession(json: String): SessionRecord? = try {
         val j = JSONObject(json)
         SessionRecord(
-            id = j.optString("id"), name = j.optString("name"),
-            provider = j.optString("provider"), project = j.optString("project"),
-            deviceName = j.optString("deviceName"), startedAt = j.optString("startedAt"),
-            lastActiveAt = j.optString("lastActiveAt"), status = j.optString("status", "Running"),
+            id = j.string("id"), name = j.string("name"),
+            provider = j.string("provider"), project = j.string("project"),
+            deviceName = j.string("deviceName"), startedAt = j.string("startedAt"),
+            lastActiveAt = j.string("lastActiveAt"), status = j.string("status", "Running"),
             totalUsage = j.optInt("totalUsage"), estimatedCost = j.optDouble("estimatedCost", 0.0),
             costStatus = "Estimated", requests = j.optInt("requests"),
             errorCount = j.optInt("errorCount"),
@@ -407,9 +409,9 @@ class DashboardRepository(
     private fun parseAlert(json: String): AlertRecord? = try {
         val j = JSONObject(json)
         AlertRecord(
-            id = j.optString("id"), type = j.optString("type"),
-            severity = j.optString("severity", "Info"), title = j.optString("title"),
-            message = j.optString("message"), createdAt = j.optString("createdAt"),
+            id = j.string("id"), type = j.string("type"),
+            severity = j.string("severity", "Info"), title = j.string("title"),
+            message = j.string("message"), createdAt = j.string("createdAt"),
             isRead = j.optBoolean("isRead"), isResolved = j.optBoolean("isResolved"),
         )
     } catch (_: Exception) { null }
@@ -433,17 +435,17 @@ class DashboardRepository(
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
-                val v = obj.optString(k)
+                val v = obj.string(k)
                 if (v == "on_plan" || v == "off_plan") out[k] = v
             }
             out
         } ?: emptyMap()
         DeviceRecord(
-            id = j.optString("id"), name = j.optString("name"),
-            type = j.optString("type", "macOS"), system = j.optString("system"),
-            status = j.optString("status", "Offline"),
-            lastSyncAt = j.optString("lastSyncAt").takeIf { it.isNotBlank() },
-            helperVersion = j.optString("helperVersion"),
+            id = j.string("id"), name = j.string("name"),
+            type = j.string("type", "macOS"), system = j.string("system"),
+            status = j.string("status", "Offline"),
+            lastSyncAt = j.stringOrNull("lastSyncAt"),
+            helperVersion = j.string("helperVersion"),
             currentSessionCount = 0,
             providerPlanStatus = plan,
         )
@@ -458,9 +460,9 @@ class DashboardRepository(
     private fun parseDailyUsage(json: String): DailyUsage? = try {
         val j = JSONObject(json)
         DailyUsage(
-            date = j.optString("date"),
-            provider = j.optString("provider"),
-            model = j.optString("model"),
+            date = j.string("date"),
+            provider = j.string("provider"),
+            model = j.string("model"),
             inputTokens = j.optInt("inputTokens"),
             cachedTokens = j.optInt("cachedTokens"),
             outputTokens = j.optInt("outputTokens"),

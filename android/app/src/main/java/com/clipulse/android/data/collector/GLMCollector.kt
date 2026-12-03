@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.string
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -35,7 +36,7 @@ class GLMCollector(
             val dataObj = json.optJSONObject("data")
             if (dataObj != null && dataObj.has("balance")) {
                 val balance = dataObj.optDouble("balance", 0.0)
-                val currency = dataObj.optString("currency", "CNY")
+                val currency = dataObj.string("currency", "CNY")
                 return@use CollectorResult(
                     provider = kind,
                     credits = balance,

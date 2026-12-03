@@ -161,12 +161,3 @@ internal fun parseJsonObject(text: String): JSONObject? {
         null
     }
 }
-
-/**
- * A non-blank string value, or null. `has`/`isNull` first: on a device org.json returns the
- * string "null" for a JSON null, while the JVM library used by unit tests returns the fallback.
- */
-internal fun JSONObject.stringOrNull(key: String): String? {
-    if (!has(key) || isNull(key)) return null
-    return optString(key).takeIf { it.isNotBlank() }
-}

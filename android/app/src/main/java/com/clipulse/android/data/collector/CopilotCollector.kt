@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.string
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -28,7 +29,7 @@ class CopilotCollector : ProviderCollector {
         return resp.use { r ->
             if (!r.isSuccessful) throw Exception("Copilot API error: ${r.code}")
             val json = JSONObject(r.body?.string() ?: "{}")
-            val plan = json.optString("copilot_plan", "free")
+            val plan = json.string("copilot_plan", "free")
 
             CollectorResult(
                 provider = ProviderKind.Copilot,
