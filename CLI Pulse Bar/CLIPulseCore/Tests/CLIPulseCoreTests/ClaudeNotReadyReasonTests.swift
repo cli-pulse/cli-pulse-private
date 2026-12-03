@@ -27,17 +27,17 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
     private var mutationLockPath: String!
     private var savedLocaleOverride: String?
 
-    /// What the injected `SecItemCopyMatching` answers, and how often it was asked.
+    /// What the injected read of the item answers, and how often it was asked.
     private var keychainAnswer: (OSStatus, CFTypeRef?) = (errSecItemNotFound, nil)
-    /// 1.64 (SEN-1): each read, and whether it was told not to show the
-    /// dialog. A read that may ask runs on the keychain dialog gate's queue,
-    /// so the record is kept under a lock.
+    /// 1.64 (SEN-1): each read, and whether it was a quiet one. A read that
+    /// may ask runs on the keychain dialog gate's queue, so the record is kept
+    /// under a lock.
     private let readLog = LockedValue<[Bool]>([])
     private var keychainReads: Int { readLog.value.count }
     private var gate: KeychainDialogGate!
     private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
-    private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
+    private var originalCopyKeychainItem: ((CFDictionary, KeychainInteraction.Mode) -> (OSStatus, CFTypeRef?))!
 
     private let accountID = UUID(uuidString: "5E5E5E5E-0000-4000-8000-000000000159")!
 
@@ -49,7 +49,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60
         ClaudeCredentials.clearKeychainReadCooldown()
         ClaudeCredentials.clearCachedKeychainCredentials()
-        refusedAtStart = KeychainTestBoundary.refusedReads.count
+        refusedAtStart = KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials")
         readLog.value = []
         keychainAnswer = (errSecItemNotFound, nil)
         // 1.64 (SEN-1): a gate of this test's own, and short waits.
@@ -59,11 +59,9 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         KeychainDialogGate.connectWait = 0.3
         let log = self.readLog
         originalCopyKeychainItem = ClaudeCredentials.copyKeychainItem
-        ClaudeCredentials.copyKeychainItem = { [weak self] query in
+        ClaudeCredentials.copyKeychainItem = { [weak self] _, mode in
             guard let self else { return (errSecItemNotFound, nil) }
-            let quiet = ((query as NSDictionary)[kSecUseAuthenticationUI as String] as? String)
-                == (kSecUseAuthenticationUIFail as String)
-            log.mutate { $0.append(quiet) }
+            log.mutate { $0.append(mode == .quiet) }
             return self.keychainAnswer
         }
         originalItemModified = ClaudeCredentials.keychainItemModified
@@ -87,16 +85,16 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
 
     override func tearDown() {
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
-        XCTAssertEqual(KeychainTestBoundary.refusedReads.count, refusedAtStart, "a read reached the real keychain")
+        XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials"), refusedAtStart,
+                       "a read got past the stubs")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
         LocaleOverrideStore.shared.set(savedLocaleOverride)
         // A successful read cached its token; no other test may find it.
         ClaudeCredentials.clearCachedKeychainCredentials()
-        // 1.64 (SEN-1): the reader that was there, not a raw
-        // `SecItemCopyMatching` of this test's own: the real one reads nothing
-        // under XCTest (`KeychainTestBoundary`).
+        // 1.64 (SEN-1): the reader that was there, not one of this test's own:
+        // the real one reads nothing under XCTest (`KeychainTestBoundary`).
         ClaudeCredentials.copyKeychainItem = originalCopyKeychainItem
         ClaudeCredentials.keychainItemModified = originalItemModified
         ClaudeCredentials.nowProvider = { Date() }
@@ -227,17 +225,17 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         XCTAssertEqual(reason(.keychain(.status(errSecUserCanceled))), .keychainDenied)
     }
 
-    /// 1.64 (SEN-1): a read CLI Pulse kept from asking is its own reason, not
-    /// "declined" (nobody said no) and not "unknown" (Refresh fixes it). The
-    /// same status from a read that was allowed to ask stays unknown.
+    /// 1.64 (SEN-1): a read macOS would have had to ask about, and did not, is
+    /// its own reason, not "declined" (nobody said no) and not "unknown"
+    /// (Refresh fixes it).
     func test_aHeldBackDialog_isApprovalNeeded() {
         XCTAssertEqual(reason(.keychain(.needsApproval)), .keychainApprovalNeeded)
         XCTAssertEqual(reason(.keychain(.needsApproval), sandboxed: true), .keychainApprovalNeeded)
-        XCTAssertEqual(reason(.keychain(.status(errSecInteractionNotAllowed))), .unknown)
     }
 
-    func test_noDialogPossibleOrAnyOtherStatus_staysUnknown() {
-        XCTAssertEqual(reason(.keychain(.status(errSecInteractionNotAllowed))), .unknown)
+    /// `errSecInteractionNotAllowed` is not among them: the read notes it as
+    /// `.needsApproval`, whoever started it (the two tests further down).
+    func test_anyOtherStatus_staysUnknown() {
         XCTAssertEqual(reason(.keychain(.status(errSecMissingEntitlement))), .unknown)
         XCTAssertEqual(reason(.keychain(.unreadable)), .unknown)
         XCTAssertEqual(reason(nil), .unknown)
@@ -303,11 +301,12 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         XCTAssertEqual(readLog.value, [true, true], "a background read allowed the dialog")
     }
 
-    /// In a Refresh the user started, a dialog that could not be shown (a
-    /// locked screen) keeps its status, and arms nothing either.
-    func test_noDialogPossible_inARefreshTheUserStarted_keepsItsStatus_andArmsNothing() {
+    /// The same in a Refresh the user started, when the dialog could not be
+    /// shown (a locked screen, or the process's dialogs could not be allowed
+    /// again): approval needed, and nothing armed.
+    func test_noDialogPossible_inARefreshTheUserStarted_isApprovalNeeded_andArmsNothing() {
         keychainAnswer = (errSecInteractionNotAllowed, nil)
-        XCTAssertEqual(miss(userRead()), .status(errSecInteractionNotAllowed))
+        XCTAssertEqual(miss(userRead()), .needsApproval)
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
         XCTAssertEqual(readLog.value, [false])
     }
@@ -518,7 +517,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
             (.missing(.skipped(.skippedStrictPrivacyMode)), .strictPrivacyModeKeychain),
             (.missing(.skipped(.skippedBySetting)), .notConnected),
             (.missing(.onCooldown(.rejectedToken)), .missingCredentials),
-            (.missing(.status(errSecInteractionNotAllowed)), .unknown),
+            (.missing(.status(errSecMissingEntitlement)), .unknown),
             (.missing(.needsApproval), .keychainApprovalNeeded),
         ]
         for (lookup, expected) in cases {

@@ -1359,6 +1359,16 @@ final class SignOutThisSessionOnlyTests: XCTestCase {
         XCTAssertEqual(AppState.shownError(for: URLError(.timedOut), "could not save"), "could not save")
     }
 
+    #if os(macOS)
+    /// 1.64 (SEN-1): a change refused because the session cannot be renewed
+    /// while a keychain dialog is up. It is lost, so the user is told.
+    func test_aChangeRefusedBecauseOfAKeychainDialog_saysSo() {
+        let error = SessionRefreshPostponed()
+        XCTAssertEqual(AppState.shownError(for: error, L10n.advanced.trackGitSaveFailed(error.localizedDescription)),
+                       L10n.advanced.trackGitSaveFailed(L10n.auth.errorKeychainDialogOpen))
+    }
+    #endif
+
     // MARK: - 1.64 (A1b): an identity link ends the server session it replaced
     //
     // A link (Google or GitHub through the PKCE grant, Apple through the

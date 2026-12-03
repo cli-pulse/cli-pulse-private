@@ -1458,6 +1458,7 @@ public enum L10n {
         public static var errorInvalidResponse: String { tr("auth.error_invalid_response") }
         public static var errorSessionExpired: String { tr("auth.error_session_expired") }
         public static var errorNotSignedIn: String { tr("auth.error_not_signed_in") }
+        public static var errorKeychainDialogOpen: String { tr("auth.error_keychain_dialog_open") }
     }
 
     // MARK: - Server errors

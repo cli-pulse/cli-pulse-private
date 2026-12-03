@@ -309,7 +309,9 @@ enum ChromeCookieImporter {
                 // Reported only when the Keychain said "a dialog would be
                 // needed" for every item it found, not for any other error.
                 // A locked login keychain says the same; the reporter tags
-                // whether the screen was locked.
+                // whether the screen was locked. 1.64 (SEN-1): a read that was
+                // not made because some dialog is up does not count
+                // (`KeychainInteraction.deferred`).
                 if existingStatuses.allSatisfy({ $0 == errSecInteractionNotAllowed }) {
                     BrowserCookieKeychainOutcomeHandler.handler?(browser, .approvalNeeded)
                 }
@@ -472,12 +474,6 @@ enum ChromeCookieImporter {
         account: String,
         allowInteraction: Bool) -> (status: OSStatus, password: String?)
     {
-        // 1.64 (SEN-1): under XCTest the real keychain is never read, as for
-        // Claude's readers (KeychainTestBoundary); every test injects its own.
-        if KeychainTestBoundary.refusesRealReads {
-            KeychainTestBoundary.noteRefused("ChromeCookieImporter.findGenericPassword")
-            return (errSecItemNotFound, nil)
-        }
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -489,17 +485,18 @@ enum ChromeCookieImporter {
             let context = LAContext()
             context.interactionNotAllowed = true
             query[kSecUseAuthenticationContext] = context
-            // CLI Pulse (1.60, N2): `interactionNotAllowed` alone can still
-            // show the legacy Allow/Deny dialog for a file-based Keychain item,
-            // which is what a browser's Safe Storage item is. The UI-fail flag
-            // makes that read fail with errSecInteractionNotAllowed instead.
-            // Both flags together is what upstream CodexBar's no-UI query
-            // (`KeychainNoUIQuery`) sets; `ZedCollector` sets the UI-fail one.
+            // CLI Pulse (1.60, N2): both flags, as upstream CodexBar's no-UI
+            // query (`KeychainNoUIQuery`) sets them. 1.64 (SEN-1): the UI-fail
+            // flag does not keep away the Allow/Deny dialog of a file-based
+            // Keychain item, which is what a browser's Safe Storage item is.
+            // The quiet mode below does, and the read then fails with
+            // errSecInteractionNotAllowed.
             query[kSecUseAuthenticationUI] = kSecUseAuthenticationUIFail
         }
 
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = KeychainInteraction.shared.copyMatching(
+            query as CFDictionary, &result, mode: allowInteraction ? .open : .quiet)
         guard status == errSecSuccess else { return (status, nil) }
         guard let data = result as? Data else { return (status, nil) }
         let password = String(data: data, encoding: .utf8)

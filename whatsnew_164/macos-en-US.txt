@@ -2,4 +2,4 @@ The macOS keychain dialog for your Claude Code sign-in now appears only when you
 
 • CLI Pulse no longer shows the macOS dialog asking to use your keychain for your Claude Code sign-in when it refreshes on its own, including in the background. Only clicking Refresh, pressing Command-R or clicking Connect Claude Code can show it.
 • When Claude needs that approval, its card says "Keychain access needs approval". Click Refresh (Command-R), then Always Allow.
-• A keychain dialog nobody answers no longer holds up CLI Pulse. The Refresh button and automatic updates keep working, and a refresh that runs long stops waiting after a few minutes, with each card keeping its last status instead of going blank.
+• If nobody answers the dialog, CLI Pulse keeps running: the refresh ends within a few minutes, Refresh works again, and whatever needs the keychain waits until you answer.

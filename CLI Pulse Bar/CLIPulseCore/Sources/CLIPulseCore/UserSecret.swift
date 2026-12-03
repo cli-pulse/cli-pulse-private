@@ -82,18 +82,19 @@ public enum UserSecret {
             kSecAttrAccount: keychainAccount,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
-            // 1.64 (SEN-1): never macOS's dialog. The item is in the legacy login
-            // keychain with no access group, so the process that did not create it
-            // (the app's local scan or the LoginItem helper) is not on its access
-            // list, and the read would ask where nobody started anything, outside
-            // any time limit (`DataRefreshManager.refreshLocal` reads it after the
-            // collector pass). Without it that process's sessions carry no project
-            // hash: the read fails with errSecInteractionNotAllowed, which
-            // `loadOrCreate` passes on without making a new secret.
             kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
         ]
+        // 1.64 (SEN-1): quiet (`KeychainInteraction`), so never macOS's dialog.
+        // The item is in the legacy login keychain with no access group, so the
+        // process that did not create it (the app's local scan or the LoginItem
+        // helper) is not on its access list, and the read would ask where nobody
+        // started anything, outside any time limit (`DataRefreshManager.refreshLocal`
+        // reads it after the collector pass). Without the secret that process's
+        // sessions carry no project hash: the read fails with
+        // errSecInteractionNotAllowed, which `loadOrCreate` passes on without
+        // making a new one. The same happens while any item's dialog is up.
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = KeychainInteraction.shared.copyMatching(query as CFDictionary, &result, mode: .quiet)
         switch status {
         case errSecSuccess:
             return result as? Data
@@ -113,7 +114,8 @@ public enum UserSecret {
             // v1.21 D3: tighter than AfterFirstUnlock; never iCloud-syncs
             kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
-        let status = SecItemAdd(attrs as CFDictionary, nil)
+        // Quiet too: adding can ask to unlock the login keychain.
+        let status = KeychainInteraction.shared.add(attrs as CFDictionary, mode: .quiet)
         if status != errSecSuccess && status != errSecDuplicateItem {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }

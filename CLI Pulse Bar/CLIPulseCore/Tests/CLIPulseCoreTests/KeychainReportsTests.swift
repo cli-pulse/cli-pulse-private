@@ -199,7 +199,7 @@ final class SessionTokenStoreReportTests: XCTestCase {
 
     private func store(tracks: Bool = true) -> SessionTokenStore {
         let store = SessionTokenStore(defaults: defaults, tracksUnsavedPairs: tracks) { [unowned self] _ in
-            self.keychainAccepts
+            self.keychainAccepts ? .saved : .needsApproval
         }
         store.onEvent = { [unowned self] event in
             self.lock.lock(); self.events.append(event); self.lock.unlock()

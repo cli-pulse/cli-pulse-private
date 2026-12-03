@@ -198,46 +198,71 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         XCTAssertTrue(callers.allSatisfy { $0.contains("ClaudeSourceStrategy.swift") }, "\(callers)")
     }
 
-    /// 1.64 (SEN-1): a keychain read that may show macOS's dialog either says
-    /// it must not (`kSecUseAuthenticationUIFail`), goes through
-    /// `KeychainDialogGate`, or is listed here with the reason it is allowed to.
+    /// 1.64 (SEN-1): every keychain call goes through `KeychainInteraction`,
+    /// which is what keeps macOS's dialog away from a quiet one and keeps the
+    /// process's dialog switch still while any call runs. A call made
+    /// elsewhere would do neither, and would run with the switch wherever
+    /// someone else's call had put it.
     ///
-    /// On 2026-12-01 a background refresh waited 1 h 57 min on a dialog
-    /// nobody answered. A new reader without the flag or the gate fails here,
-    /// and so does removing the flag from UserSecret's read.
-    func test_everyKeychainReadThatCouldAsk_isQuietGatedOrListed() throws {
-        let allowlist: [String: String] = [
-            "CredentialBridge.swift":
-                "reads the data-protection keychain (`kSecUseDataProtectionKeychain`), which has no access-list dialog",
-            // Not safe: an access group does not keep the legacy keychain's
-            // access-list dialog away. Left as it is in 1.64 on purpose.
-            "AppGroupConfigReader.swift":
-                "follow-up SEN-1b: reading it quietly needs a \"needs approval\" answer its callers do not have yet",
+    /// Call sites, not files: a new one fails here in a listed file too. The
+    /// list is what is left, with the reason.
+    func test_everyKeychainCall_goesThroughKeychainInteraction_orIsListed() throws {
+        let listed: [String: [String: Int]] = [
+            "KeychainInteraction.swift": [
+                "SecItemCopyMatching": 1, "SecItemUpdate": 1, "SecItemAdd": 1, "SecItemDelete": 1,
+                "SecKeychainSetUserInteractionAllowed": 1,
+            ],
+            // The data-protection keychain, which has no access-list dialog (checked below).
+            "CredentialBridge.swift": ["SecItemCopyMatching": 1, "SecItemUpdate": 1, "SecItemAdd": 1],
+            // The bundled helper does not link CLIPulseCore. Not safe: an access
+            // group does not keep the legacy keychain's dialog away. Reading it
+            // quietly needs a "needs approval" answer its callers do not have
+            // yet (follow-up SEN-1b).
+            "AppGroupConfigReader.swift": ["SecItemCopyMatching": 1],
         ]
-        var readers: Set<String> = []
+        // Any mention in code: a call, or the function handed to something that calls it.
+        let keychainFunction = try NSRegularExpression(pattern: #"\bSec(?:Item|Keychain)[A-Z]\w*"#)
+        var found: [String: [String: Int]] = [:]
+        var locations: [String] = []
         for file in try productionFiles() {
-            let code = file.lines.joined(separator: "\n")
-            guard code.contains("SecItemCopyMatching(") else { continue }
-            readers.insert(file.name)
-            if let reason = allowlist[file.name] {
-                XCTAssertFalse(reason.isEmpty, file.name)
-                XCTAssertFalse(code.contains("kSecUseAuthenticationUIFail"),
-                               "\(file.name) is listed but now reads quietly: take it off the list")
-                continue
+            for (index, line) in file.lines.enumerated() {
+                let range = NSRange(line.startIndex..., in: line)
+                for match in keychainFunction.matches(in: line, range: range) {
+                    let name = String(line[try XCTUnwrap(Range(match.range, in: line))])
+                    found[file.name, default: [:]][name, default: 0] += 1
+                    if listed[file.name]?[name] == nil { locations.append("\(file.location(index)): \(name)") }
+                }
             }
-            XCTAssertTrue(code.contains("kSecUseAuthenticationUIFail"),
-                          "\(file.url.path) reads the keychain with no `kSecUseAuthenticationUIFail`, "
-                              + "outside `KeychainDialogGate`; a read nobody started must not show macOS's dialog")
         }
-        for listed in allowlist.keys {
-            XCTAssertTrue(readers.contains(listed), "\(listed) no longer reads the keychain: take it off the list")
-        }
-        // A lower count means the scan stopped seeing them, not that they are gone.
-        XCTAssertTrue(readers.isSuperset(of: [
+        XCTAssertEqual(found, listed, "call the keychain through `KeychainInteraction`, in the mode it needs: \(locations)")
+
+        let core = try swiftFiles(under: Self.coreSources)
+        let bridge = try XCTUnwrap(core.first { $0.name == "CredentialBridge.swift" }).lines.joined(separator: "\n")
+        XCTAssertTrue(bridge.contains("query[kSecUseDataProtectionKeychain as String] = true"),
+                      "CredentialBridge left the data-protection keychain: it needs `KeychainInteraction` now")
+        XCTAssertEqual(bridge.components(separatedBy: "keychainQuery()").count - 1, 3,
+                       "a CredentialBridge call no longer starts from the data-protection query")
+
+        // Who calls the boundary. A new caller brings a test that its reads are
+        // quiet, or are ones a person asked for (`KeychainQuietReadTests`).
+        // (`isDialogUp` is a question, not a call.)
+        let callers = Set(try productionFiles()
+            .filter { file in
+                file.name != "KeychainInteraction.swift" && file.lines.contains {
+                    $0.range(of: #"KeychainInteraction\.shared(?!\.isDialogUp)"#, options: .regularExpression) != nil
+                }
+            }
+            .map(\.name))
+        XCTAssertEqual(callers, [
             "KeychainHelper.swift", "UserSecret.swift", "ZedCollector.swift",
             "ClaudeSourceStrategy.swift", "ChromeCookieImporter.swift",
-        ]), "\(readers.sorted())")
+        ])
+    }
 
+    /// 1.64 (SEN-1): how the reads that may show macOS's dialog, and the quiet
+    /// reads of the same items, are put together around `KeychainDialogGate`.
+    /// What each does at the keychain is `KeychainQuietReadTests`.
+    func test_readsOfAnItemWithADialog_goThroughTheGate() throws {
         let core = try swiftFiles(under: Self.coreSources)
 
         // Nothing decides from a look at the gate and reads later: that is the
@@ -264,11 +289,11 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         let mayAsk = try XCTUnwrap(read.range(of: "if read == .mayAsk {"), "the dialog read is no longer told apart")
         let gated = try XCTUnwrap(read.range(of: "gate.read("), "the dialog read no longer goes through the gate")
         let converted = try XCTUnwrap(read.range(of: "converting: hold,"), "the dialog read does not start from this read's hold")
-        let quietBranch = try XCTUnwrap(read.range(of: "} else {\n            answer = copyItem(query as CFDictionary)"),
+        let quietBranch = try XCTUnwrap(read.range(of: "} else {\n            answer = copyItem(query as CFDictionary, .quiet)"),
                                         "the read outside the gate is no longer the quiet branch")
         XCTAssertTrue(mayAsk.upperBound <= gated.lowerBound && gated.upperBound <= converted.lowerBound
                       && converted.upperBound <= quietBranch.lowerBound)
-        // `{ copyItem(itemQuery) }` inside `gate.read(`, and the quiet branch.
+        // `{ copyItem(itemQuery, .open) }` inside `gate.read(`, and the quiet branch.
         XCTAssertEqual(read.components(separatedBy: "copyItem(").count - 1, 2,
                        "Claude Code's item is read outside the gate somewhere else")
         XCTAssertFalse(read.contains("copyKeychainItem("), "the read uses the reader it took at its start")
@@ -279,7 +304,7 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         // The app's copy of it: the app and the LoginItem helper share the
         // service, and the copy is in the legacy keychain, so each read and
         // each update of it is quiet.
-        for (callee, atLeast) in [("KeychainHelper.load(", 3), ("KeychainHelper.save(", 2)] {
+        for (callee, atLeast) in [("KeychainHelper.load(", 2), ("KeychainHelper.read(", 1), ("KeychainHelper.save(", 2)] {
             let found = Self.calls(to: callee, in: text)
             XCTAssertGreaterThanOrEqual(found.count, atLeast, "the scan no longer sees the copy's \(callee)")
             for call in found {
@@ -295,6 +320,37 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         let lookupBody = chromeText[lookup.upperBound...].prefix(900)
         XCTAssertTrue(lookupBody.contains("gate.quietly("), "the Safe Storage quiet read no longer holds the item")
         XCTAssertTrue(lookupBody.contains("gate.read("), "the Safe Storage dialog read no longer goes through the gate")
+    }
+
+    /// 1.64 (SEN-1): while a keychain dialog of the app is up, its other
+    /// keychain calls wait for the answer, so nothing that runs on its own makes
+    /// one on the main thread (`KeychainInteraction`). The places that did, up
+    /// to 1.63.4: the helper's secret at the end of every refresh and in views
+    /// and menus on every redraw, the session's token in Settings › Advanced,
+    /// the Gemini sign-in in the provider list.
+    func test_noViewAndNoRefresh_readsTheKeychainOnTheMainThread() throws {
+        // The helper's secret: the LoginItem helper's own process reads it, and
+        // in the app only `loadIfMatchesQuietly` does.
+        var loaders: Set<String> = []
+        for file in try productionFiles() where file.name != "HelperConfig.swift" {
+            let reads = file.lines.contains {
+                $0.contains("HelperConfig.load(") || $0.contains("HelperConfig.loadIfMatches(")
+            }
+            if reads { loaders.insert(file.name) }
+        }
+        XCTAssertEqual(loaders, ["HelperDaemon.swift"], "use recordedDevice, pairedDeviceId or loadIfMatchesQuietly")
+
+        // What the Mac app's views ask for while they are drawn.
+        let views = try swiftFiles(under: Self.appProjectSources.appendingPathComponent("CLI Pulse Bar"))
+        XCTAssertTrue(views.contains { $0.name == "AdvancedSection.swift" }, "the scan no longer sees the views")
+        for file in views {
+            for (index, line) in file.lines.enumerated() {
+                for read in ["storedToken", "storedRefreshToken", "KeychainHelper.", ".isConnected("]
+                where line.contains(read) {
+                    XCTFail("\(file.location(index)) reads the keychain (\(read)) on the main thread")
+                }
+            }
+        }
     }
 
     /// The text of each call to `callee` (which ends in `(`), up to its

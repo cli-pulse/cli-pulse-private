@@ -114,6 +114,10 @@ public enum CredentialBridge {
     }
 
     // MARK: - Keychain Storage
+    //
+    // 1.64 (SEN-1): these three calls do not go through `KeychainInteraction`.
+    // The item is in the data-protection keychain, which has no access lists,
+    // so there is no dialog to allow or keep away.
 
     private static func keychainQuery() -> [String: Any] {
         var query: [String: Any] = [

@@ -284,9 +284,9 @@ final class ClaudeFailedRunReasonTests: XCTestCase {
         XCTAssertFalse(error is CollectorNotReadyFailure)
     }
 
-    func test_privacySwitches_aLockedScreen_andAnUnreadableItem_keepTheFailure() async {
+    func test_privacySwitches_anotherStatus_andAnUnreadableItem_keepTheFailure() async {
         for miss in [ClaudeKeychainMiss.skipped(.skippedBySetting), .skipped(.skippedStrictPrivacyMode),
-                     .skipped(.skippedAwaitingApp), .status(errSecInteractionNotAllowed), .unreadable] {
+                     .skipped(.skippedAwaitingApp), .status(errSecMissingEntitlement), .unreadable] {
             let (outcome, error) = await run([
                 TokenlessOAuth(keychain: .missing(miss)),
                 Failing(.cli, .timedOut),

@@ -131,8 +131,9 @@ final class ClaudeSignInRenewalTests: XCTestCase {
         XCTAssertEqual(ClaudeSignInRenewal.verdict(creds: creds(nil), miss: nil, now: now), .notReadableQuietly,
                        "without an expiry it may be the old token")
         XCTAssertEqual(ClaudeSignInRenewal.verdict(creds: nil, miss: .expiredLogin, now: now), .stillExpired)
+        XCTAssertEqual(ClaudeSignInRenewal.verdict(creds: nil, miss: .needsApproval, now: now), .notReadableQuietly)
         XCTAssertEqual(ClaudeSignInRenewal.verdict(
-            creds: nil, miss: .status(errSecInteractionNotAllowed), now: now), .notReadableQuietly)
+            creds: nil, miss: .status(errSecItemNotFound), now: now), .notReadableQuietly)
         XCTAssertEqual(ClaudeSignInRenewal.verdict(creds: nil, miss: nil, now: now), .notReadableQuietly)
     }
 
@@ -551,7 +552,7 @@ final class ClaudeSignInRenewalTests: XCTestCase {
     private var now = Date(timeIntervalSinceReferenceDate: 3_000_000)
     private var itemDate: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
     private var itemAnswer: (OSStatus, CFTypeRef?) = (errSecItemNotFound, nil)
-    /// Each read of the item: whether it was told not to show the dialog.
+    /// Each read of the item: whether it was a quiet one.
     private var reads: [Bool] = []
 
     private func withFakeItem(_ body: () throws -> Void) rethrows {
@@ -563,10 +564,8 @@ final class ClaudeSignInRenewalTests: XCTestCase {
         ClaudeCredentials.clearKeychainReadCooldown()
         ClaudeCredentials.clearCachedKeychainCredentials()
         ClaudeCredentials.keychainItemModified = { [unowned self] in self.itemDate }
-        ClaudeCredentials.copyKeychainItem = { [unowned self] query in
-            let dict = query as NSDictionary
-            self.reads.append(
-                (dict[kSecUseAuthenticationUI as String] as? String) == (kSecUseAuthenticationUIFail as String))
+        ClaudeCredentials.copyKeychainItem = { [unowned self] _, mode in
+            self.reads.append(mode == .quiet)
             return self.itemAnswer
         }
         defer {
@@ -635,6 +634,7 @@ final class ClaudeSignInRenewalTests: XCTestCase {
                 ClaudeCredentials.readKeychainCredentialsQuietlyIfAllowed(privacy: privacy())
             }
             XCTAssertNil(creds)
+            XCTAssertEqual(log.miss, .needsApproval)
             XCTAssertEqual(reads, [true])
             XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
             XCTAssertEqual(ClaudeSignInRenewal.verdict(creds: creds, miss: log.miss, now: now), .notReadableQuietly)

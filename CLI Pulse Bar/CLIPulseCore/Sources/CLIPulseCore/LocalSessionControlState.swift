@@ -37,13 +37,20 @@ extension AppState {
     /// Convenience: device id of THIS machine's paired helper, used to
     /// decide whether a target session belongs to "this Mac." Returns
     /// nil if the helper isn't paired yet.
+    ///
+    /// 1.64 (SEN-1): from the pairing record alone. The Developer ID build's
+    /// menu and the Sessions tab ask on every redraw, on the main thread, and
+    /// up to 1.63.4 this read the helper's secret from the Keychain each time:
+    /// behind an open keychain dialog that would stop the app. The answer
+    /// differs only when the record is here and the secret is not, and nothing
+    /// that asks needs the secret.
     public var selfDeviceId: String? {
         guard runtimeEnvironment.capabilities.allowsLiveCollection else {
             return nil
         }
-        return HelperConfig.load(
+        return HelperConfig.recordedDevice(
             runtimeEnvironment: runtimeEnvironment
-        )?.deviceId
+        )?.id
     }
 
     /// True iff `deviceId` matches this Mac's paired helper. Used by
@@ -501,9 +508,9 @@ extension AppState {
         RemoteSession(
             id: summary.id,
             device_id: selfDeviceId ?? "",
-            device_name: HelperConfig.load(
+            device_name: HelperConfig.recordedDevice(
                 runtimeEnvironment: runtimeEnvironment
-            )?.deviceName,
+            )?.name,
             provider: summary.provider.lowercased() == "claude" ? "claude" : summary.provider,
             cwd_basename: "",
             cwd_hmac: nil,

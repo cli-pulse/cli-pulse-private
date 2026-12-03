@@ -1517,6 +1517,8 @@
 "auth.error_invalid_response" = "サーバーからの応答が無効です";
 "auth.error_session_expired" = "セッションの有効期限が切れました。もう一度サインインしてください。";
 "auth.error_not_signed_in" = "サインインしていません。";
+/* 1.64 (SEN-1), Mac only: a change or Delete Account was refused because the renewed session waits for a keychain dialog of the app */
+"auth.error_keychain_dialog_open" = "表示されている macOS のキーチェーンダイアログに応答してから、もう一度お試しください。";
 "subscription.store_plans_not_offered" = "ストアで提供されていないプランが %d 件あります";
 "subscription.store_returned_no_plans" = "ストアからプランが返されませんでした";
 "subscription.store_request_failed" = "ストアへのリクエストに失敗しました";

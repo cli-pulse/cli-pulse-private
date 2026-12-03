@@ -1458,6 +1458,8 @@
 "auth.error_invalid_response" = "서버 응답이 올바르지 않습니다";
 "auth.error_session_expired" = "세션이 만료되었습니다. 다시 로그인하세요.";
 "auth.error_not_signed_in" = "로그인되어 있지 않습니다.";
+/* 1.64 (SEN-1), Mac only: a change or Delete Account was refused because the renewed session waits for a keychain dialog of the app */
+"auth.error_keychain_dialog_open" = "열려 있는 macOS 키체인 대화상자에 응답한 후 다시 시도해 주세요.";
 "subscription.store_plans_not_offered" = "스토어에서 제공하지 않는 플랜 %d개";
 "subscription.store_returned_no_plans" = "스토어에서 플랜을 반환하지 않음";
 "subscription.store_request_failed" = "스토어 요청 실패";

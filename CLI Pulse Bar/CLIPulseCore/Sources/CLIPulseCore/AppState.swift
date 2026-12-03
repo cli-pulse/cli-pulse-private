@@ -925,11 +925,15 @@ public final class AppState: ObservableObject {
     /// cannot say because it is locked. Up to 1.61 a locked read was taken for
     /// "none": an iPhone launched in the background while locked (a Watch's
     /// `sendMessage` does that) restored nothing and stayed signed out.
+    ///
+    /// 1.64 (SEN-1): a deferred restore's timer comes here on the main thread,
+    /// so it does not wait behind a keychain dialog: that reads as locked too,
+    /// and the restore is tried again.
     var storedTokenRead: KeychainHelper.Read {
         if let unsaved = SessionTokenStore.shared.unsavedPair {
             return unsaved.access.isEmpty ? .absent : .value(unsaved.access)
         }
-        switch lockAware(KeychainHelper.read(key: Self.tokenKeychainKey)) {
+        switch lockAware(KeychainHelper.readNotBehindADialog(key: Self.tokenKeychainKey)) {
         case .value(let token) where token.isEmpty: return .absent
         case let read: return read
         }
@@ -939,7 +943,7 @@ public final class AppState: ObservableObject {
         if let unsaved = SessionTokenStore.shared.unsavedPair {
             return unsaved.refresh.map { $0.isEmpty ? .absent : .value($0) } ?? .absent
         }
-        return lockAware(KeychainHelper.read(key: AuthManager.refreshTokenKeychainKey))
+        return lockAware(KeychainHelper.readNotBehindADialog(key: AuthManager.refreshTokenKeychainKey))
     }
 
     /// 1.61: while protected data is unavailable nothing the Keychain answers
@@ -947,6 +951,7 @@ public final class AppState: ObservableObject {
     /// `WhenUnlocked` item, it is a lock, not proof that there is no session.
     private func lockAware(_ read: KeychainHelper.Read) -> KeychainHelper.Read {
         if case .value = read { return read }
+        if read == .deferred { return .locked }
         return isProtectedDataAvailable() ? read : .locked
     }
 
@@ -1249,7 +1254,7 @@ public final class AppState: ObservableObject {
         self.helperInstaller = HelperInstaller(runtimeEnvironment: runtime)
         self.lanAgent = LANLinkAgent(
             backend: LocalSessionControlClient(),
-            cloudDeviceID: { HelperConfig.load(runtimeEnvironment: runtime)?.deviceId })
+            cloudDeviceID: { HelperConfig.recordedDevice(runtimeEnvironment: runtime)?.id })
         #endif
         self._isDemoMode = AppStorage(
             wrappedValue: false,
@@ -1356,6 +1361,10 @@ public final class AppState: ObservableObject {
                     let time = await MainActor.run { BackgroundTime("Token refresh") }
                     return { Task { @MainActor in time.end() } }
                 }
+                #elseif os(macOS)
+                // 1.64 (SEN-1): the same for a keychain dialog (`SessionTokenStore`).
+                SessionTokenStore.shared.trySavingAsTheAppEnds()
+                await api.setRotationPersistenceCheck { SessionTokenStore.shared.mayRotateNow() }
                 #endif
                 await restoreSession()
             }
@@ -1597,8 +1606,27 @@ public final class AppState: ObservableObject {
         showLaunchAtLoginNotice = false
     }
 
+    /// 1.64 (SEN-1): this Mac's pairing with its secret, for a report the app
+    /// makes on its own, or nil for "not now": not paired with this account, or
+    /// the secret cannot be read without a dialog, or while one is up. The next
+    /// refresh, or launch, tries again, quietly too: so when the secret's access
+    /// list does not name this build (another build of CLI Pulse, or the
+    /// LoginItem helper, wrote it), these reports stay off. Nothing in the app
+    /// asks for this item any more (SEN-1b). Read off the main thread: every
+    /// refresh ends here, and on the main thread one that waited for a dialog
+    /// would stop the app until somebody answered it.
+    private func helperConfigForReport() async -> HelperConfig? {
+        let reportingUserId = userId
+        guard !reportingUserId.isEmpty else { return nil }
+        let runtime = runtimeEnvironment
+        let config = await Task.detached(priority: .utility) {
+            HelperConfig.loadIfMatchesQuietly(authenticatedUserId: reportingUserId, runtimeEnvironment: runtime)
+        }.value
+        return userId == reportingUserId ? config : nil
+    }
+
     func reportCollectorStatusIfNeeded(_ outcomes: [ProviderKind: CollectorOutcome]) async {
-        guard let config = HelperConfig.loadIfMatches(authenticatedUserId: userId) else { return }
+        guard let config = await helperConfigForReport() else { return }
 
         // Single-flight. The caller fires this detached from the refresh path,
         // and the RPC can outlive the refresh that started it — so a slow pass
@@ -1656,7 +1684,7 @@ public final class AppState: ObservableObject {
     }
 
     func reportAppVersionIfNeeded() async {
-        guard let config = HelperConfig.loadIfMatches(authenticatedUserId: userId) else { return }
+        guard let config = await helperConfigForReport() else { return }
         let appVersion = HelperAPIClient.currentAppVersionString
         let defaults = UserDefaults.standard
         let lastKey = defaults.string(forKey: Self.lastReportedAppVersionKeyDefaultsKey)
@@ -1889,6 +1917,11 @@ public final class AppState: ObservableObject {
         buildProviderDetails()
     }
 
+    #if os(macOS)
+    /// Serial, so that a test can wait for what is on it.
+    nonisolated static let claudeCopyCleanup = DispatchQueue(label: "cli-pulse.claude-copy-cleanup", qos: .utility)
+    #endif
+
     /// Delete exactly one local CLIPulse account configuration and its
     /// account-scoped Keychain entries. This does not cancel or modify the
     /// external provider subscription.
@@ -1926,6 +1959,26 @@ public final class AppState: ObservableObject {
         }
         saveProviderConfigMetadata()
         buildProviderDetails()
+        #if os(macOS)
+        // 1.64 (SEN-1): the copy of this Mac's Claude Code login is not one
+        // account's: it goes with the last account that may use it. Off the main
+        // thread, and not on the cooperative pool: the delete may ask, and waits
+        // for any keychain dialog that is up. The accounts are looked at right
+        // before it: one added since the removal goes on with the copy.
+        if config.kind == .claude,
+           runtimeEnvironment.capabilities.allowsLiveCollection {
+            Self.claudeCopyCleanup.async { [weak self] in
+                let isUnused = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        self?.providerConfigs.contains {
+                            $0.kind == .claude && $0.sharedCredentialFallbackDisabled != true
+                        } == false
+                    }
+                }
+                if isUnused { ClaudeCredentials.clearCachedKeychainCredentials() }
+            }
+        }
+        #endif
         if let deletionOwnerID {
             Task { [weak self] in
                 await self?.flushPendingProviderAccountDeletions(

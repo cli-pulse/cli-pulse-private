@@ -22,7 +22,13 @@ public struct HelperConfig: Codable, Sendable {
 
     private static let suiteName = "group.yyh.CLI-Pulse"
     private static let key = "helper_config"
-    private static let secretKeychainKey = "helper_secret"
+    static let secretKeychainKey = "helper_secret"
+
+    /// Tests give the pairing record a store of its own.
+    nonisolated(unsafe) static var recordDefaultsForTesting: UserDefaults?
+    private static var recordDefaults: UserDefaults? {
+        recordDefaultsForTesting ?? UserDefaults(suiteName: suiteName)
+    }
 
     /// Injectable persistence boundary used by runtime-isolation tests.
     /// Live closures are created only after the runtime guard passes.
@@ -223,6 +229,47 @@ public struct HelperConfig: Codable, Sendable {
         return stored.deviceId
     }
 
+    /// 1.64 (SEN-1): `loadIfMatches` for something that runs on its own (a
+    /// report, an upload): the secret is read quietly, so macOS does not ask,
+    /// and the read does not wait while a keychain dialog of this process is
+    /// up. Nil then, as when the secret cannot be read: "not now", never "not
+    /// paired" (`pairedDeviceId`).
+    static func loadIfMatchesQuietly(
+        authenticatedUserId: String?,
+        runtimeEnvironment: CLIPulseRuntimeEnvironment = .current
+    ) -> HelperConfig? {
+        loadIfMatches(
+            authenticatedUserId: authenticatedUserId,
+            runtimeEnvironment: runtimeEnvironment,
+            persistence: livePersistence(runtimeEnvironment: runtimeEnvironment, quiet: true)
+        )
+    }
+
+    /// 1.64 (SEN-1): the device this Mac's helper was paired as, and its name,
+    /// whoever is signed in: from the app-group record alone, never the
+    /// Keychain. For views and menus, which ask on every redraw.
+    static func recordedDevice(
+        runtimeEnvironment: CLIPulseRuntimeEnvironment = .current
+    ) -> (id: String, name: String)? {
+        guard
+            runtimeEnvironment.allowsHelperConfigurationAccess,
+            let data = livePersistence(runtimeEnvironment: runtimeEnvironment).loadStoredData()
+        else {
+            return nil
+        }
+        return recordedDevice(in: data)
+    }
+
+    static func recordedDevice(in data: Data) -> (id: String, name: String)? {
+        guard
+            let stored = try? JSONDecoder().decode(StoredConfig.self, from: data),
+            !stored.deviceId.isEmpty
+        else {
+            return nil
+        }
+        return (stored.deviceId, stored.deviceName)
+    }
+
     /// Write config: non-secret fields to UserDefaults, secret to Keychain.
     public static func save(
         _ config: HelperConfig,
@@ -363,30 +410,33 @@ public struct HelperConfig: Codable, Sendable {
     /// Internal so `AppState.refreshThisMacPairing` can take a stand-in in
     /// tests and still go through the same reader in the app.
     internal static func livePersistence(
-        runtimeEnvironment: CLIPulseRuntimeEnvironment
+        runtimeEnvironment: CLIPulseRuntimeEnvironment,
+        quiet: Bool = false
     ) -> PersistenceAccess {
         let accessGroup = runtimeEnvironment.keychainAccessGroup
         return PersistenceAccess(
             loadStoredData: {
-                UserDefaults(suiteName: suiteName)?.data(forKey: key)
+                recordDefaults?.data(forKey: key)
             },
             saveStoredData: { data in
-                UserDefaults(suiteName: suiteName)?.set(data, forKey: key)
+                recordDefaults?.set(data, forKey: key)
             },
             removeStoredData: {
-                UserDefaults(suiteName: suiteName)?.removeObject(forKey: key)
+                recordDefaults?.removeObject(forKey: key)
             },
             loadSecret: {
                 KeychainHelper.load(
                     key: secretKeychainKey,
-                    accessGroup: accessGroup
+                    accessGroup: accessGroup,
+                    quiet: quiet
                 )
             },
             saveSecret: { secret in
                 KeychainHelper.save(
                     key: secretKeychainKey,
                     value: secret,
-                    accessGroup: accessGroup
+                    accessGroup: accessGroup,
+                    quiet: quiet
                 )
             },
             removeSecret: {

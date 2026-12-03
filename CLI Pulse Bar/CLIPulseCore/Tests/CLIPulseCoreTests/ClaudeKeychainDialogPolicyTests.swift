@@ -14,12 +14,13 @@ import XCTest
 /// through `KeychainDialogGate`, and only while no other read holds the item.
 ///
 /// Every source is injected: the item's date (a stub that can stop a read at
-/// a barrier), `SecItemCopyMatching` (a stub that can hold a dialog read
-/// open), the clock, the gate, and the app's copy (KeychainHelper's in-memory
-/// store under XCTest). No test opens the real item: every read runs on a
-/// worker with its own deadline, every worker is joined before `tearDown`
-/// puts the real readers back, and a real reader reached under XCTest reads
-/// nothing and is noted (`KeychainTestBoundary`), which `tearDown` checks.
+/// a barrier), the item's read (a stub that can hold a dialog read open), the
+/// clock, the gate, and the app's copy (KeychainHelper's in-memory store under
+/// XCTest). That a quiet read shows no dialog is `KeychainQuietReadTests`. No
+/// test opens the real item: every read runs on a worker with its own
+/// deadline, every worker is joined before `tearDown` puts the real readers
+/// back, and a real reader reached under XCTest reads nothing and is noted
+/// (`KeychainTestBoundary`), which `tearDown` checks.
 final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     private var now = Date(timeIntervalSinceReferenceDate: 3_000_000)
@@ -31,11 +32,11 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
     private var workers: DispatchGroup!
     private var refusedAtStart = 0
     private var originalItemModified: (() -> Date?)!
-    private var originalCopyKeychainItem: ((CFDictionary) -> (OSStatus, CFTypeRef?))!
+    private var originalCopyKeychainItem: ((CFDictionary, KeychainInteraction.Mode) -> (OSStatus, CFTypeRef?))!
 
     override func setUp() {
         super.setUp()
-        refusedAtStart = KeychainTestBoundary.refusedReads.count
+        refusedAtStart = KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials")
         workers = DispatchGroup()
         cooldownSuite = "test.claude-dialog-policy.\(UUID().uuidString)"
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!
@@ -57,11 +58,8 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         originalItemModified = ClaudeCredentials.keychainItemModified
         originalCopyKeychainItem = ClaudeCredentials.copyKeychainItem
         ClaudeCredentials.keychainItemModified = { dateStub.read() }
-        ClaudeCredentials.copyKeychainItem = { query in
-            let dict = query as NSDictionary
-            let quiet = (dict[kSecUseAuthenticationUI as String] as? String)
-                == (kSecUseAuthenticationUIFail as String)
-            return itemStub.answer(quiet: quiet, onGateQueue: testGate.isCurrentQueue)
+        ClaudeCredentials.copyKeychainItem = { _, mode in
+            itemStub.answer(quiet: mode == .quiet, onGateQueue: testGate.isCurrentQueue)
         }
     }
 
@@ -71,8 +69,8 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         dates.openBarrier()
         XCTAssertEqual(workers.wait(timeout: .now() + 5), .success, "a read on a worker did not end")
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate), "a dialog read was still pending after the test")
-        let refused = KeychainTestBoundary.refusedReads
-        XCTAssertEqual(refused.count, refusedAtStart, "a read reached the real keychain: \(refused.dropFirst(refusedAtStart))")
+        XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials"), refusedAtStart,
+                       "a read got past the stubs")
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
@@ -88,9 +86,8 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     // MARK: - The stubs
 
-    /// `SecItemCopyMatching` for Claude Code's item: each read, whether it was
-    /// told not to show the dialog and whether it ran on the gate's queue, and
-    /// what it answers. A dialog read can be held open until `releaseAsks`.
+    /// The read of Claude Code's item: each one, whether it was a quiet one
+    /// and whether it ran on the gate's queue, and what it answers. A dialog read can be held open until `releaseAsks`.
     /// Called on the gate's queue, so everything is under a lock.
     private final class ItemStub: @unchecked Sendable {
         struct Read: Equatable {

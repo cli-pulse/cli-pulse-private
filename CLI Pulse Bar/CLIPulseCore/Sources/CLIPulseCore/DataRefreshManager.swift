@@ -215,6 +215,12 @@ internal final class DataRefreshManager {
         static func live(api: APIClient) -> LocalRefreshRuntime {
             LocalRefreshRuntime(
                 prepareCredentials: {
+                    // 1.64 (SEN-1): not while a keychain dialog is up. This
+                    // writes on the main thread. It is another keychain (the
+                    // data-protection one), and whether its calls wait for the
+                    // dialog too has not been measured. The copy is for the
+                    // LoginItem helper, and is written again every refresh.
+                    guard !KeychainInteraction.shared.isDialogUp else { return }
                     CredentialBridge.syncCredentialsToAppGroup()
                 },
                 collectAccountPass: { configs in
@@ -335,7 +341,8 @@ internal final class DataRefreshManager {
     #if os(macOS)
     /// 1.64 (SEN-1): how long a refresh waits for its collector pass. Under half of
     /// `UploadOutcome.stuckRefreshSeconds`, and above two keychain dialog waits plus a
-    /// normal pass.
+    /// normal pass. A collector that was inside an open keychain call when a dialog came
+    /// up waits for its answer, and so does the next pass; the rest of a refresh does not.
     nonisolated static let defaultCollectorPassDeadline: TimeInterval = 240
     private let collectorPassDeadline: TimeInterval
     /// 1.64 (SEN-1): true from a collector pass's start until it returns. Refreshes do not
@@ -1057,7 +1064,8 @@ internal final class DataRefreshManager {
         } catch is SessionRefreshPostponed {
             // 1.61: the token needs a refresh and the iPhone is locked, so the
             // new tokens could not be written. Nothing to show; the next
-            // refresh after it is unlocked brings the data.
+            // refresh after it is unlocked brings the data. 1.64 (SEN-1): the
+            // same on a Mac whose last renewal waits for a keychain dialog.
             outcome = .cancelled
         } catch is CancellationError {
             // 1.63 (A1): a read whose token refresh a sign-out or a new
@@ -2727,8 +2735,18 @@ extension AppState {
     /// `CancellationError` means a sign-out or a new sign-in overtook the
     /// request: the session it was for is gone, and its text
     /// ("Swift.CancellationError error 1.") is never for the screen.
+    ///
+    /// 1.64 (SEN-1): nor is `SessionRefreshPostponed` on an iPhone: it is locked
+    /// then, and nobody is looking. A Mac meets it while a keychain dialog is up
+    /// (`SessionTokenStore.mayRotateNow`), and shows it: every request that comes
+    /// here is one the user made, its change is lost, and answering the dialog
+    /// is up to them. (The background refresh has a catch of its own.)
     nonisolated static func shownError(for error: Error, _ message: @autoclosure () -> String) -> String? {
-        error is CancellationError ? nil : message()
+        if error is CancellationError { return nil }
+        #if !os(macOS)
+        if error is SessionRefreshPostponed { return nil }
+        #endif
+        return message()
     }
 
     public func refreshAll() async {
@@ -4143,7 +4161,7 @@ extension AppState {
             sendNotification: { [weak self] in self?.sendNotification(for: $0) },
             afterRefresh: { [weak self] in self?.completeRefresh() },
             handleTokenExpired: { [weak self] message in
-                self?.signOut()
+                self?.signOut(onItsOwn: true)
                 self?.lastError = message
             },
             activeSuppressedAlertIDs: { @MainActor [weak self] in

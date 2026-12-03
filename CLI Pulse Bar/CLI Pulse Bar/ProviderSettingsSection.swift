@@ -11,6 +11,10 @@ struct ProviderSettingsSection: View {
     @Environment(\.openWindow) private var openWindow
     @State private var expandedKinds: Set<ProviderKind> = []
     @State private var accountPendingRemoval: ProviderConfig?
+    /// 1.64 (SEN-1): which Gemini accounts have a sign-in of CLI Pulse's own,
+    /// as last read off the main thread. Up to 1.63.4 each redraw read it from
+    /// the Keychain, on the main thread.
+    @State private var geminiSignIns: [UUID: Bool] = [:]
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
     @AppStorage(ProviderCardVisibility.defaultsKey) private var hiddenSectionsRaw = ""
 
@@ -53,6 +57,14 @@ struct ProviderSettingsSection: View {
             expandedKinds = configuredKinds.isEmpty
                 ? [.codex, .claude, .gemini]
                 : configuredKinds
+        }
+        .task(id: geminiLook) {
+            for (accountID, allowsFallback) in geminiLook.accounts {
+                guard let signedIn = await GeminiOAuthManager.shared.isConnectedOffMain(
+                    accountID: accountID, allowLegacyFallback: allowsFallback
+                ) else { continue }
+                geminiSignIns[accountID] = signedIn
+            }
         }
         .alert(item: $accountPendingRemoval) { config in
             Alert(
@@ -339,14 +351,23 @@ struct ProviderSettingsSection: View {
         if config.hasCredentials || usage != nil {
             return true
         }
-        if config.kind == .gemini {
-            return GeminiOAuthManager.shared.isConnected(
-                accountID: config.accountID,
-                allowLegacyFallback:
-                    config.sharedCredentialFallbackDisabled != true
-            )
-        }
-        return false
+        return config.kind == .gemini && geminiSignIns[config.accountID] == true
+    }
+
+    /// What `geminiSignIns` is read for: again after each refresh, and whenever
+    /// this list appears.
+    private struct GeminiLook: Equatable {
+        let accounts: [UUID: Bool]
+        let lastRefresh: Date?
+    }
+
+    private var geminiLook: GeminiLook {
+        let gemini = providerState.providerConfigs.filter { $0.kind == .gemini }
+        return GeminiLook(
+            accounts: Dictionary(
+                gemini.map { ($0.accountID, $0.sharedCredentialFallbackDisabled != true) },
+                uniquingKeysWith: { first, _ in first }),
+            lastRefresh: state.lastRefresh)
     }
 
     /// Masked by "Hide personal information" (Settings › Advanced), like

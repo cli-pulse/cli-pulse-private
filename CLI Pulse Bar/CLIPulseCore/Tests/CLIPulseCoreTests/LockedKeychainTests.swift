@@ -282,6 +282,8 @@ final class LockedKeychainTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.read(status: errSecAuthFailed, data: nil), .failed,
                        "a denied Mac keychain prompt is not waited out")
         XCTAssertEqual(KeychainHelper.read(status: errSecUserCanceled, data: nil), .failed)
+        XCTAssertEqual(KeychainHelper.read(status: KeychainInteraction.deferred, data: nil), .deferred,
+                       "a read that was not made is neither a lock nor an answer")
     }
 
     /// Only the refresh token can be read as locked (a lock between the two
@@ -495,6 +497,13 @@ final class LockedKeychainTests: XCTestCase {
                                   options: .regularExpression), "asked live, not cached")
         XCTAssertTrue(ios.contains("await api.setRefreshBackgroundTime {"))
         XCTAssertTrue(ios.contains("BackgroundTime(\"Token refresh\")"))
+
+        // 1.64 (SEN-1): the Mac's half of the same. What each does is
+        // `KeychainOpenDialogTests`.
+        let mac = try Self.section(String(launch), from: "#elseif os(macOS)", to: "#endif")
+        XCTAssertTrue(mac.contains("await api.setRotationPersistenceCheck { SessionTokenStore.shared.mayRotateNow() }"),
+                      "nothing keeps a second renewal back while the first cannot be saved")
+        XCTAssertTrue(mac.contains("SessionTokenStore.shared.trySavingAsTheAppEnds()"))
 
         let phone = try Self.code("CLI Pulse Bar iOS/PhoneSessionManager.swift")
         let answer = try Self.section(phone, from: "func credentialAnswer(", to: "private func currentIdentity()")

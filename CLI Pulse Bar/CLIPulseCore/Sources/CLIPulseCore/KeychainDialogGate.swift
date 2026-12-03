@@ -26,6 +26,12 @@ import Foundation
 ///    item's dialog is pending, and a dialog read of an item starts only when
 ///    nobody else holds it. Both are decided under one lock, so a read that
 ///    found no dialog open cannot find one open by the time it reads.
+/// The gate decides neither whether macOS can ask nor what its dialog does to
+/// the rest of the app. `KeychainInteraction` does: a read through `read` is an
+/// open one there, every other read of these items a quiet one. While a dialog
+/// is up, macOS makes every other keychain call of the process wait for its
+/// answer, whatever item it is for. So a caller that stopped waiting here must
+/// not go on to an open call: quiet ones are turned away at once instead.
 /// Synchronous, unlike `BoundedBlockingCall`: its callers sit under
 /// `ProviderCollector.isAvailable` and the cookie importer, which are.
 final class KeychainDialogGate: @unchecked Sendable {

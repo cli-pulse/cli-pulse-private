@@ -389,7 +389,9 @@ struct AdvancedSection: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(state.storedToken.isEmpty ? L10n.advanced.tokenNone : "••••••••")
+                // 1.64 (SEN-1): not `storedToken`: that reads the Keychain, on
+                // every redraw, and waits while a keychain dialog is up.
+                Text(state.isAuthenticated ? "••••••••" : L10n.advanced.tokenNone)
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(.quaternary)
             }
