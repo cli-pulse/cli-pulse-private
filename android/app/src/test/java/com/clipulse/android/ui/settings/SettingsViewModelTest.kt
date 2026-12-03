@@ -11,6 +11,7 @@ import io.mockk.coVerifyOrder
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.remote.EndReason
 import com.clipulse.android.data.remote.EndedSession
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.InMemorySharedPreferences
 import com.clipulse.android.data.remote.TokenStore
@@ -30,7 +31,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -596,6 +599,47 @@ class SettingsViewModelTest {
         chipWrite.complete(Unit)
 
         assertEquals("back to what the server holds", listOf("Critical"), vm.state.value.webhookFilterSeverities)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a second tap while a link is starting starts nothing`() = runTest {
+        installA()
+        val authorize = CompletableDeferred<Pair<String, String>>()
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } coAnswers { authorize.await() }
+        val vm = vm()
+        val opened = mutableListOf<String?>()
+
+        val first = launch { opened += vm.startLinkIdentity("github") }
+        runCurrent() // the first tap is fetching its URL
+        val second = launch { opened += vm.startLinkIdentity("google") }
+        runCurrent()
+        authorize.complete("https://example.test/authorize" to "verifier-1")
+        first.join()
+        second.join()
+
+        assertEquals("one browser tab", listOf(null, "https://example.test/authorize"), opened)
+        coVerify(exactly = 1) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
+
+        // Once it has its URL, and after a failure, a new tap starts a new link.
+        assertNotNull(vm.startLinkIdentity("github"))
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } throws IOException("offline")
+        assertNull(vm.startLinkIdentity("github"))
+        assertNull(vm.startLinkIdentity("github"))
+        coVerify(exactly = 4) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `how a link's browser trip ended is forgotten when the screen goes away`() = runTest {
+        installA()
+        val vm = vm()
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, vm.state.value.linkNotice)
+
+        vm.forgetLinkNotice()
+
+        assertNull(vm.state.value.linkNotice)
         vm.viewModelScope.cancel()
     }
 

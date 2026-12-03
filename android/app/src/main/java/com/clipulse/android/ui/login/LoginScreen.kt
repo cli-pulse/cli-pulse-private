@@ -55,8 +55,6 @@ fun LoginScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var oauthNoticeMessage by remember { mutableStateOf<String?>(null) }
-
     LaunchedEffect(viewModelState.completedSessionId) {
         viewModelState.completedSessionId?.let(onLoggedIn)
     }
@@ -71,12 +69,7 @@ fun LoginScreen(
     // Surface a non-success deep-link outcome (cancel / error / malformed) as an inline error.
     LaunchedEffect(loginNotice) {
         val notice = loginNotice ?: return@LaunchedEffect
-        val resId = when (notice.reason) {
-            OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_sign_in_cancelled
-            OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_sign_in_failed
-            OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_sign_in_malformed
-        }
-        oauthNoticeMessage = context.getString(resId)
+        viewModel.browserSignInEnded(notice.reason)
         (context as? MainActivity)?.consumePendingNotice()
     }
 
@@ -125,9 +118,15 @@ fun LoginScreen(
                 return@Column
             }
 
-            oauthNoticeMessage?.let { message ->
+            state.browserNotice?.let { reason ->
                 Text(
-                    message,
+                    stringResource(
+                        when (reason) {
+                            OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_sign_in_cancelled
+                            OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_sign_in_failed
+                            OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_sign_in_malformed
+                        },
+                    ),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,

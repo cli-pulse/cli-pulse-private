@@ -8,9 +8,10 @@ import org.junit.Test
 
 /**
  * WIRING check, reading LoginScreen's source as text (a Composable cannot run in a JVM unit
- * test here). LoginViewModelTest covers what resetOtp and googleSignInFailed do; this covers
- * that the screen still calls them: a removed call would bring back the dead ends, a code form
- * with no way back and a Google button that silently does nothing. Comments are removed first,
+ * test here). LoginViewModelTest covers what resetOtp, googleSignInFailed and
+ * browserSignInEnded do; this covers that the screen still calls them: a removed call would
+ * bring back the dead ends, a code form with no way back, and a Google button or a browser
+ * sign-in that silently does nothing. Comments are removed first,
  * so prose can neither satisfy nor break a check.
  */
 class LoginScreenWiringTest {
@@ -31,6 +32,12 @@ class LoginScreenWiringTest {
         assertTrue("no code-form branch found", otpBranch.length < source.length)
         val button = Regex("""TextButton\(onClick = \{ otpCode = "" viewModel\.resetOtp\(\) \}\) \{ Text\(stringResource\(R\.string\.auth_back_to_email\)\) \}""")
         assertEquals("one back-to-email button in the code form", 1, button.findAll(otpBranch).count())
+    }
+
+    @Test
+    fun `a browser sign-in that brought no code reaches the view model, and the form shows it`() {
+        assertTrue(source.contains("viewModel.browserSignInEnded(notice.reason) (context as? MainActivity)?.consumePendingNotice()"))
+        assertTrue(source.contains("state.browserNotice?.let { reason -> Text( stringResource( when (reason) {"))
     }
 
     @Test

@@ -155,6 +155,20 @@ class TokenStoreSessionTest {
     }
 
     @Test
+    fun `an attempt installs one session, not another after it or after its end`() {
+        val attempt = store.beginAuthAttempt()
+        val first = store.installSession("access-X", "refresh-X", "user-X", attempt = attempt)!!
+
+        assertNull(store.installSession("access-Y", "refresh-Y", "user-X", attempt = attempt))
+        assertEquals(first, store.sessionId)
+        assertTrue("on disk with the session", TokenStore(prefs.restart()).authGeneration > attempt)
+
+        store.endIfCurrent(first, EndReason.UserSignedOut)
+        assertNull(store.installSession("access-Y", "refresh-Y", "user-X", attempt = attempt))
+        assertNull(store.snapshot())
+    }
+
+    @Test
     fun `demo mode abandons every sign-in still out`() {
         val attempt = store.beginAuthAttempt()
         val demo = store.enterDemoMode()

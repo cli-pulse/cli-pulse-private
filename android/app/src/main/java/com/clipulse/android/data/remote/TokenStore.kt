@@ -136,9 +136,10 @@ class TokenStore internal constructor(
     /**
      * Starts a sign-in attempt: the generation moves on and is returned. Only an attempt
      * whose generation is still the current one may install its session ([installSession]),
-     * so a newer attempt or demo mode overtakes every older one, whichever order the answers
-     * come back in. (A sign-in whose screen went away is cancelled with it and installs
-     * nothing: the client checks for cancellation right before the install.)
+     * and the install moves the generation on: one session per attempt, and a newer attempt or
+     * demo mode overtakes every older one, whichever order the answers come back in. (A sign-in
+     * whose screen went away is cancelled with it and installs nothing: the client checks for
+     * cancellation right before the install.)
      */
     @Synchronized
     fun beginAuthAttempt(): Long {
@@ -179,6 +180,10 @@ class TokenStore internal constructor(
      * Ends demo mode, forgets the previous session's device row and every pending OAuth
      * flow (an abandoned browser sign-in must not complete over this session later). If a
      * session was current, its id becomes the teardown marker.
+     *
+     * The generation moves on with the install. A browser sign-in can have two exchanges out
+     * at once, both good: its authorize page loaded twice brings two codes for one verifier.
+     * The one answered last must not replace this session, or sign in again after its end.
      */
     @Synchronized
     fun installSession(
@@ -205,6 +210,7 @@ class TokenStore internal constructor(
             .putBoolean(KEY_DEMO_MODE, false)
             .remove(KEY_DEVICE_ID)
         removePendingFlow(edit)
+        if (attempt != null) nextGenerationLocked(edit)
         if (previous != null) edit.putString(KEY_TEARDOWN_PENDING, previous)
         commitLocked(edit)
         lastEndReason = null

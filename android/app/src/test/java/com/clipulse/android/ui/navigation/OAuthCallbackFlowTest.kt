@@ -8,6 +8,7 @@ import com.clipulse.android.data.remote.EndReason
 import com.clipulse.android.data.remote.InMemorySharedPreferences
 import com.clipulse.android.data.remote.OAUTH_REDIRECT_TO
 import com.clipulse.android.data.remote.OAuthCallbackParser
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
@@ -53,7 +54,9 @@ import java.util.concurrent.TimeUnit
  * `internal/api/token.go` PKCE, `verify.go` prepPKCERedirectURL): its redirect carries the
  * code and nothing else; a code is exchanged only with the verifier its flow was started with;
  * a wrong verifier is refused (400 `bad_code_verifier`) and leaves the code as it was; an
- * exchanged code is gone (404 `flow_state_not_found`).
+ * exchanged code is gone (404 `flow_state_not_found`). A link's identity is added when the
+ * provider comes back (`external.go`, `identity.go` linkIdentityToUser), before the code is even
+ * sent to the phone; linking it again brings `identity_already_exists` and no code.
  */
 class OAuthCallbackFlowTest {
 
@@ -85,6 +88,20 @@ class OAuthCallbackFlowTest {
     /** The codes the app sent to be exchanged, in order. */
     private val exchanges = CopyOnWriteArrayList<String>()
     private val linkRequests = CopyOnWriteArrayList<HttpUrl>()
+
+    /** The providers linked to the account, and those another account has. */
+    private val linked = CopyOnWriteArrayList(listOf("email"))
+    private val linkedElsewhere: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The account's identities cannot be read. */
+    @Volatile
+    private var identitiesFail = false
+
+    private fun identities(): MockResponse {
+        if (identitiesFail) return gotrue(500, "unexpected_failure")
+        val rows = linked.joinToString(",") { """{"identity_id":"identity-$it","provider":"$it"}""" }
+        return json(200, """{"id":"user-A","identities":[$rows]}""")
+    }
 
     private fun json(code: Int, body: String) =
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
@@ -118,11 +135,28 @@ class OAuthCallbackFlowTest {
     private fun session(user: String) =
         json(200, """{"access_token":"access-$user","refresh_token":"refresh-$user","user":{"id":"$user"}}""")
 
-    /** The user finishes as [user] in the tab that [url] opened: the code the redirect carries. */
-    private fun finishInBrowser(url: String, user: String): String {
+    /**
+     * The user finishes as [user] in the tab that [url] opened: the query of the redirect. Each
+     * load of a sign-in's [url] is a flow of its own at the server, with the same challenge.
+     */
+    private fun redirectAfter(url: String, user: String): String {
+        val page = url.toHttpUrl()
+        if (page.host == PROVIDER) {
+            val provider = page.queryParameter("provider")!!
+            if (provider in linkedElsewhere || !linked.addIfAbsent(provider)) {
+                return "error=server_error&error_code=identity_already_exists&error_description=Identity+is+already+linked"
+            }
+        }
         val code = UUID.randomUUID().toString()
-        flows[code] = Flow(url.toHttpUrl().queryParameter("code_challenge")!!, user)
-        return code
+        flows[code] = Flow(page.queryParameter("code_challenge")!!, user)
+        return "code=$code"
+    }
+
+    /** [redirectAfter] a trip that brings a code: the code. */
+    private fun finishInBrowser(url: String, user: String): String {
+        val query = redirectAfter(url, user)
+        assertTrue(query, query.startsWith("code="))
+        return query.removePrefix("code=")
     }
 
     @Before
@@ -138,10 +172,11 @@ class OAuthCallbackFlowTest {
                     }
                     "/auth/v1/user/identities/authorize" -> {
                         linkRequests += url
-                        val provider = "https://provider.example.test/?code_challenge=${url.queryParameter("code_challenge")}"
-                        json(200, """{"url":"$provider"}""")
+                        val page = "https://$PROVIDER/?provider=${url.queryParameter("provider")}" +
+                            "&code_challenge=${url.queryParameter("code_challenge")}"
+                        json(200, """{"url":"$page"}""")
                     }
-                    "/auth/v1/user" -> json(200, """{"id":"user-A","identities":[{"identity_id":"identity-1","provider":"github"}]}""")
+                    "/auth/v1/user" -> identities()
                     else -> json(200, "[]")
                 }
             }
@@ -196,13 +231,22 @@ class OAuthCallbackFlowTest {
             return opened!!
         }
 
-        /** Linking GitHub in Settings: the URL the browser opens. */
-        suspend fun startLink(): String = settings.startLinkIdentity("github")!!
+        /** Linking [provider] in Settings: the URL the browser opens. */
+        suspend fun startLink(provider: String = "github"): String = settings.startLinkIdentity(provider)!!
+
+        suspend fun receive(code: String) = receiveRedirect("code=$code")
 
         /** The callback reaches the app, and the screen of its kind does what it does with one. */
-        suspend fun receive(code: String, query: String = "code=$code") {
+        suspend fun receiveRedirect(query: String) {
             callbacks.receive(OAuthCallbackParser.parseEncoded(query = query, fragment = null))
             join(callbacks)
+            callbacks.pendingNotice.value?.let { notice ->
+                when (notice.kind) {
+                    "login" -> login.browserSignInEnded(notice.reason)
+                    "link" -> settings.linkTripEnded(notice.reason)
+                }
+                callbacks.consumeNotice()
+            }
             while (true) {
                 val callback = callbacks.pendingCallback.value ?: return
                 taken += callback.code
@@ -222,10 +266,15 @@ class OAuthCallbackFlowTest {
         }
 
         /** [receive], and everything it starts. */
-        suspend fun deliver(code: String, query: String = "code=$code") {
-            receive(code, query)
+        suspend fun deliver(code: String) = deliverRedirect("code=$code")
+
+        suspend fun deliverRedirect(query: String) {
+            receiveRedirect(query)
             settle()
         }
+
+        /** The providers Settings shows as linked. */
+        fun shownLinked(): List<String> = settings.state.value.linkedIdentities.map { it.provider }
 
         fun close() {
             listOfNotNull(callbacks, login, if (::settings.isInitialized) settings else null).forEach { it.viewModelScope.cancel() }
@@ -241,10 +290,16 @@ class OAuthCallbackFlowTest {
         fun assertLinked(sessionId: String, user: String) {
             assertEquals(sessionId, store.sessionId)
             assertEquals("access-$user", store.snapshot()?.accessToken)
-            assertEquals(listOf("github"), settings.state.value.linkedIdentities.map { it.provider })
+            assertShownLinked("github")
+            assertNull("the flow is finished", store.loadPendingOAuthFlow())
+        }
+
+        /** Settings shows [provider] as linked, and no failure with it. */
+        fun assertShownLinked(provider: String) {
+            assertTrue("shown: ${shownLinked()}", provider in shownLinked())
             assertFalse(settings.state.value.isLinkingIdentity)
             assertNull(settings.state.value.linkIdentityError)
-            assertNull("the flow is finished", store.loadPendingOAuthFlow())
+            assertNull(settings.state.value.linkNotice)
         }
     }
 
@@ -395,15 +450,19 @@ class OAuthCallbackFlowTest {
     fun `an older link's callback first, the newer one's second`() = flowTest {
         val app = App(prefs)
         val a = app.signIn("user-A")
-        val older = finishInBrowser(app.startLink(), "user-old")
-        val newer = finishInBrowser(app.startLink(), "user-new")
+        val olderTab = app.startLink("google")
+        val newerTab = app.startLink("github")
 
+        val older = finishInBrowser(olderTab, "user-old")
         app.deliver(older)
-        assertEquals("access-user-A", app.store.snapshot()?.accessToken)
-        assertNotNull(app.settings.state.value.linkIdentityError)
+        assertEquals("the server refused it", "access-user-A", app.store.snapshot()?.accessToken)
+        assertFalse(flows[older]!!.exchanged)
+        app.assertShownLinked("google") // it was linked before the code was sent
 
+        val newer = finishInBrowser(newerTab, "user-new")
         app.deliver(newer)
         app.assertLinked(a, "user-new")
+        assertEquals(listOf("email", "google", "github"), app.shownLinked())
         assertEquals(listOf(older, newer), exchanges)
     }
 
@@ -411,8 +470,8 @@ class OAuthCallbackFlowTest {
     fun `the newer link's callback first, the older one's second`() = flowTest {
         val app = App(prefs)
         val a = app.signIn("user-A")
-        val older = finishInBrowser(app.startLink(), "user-old")
-        val newer = finishInBrowser(app.startLink(), "user-new")
+        val older = finishInBrowser(app.startLink("google"), "user-old")
+        val newer = finishInBrowser(app.startLink("github"), "user-new")
 
         app.deliver(newer)
         app.deliver(older)
@@ -425,20 +484,153 @@ class OAuthCallbackFlowTest {
     fun `the newer link's callback that arrives while an older one's exchange is out`() = flowTest {
         val app = App(prefs)
         val a = app.signIn("user-A")
-        val older = finishInBrowser(app.startLink(), "user-old")
-        val newer = finishInBrowser(app.startLink(), "user-new")
+        val older = finishInBrowser(app.startLink("google"), "user-old")
+        val newer = finishInBrowser(app.startLink("github"), "user-new")
         val first = hold(older)
         val second = hold(newer)
+        identitiesFail = true
 
         app.receive(older)
         assertTrue(first.arrived.await(5, TimeUnit.SECONDS))
         app.receive(newer)
         first.release.countDown()
         app.settings.state.first { it.linkIdentityError != null } // refused
+        identitiesFail = false
         second.release.countDown()
         app.settle()
 
         app.assertLinked(a, "user-new")
+    }
+
+    @Test
+    fun `an older link's callback that arrives while the newer one's exchange is out`() = flowTest {
+        val app = App(prefs)
+        val a = app.signIn("user-A")
+        val older = finishInBrowser(app.startLink("google"), "user-old")
+        val newer = finishInBrowser(app.startLink("github"), "user-new")
+        val exchange = hold(newer)
+
+        app.receive(newer)
+        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        app.receive(older)
+        exchange.release.countDown()
+        app.settle()
+
+        app.assertLinked(a, "user-new")
+        app.assertShownLinked("google")
+        assertFalse("the server refused it", flows[older]!!.exchanged)
+    }
+
+    // ── linked at the server, failed on the phone ───────
+
+    @Test
+    fun `two tabs for one account, the older finished first, show it linked`() = flowTest {
+        val app = App(prefs)
+        val a = app.signIn("user-A")
+        val olderTab = app.startLink()
+        val newerTab = app.startLink()
+
+        app.deliver(finishInBrowser(olderTab, "user-A"))
+        app.assertShownLinked("github")
+
+        // The newer tab can bring no code any more.
+        app.deliverRedirect(redirectAfter(newerTab, "user-A"))
+        assertEquals(listOf("email", "github"), app.shownLinked())
+        assertEquals(a, app.store.sessionId)
+        assertEquals("access-user-A", app.store.snapshot()?.accessToken)
+    }
+
+    @Test
+    fun `a link whose exchange failed is shown as linked`() = flowTest {
+        val app = App(prefs)
+        app.signIn("user-A")
+        val code = finishInBrowser(app.startLink(), "user-A")
+        failing += code
+
+        app.deliver(code)
+
+        app.assertShownLinked("github")
+    }
+
+    @Test
+    fun `a link whose exchange and list both failed is shown as linked by the next try`() = flowTest {
+        val app = App(prefs)
+        app.signIn("user-A")
+        val code = finishInBrowser(app.startLink(), "user-A")
+        failing += code
+        identitiesFail = true
+        app.deliver(code)
+        assertNotNull(app.settings.state.value.linkIdentityError)
+        assertEquals("the list it had stays", listOf("email"), app.shownLinked())
+        identitiesFail = false
+
+        val again = redirectAfter(app.startLink(), "user-A")
+        assertTrue(again, again.startsWith("error="))
+        app.deliverRedirect(again)
+
+        app.assertShownLinked("github")
+    }
+
+    @Test
+    fun `an identity that another account has is reported, and not shown as linked`() = flowTest {
+        val app = App(prefs)
+        app.signIn("user-A")
+        linkedElsewhere += "github"
+
+        app.deliverRedirect(redirectAfter(app.startLink(), "user-A"))
+
+        assertEquals(OAuthDeepLinkNoticeReason.FAILED, app.settings.state.value.linkNotice)
+        assertEquals(listOf("email"), app.shownLinked())
+    }
+
+    // ── a notice does not outlive what it was about ─────
+
+    @Test
+    fun `a cancelled link says so until the next one starts`() = flowTest {
+        val app = App(prefs)
+        app.signIn("user-A")
+        app.startLink()
+        app.deliverRedirect("error=access_denied")
+        assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, app.settings.state.value.linkNotice)
+
+        app.startLink()
+
+        assertNull(app.settings.state.value.linkNotice)
+    }
+
+    @Test
+    fun `an older tab's cancel does not stay under the link that worked`() = flowTest {
+        val app = App(prefs)
+        val a = app.signIn("user-A")
+        val code = finishInBrowser(app.startLink(), "user-new")
+
+        // Before the callback, and while its exchange is out.
+        app.deliverRedirect("error=access_denied")
+        val exchange = hold(code)
+        app.receive(code)
+        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        assertNull(app.settings.state.value.linkNotice)
+        app.receiveRedirect("error=access_denied")
+        assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, app.settings.state.value.linkNotice)
+        exchange.release.countDown()
+        app.settle()
+
+        app.assertLinked(a, "user-new")
+    }
+
+    @Test
+    fun `a failed sign-in is not shown together with an earlier cancel`() = flowTest {
+        val app = App(prefs)
+        val url = app.startLogin()
+        app.deliverRedirect("error=access_denied")
+        assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, app.login.state.value.browserNotice)
+        val code = finishInBrowser(url, "user-B")
+        failing += code
+
+        app.deliver(code)
+
+        assertNotNull(app.login.state.value.error)
+        assertNull(app.login.state.value.browserNotice)
     }
 
     // ── the wrong kind ──────────────────────────────────
@@ -456,6 +648,8 @@ class OAuthCallbackFlowTest {
         assertEquals("access-user-A", app.store.snapshot()?.accessToken)
         assertFalse("the code was not used", flows[loginCode]!!.exchanged)
         assertEquals("the link is still pending", "link", app.store.loadPendingOAuthFlow()?.kind)
+        assertNotNull("nothing was linked, and it says so", app.settings.state.value.linkIdentityError)
+        assertEquals(listOf("email"), app.shownLinked())
     }
 
     @Test
@@ -472,6 +666,22 @@ class OAuthCallbackFlowTest {
 
         app.deliver(finishInBrowser(url, "user-B"))
         app.assertSignedIn("user-B")
+    }
+
+    @Test
+    fun `a refused code is reported when the list it is compared with was never loaded`() = flowTest {
+        val app = App(prefs)
+        val loginCode = finishInBrowser(app.startLogin(), "user-B")
+        identitiesFail = true
+        app.signIn("user-A")
+        identitiesFail = false
+        assertEquals(emptyList<String>(), app.shownLinked())
+        app.startLink()
+
+        app.deliver(loginCode)
+
+        assertNotNull(app.settings.state.value.linkIdentityError)
+        assertEquals(listOf("email"), app.shownLinked())
     }
 
     // ── delivered twice ─────────────────────────────────
@@ -534,7 +744,83 @@ class OAuthCallbackFlowTest {
         assertEquals(listOf(loginCode, linkCode), exchanges)
     }
 
+    // ── two codes for one sign-in ───────────────────────
+
+    /**
+     * The sign-in's page is loaded twice and both codes reach the server before it answers one.
+     * The first signs in; returns the second's exchange, still out.
+     */
+    private suspend fun firstOfTwoCodes(app: App): Held {
+        val url = app.startLogin()
+        val codes = List(2) { finishInBrowser(url, "user-B") }
+        val out = codes.map { hold(it) }
+        codes.forEach { app.receive(it) }
+        out.forEach { assertTrue(it.arrived.await(5, TimeUnit.SECONDS)) }
+        out[0].release.countDown()
+        app.login.state.first { it.completedSessionId != null }
+        return out[1]
+    }
+
+    @Test
+    fun `a sign-in that brings two codes installs one session`() = flowTest {
+        val app = App(prefs)
+        val second = firstOfTwoCodes(app)
+        val session = app.store.sessionId
+
+        second.release.countDown()
+        app.settle()
+
+        assertEquals(session, app.store.sessionId)
+        app.assertSignedIn("user-B")
+        assertNull(app.login.state.value.error)
+    }
+
+    @Test
+    fun `a sign-in's second code does not sign in again after a sign-out`() = flowTest {
+        val app = App(prefs)
+        val second = firstOfTwoCodes(app)
+        app.lifecycle.endCurrent(EndReason.UserSignedOut)
+
+        second.release.countDown()
+        app.settle()
+
+        assertNull(app.store.snapshot())
+    }
+
     // ── overtaken ───────────────────────────────────────
+
+    @Test
+    fun `a sign-in's exchange that answers after demo mode started installs nothing`() = flowTest {
+        val app = App(prefs)
+        val code = finishInBrowser(app.startLogin(), "user-B")
+        val exchange = hold(code)
+        app.receive(code)
+        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        val demo = app.lifecycle.enterDemoMode()
+
+        exchange.release.countDown()
+        app.settle()
+
+        assertTrue("the server did sign in", flows[code]!!.exchanged)
+        assertEquals(demo, app.store.sessionId)
+    }
+
+    @Test
+    fun `a sign-in's exchange that answers after another sign-in installs nothing`() = flowTest {
+        val app = App(prefs)
+        val code = finishInBrowser(app.startLogin(), "user-B")
+        val exchange = hold(code)
+        app.receive(code)
+        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        val a = app.lifecycle.install("access-user-A", "refresh-user-A", "user-A", attempt = app.store.beginAuthAttempt())
+
+        exchange.release.countDown()
+        app.settle()
+
+        assertTrue("the server did sign in", flows[code]!!.exchanged)
+        assertEquals(a, app.store.sessionId)
+        assertEquals("user-A", app.store.snapshot()?.userId)
+    }
 
     @Test
     fun `a sign-in's callback after another sign-in does nothing`() = flowTest {
@@ -584,8 +870,8 @@ class OAuthCallbackFlowTest {
     fun `a link's callback after a sign-out does nothing, nor for the next account`() = flowTest {
         val app = App(prefs)
         app.signIn("user-A")
-        val first = finishInBrowser(app.startLink(), "user-A")
-        val second = finishInBrowser(app.startLink(), "user-A")
+        val first = finishInBrowser(app.startLink("google"), "user-A")
+        val second = finishInBrowser(app.startLink("github"), "user-A")
         app.lifecycle.endCurrent(EndReason.UserSignedOut)
 
         app.deliver(first)
@@ -630,12 +916,18 @@ class OAuthCallbackFlowTest {
     fun `a link started by 1_63 finishes after the update, with a state in its callback too`() = flowTest {
         val a = TokenStore(prefs).installSession("access-A", "refresh-A", "user-A")!!
         val code = savedBy163("link", sessionId = a, user = "user-A-linked")
+        linked += "github"
         val app = App(prefs)
         app.settings = SettingsViewModel(app.client, app.store, app.lifecycle, scope)
         app.settle()
 
-        app.deliver(code, query = "code=$code&state=state-of-1-63")
+        app.deliverRedirect("code=$code&state=state-of-1-63")
 
         app.assertLinked(a, "user-A-linked")
+    }
+
+    private companion object {
+        /** Where a link's browser trip goes. A sign-in's starts at the server itself. */
+        const val PROVIDER = "provider.example.test"
     }
 }

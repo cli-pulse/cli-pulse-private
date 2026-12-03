@@ -52,7 +52,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var pendingIdentityToUnlink by remember { mutableStateOf<UserIdentity?>(null) }
-    var oauthLinkNoticeMessage by remember { mutableStateOf<String?>(null) }
 
     // A settings or webhook action's result (a failed save or load; the test webhook sent, not
     // sent and why, or failed), once as a snackbar. Keyed by the notice's id, so two equal
@@ -79,16 +78,14 @@ fun SettingsScreen(
         (context as? MainActivity)?.consumePendingCallback()
     }
 
-    // Surface non-success link-flow deep-link outcomes inline.
+    // Surface non-success link-flow deep-link outcomes inline, until this screen is left.
     LaunchedEffect(linkNotice) {
         val notice = linkNotice ?: return@LaunchedEffect
-        val resId = when (notice.reason) {
-            OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_link_cancelled
-            OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_link_failed
-            OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_link_malformed
-        }
-        oauthLinkNoticeMessage = context.getString(resId)
+        viewModel.linkTripEnded(notice.reason)
         (context as? MainActivity)?.consumePendingNotice()
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.forgetLinkNotice() }
     }
 
     Column(
@@ -162,9 +159,15 @@ fun SettingsScreen(
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    oauthLinkNoticeMessage?.let { msg ->
+                    state.linkNotice?.let { reason ->
                         Text(
-                            msg,
+                            stringResource(
+                                when (reason) {
+                                    OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_link_cancelled
+                                    OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_link_failed
+                                    OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_link_malformed
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

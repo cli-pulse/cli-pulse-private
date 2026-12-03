@@ -4,6 +4,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipulse.android.data.remote.ApiError
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
@@ -18,6 +19,8 @@ import com.clipulse.android.ui.common.UiError
 data class LoginUiState(
     val isLoading: Boolean = false,
     val error: UiError? = null,
+    /** How a browser sign-in ended that brought no code back; gone with the next thing the form does. */
+    val browserNotice: OAuthDeepLinkNoticeReason? = null,
     /**
      * The session a sign-in on this screen installed. The screen hands it to the gate, which
      * shows the tabs only if it is still the current session. Not a Boolean: "signed in" says
@@ -70,7 +73,7 @@ class LoginViewModel @Inject constructor(
     private fun signIn(work: suspend () -> String) {
         val mine = ++attempt
         ++screenOperation
-        _state.value = _state.value.copy(isLoading = true, error = null)
+        _state.value = _state.value.copy(isLoading = true, error = null, browserNotice = null)
         viewModelScope.launch {
             try {
                 val sessionId = work()
@@ -110,7 +113,7 @@ class LoginViewModel @Inject constructor(
     fun googleSignInFailed(lookup: GoogleLookup, e: Exception): Boolean {
         if (e is GetCredentialCancellationException) return false
         if (lookup.operation == screenOperation) {
-            _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+            _state.value = _state.value.copy(isLoading = false, error = UiError.from(e), browserNotice = null)
         }
         return true
     }
@@ -119,7 +122,7 @@ class LoginViewModel @Inject constructor(
         val mine = ++screenOperation
         // Before launching, as signIn does: on a dispatcher that does not start it at once, a
         // resetOtp() in between must not be followed by a spinner it can never clear.
-        _state.value = _state.value.copy(isLoading = true, error = null)
+        _state.value = _state.value.copy(isLoading = true, error = null, browserNotice = null)
         viewModelScope.launch {
             try {
                 supabase.sendOTP(email)
@@ -145,7 +148,13 @@ class LoginViewModel @Inject constructor(
      */
     fun resetOtp() {
         ++screenOperation
-        _state.value = _state.value.copy(isLoading = false, showOtpInput = false, otpEmail = "", error = null)
+        _state.value = _state.value.copy(
+            isLoading = false,
+            showOtpInput = false,
+            otpEmail = "",
+            error = null,
+            browserNotice = null,
+        )
     }
 
     fun verifyOTP(code: String) {
@@ -189,6 +198,11 @@ class LoginViewModel @Inject constructor(
         } finally {
             oauthStarting = false
         }
+    }
+
+    /** A browser sign-in brought no code back (a cancel, an error). */
+    fun browserSignInEnded(reason: OAuthDeepLinkNoticeReason) {
+        _state.value = _state.value.copy(browserNotice = reason)
     }
 
     /**

@@ -6,6 +6,7 @@ import com.clipulse.android.data.model.AuthResponse
 import com.clipulse.android.data.model.UserDTO
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.remote.InMemorySharedPreferences
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.local.FakeCacheDao
@@ -385,6 +386,25 @@ class LoginViewModelTest {
         verify(exactly = 0) { tokenStore.endCurrent(any()) }
         coVerify(exactly = 0) { lifecycle.endIfCurrent(any(), any()) }
         coVerify(exactly = 0) { lifecycle.endCurrent(any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `how a browser sign-in ended is shown until the form does something else`() = runTest {
+        coEvery { supabase.signInWithPassword(any(), any()) } throws ApiError.Http(500, "")
+        val vm = vm()
+        val next = mapOf(
+            "a sign-in" to { vm.signInWithPassword("user-1@example.test", "pass123") },
+            "a code request" to { vm.sendOTP("user-1@example.test") },
+            "going back" to { vm.resetOtp() },
+            "a Google failure" to { vm.googleSignInFailed(vm.googleLookupStarted(), RuntimeException("x")); Unit },
+        )
+        for ((what, action) in next) {
+            vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+            assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, vm.state.value.browserNotice)
+            action()
+            assertNull(what, vm.state.value.browserNotice)
+        }
         vm.viewModelScope.cancel()
     }
 

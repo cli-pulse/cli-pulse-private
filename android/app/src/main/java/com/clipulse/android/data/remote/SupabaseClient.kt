@@ -903,9 +903,9 @@ class SupabaseClient internal constructor(
      * [authGeneration] is the sign-in generation saved with the pending flow when the user
      * left for the browser (TokenStore.beginOAuthLogin), carried through the claim and the
      * delivery. A callback does not become the newest attempt by arriving late: if any
-     * sign-in or demo entry happened since the flow started, it installs
-     * nothing ([ApiError.SessionSuperseded]). A flow without a generation (saved by 1.62)
-     * cannot prove it is still the latest and is dropped the same way.
+     * sign-in or demo entry happened since the flow started, or the flow has already brought
+     * a session, it installs nothing ([ApiError.SessionSuperseded]). A flow without a
+     * generation (saved by 1.62) cannot prove it is still the latest and is dropped the same way.
      */
     suspend fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?): String =
         withContext(Dispatchers.IO) {
