@@ -38,6 +38,8 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         // First: a read still running would write to the real app group's
         // defaults, or go through the app's own gate, once they are back.
         releaseAndJoinWorkers()
+        // Also the login kept in memory (`unsavedCopy`).
+        ClaudeCredentials.clearCachedKeychainCredentials()
         XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: Self.deadline),
                       "a dialog read was still pending after the test")
         ClaudeCredentials.keychainDialogGate = .shared
@@ -232,28 +234,87 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         let clock = ManualClock()
         limits(dialogAfter: 10, clock: clock)
         putClaudeItem(trusted: true)
-        fake.put(service: "another item", value: "x", trusted: false)
-        let dialog = fake.holdDialogs()
-        let keychain = self.keychain
-        let other = spawn("another item's dialog") { () -> OSStatus in
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "another item",
-                kSecReturnData as String: true,
-            ]
-            var item: CFTypeRef?
-            return keychain.copyMatching(query as CFDictionary, &item, mode: .open)
-        }
-        XCTAssertTrue(dialog.waitForCall())
-        clock.advance(11)
+        let other = openDialog(clock: clock)
 
         XCTAssertEqual(miss(backgroundRead()), .needsApproval)
         XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
         XCTAssertEqual(fake.calls(to: claude).count, 0)
+        XCTAssertEqual(fake.stalls, [])
 
-        dialog.open()
+        answer(other)
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a")
+        XCTAssertEqual(fake.dialogs, ["another app's item"])
+    }
+
+    /// The person allows Claude Code's item after the wait, and another call is
+    /// already in the way of the copy's quiet save: one that had waited behind
+    /// the dialog, and has its own question now. The login must not be lost.
+    func test_aLoginAllowedWhileAnotherCallIsInTheWay_isKept_andSavedLater() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        putClaudeItem(trusted: false)
+        fake.put(service: "another app's item", value: "x", trusted: false)
+        KeychainDialogGate.refreshWait = 0.5
+        let claudesDialog = fake.holdDialogs(for: claude)
+        let othersDialog = fake.holdDialogs(for: "another app's item")
+
+        XCTAssertEqual(miss(userRead()), .needsApproval)
+        XCTAssertTrue(claudesDialog.waitForCall())
+        let keychain = self.keychain
+        let other = spawn("a read that waits behind the dialog") { () -> OSStatus in
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "another app's item", kSecReturnData as String: true,
+            ]
+            var item: CFTypeRef?
+            return keychain.copyMatching(query as CFDictionary, &item, mode: .open)
+        }
+        eventually("the other read waits") { !fake.stalls.isEmpty }
+        clock.advance(60)
+
+        claudesDialog.open()
+        XCTAssertTrue(othersDialog.waitForCall(), "control: the other item's dialog is next")
+        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate, timeout: Self.deadline))
+        XCTAssertNil(fake.value(service: KeychainHelper.service, account: copyKey), "control: the save was turned away")
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a", "the login a person just allowed was lost")
+
+        othersDialog.open()
         XCTAssertEqual(join(other), errSecSuccess)
         XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a")
-        XCTAssertEqual(fake.dialogs, ["another item"])
+        XCTAssertNotNil(fake.value(service: KeychainHelper.service, account: copyKey), "it was never saved")
+        XCTAssertNotNil(fake.value(service: KeychainHelper.service, account: copyDateKey))
+        XCTAssertEqual(fake.dialogs, [claude, "another app's item"], "asked twice about the same login")
+    }
+
+    /// OAuth refuses a token while a dialog is up. The copy cannot be looked
+    /// at, and may already hold the login Claude Code renewed.
+    func test_aRefusedToken_doesNotDropACopyThatCouldNotBeLookedAt() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        let service = KeychainHelper.service
+        fake.put(service: service, account: copyKey, value: login("sk-ant-oat01-new"), trusted: true)
+        func drop(_ token: String) -> Bool? {
+            onWorker("drop \(token)") { ClaudeCredentials.dropRejectedKeychainCopy(token: token) }
+        }
+        let dialog = openDialog(clock: clock)
+        XCTAssertEqual(drop("sk-ant-oat01-old"), false, "nothing is known about the copy")
+        XCTAssertEqual(fake.stalls, [])
+        answer(dialog)
+        XCTAssertNotNil(fake.value(service: service, account: copyKey), "the renewed login was deleted")
+
+        XCTAssertEqual(drop("sk-ant-oat01-old"), false, "control: it holds a newer one")
+        XCTAssertEqual(drop("sk-ant-oat01-new"), true)
+        XCTAssertNil(fake.value(service: service, account: copyKey))
+    }
+
+    /// A copy macOS would have to ask about is the other process's. It is
+    /// dropped, and asked about, as before.
+    func test_aRefusedToken_stillDropsTheOtherProcessesCopy() {
+        let service = KeychainHelper.service
+        fake.put(service: service, account: copyKey, value: login("sk-ant-oat01-other"), trusted: false)
+        XCTAssertEqual(onWorker("drop") { ClaudeCredentials.dropRejectedKeychainCopy(token: "sk-ant-oat01-a") }, true)
+        XCTAssertNil(fake.value(service: service, account: copyKey))
+        XCTAssertEqual(fake.dialogs, [service])
     }
 
     // MARK: - KeychainHelper
@@ -412,6 +473,46 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         XCTAssertEqual(onWorker("denied") { (try? ZedCollector.loadCredentials()) == nil }, true)
         XCTAssertEqual(fake.dialogs.count, 2)
         XCTAssertTrue(ZedKeychainGate.isCoolingDown())
+    }
+
+    // MARK: - The other collectors, while a dialog is up
+
+    /// They would wait for its answer, with the pass behind them, and no
+    /// refresh starts another pass until that one returns.
+    func test_withADialogUp_zedUsesTheLoginItLastRead() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        fake.put(service: ZedCollector.keychainServer, account: "user-1", value: "zed-token", trusted: true)
+        func header() -> String? {
+            onWorker("Zed's login") { (try? ZedCollector.loadCredentials())?.authorizationHeader } ?? nil
+        }
+        func present() -> Bool? { onWorker("Zed's item") { ZedCollector.credentialsPresent() } }
+        XCTAssertEqual(header(), "user-1 zed-token")
+        let before = fake.calls(to: ZedCollector.keychainServer).count
+
+        let dialog = openDialog(clock: clock)
+        XCTAssertEqual(present(), true)
+        XCTAssertEqual(header(), "user-1 zed-token")
+        ZedKeychainGate.reset()
+        XCTAssertEqual(present(), false, "with no login read before, there is none to use")
+        XCTAssertNil(header())
+        XCTAssertEqual(fake.calls(to: ZedCollector.keychainServer).count, before)
+        XCTAssertEqual(fake.stalls, [])
+        XCTAssertFalse(ZedKeychainGate.isCoolingDown(), "nobody said no")
+        answer(dialog)
+        XCTAssertEqual(header(), "user-1 zed-token")
+    }
+
+    /// Never looked: the login files may be another account's, so none is used.
+    func test_withADialogUp_geminiDoesNotLook() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        let dialog = openDialog(clock: clock)
+        let config = ProviderConfig(kind: .gemini, accountID: UUID())
+        XCTAssertEqual(onWorker("Gemini") { GeminiCollector().readCredentials(config: config) == nil }, true)
+        XCTAssertEqual(fake.stalls, [])
+        XCTAssertEqual(fake.calls(to: KeychainHelper.service).count, 0)
+        answer(dialog)
     }
 }
 #endif

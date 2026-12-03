@@ -4362,9 +4362,10 @@ public actor APIClient {
         case unpaired
         /// The app group says this Mac is paired with this account as the
         /// device given, but the helper's secret cannot be read, so
-        /// `HelperConfig.loadIfMatches` says nothing. The login keychain is
-        /// locked (it can be while the screen is, and `refreshAll` keeps
-        /// running then), or the secret is gone; the two cannot be told apart
+        /// `HelperConfig.loadIfMatchesQuietly` says nothing. The login keychain
+        /// is locked (it can be while the screen is, and `refreshAll` keeps
+        /// running then), the secret is gone, macOS would have to ask, or
+        /// (1.64) a keychain dialog is up; they are not told apart
         /// (`HelperConfig.pairedDeviceId`). `syncDailyUsage` sends this
         /// device id, as for `.paired`: the upload needs no secret. The
         /// rebuild's cloud part still waits for a refresh that can read it.
@@ -4375,9 +4376,12 @@ public actor APIClient {
     /// device id `syncDailyUsage` sends (see the comment there): the paired
     /// device's when the app group's pairing record belongs to the signed-in
     /// account, whether or not the helper's secret can be read.
+    ///
+    /// 1.64 (SEN-1): quiet, because it runs on this actor: waiting for a
+    /// keychain dialog here would stop every other request of the app.
     private func dailyUsageDevice(userId: String) -> DailyUsageDevice {
         Self.dailyUsageDevice(
-            config: HelperConfig.loadIfMatches(
+            config: HelperConfig.loadIfMatchesQuietly(
                 authenticatedUserId: userId,
                 runtimeEnvironment: runtimeEnvironment
             ),
@@ -4389,7 +4393,7 @@ public actor APIClient {
             })
     }
 
-    /// The decision, from `HelperConfig.loadIfMatches` (which needs the
+    /// The decision, from `HelperConfig.loadIfMatchesQuietly` (which needs the
     /// helper's secret from the keychain) and, only when that says nothing,
     /// `HelperConfig.pairedDeviceId` (the app group's record alone).
     static func dailyUsageDevice(config: HelperConfig?, pairedDeviceId: () -> String?) -> DailyUsageDevice {

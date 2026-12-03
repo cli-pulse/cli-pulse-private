@@ -282,6 +282,8 @@ final class LockedKeychainTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.read(status: errSecAuthFailed, data: nil), .failed,
                        "a denied Mac keychain prompt is not waited out")
         XCTAssertEqual(KeychainHelper.read(status: errSecUserCanceled, data: nil), .failed)
+        XCTAssertEqual(KeychainHelper.read(status: KeychainInteraction.deferred, data: nil), .deferred,
+                       "a read that was not made is neither a lock nor an answer")
     }
 
     /// Only the refresh token can be read as locked (a lock between the two

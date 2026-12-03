@@ -66,8 +66,17 @@ enum ZedKeychainGate {
     static func isCoolingDown(now: Date = Date()) -> Bool {
         lock.withLock { if let d = deniedUntil { return now < d }; return false }
     }
+    /// 1.64 (SEN-1): the login last read. Used while a keychain dialog is up:
+    /// a read then would wait for its answer, with the collector pass behind
+    /// it, and no refresh starts another pass until that one returns.
+    static var lastCredentials: ZedCollector.ZedCredentials? {
+        get { lock.withLock { lastRead } }
+        set { lock.withLock { lastRead = newValue } }
+    }
+    nonisolated(unsafe) private static var lastRead: ZedCollector.ZedCredentials?
+
     /// Test seam.
-    static func reset() { lock.withLock { deniedUntil = nil } }
+    static func reset() { lock.withLock { deniedUntil = nil; lastRead = nil } }
 
     /// v1.55: Strict privacy mode. Zed's item is another app's secret, and
     /// Strict privacy mode means CLI Pulse reads none on its own, so while it
@@ -167,6 +176,7 @@ public struct ZedCollector: ProviderCollector, Sendable {
 
     /// Cheap presence check (no data returned) for `isAvailable`.
     static func credentialsPresent() -> Bool {
+        if KeychainInteraction.shared.isDialogUp { return ZedKeychainGate.lastCredentials != nil }
         for cls in [kSecClassInternetPassword, kSecClassGenericPassword] {
             var query: [String: Any] = [
                 kSecClass as String: cls,
@@ -185,8 +195,10 @@ public struct ZedCollector: ProviderCollector, Sendable {
     /// Loads (userID, accessToken) from Zed's Keychain item — internet-password
     /// first, then generic-password. nil if absent; throws on lock/denial.
     static func loadCredentials() throws -> ZedCredentials? {
-        if let c = try read(kSecClassInternetPassword) { return c }
-        return try read(kSecClassGenericPassword)
+        if KeychainInteraction.shared.isDialogUp { return ZedKeychainGate.lastCredentials }
+        let found = try read(kSecClassInternetPassword) ?? read(kSecClassGenericPassword)
+        ZedKeychainGate.lastCredentials = found
+        return found
     }
 
     private static func read(_ cls: CFString) throws -> ZedCredentials? {

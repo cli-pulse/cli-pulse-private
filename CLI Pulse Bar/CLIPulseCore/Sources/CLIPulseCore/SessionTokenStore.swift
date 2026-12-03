@@ -18,6 +18,15 @@ import UIKit
 /// stored tokens returns it instead of the Keychain's older one, and the
 /// write is tried again (`retryUnsaved()`): when protected data comes back,
 /// when the app comes to the front, and before each refresh.
+///
+/// 1.64 (SEN-1): on the Mac the same happens while a keychain dialog of the app
+/// is up. The app's other keychain calls wait for its answer, and a renewal is
+/// written under this lock and the API client's sign-out fence, which the main
+/// thread takes: waiting here would stop the app, and every request with it. So
+/// a pair is written quietly (`KeychainInteraction`), kept here when that is
+/// turned away, and written before the next refresh once the dialog is gone.
+/// Until it is, the session is not renewed a second time (`mayRotateNow`), so
+/// the Keychain is at most one renewal behind, should the app end meanwhile.
 final class SessionTokenStore: @unchecked Sendable {
     struct Pair: Equatable {
         let access: String
@@ -27,6 +36,7 @@ final class SessionTokenStore: @unchecked Sendable {
     static let shared = SessionTokenStore(
         defaults: .standard,
         tracksUnsavedPairs: SessionTokenStore.isIPhone,
+        retryWriter: SessionTokenStore.writeAgain,
         writer: SessionTokenStore.write
     )
 
@@ -47,6 +57,8 @@ final class SessionTokenStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let tracksUnsavedPairs: Bool
     private let writer: (Pair) -> Bool
+    /// What `retryUnsaved` and `persist(quietly:)` write with.
+    private let retryWriter: (Pair) -> Bool
     private var launchMarkerConsumed = false
 
     /// 1.62: each hold, late write and leftover from the previous run
@@ -60,20 +72,28 @@ final class SessionTokenStore: @unchecked Sendable {
     /// the lock is held, delivered outside it.
     private let eventQueue = DispatchQueue(label: "cli-pulse.session-pair-events")
 
-    init(defaults: UserDefaults, tracksUnsavedPairs: Bool, writer: @escaping (Pair) -> Bool) {
+    init(
+        defaults: UserDefaults, tracksUnsavedPairs: Bool,
+        retryWriter: ((Pair) -> Bool)? = nil, writer: @escaping (Pair) -> Bool
+    ) {
         self.defaults = defaults
         self.tracksUnsavedPairs = tracksUnsavedPairs
         self.writer = writer
+        self.retryWriter = retryWriter ?? writer
     }
 
     /// Write `pair`; keep it in memory if any part of the write failed.
     /// Writes are serialized, so an older pair never lands after a newer one.
+    /// - Parameter quietly: 1.64 (SEN-1): a write that must not wait for a
+    ///   keychain dialog, whatever the pair: as `retryUnsaved` writes. So is
+    ///   writing a pair that is already held here (the end of such a sign-out,
+    ///   `AuthManager.finishSignOut`): it is a second try.
     @discardableResult
-    func persist(_ pair: Pair) -> Bool {
+    func persist(_ pair: Pair, quietly: Bool = false) -> Bool {
         lock.lock()
         var events = consumeLaunchMarkerLocked()
         let wasHoldingCredentials = unsaved.map { !$0.access.isEmpty } ?? false
-        let wrote = writer(pair)
+        let wrote = quietly || unsaved == pair ? retryWriter(pair) : writer(pair)
         if wrote {
             unsaved = nil
             setMarkerLocked(false)
@@ -98,7 +118,7 @@ final class SessionTokenStore: @unchecked Sendable {
     func retryUnsaved() -> Bool {
         lock.lock()
         var events = consumeLaunchMarkerLocked()
-        if let pending = unsaved, writer(pending) {
+        if let pending = unsaved, retryWriter(pending) {
             unsaved = nil
             setMarkerLocked(false)
             if !pending.access.isEmpty { events.append(.savedLater) }
@@ -152,18 +172,30 @@ final class SessionTokenStore: @unchecked Sendable {
         return unsaved
     }
 
+    /// 1.64 (SEN-1): whether the session may be renewed now (the Mac's
+    /// `APIClient.setRotationPersistenceCheck`). Not while a keychain dialog
+    /// keeps the last renewal from being saved: the server takes the refresh
+    /// token before the newest, and refuses an older one. A pair kept for any
+    /// other reason (a Keychain that refuses every write) does not stop it, as
+    /// before 1.64.
+    func mayRotateNow() -> Bool {
+        unsavedPair == nil || retryUnsaved() || !KeychainInteraction.shared.isDialogUp
+    }
+
     /// 1.63 (A1): the stored session as one pair, for a sign-out to revoke:
     /// the pair held unwritten if there is one, else the Keychain's two items,
     /// both read under the lock every write here holds, so never the access
     /// token of one write with the refresh token of another.
-    func revocationSnapshot() -> RevocationSnapshot {
+    /// - Parameter quiet: 1.64 (SEN-1): not waiting for a keychain dialog; the
+    ///   tokens are missing while one is up.
+    func revocationSnapshot(quiet: Bool = false) -> RevocationSnapshot {
         lock.lock(); defer { lock.unlock() }
         if let unsaved {
             return RevocationSnapshot(accessToken: unsaved.access, refreshToken: unsaved.refresh)
         }
         return RevocationSnapshot(
-            accessToken: KeychainHelper.load(key: AppState.tokenKeychainKey),
-            refreshToken: KeychainHelper.load(key: AuthManager.refreshTokenKeychainKey)
+            accessToken: KeychainHelper.load(key: AppState.tokenKeychainKey, quiet: quiet),
+            refreshToken: KeychainHelper.load(key: AuthManager.refreshTokenKeychainKey, quiet: quiet)
         )
     }
 
@@ -177,6 +209,19 @@ final class SessionTokenStore: @unchecked Sendable {
     /// refresh, rather than the old, spent refresh token with a new access
     /// token, which the next launch would be refused on.
     private static func write(_ pair: Pair) -> Bool {
+        #if os(macOS)
+        // A sign-out's empty pair is deleted as before: the user clicked, and
+        // the stored session must be gone when the app ends.
+        if !pair.access.isEmpty {
+            switch writeQuietly(pair) {
+            case .saved: return true
+            case .deferred: return false
+            // macOS has to ask about the tokens themselves, or the login
+            // keychain is locked: it asks, as before 1.64.
+            case .needsApproval, .failed: break
+            }
+        }
+        #endif
         var wrote = true
         if let refresh = pair.refresh, !refresh.isEmpty {
             wrote = KeychainHelper.save(key: AuthManager.refreshTokenKeychainKey, value: refresh) && wrote
@@ -190,6 +235,34 @@ final class SessionTokenStore: @unchecked Sendable {
         }
         return wrote
     }
+
+    /// `write` for what runs on its own on the main thread (`retryUnsaved`, a
+    /// sign-out nobody clicked). On the Mac it never asks and never waits for a
+    /// dialog.
+    private static func writeAgain(_ pair: Pair) -> Bool {
+        #if os(macOS)
+        guard pair.access.isEmpty else { return writeQuietly(pair) == .saved }
+        return KeychainHelper.delete(key: AuthManager.refreshTokenKeychainKey, quiet: true)
+            && KeychainHelper.delete(key: AppState.tokenKeychainKey, quiet: true)
+        #else
+        return write(pair)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The refresh token first, as in `write`, and the access token only once
+    /// that one is in: turned away between the two, the Keychain must not hold
+    /// a spent refresh token beside a new access token.
+    private static func writeQuietly(_ pair: Pair) -> KeychainHelper.Write {
+        if let refresh = pair.refresh, !refresh.isEmpty {
+            let saved = KeychainHelper.write(key: AuthManager.refreshTokenKeychainKey, value: refresh, quiet: true)
+            guard saved == .saved else { return saved }
+        } else if !KeychainHelper.delete(key: AuthManager.refreshTokenKeychainKey, quiet: true) {
+            return KeychainInteraction.shared.isDialogUp ? .deferred : .failed
+        }
+        return KeychainHelper.write(key: AppState.tokenKeychainKey, value: pair.access, quiet: true)
+    }
+    #endif
 }
 
 #if os(iOS)

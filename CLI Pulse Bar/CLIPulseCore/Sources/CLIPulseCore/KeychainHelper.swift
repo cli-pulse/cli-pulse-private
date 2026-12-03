@@ -118,8 +118,13 @@ public enum KeychainHelper {
         /// `errSecItemNotFound`: there is no such item.
         case absent
         /// `errSecInteractionNotAllowed`: there may be one, but the device (an
-        /// iPhone; a Mac whose login keychain is locked) is locked.
+        /// iPhone; a Mac whose login keychain is locked) is locked, or (1.64,
+        /// SEN-1) the read was quiet and macOS would have had to ask.
         case locked
+        /// 1.64 (SEN-1): a quiet read on a Mac that was not made, because a
+        /// keychain dialog of this process is up (`KeychainInteraction`). It
+        /// says nothing about the item.
+        case deferred
         /// Any other failure, which up to 1.61 every reader took for "none",
         /// and still does: only a lock is worth waiting for.
         case failed
@@ -161,9 +166,43 @@ public enum KeychainHelper {
             return .absent
         case errSecInteractionNotAllowed:
             return .locked
+        case KeychainInteraction.deferred:
+            return .deferred
         default:
             return .failed
         }
+    }
+
+    /// 1.64 (SEN-1): what a write came to. `save` reports all but `.saved` as
+    /// false.
+    enum Write: Equatable, Sendable {
+        case saved
+        /// Quiet, and not made: see `Read.deferred`.
+        case deferred
+        /// Quiet, and macOS would have had to ask; or the keychain is locked.
+        case needsApproval
+        case failed
+
+        init(status: OSStatus) {
+            switch status {
+            case errSecSuccess: self = .saved
+            case KeychainInteraction.deferred: self = .deferred
+            case errSecInteractionNotAllowed: self = .needsApproval
+            default: self = .failed
+            }
+        }
+    }
+
+    /// 1.64 (SEN-1): a read for something that runs on its own and may have to
+    /// ask about this very item, but must not wait behind another one's dialog:
+    /// quiet first, and open only when the answer is that macOS has to ask.
+    /// `.deferred` while a dialog is up.
+    static func readNotBehindADialog(key: String) -> Read {
+        let quiet = read(key: key, quiet: true)
+        #if os(macOS)
+        if quiet == .locked { return read(key: key) }
+        #endif
+        return quiet
     }
 
     private static func testStoreKey(_ key: String, _ accessGroup: String?) -> String {
@@ -216,13 +255,18 @@ public enum KeychainHelper {
         accessGroup: String? = nil,
         quiet: Bool = false
     ) -> Bool {
+        write(key: key, value: value, accessGroup: accessGroup, quiet: quiet) == .saved
+    }
+
+    /// `save`, saying what it came to.
+    static func write(key: String, value: String, accessGroup: String? = nil, quiet: Bool) -> Write {
         guard let data = value.data(using: .utf8) else {
-            return false
+            return .failed
         }
         if usesInMemoryStore {
-            if isLockedForTesting(key) { return false }
+            if isLockedForTesting(key) { return .needsApproval }
             inMemoryStoreForTesting[testStoreKey(key, accessGroup)] = value
-            return true
+            return .saved
         }
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -244,9 +288,6 @@ public enum KeychainHelper {
         var updateQuery = query
         if quiet { addNoInterface(to: &updateQuery) }
         let status = keychain.update(updateQuery as CFDictionary, updateAttrs as CFDictionary, mode: mode)
-        if status == errSecSuccess {
-            return true
-        }
         if status == errSecItemNotFound {
             var addQuery = query
             addQuery[kSecValueData as String] = data
@@ -262,18 +303,13 @@ public enum KeychainHelper {
             // new writes = tighter, old items continue to work as-is).
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             let addStatus = keychain.add(addQuery as CFDictionary, mode: mode)
-            if addStatus == errSecSuccess {
-                return true
-            }
             if addStatus == errSecDuplicateItem {
-                return keychain.update(
-                    updateQuery as CFDictionary,
-                    updateAttrs as CFDictionary,
-                    mode: mode
-                ) == errSecSuccess
+                return Write(status: keychain.update(
+                    updateQuery as CFDictionary, updateAttrs as CFDictionary, mode: mode))
             }
+            return Write(status: addStatus)
         }
-        return false
+        return Write(status: status)
     }
 
     /// - Parameter quiet: 1.64 (SEN-1): fail (nil) instead of letting macOS
@@ -326,10 +362,13 @@ public enum KeychainHelper {
         return KeychainInteraction.shared.copyMatching(query as CFDictionary, nil, mode: .open) == errSecItemNotFound
     }
 
+    /// - Parameter quiet: 1.64 (SEN-1): fail instead of letting macOS ask, and
+    ///   while a keychain dialog of this process is up. See `load`.
     @discardableResult
     public static func delete(
         key: String,
-        accessGroup: String? = nil
+        accessGroup: String? = nil,
+        quiet: Bool = false
     ) -> Bool {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -344,7 +383,7 @@ public enum KeychainHelper {
             inMemoryStoreForTesting[testStoreKey(key, accessGroup)] = nil
             return true
         }
-        let status = KeychainInteraction.shared.delete(query as CFDictionary, mode: .open)
+        let status = KeychainInteraction.shared.delete(query as CFDictionary, mode: quiet ? .quiet : .open)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 }

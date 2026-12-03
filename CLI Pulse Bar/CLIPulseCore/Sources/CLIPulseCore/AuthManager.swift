@@ -593,6 +593,16 @@ extension AppState {
     #endif
 
     public func signOut() {
+        signOut(onItsOwn: false)
+    }
+
+    /// - Parameter onItsOwn: 1.64 (SEN-1): the server refused the session in a
+    ///   refresh; nobody clicked. This runs on the main thread, so its keychain
+    ///   calls are quiet then. With a keychain dialog up, the stored pair is
+    ///   only held as deleted (`SessionTokenStore`), and goes with the next
+    ///   refresh or sign-in. Should the app end before that, the next launch
+    ///   finds the pair, and the server refuses it again.
+    func signOut(onItsOwn: Bool) {
         // 1.61: before anything else, and before this reaches the API client:
         // a refresh already out (a session restore's, say) may land first, and
         // must neither keep nor write the tokens of the session being left.
@@ -601,13 +611,17 @@ extension AppState {
         // the revoke to use if the client no longer holds that session when
         // the sign-out's work reaches it (a sign-in may have landed first).
         let fence = api.fenceCurrentSession()
-        let snapshot = SessionTokenStore.shared.revocationSnapshot()
+        let snapshot = SessionTokenStore.shared.revocationSnapshot(quiet: onItsOwn)
         // 1.63 (A1): and the stored pair goes now, not when the revoke is
         // done: until then a restore (the unlock's, or the one a Watch's
         // question starts) could read it and sign back in. A refresh can no
         // longer write after the fence (`APIClient` writes under its lock);
         // `finishSignOut` still clears what the client held, as before.
-        Self.persistAuthTokens(access: "", refresh: nil)
+        if onItsOwn {
+            SessionTokenStore.shared.persist(.init(access: "", refresh: nil), quietly: true)
+        } else {
+            Self.persistAuthTokens(access: "", refresh: nil)
+        }
         stopRefreshLoop()
         dataRefreshManager.cancelInFlightRefresh()
         // Best-effort: drop the user's APNs token from app_push_tokens so
@@ -1285,7 +1299,10 @@ extension AppState {
         // Mac is paired too, rather than after the first refresh.
         refreshThisMacPairing()
 
-        // Notify iOS companion to forward auth to watch
+        // Notify iOS companion to forward auth to watch. 1.64 (SEN-1): not on
+        // the Mac, where nothing listens, and where this read the Keychain
+        // twice on the main thread after each restore.
+        #if !os(macOS)
         NotificationCenter.default.post(
             name: .cliPulseDidAuthenticate,
             object: nil,
@@ -1297,6 +1314,7 @@ extension AppState {
                 "name": session.userName,
             ]
         )
+        #endif
     }
 
     /// The tab a signed-out app selects (`applySignedOutState`, and a cold

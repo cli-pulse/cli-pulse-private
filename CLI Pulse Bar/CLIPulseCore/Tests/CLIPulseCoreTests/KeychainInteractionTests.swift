@@ -95,7 +95,7 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         let asking = spawnRead(theirs, .open)
         XCTAssertTrue(dialog.waitForCall())
         clock.advance(2 * 3600)
-        XCTAssertEqual(read(ours, .quiet), errSecInteractionNotAllowed)
+        XCTAssertEqual(read(ours, .quiet), KeychainInteraction.deferred)
         dialog.open()
         XCTAssertEqual(join(asking), errSecAuthFailed)
     }
@@ -181,7 +181,7 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         let open = spawnRead(theirs, .open)
         eventually("the open call waits") { keychain.counts.openWaiting == 1 }
 
-        XCTAssertEqual(read("late", .quiet), errSecInteractionNotAllowed)
+        XCTAssertEqual(read("late", .quiet), KeychainInteraction.deferred)
         XCTAssertEqual(fake.calls(to: "late").count, 0, "a quiet call went in ahead of a waiting open one")
 
         inside.open()
@@ -210,16 +210,44 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         let asking = spawnRead(theirs, .open)
         XCTAssertTrue(dialog.waitForCall())
         clock.advance(11)
-        XCTAssertEqual(read(ours, .quiet), errSecInteractionNotAllowed, "a quiet call waits as long as the dialog")
-        XCTAssertEqual(fake.calls(to: ours).count, 0)
+        XCTAssertTrue(keychain.isDialogUp)
+        XCTAssertEqual(read(ours, .quiet), KeychainInteraction.deferred, "a quiet call waits as long as the dialog")
+        XCTAssertEqual(fake.calls(to: ours).count, 0, "the call was made, and would have waited for the answer")
         XCTAssertEqual(fake.switchSets, [], "the switch was set under an open dialog")
+        XCTAssertEqual(fake.stalls, [])
 
-        // Another open call is let in beside it.
-        XCTAssertEqual(read(ours, .open), errSecSuccess)
+        // An open call is let in, and macOS makes it wait for the answer: what
+        // must not wait calls quietly.
+        let beside = spawnRead(ours, .open)
+        eventually("the open call waits for the dialog") { !fake.stalls.isEmpty }
 
         dialog.open()
         XCTAssertEqual(join(asking), errSecSuccess)
+        XCTAssertEqual(join(beside), errSecSuccess)
+        XCTAssertFalse(keychain.isDialogUp)
         XCTAssertEqual(read(ours, .quiet), errSecSuccess, "control: once answered, quiet calls run")
+    }
+
+    func test_onlyAnOpenCallOfSomeAge_isTakenForADialog() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        XCTAssertFalse(keychain.isDialogUp)
+        let inside = fake.stopCalls(to: ours)
+        let quiet = spawnRead(ours, .quiet)
+        XCTAssertTrue(inside.waitForCall())
+        clock.advance(11)
+        XCTAssertFalse(keychain.isDialogUp, "a quiet call cannot be waiting for a dialog")
+        inside.open()
+        XCTAssertEqual(join(quiet), errSecSuccess)
+
+        let dialog = fake.holdDialogs()
+        let asking = spawnRead(theirs, .open)
+        XCTAssertTrue(dialog.waitForCall())
+        XCTAssertFalse(keychain.isDialogUp, "it began just now")
+        clock.advance(11)
+        XCTAssertTrue(keychain.isDialogUp)
+        dialog.open()
+        XCTAssertEqual(join(asking), errSecSuccess)
     }
 
     /// What counts is the oldest open call still running, not when the first

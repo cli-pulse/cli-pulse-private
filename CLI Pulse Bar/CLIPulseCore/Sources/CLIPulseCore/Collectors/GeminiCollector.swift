@@ -264,13 +264,53 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         (realUserHome() as NSString).appendingPathComponent(".gemini/oauth_creds.json")
     }
 
+    /// 1.64 (SEN-1): what the last look for an account's own tokens found, for
+    /// the looks that are not made while a keychain dialog is up. Looking then
+    /// would wait for its answer, with the pass behind it, and no refresh
+    /// starts another pass until that one returns.
+    private final class OwnTokenLooks: @unchecked Sendable {
+        struct Key: Hashable {
+            let accountID: UUID
+            let allowLegacyFallback: Bool
+        }
+
+        private let lock = NSLock()
+        private var found: [Key: GeminiStoredTokens?] = [:]
+
+        /// Nil when there was no look yet, as opposed to one that found none.
+        func last(_ key: Key) -> GeminiStoredTokens?? {
+            lock.lock(); defer { lock.unlock() }
+            return found[key]
+        }
+
+        func note(_ tokens: GeminiStoredTokens?, _ key: Key) {
+            lock.lock(); defer { lock.unlock() }
+            found.updateValue(tokens, forKey: key)
+        }
+    }
+
+    private static let ownTokenLooks = OwnTokenLooks()
+
     func readCredentials(config: ProviderConfig) -> GeminiCreds? {
         // Priority 1: Keychain tokens (CLI Pulse's own OAuth flow)
-        if let stored = GeminiOAuthManager.shared.loadTokens(
+        let look = OwnTokenLooks.Key(
             accountID: config.accountID,
-            allowLegacyFallback:
-                config.sharedCredentialFallbackDisabled != true
-        ) {
+            allowLegacyFallback: config.sharedCredentialFallbackDisabled != true
+        )
+        let own: GeminiStoredTokens?
+        if KeychainInteraction.shared.isDialogUp {
+            // Not known whether this account has tokens of its own: the login
+            // files below may be another account's.
+            guard let last = Self.ownTokenLooks.last(look) else { return nil }
+            own = last
+        } else {
+            own = GeminiOAuthManager.shared.loadTokens(
+                accountID: look.accountID,
+                allowLegacyFallback: look.allowLegacyFallback
+            )
+            Self.ownTokenLooks.note(own, look)
+        }
+        if let stored = own {
             return GeminiCreds(
                 accessToken: stored.accessToken,
                 refreshToken: stored.refreshToken,
@@ -425,6 +465,11 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     ) async throws -> GeminiCreds {
         switch creds.source {
         case .keychain:
+            // 1.64 (SEN-1): a renewed token could not be kept until a keychain
+            // dialog that is up is answered.
+            if KeychainInteraction.shared.isDialogUp {
+                throw CollectorError.silentBackoff(CredentialProblem("Gemini", .tokenExpiredSilenced("15")))
+            }
             // Refresh via CLI Pulse's own OAuth client (PKCE, no secret needed)
             let newToken = try await GeminiOAuthManager.shared
                 .refreshAccessToken(accountID: accountID)

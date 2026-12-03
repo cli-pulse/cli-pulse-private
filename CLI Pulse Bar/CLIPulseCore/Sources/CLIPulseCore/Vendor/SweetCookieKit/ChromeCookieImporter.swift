@@ -309,8 +309,9 @@ enum ChromeCookieImporter {
                 // Reported only when the Keychain said "a dialog would be
                 // needed" for every item it found, not for any other error.
                 // A locked login keychain says the same; the reporter tags
-                // whether the screen was locked. 1.64 (SEN-1): so does a read
-                // made while any item's dialog is up (`KeychainInteraction`).
+                // whether the screen was locked. 1.64 (SEN-1): a read that was
+                // not made because some dialog is up does not count
+                // (`KeychainInteraction.deferred`).
                 if existingStatuses.allSatisfy({ $0 == errSecInteractionNotAllowed }) {
                     BrowserCookieKeychainOutcomeHandler.handler?(browser, .approvalNeeded)
                 }

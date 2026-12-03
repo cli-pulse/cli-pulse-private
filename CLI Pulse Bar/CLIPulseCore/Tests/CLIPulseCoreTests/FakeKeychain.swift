@@ -15,6 +15,11 @@ import XCTest
 ///  - whatever `kSecUseAuthenticationUI` says: it changes nothing.
 /// An item's attributes are not behind its access list.
 ///
+/// While a dialog is up, every other call waits until it is answered, whatever
+/// it is for, as the calls of one process do (`stalls`). Only the main thread
+/// does not really wait here: the test would hang where the app would. It is
+/// told that macOS could not ask, and the call counts as a stall on it.
+///
 /// It also checks what no status shows: that the switch is never set while a
 /// call runs, and that no two calls run that need it different ways
 /// (`violations`).
@@ -76,6 +81,12 @@ final class FakeKeychain: @unchecked Sendable {
         }
     }
 
+    /// A call that came while another call's dialog was up.
+    struct Stall: Equatable {
+        let service: String
+        let onMainThread: Bool
+    }
+
     private struct Item {
         let service: String
         let account: String
@@ -95,7 +106,12 @@ final class FakeKeychain: @unchecked Sendable {
     /// The switch as each call now running found it.
     private var running: [Bool] = []
     private var callBarriers: [String: Barrier] = [:]
-    private var dialogBarrier: Barrier?
+    /// By the service of the item the dialog is for; nil for every dialog.
+    private var dialogBarriers: [String?: Barrier] = [:]
+    private var stalled: [Stall] = []
+    /// Signalled when a dialog is answered. `dialogIsUp` is under it.
+    private let answered = NSCondition()
+    private var dialogIsUp = false
     private var reply = Answer.allow
     private var offFails = false
     private var onFails = false
@@ -153,17 +169,17 @@ final class FakeKeychain: @unchecked Sendable {
         }
     }
 
-    /// Every dialog stays up until the barrier opens.
-    func holdDialogs() -> Barrier {
+    /// Every dialog, or those for `service`, stays up until the barrier opens.
+    func holdDialogs(for service: String? = nil) -> Barrier {
         lock.withLock {
             let barrier = Barrier()
-            dialogBarrier = barrier
+            dialogBarriers[service] = barrier
             return barrier
         }
     }
 
     func openBarriers() {
-        let all = lock.withLock { Array(callBarriers.values) + [dialogBarrier].compactMap { $0 } }
+        let all = lock.withLock { Array(callBarriers.values) + Array(dialogBarriers.values) }
         all.forEach { $0.open() }
     }
 
@@ -175,6 +191,8 @@ final class FakeKeychain: @unchecked Sendable {
     /// Each successful set of the switch.
     var switchSets: [Bool] { lock.withLock { sets } }
     var violations: [String] { lock.withLock { problems } }
+    /// Each call that had to wait for another one's dialog.
+    var stalls: [Stall] { lock.withLock { stalled } }
 
     func calls(to service: String, account: String? = nil) -> [Call] {
         allCalls.filter { $0.service == service && (account == nil || $0.account == account) }
@@ -215,6 +233,7 @@ final class FakeKeychain: @unchecked Sendable {
         let wantsAttributes = query[kSecReturnAttributes as String] as? Bool ?? false
         let call = enter(.copy, query, wantsSecret: wantsSecret)
         defer { leave(call) }
+        guard passesOpenDialog(call) else { return errSecInteractionNotAllowed }
         guard let item = find(query) else { return errSecItemNotFound }
         if wantsSecret {
             let status = open(item, call)
@@ -237,6 +256,7 @@ final class FakeKeychain: @unchecked Sendable {
     private func update(_ query: NSDictionary, _ attributes: NSDictionary) -> OSStatus {
         let call = enter(.update, query, wantsSecret: true)
         defer { leave(call) }
+        guard passesOpenDialog(call) else { return errSecInteractionNotAllowed }
         guard let item = find(query) else { return errSecItemNotFound }
         let status = open(item, call)
         guard status == errSecSuccess else { return status }
@@ -252,6 +272,7 @@ final class FakeKeychain: @unchecked Sendable {
         hook?()
         let call = enter(.add, attributes, wantsSecret: false)
         defer { leave(call) }
+        guard passesOpenDialog(call) else { return errSecInteractionNotAllowed }
         if addsAsk {
             guard call.dialogsAllowed else { return errSecInteractionNotAllowed }
             let status = ask(call.service)
@@ -270,6 +291,7 @@ final class FakeKeychain: @unchecked Sendable {
     private func delete(_ query: NSDictionary) -> OSStatus {
         let call = enter(.delete, query, wantsSecret: false)
         defer { leave(call) }
+        guard passesOpenDialog(call) else { return errSecInteractionNotAllowed }
         guard let item = find(query) else { return errSecItemNotFound }
         let status = open(item, call)
         guard status == errSecSuccess else { return status }
@@ -284,12 +306,43 @@ final class FakeKeychain: @unchecked Sendable {
     }
 
     private func ask(_ service: String) -> OSStatus {
+        waitForAnswer { dialogIsUp = true }
+        defer {
+            answered.lock()
+            dialogIsUp = false
+            answered.broadcast()
+            answered.unlock()
+        }
         let barrier: Barrier? = lock.withLock {
             asked.append(service)
-            return dialogBarrier
+            return dialogBarriers[service] ?? dialogBarriers[nil]
         }
         barrier?.stop()
         return answer.status
+    }
+
+    /// Waits while a dialog is up, then runs `body`, with nobody in between.
+    /// Bounded like the barriers.
+    private func waitForAnswer(then body: () -> Void = {}) {
+        let end = Date().addingTimeInterval(120)
+        answered.lock()
+        defer { answered.unlock() }
+        while dialogIsUp, Date() < end { _ = answered.wait(until: end) }
+        body()
+    }
+
+    /// A call arriving: waits for the dialog that is up, if one is. False on
+    /// the main thread, which does not wait.
+    private func passesOpenDialog(_ call: Call) -> Bool {
+        answered.lock()
+        let isUp = dialogIsUp
+        answered.unlock()
+        guard isUp else { return true }
+        let onMainThread = Thread.isMainThread
+        lock.withLock { stalled.append(Stall(service: call.service, onMainThread: onMainThread)) }
+        guard !onMainThread else { return false }
+        waitForAnswer()
+        return true
     }
 
     // MARK: - Every call, in and out
@@ -464,6 +517,37 @@ class FakeKeychainTestCase: XCTestCase {
     func stopAndJoin(_ stream: Stream) {
         stream.stopped.value = true
         for thread in stream.threads { XCTAssertNotNil(join(thread)) }
+    }
+
+    /// A dialog of this process for `service`, up until `answer()`: an open
+    /// read of an item that does not trust it.
+    struct OpenDialog {
+        let barrier: FakeKeychain.Barrier
+        let read: Spawned<OSStatus>
+    }
+
+    /// The limits' clock stands where the dialog counts as one.
+    func openDialog(for service: String = "another app's item", clock: ManualClock) -> OpenDialog {
+        fake.put(service: service, value: "x", trusted: false)
+        let barrier = fake.holdDialogs(for: service)
+        let keychain = self.keychain
+        let read = spawn("the dialog for \(service)") { () -> OSStatus in
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                kSecReturnData as String: true,
+            ]
+            var item: CFTypeRef?
+            return keychain.copyMatching(query as CFDictionary, &item, mode: .open)
+        }
+        XCTAssertTrue(barrier.waitForCall(), "the dialog never came up")
+        clock.advance(60)
+        XCTAssertTrue(keychain.isDialogUp)
+        return OpenDialog(barrier: barrier, read: read)
+    }
+
+    func answer(_ dialog: OpenDialog) {
+        dialog.barrier.open()
+        XCTAssertEqual(join(dialog.read), errSecSuccess)
     }
 
     /// Polls `condition` until it holds; the test fails at the deadline.

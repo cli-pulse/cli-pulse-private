@@ -1313,6 +1313,28 @@ public final class GeminiOAuthManager: NSObject, @unchecked Sendable {
         ) != nil
     }
 
+    /// 1.64 (SEN-1): `isConnected` for a view that shows it: the keychain reads
+    /// and the locks around them run off the main thread, where a keychain
+    /// dialog of the app could hold them for as long as nobody answers it. Nil
+    /// (keep what is shown) while one is up.
+    public func isConnectedOffMain(
+        accountID: UUID,
+        allowLegacyFallback: Bool = true
+    ) async -> Bool? {
+        guard !KeychainInteraction.shared.isDialogUp else { return nil }
+        return await withCheckedContinuation { continuation in
+            Self.viewQueue.async {
+                continuation.resume(returning: self.isConnected(
+                    accountID: accountID,
+                    allowLegacyFallback: allowLegacyFallback
+                ))
+            }
+        }
+    }
+
+    /// Not the cooperative pool: see above.
+    private static let viewQueue = DispatchQueue(label: "com.clipulse.gemini-connection", qos: .userInitiated)
+
     /// Read-only connection check for transactional editors. Unlike
     /// `loadTokens`, this does not claim a legacy owner or copy credentials
     /// into an account-scoped Keychain slot merely because a window opened.

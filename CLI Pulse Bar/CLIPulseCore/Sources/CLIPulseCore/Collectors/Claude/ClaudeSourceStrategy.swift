@@ -389,9 +389,9 @@ public enum ClaudeCredentials {
         // 1.64 (SEN-1): quiet: the app and the LoginItem helper keep this copy
         // under one service with no access group, so the one that did not write
         // it would be asked about it (`KeychainHelper.load`). While a dialog for
-        // any item is up this finds no copy, and a background read ends in
-        // "needs approval" until it is answered.
-        if let cached = KeychainHelper.load(key: keychainCacheKey, quiet: true),
+        // any item is up this finds no copy but one still to be saved, and a
+        // background read ends in "needs approval" until it is answered.
+        if let cached = loadCopy(),
            let data = cached.data(using: .utf8),
            let creds = parseCredentialsJSON(data) {
             // The Connect button's read (`bypassCooldown`) only needs to know
@@ -525,11 +525,13 @@ public enum ClaudeCredentials {
             // read has one to fall back on.
             if let workingCopy { return workingCopy }
             // 1.64 (SEN-1): macOS would have had to ask and could not: the read
-            // was quiet, or no dialog could be shown (`KeychainInteraction`).
+            // was quiet, no dialog could be shown, or one was up already
+            // (`KeychainInteraction`).
             // Nobody said no, so no cooldown, whoever started the read.
             // A background read that failed in another way is for a dialog to
             // settle too; only `errSecItemNotFound` says there is no login.
-            if status == errSecInteractionNotAllowed || (dialogHeldBack && status != errSecItemNotFound) {
+            if status == errSecInteractionNotAllowed || status == KeychainInteraction.deferred
+                || (dialogHeldBack && status != errSecItemNotFound) {
                 keychainLogger.notice("Claude Code keychain read needs macOS's dialog, which was not shown; status \(status, privacy: .public)")
                 ClaudeKeychainReadLog.note(.needsApproval)
                 return nil
@@ -568,19 +570,17 @@ public enum ClaudeCredentials {
         if cacheResult,
            let jsonStr = String(data: data, encoding: .utf8) {
             keptWithDate = copyLock.withLock {
-                // 1.64 (SEN-1): quiet, as the copy is read: an update of the
-                // other process's item would ask about it (`KeychainHelper.save`).
-                let copySaved = KeychainHelper.save(key: keychainCacheKey, value: jsonStr, quiet: true)
-                guard let itemModified else {
-                    KeychainHelper.delete(key: keychainCacheItemModifiedKey)
-                    return false
-                }
-                let dateSaved = KeychainHelper.save(
-                    key: keychainCacheItemModifiedKey,
-                    value: copyDateRecord(itemModified: itemModified, token: creds.accessToken),
-                    quiet: true
-                )
-                return copySaved && dateSaved
+                let copy = UnsavedCopy(
+                    json: jsonStr,
+                    dateRecord: itemModified.map { copyDateRecord(itemModified: $0, token: creds.accessToken) })
+                let saved = saveCopy(copy)
+                // 1.64 (SEN-1): a login a person just allowed must not be lost
+                // because the Keychain did not take it: calls that waited behind
+                // the dialog may still be in its way, or another dialog is up.
+                // Kept, and saved at the next read; asking again would be the
+                // alternative. Not an expired one: nothing is lost with it.
+                unsavedCopy = saved || expired || read != .mayAsk ? nil : copy
+                return saved && copy.dateRecord != nil
             }
         }
         clearKeychainReadCooldown()
@@ -664,8 +664,11 @@ public enum ClaudeCredentials {
     }
 
     static func recordedItemDate(forCopyHolding token: String) -> Int? {
-        // 1.64 (SEN-1): quiet, as the copy beside it is read.
-        guard let record = KeychainHelper.load(key: keychainCacheItemModifiedKey, quiet: true) else { return nil }
+        // 1.64 (SEN-1): quiet, as the copy beside it is read; or the one that
+        // is still to be saved.
+        let unsaved = copyLock.withLock { unsavedCopy }
+        guard let record = unsaved.map(\.dateRecord)
+            ?? KeychainHelper.load(key: keychainCacheItemModifiedKey, quiet: true) else { return nil }
         let parts = record.split(separator: " ")
         guard parts.count == 2,
               parts[1] == ClaudeOAuthBackoffState.fingerprint(forToken: token) else { return nil }
@@ -677,20 +680,78 @@ public enum ClaudeCredentials {
     /// holds another one, read after the refused token was sent (by a later
     /// refresh in this process); the refusal says nothing about it, so it
     /// stays, and no cooldown is armed for it.
+    ///
+    /// 1.64 (SEN-1): false, too, when the copy could not be looked at because a
+    /// keychain dialog is up: it may hold a newer login. (A copy macOS would
+    /// have to ask about is the other process's, and is dropped as before.)
     static func dropRejectedKeychainCopy(token: String) -> Bool {
-        copyLock.withLock {
-            if let copy = readCachedKeychainCredentials(), copy.accessToken != token {
-                return false
+        let dropped: Bool? = copyLock.withLock { () -> Bool? in
+            let held: String?
+            if let unsavedCopy {
+                held = unsavedCopy.json
+            } else {
+                switch KeychainHelper.read(key: keychainCacheKey, quiet: true) {
+                case .deferred: return nil
+                case .value(let json): held = json
+                case .absent, .locked, .failed: held = nil
+                }
             }
-            clearCachedKeychainCredentials()
-            return true
+            if let held, let copy = parseCredentialsJSON(Data(held.utf8)), copy.accessToken != token {
+                return nil
+            }
+            unsavedCopy = nil
+            return deleteSavedCopy(quiet: true)
         }
+        guard let dropped else { return false }
+        // The other process's copy: macOS asks, as before, but not under the
+        // lock.
+        if !dropped { deleteSavedCopy(quiet: false) }
+        return true
     }
 
     /// Held while the copy and its date are saved, and while a refused token's
     /// copy is checked and dropped, so a refusal in one refresh cannot drop
-    /// the copy another refresh in this process has just saved.
+    /// the copy another refresh in this process has just saved. Only quiet
+    /// keychain calls are made under it, so nobody waits for it behind a dialog.
     private static let copyLock = NSLock()
+
+    /// 1.64 (SEN-1): a login read with macOS's dialog allowed that the Keychain
+    /// has not taken yet, with its date's record. Used in place of the saved
+    /// copy, which is older, and saved at the next read.
+    private struct UnsavedCopy {
+        let json: String
+        let dateRecord: String?
+    }
+    /// Under `copyLock`.
+    nonisolated(unsafe) private static var unsavedCopy: UnsavedCopy?
+
+    /// Quiet, as the copy is read: an update of the other process's item would
+    /// ask about it (`KeychainHelper.save`). Under `copyLock`.
+    private static func saveCopy(_ copy: UnsavedCopy) -> Bool {
+        let copySaved = KeychainHelper.save(key: keychainCacheKey, value: copy.json, quiet: true)
+        guard let dateRecord = copy.dateRecord else {
+            KeychainHelper.delete(key: keychainCacheItemModifiedKey, quiet: true)
+            return copySaved
+        }
+        return KeychainHelper.save(key: keychainCacheItemModifiedKey, value: dateRecord, quiet: true) && copySaved
+    }
+
+    /// The app's copy of Claude Code's login: the one still to be saved, which
+    /// is tried again here, or the saved one. Never a dialog.
+    private static func loadCopy() -> String? {
+        let unsaved: String? = copyLock.withLock {
+            guard let copy = unsavedCopy else { return nil }
+            if saveCopy(copy) { unsavedCopy = nil }
+            return copy.json
+        }
+        return unsaved ?? KeychainHelper.load(key: keychainCacheKey, quiet: true)
+    }
+
+    @discardableResult
+    private static func deleteSavedCopy(quiet: Bool) -> Bool {
+        let copyDeleted = KeychainHelper.delete(key: keychainCacheKey, quiet: quiet)
+        return KeychainHelper.delete(key: keychainCacheItemModifiedKey, quiet: quiet) && copyDeleted
+    }
 
     /// When Claude Code last wrote its keychain item, read from the item's
     /// attributes only. Never shows a dialog: attributes are not behind the
@@ -771,8 +832,8 @@ public enum ClaudeCredentials {
     /// `installKeychainReadCooldown()` itself), so a user Disconnect followed by
     /// Connect is never blocked by the cooldown (codex review 2026-06-19).
     public static func clearCachedKeychainCredentials() {
-        KeychainHelper.delete(key: keychainCacheKey)
-        KeychainHelper.delete(key: keychainCacheItemModifiedKey)
+        copyLock.withLock { unsavedCopy = nil }
+        deleteSavedCopy(quiet: false)
     }
 
     // MARK: - Cross-app keychain read cooldown (prompt-spam guard)
@@ -881,7 +942,7 @@ public enum ClaudeCredentials {
     /// side effects. Returns nil if no cached credentials exist.
     public static func readCachedKeychainCredentials() -> Creds? {
         // 1.64 (SEN-1): quiet, as `readKeychainCredentials` reads it.
-        guard let cached = KeychainHelper.load(key: keychainCacheKey, quiet: true),
+        guard let cached = loadCopy(),
               let data = cached.data(using: .utf8),
               let creds = parseCredentialsJSON(data) else { return nil }
         return creds

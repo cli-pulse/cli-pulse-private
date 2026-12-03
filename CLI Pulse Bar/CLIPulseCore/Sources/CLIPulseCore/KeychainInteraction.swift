@@ -11,6 +11,15 @@ import Security
 ///    away: the read waits for it.
 ///  - `SecKeychainSetUserInteractionAllowed(false)` does. The read fails in
 ///    milliseconds, with `errSecAuthFailed`, which is also what Deny gives.
+///  - While a process has a dialog of its own up, its other keychain calls
+///    wait until that dialog is answered: reads and deletes, of any item, also
+///    of one it made itself. Other processes' calls do not wait, and the dialog
+///    goes away with the process.
+///
+/// So an open call may take as long as any dialog of this process does.
+/// Nothing that runs on its own makes one on the main thread, or while it
+/// holds a lock the main thread takes: it calls quietly, which never waits for
+/// a dialog, and says what it does when that is turned away.
 ///
 /// That function is a switch for the whole process, so every call here says
 /// which way it needs it:
@@ -33,8 +42,9 @@ import Security
 ///    whose switch could not be turned back on. An open call never runs with
 ///    the switch off in any other way.
 ///  - A quiet call waits a moment for open ones. When that is not enough (a
-///    dialog is up), it comes back with `errSecInteractionNotAllowed` and the
-///    keychain is not called, whatever item it was for.
+///    dialog is up), it comes back with `deferred` and the keychain is not
+///    called, whatever item it was for. That says nothing about the item: not
+///    that it is missing, nor that macOS would have to ask about it.
 ///
 /// `SecKeychainSetUserInteractionAllowed` is public, and deprecated since
 /// macOS 10.10 with the rest of the file-based keychain. Moving our own items
@@ -65,6 +75,10 @@ final class KeychainInteraction: @unchecked Sendable {
         /// The process-wide switch. Never called on iOS and watchOS.
         var setDialogsAllowed: @Sendable (Bool) -> OSStatus
     }
+
+    /// The status of a quiet call that was not made, because an open one was
+    /// in the way. No status of Security's.
+    static let deferred = OSStatus.max
 
     static let live = KeychainInteraction(raw: .live)
     /// What every caller uses: `live`, except in a test with a fake keychain.
@@ -98,7 +112,7 @@ final class KeychainInteraction: @unchecked Sendable {
     ///   - now: the clock the three are measured on. Tests pass their own, so
     ///     that no result depends on how fast the machine is.
     init(
-        raw: Raw, dialogAfter: TimeInterval = 0.25, quietWait: TimeInterval = 0.25, stuckAfter: TimeInterval = 2,
+        raw: Raw, dialogAfter: TimeInterval = 1, quietWait: TimeInterval = 1, stuckAfter: TimeInterval = 2,
         now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
     ) {
         self.raw = raw
@@ -139,11 +153,34 @@ final class KeychainInteraction: @unchecked Sendable {
         return (quietStarts.count, openStarts.count, openWaiting)
     }
 
+    /// Whether an open call has been waiting long enough to be taken for a
+    /// dialog. For deciding not to begin something that would wait for it. A
+    /// dialog can come up right after the answer: what must not wait at all
+    /// calls quietly instead.
+    var isDialogUp: Bool {
+        #if os(macOS)
+        state.lock()
+        defer { state.unlock() }
+        return openStarts.first.map { seconds(since: $0) >= dialogAfter } ?? false
+        #else
+        return false
+        #endif
+    }
+
     // MARK: - One mode at a time
 
     private func run(_ mode: Mode, _ call: () -> OSStatus) -> OSStatus {
         #if os(macOS)
-        guard let entry = mode == .quiet ? enterQuiet() : enterOpen() else { return errSecInteractionNotAllowed }
+        let entry: Entry
+        switch mode {
+        case .open:
+            entry = enterOpen()
+        case .quiet:
+            switch enterQuiet() {
+            case .entered(let entered): entry = entered
+            case .turnedAway(let status): return status
+            }
+        }
         let status = call()
         leave(entry)
         // With the switch off macOS could not ask, so nobody refused.
@@ -160,22 +197,29 @@ final class KeychainInteraction: @unchecked Sendable {
         let start: UInt64
     }
 
-    /// Nil when the call must not run: an open call is in the way, or the
-    /// switch could not be turned off.
-    private func enterQuiet() -> Entry? {
+    private enum QuietAdmission {
+        case entered(Entry)
+        /// The call must not run, with the status it ends in: an open call is
+        /// in the way, or the switch could not be turned off.
+        case turnedAway(OSStatus)
+    }
+
+    private func enterQuiet() -> QuietAdmission {
         state.lock()
         defer { state.unlock() }
         let arrived = now()
         while !openStarts.isEmpty || openWaiting > 0 {
-            if let oldest = openStarts.first, seconds(since: oldest) >= dialogAfter { return nil }
-            if seconds(since: arrived) >= quietWait { return nil }
+            if let oldest = openStarts.first, seconds(since: oldest) >= dialogAfter { return .turnedAway(Self.deferred) }
+            if seconds(since: arrived) >= quietWait { return .turnedAway(Self.deferred) }
             waitAMoment()
         }
         if quietStarts.isEmpty {
-            guard raw.setDialogsAllowed(false) == errSecSuccess else { return nil }
+            guard raw.setDialogsAllowed(false) == errSecSuccess else {
+                return .turnedAway(errSecInteractionNotAllowed)
+            }
             switchOn = false
         }
-        return began(.quiet)
+        return .entered(began(.quiet))
     }
 
     private func enterOpen() -> Entry {

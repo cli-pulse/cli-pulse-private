@@ -245,8 +245,13 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
 
         // Who calls the boundary. A new caller brings a test that its reads are
         // quiet, or are ones a person asked for (`KeychainQuietReadTests`).
+        // (`isDialogUp` is a question, not a call.)
         let callers = Set(try productionFiles()
-            .filter { $0.lines.contains { $0.contains("KeychainInteraction.shared") } }
+            .filter { file in
+                file.name != "KeychainInteraction.swift" && file.lines.contains {
+                    $0.range(of: #"KeychainInteraction\.shared(?!\.isDialogUp)"#, options: .regularExpression) != nil
+                }
+            }
             .map(\.name))
         XCTAssertEqual(callers, [
             "KeychainHelper.swift", "UserSecret.swift", "ZedCollector.swift",
@@ -299,7 +304,7 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         // The app's copy of it: the app and the LoginItem helper share the
         // service, and the copy is in the legacy keychain, so each read and
         // each update of it is quiet.
-        for (callee, atLeast) in [("KeychainHelper.load(", 3), ("KeychainHelper.save(", 2)] {
+        for (callee, atLeast) in [("KeychainHelper.load(", 2), ("KeychainHelper.read(", 1), ("KeychainHelper.save(", 2)] {
             let found = Self.calls(to: callee, in: text)
             XCTAssertGreaterThanOrEqual(found.count, atLeast, "the scan no longer sees the copy's \(callee)")
             for call in found {
@@ -315,6 +320,37 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         let lookupBody = chromeText[lookup.upperBound...].prefix(900)
         XCTAssertTrue(lookupBody.contains("gate.quietly("), "the Safe Storage quiet read no longer holds the item")
         XCTAssertTrue(lookupBody.contains("gate.read("), "the Safe Storage dialog read no longer goes through the gate")
+    }
+
+    /// 1.64 (SEN-1): while a keychain dialog of the app is up, its other
+    /// keychain calls wait for the answer, so nothing that runs on its own makes
+    /// one on the main thread (`KeychainInteraction`). The places that did, up
+    /// to 1.63.4: the helper's secret at the end of every refresh and in views
+    /// and menus on every redraw, the session's token in Settings › Advanced,
+    /// the Gemini sign-in in the provider list.
+    func test_noViewAndNoRefresh_readsTheKeychainOnTheMainThread() throws {
+        // The helper's secret: the LoginItem helper's own process reads it, and
+        // in the app only `loadIfMatchesQuietly` does.
+        var loaders: Set<String> = []
+        for file in try productionFiles() where file.name != "HelperConfig.swift" {
+            let reads = file.lines.contains {
+                $0.contains("HelperConfig.load(") || $0.contains("HelperConfig.loadIfMatches(")
+            }
+            if reads { loaders.insert(file.name) }
+        }
+        XCTAssertEqual(loaders, ["HelperDaemon.swift"], "use recordedDevice, pairedDeviceId or loadIfMatchesQuietly")
+
+        // What the Mac app's views ask for while they are drawn.
+        let views = try swiftFiles(under: Self.appProjectSources.appendingPathComponent("CLI Pulse Bar"))
+        XCTAssertTrue(views.contains { $0.name == "AdvancedSection.swift" }, "the scan no longer sees the views")
+        for file in views {
+            for (index, line) in file.lines.enumerated() {
+                for read in ["storedToken", "storedRefreshToken", "KeychainHelper.", ".isConnected("]
+                where line.contains(read) {
+                    XCTFail("\(file.location(index)) reads the keychain (\(read)) on the main thread")
+                }
+            }
+        }
     }
 
     /// The text of each call to `callee` (which ends in `(`), up to its
