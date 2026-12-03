@@ -37,4 +37,18 @@ class JsonStringSourceTest {
         assertTrue("found $usesJson", usesJson.size > 20)
         assertEquals(listOf(reader), filesWith(Regex("""\bgetString\s*\(""")).filter { it in usesJson })
     }
+
+    @Test
+    fun `no file reads a JSON string by its key with getString`() {
+        // A file can get a JSONObject from a function without naming org.json. With a literal key
+        // and nothing else, getString is JSON's, or a navigation argument's.
+        assertEquals(emptyList<String>(), filesWith(Regex("""(?<!\barguments\?\.)\bgetString\s*\(\s*"[^"]*"\s*\)""")))
+    }
+
+    @Test
+    fun `no file turns an untyped JSON value into text`() {
+        // JSONObject.NULL's text is the word "null" too.
+        val value = """\.\s*(?:opt|get)\s*\(\s*"[^"]*"\s*\)"""
+        assertEquals(emptyList<String>(), filesWith(Regex("""$value\s*\??\.\s*toString\s*\(|\$\{[^{}]*$value\s*\}""")))
+    }
 }

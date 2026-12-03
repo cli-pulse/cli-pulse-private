@@ -423,7 +423,8 @@ class SupabaseClient internal constructor(
             val tiers = if (tiersArr != null) {
                 tiersArr.nonNullObjects().map { t ->
                     TierDTO(
-                        name = t.stringOrNull("name") ?: "Default",
+                        // Before 1.64 the sync could upload "null" for a tier without a name.
+                        name = t.stringOrNull("name")?.unlessNullWord() ?: "Default",
                         quota = t.optInt("quota"),
                         remaining = t.optInt("remaining"),
                         resetTime = t.stringOrNull("reset_time"),
@@ -830,27 +831,32 @@ class SupabaseClient internal constructor(
             val userId = ctx.userId ?: return@withContext
             if (results.isEmpty()) return@withContext
 
-            val arr = JSONArray()
-            for (r in results) {
-                arr.put(JSONObject().apply {
+            val rows = results.map { r ->
+                JSONObject().apply {
                     put("user_id", userId)
                     put("provider", r.provider)
                     put("remaining", r.remaining)
                     put("quota", r.quota)
+                    // Left out, not null: a null would erase the value another device uploaded.
                     if (r.planType != null) put("plan_type", r.planType)
                     if (r.resetTime != null) put("reset_time", r.resetTime)
                     put("tiers", JSONArray(r.tiersJson))
                     put("updated_at", isoNow())
-                })
+                }
             }
-            sendAuthed(ctx, "$supabaseUrl/rest/v1/provider_quotas") {
-                post(arr.toString().toRequestBody(jsonMedia))
-                header("Content-Type", "application/json")
-                header("Prefer", "resolution=merge-duplicates")
-            }.use { r ->
-                if (!r.isSuccessful) {
-                    // Log but don't throw — quota sync is non-critical
-                    android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}")
+            // PostgREST refuses a whole insert whose rows have different keys (PGRST102), so
+            // each set of keys is a request of its own.
+            for (group in rows.groupBy { it.keys().asSequence().toSet() }.values) {
+                val arr = JSONArray().apply { group.forEach { put(it) } }
+                sendAuthed(ctx, "$supabaseUrl/rest/v1/provider_quotas") {
+                    post(arr.toString().toRequestBody(jsonMedia))
+                    header("Content-Type", "application/json")
+                    header("Prefer", "resolution=merge-duplicates")
+                }.use { r ->
+                    if (!r.isSuccessful) {
+                        // Log but don't throw — quota sync is non-critical
+                        android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}")
+                    }
                 }
             }
         }

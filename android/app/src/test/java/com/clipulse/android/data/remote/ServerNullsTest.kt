@@ -27,6 +27,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,6 +163,48 @@ class ServerNullsTest {
             """[{"provider":"Gemini","plan_type":"null"},{"provider":"Codex","plan_type":"Null"},{"provider":"Claude","plan_type":"Max"}]"""
 
         assertEquals(listOf(null, null, "Max"), client.providers().map { it.planType })
+    }
+
+    @Test
+    fun `the word null an older version uploaded as a tier name is no name`() = runBlocking<Unit> {
+        signIn()
+        answers["/rest/v1/rpc/provider_summary"] =
+            """[{"provider":"Gemini","tiers":[{"name":"null","quota":100,"remaining":40},{"name":"Weekly","quota":100,"remaining":70}]}]"""
+
+        assertEquals(
+            listOf(TierDTO("Default", 100, 40, null), TierDTO("Weekly", 100, 70, null)),
+            client.providers().single().tiers,
+        )
+    }
+
+    @Test
+    fun `quotas that lack different values are uploaded in separate requests`() = runBlocking<Unit> {
+        signIn()
+        val reset = "2026-01-02T00:00:00Z"
+        client.syncProviderQuotas(
+            store.snapshot()!!,
+            listOf(
+                SupabaseClient.ProviderQuotaPayload("Cursor", remaining = 1, quota = 2, resetTime = reset),
+                SupabaseClient.ProviderQuotaPayload("MiniMax", remaining = 3, quota = 4, planType = "Coding Plan", resetTime = reset),
+                SupabaseClient.ProviderQuotaPayload("Augment", remaining = 5, quota = 6, planType = "Pro", resetTime = reset),
+                SupabaseClient.ProviderQuotaPayload("Ollama", remaining = 7, quota = 8, planType = "Local"),
+                SupabaseClient.ProviderQuotaPayload("Claude", remaining = 9, quota = 10),
+            ),
+        )
+
+        val uploads = List(server.requestCount) { JSONArray(server.takeRequest().body.readUtf8()).nonNullObjects() }
+        // PostgREST refuses a request whose rows have different keys.
+        for (rows in uploads) assertEquals(1, rows.map { it.keys().asSequence().toSet() }.distinct().size)
+        assertEquals(
+            listOf(listOf("Cursor"), listOf("MiniMax", "Augment"), listOf("Ollama"), listOf("Claude")),
+            uploads.map { rows -> rows.map { it.string("provider") } },
+        )
+        // A value this device does not know is left out: a null would erase another device's.
+        val stored = uploads.flatten().associateBy { it.string("provider") }
+        assertFalse(stored.getValue("Cursor").has("plan_type"))
+        assertFalse(stored.getValue("Ollama").has("reset_time"))
+        assertEquals("Coding Plan", stored.getValue("MiniMax").string("plan_type"))
+        assertEquals(reset, stored.getValue("Cursor").string("reset_time"))
     }
 
     @Test
