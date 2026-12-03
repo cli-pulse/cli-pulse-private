@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -41,7 +42,7 @@ class CodexCollector(
             if (!r.isSuccessful) throw Exception("Codex API error: ${r.code}")
             val json = JSONObject(r.body?.string() ?: "{}")
 
-            val planType = json.optString("plan_type").takeIf { it.isNotBlank() }
+            val planType = json.stringOrNull("plan_type")
             val tiers = mutableListOf<CollectorTier>()
 
             // Parse rate limit windows
@@ -77,7 +78,7 @@ class CodexCollector(
     private fun parseLimitWindow(window: JSONObject?, name: String): CollectorTier? {
         if (window == null) return null
         val usedPercent = window.optInt("used_percent", 0)
-        val resetAt = window.optString("reset_at").takeIf { it.isNotBlank() }
+        val resetAt = window.stringOrNull("reset_at")
         // Percentage-based: quota=100, remaining=100-used
         return CollectorTier(name, 100, (100 - usedPercent).coerceAtLeast(0), resetAt)
     }

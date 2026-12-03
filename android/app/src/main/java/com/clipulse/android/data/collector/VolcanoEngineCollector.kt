@@ -1,6 +1,7 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -33,8 +34,8 @@ class VolcanoEngineCollector : ProviderCollector {
             val total = json.optInt("total", 0)
             if (total > 0) {
                 val remaining = json.optInt("remaining", 0)
-                val resetTime = json.optString("reset_time").takeIf { it.isNotBlank() }
-                    ?: json.optString("end_time").takeIf { it.isNotBlank() }
+                val resetTime = json.stringOrNull("reset_time")
+                    ?: json.stringOrNull("end_time")
                 return@use CollectorResult(
                     provider = kind,
                     remaining = remaining,

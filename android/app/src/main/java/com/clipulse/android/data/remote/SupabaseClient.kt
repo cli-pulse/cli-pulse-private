@@ -177,13 +177,13 @@ class SupabaseClient internal constructor(
     suspend fun me(ctx: SessionContext? = null): AuthResponse = withContext(Dispatchers.IO) {
         val session = sessionOrThrow(ctx)
         val json = get(session, "$supabaseUrl/auth/v1/user")
-        val userId = json.optString("id")
+        val userId = json.string("id")
         val metadata = json.optJSONObject("user_metadata") ?: JSONObject()
 
         val profile = restGetArray(session, "/rest/v1/profiles?id=eq.${enc(userId)}&select=paired,name,email")
         val p = profile.optJSONObject(0) ?: JSONObject()
-        val name = p.optString("name", metadata.optString("name", ""))
-        val email = p.optString("email", json.optString("email", ""))
+        val name = p.string("name", metadata.string("name"))
+        val email = p.string("email", json.string("email"))
 
         if (!tokenStore.setProfileIfCurrent(session.sessionId, userId, name, email)) {
             throw ApiError.SessionSuperseded
@@ -418,33 +418,30 @@ class SupabaseClient internal constructor(
         val arr = rpcArray(session, "provider_summary", JSONObject().apply {
             put("p_user_today", localTodayKey())
         })
-        (0 until arr.length()).map { i ->
-            val p = arr.getJSONObject(i)
+        arr.nonNullObjects().map { p ->
             val tiersArr = p.optJSONArray("tiers")
             val tiers = if (tiersArr != null) {
-                (0 until tiersArr.length()).map { j ->
-                    val t = tiersArr.getJSONObject(j)
+                tiersArr.nonNullObjects().map { t ->
                     TierDTO(
-                        // optStringOrNull, not optString(key, fallback): on a device a JSON
-                        // null comes back as the string "null" (the JVM org.json in unit
-                        // tests returns the fallback), and the tier bar would read "null".
-                        name = t.optStringOrNull("name") ?: "Default",
+                        // Before 1.64 the sync could upload "null" for a tier without a name.
+                        name = t.stringOrNull("name")?.unlessNullWord() ?: "Default",
                         quota = t.optInt("quota"),
                         remaining = t.optInt("remaining"),
-                        resetTime = t.optString("reset_time").takeIf { it.isNotBlank() },
+                        resetTime = t.stringOrNull("reset_time"),
                     )
                 }
             } else emptyList()
 
             ProviderUsage(
-                provider = p.optString("provider"),
+                provider = p.string("provider"),
                 todayUsage = p.optInt("today_usage"),
                 weekUsage = p.optInt("total_usage"),
                 estimatedCostWeek = p.optDouble("estimated_cost", 0.0),
                 quota = p.optIntOrNull("quota"),
                 remaining = p.optIntOrNull("remaining"),
-                planType = p.optString("plan_type").takeIf { it.isNotBlank() },
-                resetTime = p.optString("reset_time").takeIf { it.isNotBlank() },
+                // Before 1.64 the sync could upload "null" (Codex: "Null") for a plan it did not know.
+                planType = p.stringOrNull("plan_type")?.unlessNullWord(ignoreCase = true),
+                resetTime = p.stringOrNull("reset_time"),
                 tiers = tiers,
             )
         }
@@ -460,24 +457,23 @@ class SupabaseClient internal constructor(
             session,
             "/rest/v1/sessions?user_id=eq.$userId&select=*,devices(name)&order=last_active_at.desc&limit=50",
         )
-        (0 until arr.length()).map { i ->
-            val r = arr.getJSONObject(i)
+        arr.nonNullObjects().map { r ->
             val device = r.optJSONObject("devices")
             SessionRecord(
-                id = r.optString("id"),
-                name = r.optString("name"),
-                provider = r.optString("provider"),
-                project = r.optString("project"),
-                deviceName = device?.optString("name") ?: "",
-                startedAt = r.optString("started_at"),
-                lastActiveAt = r.optString("last_active_at"),
-                status = r.optString("status", "Running"),
+                id = r.string("id"),
+                name = r.string("name"),
+                provider = r.string("provider"),
+                project = r.string("project"),
+                deviceName = device?.string("name") ?: "",
+                startedAt = r.string("started_at"),
+                lastActiveAt = r.string("last_active_at"),
+                status = r.string("status", "Running"),
                 totalUsage = r.optInt("total_usage"),
                 estimatedCost = r.optDouble("estimated_cost", 0.0),
                 costStatus = "Estimated",
                 requests = r.optInt("requests"),
                 errorCount = r.optInt("error_count"),
-                collectionConfidence = r.optString("collection_confidence").takeIf { it.isNotBlank() },
+                collectionConfidence = r.stringOrNull("collection_confidence"),
             )
         }
     }
@@ -489,11 +485,10 @@ class SupabaseClient internal constructor(
         if (session.isDemo) return@withContext DemoDataProvider.dailyUsage(days)
         val params = JSONObject().put("days", days)
         val arr = rpcArray(session, "get_daily_usage", params)
-        (0 until arr.length()).mapNotNull { i ->
-            val r = arr.getJSONObject(i)
-            val date = r.optString("metric_date").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val provider = r.optString("provider").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val model = r.optString("model").takeIf { it.isNotBlank() } ?: ""
+        arr.nonNullObjects().mapNotNull { r ->
+            val date = r.stringOrNull("metric_date") ?: return@mapNotNull null
+            val provider = r.stringOrNull("provider") ?: return@mapNotNull null
+            val model = r.stringOrNull("model") ?: ""
             DailyUsage(
                 date = date,
                 provider = provider,
@@ -516,16 +511,15 @@ class SupabaseClient internal constructor(
             session,
             "/rest/v1/devices?user_id=eq.$userId&select=*&order=last_seen_at.desc",
         )
-        (0 until arr.length()).map { i ->
-            val r = arr.getJSONObject(i)
+        arr.nonNullObjects().map { r ->
             DeviceRecord(
-                id = r.optString("id"),
-                name = r.optString("name"),
-                type = r.optString("type", "macOS"),
-                system = r.optString("system"),
-                status = r.optString("status", "Offline"),
-                lastSyncAt = r.optString("last_seen_at").takeIf { it.isNotBlank() },
-                helperVersion = r.optString("helper_version"),
+                id = r.string("id"),
+                name = r.string("name"),
+                type = r.string("type", "macOS"),
+                system = r.string("system"),
+                status = r.string("status", "Offline"),
+                lastSyncAt = r.stringOrNull("last_seen_at"),
+                helperVersion = r.string("helper_version"),
                 currentSessionCount = 0,
                 cpuUsage = r.optIntOrNull("cpu_usage"),
                 memoryUsage = r.optIntOrNull("memory_usage"),
@@ -538,12 +532,12 @@ class SupabaseClient internal constructor(
                 fanMaxRpm = r.optIntOrNull("fan_max_rpm"),
                 thermalState = r.optIntOrNull("thermal_state"),
                 batteryChargePct = r.optIntOrNull("battery_charge_pct"),
-                batteryState = r.optStringOrNull("battery_state"),
+                batteryState = r.stringOrNull("battery_state"),
                 batteryCycleCount = r.optIntOrNull("battery_cycle_count"),
                 batteryHealthPct = r.optDoubleOrNull("battery_health_pct"),
                 adapterWatts = r.optDoubleOrNull("adapter_watts"),
                 sensorsCapability = parseSensorsCapability(r.optJSONObject("sensors_capability")),
-                sensorsUpdatedAt = r.optStringOrNull("sensors_updated_at"),
+                sensorsUpdatedAt = r.stringOrNull("sensors_updated_at"),
             )
         }
     }
@@ -556,7 +550,7 @@ class SupabaseClient internal constructor(
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            val v = obj.optString(k)
+            val v = obj.string(k)
             if (v == "on_plan" || v == "off_plan") out[k] = v
         }
         return out
@@ -573,29 +567,28 @@ class SupabaseClient internal constructor(
             session,
             "/rest/v1/alerts?user_id=eq.$userId&select=*&order=created_at.desc&limit=50",
         )
-        (0 until arr.length()).map { i ->
-            val r = arr.getJSONObject(i)
+        arr.nonNullObjects().map { r ->
             AlertRecord(
-                id = r.optString("id"),
-                type = r.optString("type"),
-                severity = r.optString("severity", "Info"),
-                title = r.optString("title"),
-                message = r.optString("message"),
-                createdAt = r.optString("created_at"),
+                id = r.string("id"),
+                type = r.string("type"),
+                severity = r.string("severity", "Info"),
+                title = r.string("title"),
+                message = r.string("message"),
+                createdAt = r.string("created_at"),
                 isRead = r.optBoolean("is_read"),
                 isResolved = r.optBoolean("is_resolved"),
-                acknowledgedAt = r.optString("acknowledged_at").takeIf { it.isNotBlank() },
-                snoozedUntil = r.optString("snoozed_until").takeIf { it.isNotBlank() },
-                relatedProjectId = r.optString("related_project_id").takeIf { it.isNotBlank() },
-                relatedProjectName = r.optString("related_project_name").takeIf { it.isNotBlank() },
-                relatedSessionId = r.optString("related_session_id").takeIf { it.isNotBlank() },
-                relatedSessionName = r.optString("related_session_name").takeIf { it.isNotBlank() },
-                relatedProvider = r.optString("related_provider").takeIf { it.isNotBlank() },
-                relatedDeviceName = r.optString("related_device_name").takeIf { it.isNotBlank() },
-                sourceKind = r.optString("source_kind").takeIf { it.isNotBlank() },
-                sourceId = r.optString("source_id").takeIf { it.isNotBlank() },
-                groupingKey = r.optString("grouping_key").takeIf { it.isNotBlank() },
-                suppressionKey = r.optString("suppression_key").takeIf { it.isNotBlank() },
+                acknowledgedAt = r.stringOrNull("acknowledged_at"),
+                snoozedUntil = r.stringOrNull("snoozed_until"),
+                relatedProjectId = r.stringOrNull("related_project_id"),
+                relatedProjectName = r.stringOrNull("related_project_name"),
+                relatedSessionId = r.stringOrNull("related_session_id"),
+                relatedSessionName = r.stringOrNull("related_session_name"),
+                relatedProvider = r.stringOrNull("related_provider"),
+                relatedDeviceName = r.stringOrNull("related_device_name"),
+                sourceKind = r.stringOrNull("source_kind"),
+                sourceId = r.stringOrNull("source_id"),
+                groupingKey = r.stringOrNull("grouping_key"),
+                suppressionKey = r.stringOrNull("suppression_key"),
             )
         }
     }
@@ -656,7 +649,7 @@ class SupabaseClient internal constructor(
         val s = arr.optJSONObject(0) ?: JSONObject()
         SettingsSnapshot(
             notificationsEnabled = s.optBoolean("notifications_enabled", true),
-            pushPolicy = s.optString("push_policy", "Warnings + Critical"),
+            pushPolicy = s.string("push_policy", "Warnings + Critical"),
             digestEnabled = s.optBoolean("digest_notifications_enabled", true),
             digestIntervalHours = maxOf(1, s.optInt("digest_interval_minutes", 60) / 60),
             usageSpikeThreshold = s.optInt("usage_spike_threshold", 500),
@@ -666,13 +659,15 @@ class SupabaseClient internal constructor(
             repeatedFailureThreshold = s.optInt("repeated_failure_threshold", 3),
             alertCooldownMinutes = s.optInt("alert_cooldown_minutes", 30),
             dataRetentionDays = s.optInt("data_retention_days", 7),
-            webhookUrl = s.optString("webhook_url").takeIf { it.isNotBlank() },
+            // Before 1.64 an account without a URL showed the word "null" here, and Save or Test
+            // stored it. It is not a URL: shown as none, and replaced by the next one saved.
+            webhookUrl = s.stringOrNull("webhook_url")?.unlessNullWord(),
             webhookEnabled = s.optBoolean("webhook_enabled", false),
             webhookEventFilter = s.optJSONObject("webhook_event_filter")?.let { f ->
                 WebhookEventFilter(
-                    severities = f.optJSONArray("severities")?.let { a -> (0 until a.length()).map { a.getString(it) } },
-                    types = f.optJSONArray("types")?.let { a -> (0 until a.length()).map { a.getString(it) } },
-                    providers = f.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getString(it) } },
+                    severities = f.optJSONArray("severities")?.nonNullStrings(),
+                    types = f.optJSONArray("types")?.nonNullStrings(),
+                    providers = f.optJSONArray("providers")?.nonNullStrings(),
                 )
             },
         )
@@ -731,7 +726,7 @@ class SupabaseClient internal constructor(
             val session = sessionOrThrow(ctx)
             if (session.isDemo) return@withContext "free"
             val json = rpc(session, "get_user_tier")
-            json.optString("tier", "free")
+            json.string("tier", "free")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -768,7 +763,7 @@ class SupabaseClient internal constructor(
                 val json = JSONObject(r.body?.string() ?: "{}")
                 ReceiptResult(
                     verified = json.optBoolean("verified", false),
-                    tier = json.optString("tier", "free"),
+                    tier = json.string("tier", "free"),
                 )
             }
         } catch (e: CancellationException) {
@@ -813,7 +808,7 @@ class SupabaseClient internal constructor(
         }.use { r ->
             if (!r.isSuccessful) throw ApiError.Http(r.code, r.body?.string() ?: "")
             val arr = JSONArray(r.body?.string() ?: "[]")
-            arr.getJSONObject(0).optString("id")
+            arr.getJSONObject(0).string("id")
         }
     }
 
@@ -836,27 +831,33 @@ class SupabaseClient internal constructor(
             val userId = ctx.userId ?: return@withContext
             if (results.isEmpty()) return@withContext
 
-            val arr = JSONArray()
-            for (r in results) {
-                arr.put(JSONObject().apply {
+            val rows = results.map { r ->
+                JSONObject().apply {
                     put("user_id", userId)
                     put("provider", r.provider)
                     put("remaining", r.remaining)
                     put("quota", r.quota)
+                    // Left out, not null: a null would erase the value another device uploaded.
                     if (r.planType != null) put("plan_type", r.planType)
                     if (r.resetTime != null) put("reset_time", r.resetTime)
                     put("tiers", JSONArray(r.tiersJson))
                     put("updated_at", isoNow())
-                })
+                }
             }
-            sendAuthed(ctx, "$supabaseUrl/rest/v1/provider_quotas") {
-                post(arr.toString().toRequestBody(jsonMedia))
-                header("Content-Type", "application/json")
-                header("Prefer", "resolution=merge-duplicates")
-            }.use { r ->
-                if (!r.isSuccessful) {
-                    // Log but don't throw — quota sync is non-critical
-                    android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}")
+            // PostgREST refuses a whole insert whose rows have different keys (PGRST102), so
+            // each set of keys is a request of its own.
+            for (group in rows.groupBy { it.keys().asSequence().toSet() }.values) {
+                currentCoroutineContext().ensureActive()
+                val arr = JSONArray().apply { group.forEach { put(it) } }
+                sendAuthed(ctx, "$supabaseUrl/rest/v1/provider_quotas") {
+                    post(arr.toString().toRequestBody(jsonMedia))
+                    header("Content-Type", "application/json")
+                    header("Prefer", "resolution=merge-duplicates")
+                }.use { r ->
+                    if (!r.isSuccessful) {
+                        // Log but don't throw — quota sync is non-critical
+                        runCatching { android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}") }
+                    }
                 }
             }
         }
@@ -922,12 +923,12 @@ class SupabaseClient internal constructor(
                 val responseBody = r.body?.string() ?: ""
                 if (!r.isSuccessful) throw ApiError.Http(r.code, responseBody)
                 val json = JSONObject(responseBody)
-                // Use optString + explicit guard (not throwing getString) so a
+                // Read + explicit guard (not a throwing getter) so a
                 // partial/non-conforming token response surfaces as a typed
                 // ApiError instead of an uncaught JSONException crashing the
                 // auth flow.
-                val at = json.optString("access_token")
-                val rt = json.optString("refresh_token")
+                val at = json.string("access_token")
+                val rt = json.string("refresh_token")
                 if (at.isBlank() || rt.isBlank()) {
                     throw ApiError.Http(r.code, "OAuth code exchange: missing access/refresh token in response")
                 }
@@ -936,9 +937,9 @@ class SupabaseClient internal constructor(
                 OAuthSession(
                     accessToken = at,
                     refreshToken = rt,
-                    userId = user?.optString("id") ?: "",
-                    name = meta?.optString("name") ?: meta?.optString("full_name") ?: "",
-                    email = user?.optString("email") ?: "",
+                    userId = user?.string("id") ?: "",
+                    name = meta?.stringOrNull("name") ?: meta?.stringOrNull("full_name") ?: "",
+                    email = user?.string("email") ?: "",
                     receivedAtMillis = receivedAt,
                 )
             }
@@ -975,12 +976,12 @@ class SupabaseClient internal constructor(
         val arr = json.optJSONArray("identities") ?: JSONArray()
         (0 until arr.length()).mapNotNull { i ->
             val row = arr.optJSONObject(i) ?: return@mapNotNull null
-            val identityId = row.optString("identity_id", null) ?: row.optString("id", null)
+            val identityId = row.rawStringOrNull("identity_id") ?: row.rawStringOrNull("id")
                 ?: return@mapNotNull null
-            val provider = row.optString("provider", "") ?: ""
+            val provider = row.string("provider")
             val data = row.optJSONObject("identity_data")
-            val email = data?.optString("email", null) ?: row.optString("email", null)
-            val createdAt = row.optString("created_at", null)
+            val email = data?.rawStringOrNull("email") ?: row.rawStringOrNull("email")
+            val createdAt = row.rawStringOrNull("created_at")
             UserIdentity(id = identityId, provider = provider, email = email, createdAt = createdAt)
         }
     }
@@ -1012,7 +1013,7 @@ class SupabaseClient internal constructor(
             val responseBody = r.body?.string() ?: ""
             if (!r.isSuccessful) throw ApiError.Http(r.code, responseBody)
             val json = JSONObject(responseBody)
-            val authUrl = json.optString("url")
+            val authUrl = json.string("url")
             if (authUrl.isNullOrEmpty()) throw ApiError.Http(500, "No url in authorize response")
             Triple(authUrl, verifier, state)
         }
@@ -1089,7 +1090,7 @@ class SupabaseClient internal constructor(
             val responseBody = r.body?.string() ?: ""
             if (!r.isSuccessful) throw ApiError.Http(r.code, responseBody)
             val json = JSONObject(responseBody)
-            Triple(json.optString("access_token", ""), json.optString("refresh_token", ""), arrivedAt)
+            Triple(json.string("access_token"), json.string("refresh_token"), arrivedAt)
         }
         if (at.isBlank() || rt.isBlank()) {
             currentCoroutineContext().ensureActive()
@@ -1157,13 +1158,12 @@ class SupabaseClient internal constructor(
             sessionOrThrow(ctx),
             "/rest/v1/team_members?user_id=eq.${enc(userId)}&select=role,teams(id,name)",
         )
-        (0 until arr.length()).mapNotNull { i ->
-            val row = arr.getJSONObject(i)
+        arr.nonNullObjects().mapNotNull { row ->
             val team = row.optJSONObject("teams") ?: return@mapNotNull null
             TeamInfo(
-                id = team.optString("id"),
-                name = team.optString("name"),
-                role = row.optString("role", "member"),
+                id = team.string("id"),
+                name = team.string("name"),
+                role = row.string("role", "member"),
             )
         }
     }
@@ -1175,14 +1175,13 @@ class SupabaseClient internal constructor(
             sessionOrThrow(ctx),
             "/rest/v1/team_members?team_id=eq.${enc(teamId)}&select=role,user_id,profiles(name,email)",
         )
-        (0 until arr.length()).mapNotNull { i ->
-            val row = arr.getJSONObject(i)
+        arr.nonNullObjects().mapNotNull { row ->
             val profile = row.optJSONObject("profiles") ?: return@mapNotNull null
             TeamMemberInfo(
-                userId = row.optString("user_id"),
-                name = profile.optString("name"),
-                email = profile.optString("email"),
-                role = row.optString("role", "member"),
+                userId = row.string("user_id"),
+                name = profile.string("name"),
+                email = profile.string("email"),
+                role = row.string("role", "member"),
             )
         }
     }
@@ -1196,22 +1195,20 @@ class SupabaseClient internal constructor(
         val result = rpc(sessionOrThrow(ctx), "team_details", JSONObject().apply { put("p_team_id", teamId) })
         val membersArr = result.optJSONArray("members") ?: JSONArray()
         val invitesArr = result.optJSONArray("invites") ?: JSONArray()
-        val members = (0 until membersArr.length()).mapNotNull { i ->
-            val row = membersArr.getJSONObject(i)
+        val members = membersArr.nonNullObjects().map { row ->
             TeamMemberInfo(
-                userId = row.optString("user_id"),
-                name = row.optString("name"),
-                email = row.optString("email"),
-                role = row.optString("role", "member"),
+                userId = row.string("user_id"),
+                name = row.string("name"),
+                email = row.string("email"),
+                role = row.string("role", "member"),
             )
         }
-        val invites = (0 until invitesArr.length()).map { i ->
-            val row = invitesArr.getJSONObject(i)
+        val invites = invitesArr.nonNullObjects().map { row ->
             TeamInviteInfo(
-                id = row.optString("id"),
-                email = row.optString("email"),
-                role = row.optString("role", "member"),
-                createdAt = row.optString("created_at"),
+                id = row.string("id"),
+                email = row.string("email"),
+                role = row.string("role", "member"),
+                createdAt = row.string("created_at"),
             )
         }
         members to invites
@@ -1507,11 +1504,11 @@ class SupabaseClient internal constructor(
         fallbackEmail: String?,
         receivedAtMillis: Long,
     ): AuthResponse {
-        val token = json.optString("access_token")
+        val token = json.string("access_token")
         if (token.isBlank()) throw ApiError.Http(200, "sign-in answer without an access token")
-        val refresh = json.optString("refresh_token").takeIf { it.isNotBlank() }
+        val refresh = json.stringOrNull("refresh_token")
         val user = json.optJSONObject("user") ?: JSONObject()
-        val userId = user.optString("id")
+        val userId = user.string("id")
 
         // A caller cancelled while the sign-in request was out installs nothing; neither does an
         // attempt that a newer sign-in or demo mode overtook (checked under the
@@ -1540,8 +1537,8 @@ class SupabaseClient internal constructor(
         val p = profile.optJSONObject(0) ?: JSONObject()
         val metadata = user.optJSONObject("user_metadata") ?: JSONObject()
 
-        val name = p.optString("name").ifBlank { metadata.optString("name", "") }
-        val email = p.optString("email").ifBlank { user.optString("email", fallbackEmail ?: "") }
+        val name = p.string("name").ifBlank { metadata.string("name") }
+        val email = p.string("email").ifBlank { user.string("email", fallbackEmail ?: "") }
         if (!tokenStore.setProfileIfCurrent(sessionId, null, name, email)) throw ApiError.SessionSuperseded
 
         return AuthResponse(
@@ -1579,9 +1576,6 @@ class SupabaseClient internal constructor(
 
     private fun JSONObject.optDoubleOrNull(key: String): Double? =
         if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
-
-    private fun JSONObject.optStringOrNull(key: String): String? =
-        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
 
     // v0.63: defensively parse the sensors_capability jsonb into a bool map,
     // keeping ONLY boolean values (ignore arrays/scalars/bad values).

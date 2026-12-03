@@ -1,6 +1,8 @@
 package com.clipulse.android.data.collector
 
 import com.clipulse.android.data.model.ProviderKind
+import com.clipulse.android.data.remote.string
+import com.clipulse.android.data.remote.stringOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -83,7 +85,7 @@ class ClaudeCollector(
                 parseLegacyUsageWindows(json, tiers)
             }
 
-            val planType = json.optString("plan_type").takeIf { it.isNotBlank() }
+            val planType = json.stringOrNull("plan_type")
             CollectorResult(
                 provider = kind,
                 remaining = tiers.firstOrNull()?.remaining,
@@ -144,10 +146,10 @@ class ClaudeCollector(
         val windows = json.optJSONArray("usage_windows") ?: return
         for (i in 0 until windows.length()) {
             val w = windows.optJSONObject(i) ?: continue
-            val name = w.optString("window_name", "Window")
+            val name = w.string("window_name", "Window")
             val limit = w.optInt("limit", 0)
             val used = w.optInt("used", 0)
-            val resetTime = w.optString("reset_time").takeIf { it.isNotBlank() }
+            val resetTime = w.stringOrNull("reset_time")
             if (limit > 0) {
                 tiers.add(CollectorTier(name, limit, (limit - used).coerceAtLeast(0), resetTime))
             }
@@ -183,14 +185,6 @@ class ClaudeCollector(
         }
     }
 
-    /**
-     * Read a nested `resets_at` value, treating `null` and missing keys
-     * the same. Defends against `org.json` returning the literal string
-     * `"null"` from `optString` on a JSON-null value.
-     */
-    private fun parseResetTime(obj: JSONObject, key: String = "resets_at"): String? {
-        if (!obj.has(key) || obj.isNull(key)) return null
-        val s = obj.optString(key)
-        return s.takeIf { it.isNotBlank() }
-    }
+    /** Read a nested `resets_at` value, treating `null` and missing keys the same. */
+    private fun parseResetTime(obj: JSONObject, key: String = "resets_at"): String? = obj.stringOrNull(key)
 }
