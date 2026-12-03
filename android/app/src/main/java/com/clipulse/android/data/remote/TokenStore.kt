@@ -19,7 +19,9 @@ import java.util.UUID
  * are called ONLY by SessionLifecycle, which serialises them with cache writes, hydration and
  * the deletion of an ended session's data (SessionNavigationWiringTest checks the sources).
  * They and token rotations use `commit()`: they run on an IO thread, and the next account's
- * cache writes must never be durable while the transition that allowed them is not. Any
+ * cache writes must never be durable while the transition that allowed them is not. So do the
+ * browser flows ([beginOAuthLogin], [savePendingOAuthFlow]): the browser opens next, and the
+ * process may not be there when it comes back. Any
  * successful commit writes the whole map, so one success also makes every earlier change
  * durable; [isDurable] reports whether the last commit reached disk.
  *
@@ -73,6 +75,9 @@ class TokenStore internal constructor(
 
     @Volatile
     private var view: View = readViewLocked()
+
+    /** The latest callback codes seen, oldest first ([claimPendingOAuthFlow]). In memory only. */
+    private val seenCodes = LinkedHashSet<String>()
 
     private val _state = MutableStateFlow(view.state)
 
@@ -133,13 +138,19 @@ class TokenStore internal constructor(
     /**
      * Starts a sign-in attempt: the generation moves on and is returned. Only an attempt
      * whose generation is still the current one may install its session ([installSession]),
-     * so a newer attempt or demo mode overtakes every older one, whichever order the answers
-     * come back in. (A sign-in whose screen went away is cancelled with it and installs
-     * nothing: the client checks for cancellation right before the install.)
+     * and the install moves the generation on: one session per attempt, and a newer attempt or
+     * demo mode overtakes every older one, whichever order the answers come back in. (A sign-in
+     * whose screen went away is cancelled with it and installs nothing: the client checks for
+     * cancellation right before the install.)
+     *
+     * A pending browser flow goes in the same write. It could install nothing any more, and its
+     * callback, or its cancel, must not touch the screen on which this attempt is out or has
+     * failed. The next browser sign-in saves its own.
      */
     @Synchronized
     fun beginAuthAttempt(): Long {
         val (generation, edit) = nextGenerationLocked(prefs.edit())
+        removePendingFlow(edit)
         edit.apply()
         publishLocked()
         return generation
@@ -149,13 +160,14 @@ class TokenStore internal constructor(
      * Starts a browser sign-in: the generation moves on and is saved WITH the pending flow
      * in one transaction, so the callback carries the generation of the moment the user
      * left for the browser (across a process death too), not of the moment it came back.
-     * Suspends: the sign-in screen calls it, and the lock is taken on an IO thread.
+     * Suspends: the sign-in screen calls it; the lock is taken, and the write waited for, on
+     * an IO thread.
      */
     suspend fun beginOAuthLogin(flow: PendingOAuthFlow): Long = withContext(io) {
         synchronized(this@TokenStore) {
             val (generation, edit) = nextGenerationLocked(prefs.edit())
             putPendingFlow(edit, flow.copy(authGeneration = generation))
-            edit.apply()
+            commitLocked(edit)
             publishLocked()
             generation
         }
@@ -176,6 +188,10 @@ class TokenStore internal constructor(
      * Ends demo mode, forgets the previous session's device row and every pending OAuth
      * flow (an abandoned browser sign-in must not complete over this session later). If a
      * session was current, its id becomes the teardown marker.
+     *
+     * The generation moves on with the install. A browser sign-in can have two exchanges out
+     * at once, both good: its authorize page loaded twice brings two codes for one verifier.
+     * The one answered last must not replace this session, or sign in again after its end.
      */
     @Synchronized
     fun installSession(
@@ -202,6 +218,7 @@ class TokenStore internal constructor(
             .putBoolean(KEY_DEMO_MODE, false)
             .remove(KEY_DEVICE_ID)
         removePendingFlow(edit)
+        if (attempt != null) nextGenerationLocked(edit)
         if (previous != null) edit.putString(KEY_TEARDOWN_PENDING, previous)
         commitLocked(edit)
         lastEndReason = null
@@ -242,6 +259,9 @@ class TokenStore internal constructor(
      * client serialises every token-producing request with its refresh mutex. If the commit
      * does not reach disk, the coordinator's retry writes it again ([onCommitFailed]); nothing
      * else has to write first. [receivedAtMillis] is when the answer carrying the pair arrived.
+     *
+     * [linkVerifier] is set when a link exchange brought the pair: that flow is finished, and
+     * its pending record goes in the same commit (a newer flow's record stays).
      */
     @Synchronized
     fun rotateIfCurrent(
@@ -249,15 +269,16 @@ class TokenStore internal constructor(
         accessToken: String,
         refreshToken: String,
         receivedAtMillis: Long = System.currentTimeMillis(),
+        linkVerifier: String? = null,
     ): Boolean {
         require(accessToken.isNotBlank() && refreshToken.isNotBlank()) { "a renewal needs both tokens" }
         if (currentSessionIdLocked() != sessionId || prefs.getBoolean(KEY_DEMO_MODE, false)) return false
-        commitLocked(
-            prefs.edit()
-                .putString(KEY_ACCESS_TOKEN, accessToken)
-                .putString(KEY_REFRESH_TOKEN, refreshToken)
-                .putLong(KEY_ACCESS_RECEIVED_AT, receivedAtMillis),
-        )
+        val edit = prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putString(KEY_REFRESH_TOKEN, refreshToken)
+            .putLong(KEY_ACCESS_RECEIVED_AT, receivedAtMillis)
+        if (linkVerifier != null && prefs.getString(KEY_PENDING_VERIFIER, null) == linkVerifier) removePendingFlow(edit)
+        commitLocked(edit)
         publishLocked()
         return true
     }
@@ -376,15 +397,15 @@ class TokenStore internal constructor(
     // Durable across process death / backgrounding so we can complete the browser round-trip.
 
     /**
-     * Pending-flow record. [kind] is "login" or "link". [state] is the CSRF token for the
-     * authorize URL. [sessionId] is the session a link flow belongs to; [authGeneration] is
-     * the sign-in generation a login flow was started with ([beginOAuthLogin]).
+     * Pending-flow record. [kind] is "login" or "link". [codeVerifier] is what ties the flow to
+     * its callback: the server exchanges a code only with the verifier of the flow that
+     * produced it (PKCE). [sessionId] is the session a link flow belongs to; [authGeneration]
+     * is the sign-in generation a login flow was started with ([beginOAuthLogin]).
      */
     data class PendingOAuthFlow(
         val kind: String,
         val provider: String,
         val codeVerifier: String,
-        val state: String,
         val createdAt: Long,
         val sessionId: String? = null,
         val authGeneration: Long? = null,
@@ -393,12 +414,18 @@ class TokenStore internal constructor(
     /** Max age of a pending flow before it's considered stale. */
     private val PENDING_TTL_MS = 10 * 60 * 1000L // 10 min
 
-    /** Saves a link flow (login flows go through [beginOAuthLogin]). Suspends, like it. */
-    suspend fun savePendingOAuthFlow(flow: PendingOAuthFlow): Unit = withContext(io) {
+    /**
+     * Saves a link flow (login flows go through [beginOAuthLogin]), but only while its session
+     * is current; returns whether it did. Its session may end while the link's URL is fetched,
+     * and must leave nothing here. Suspends, like [beginOAuthLogin].
+     */
+    suspend fun savePendingOAuthFlow(flow: PendingOAuthFlow): Boolean = withContext(io) {
         synchronized(this@TokenStore) {
+            if (flow.sessionId != null && flow.sessionId != currentSessionIdLocked()) return@synchronized false
             val edit = prefs.edit()
             putPendingFlow(edit, flow)
-            edit.apply()
+            commitLocked(edit)
+            true
         }
     }
 
@@ -406,7 +433,6 @@ class TokenStore internal constructor(
         edit.putString(KEY_PENDING_KIND, flow.kind)
             .putString(KEY_PENDING_PROVIDER, flow.provider)
             .putString(KEY_PENDING_VERIFIER, flow.codeVerifier)
-            .putString(KEY_PENDING_STATE, flow.state)
             .putLong(KEY_PENDING_CREATED_AT, flow.createdAt)
             .putString(KEY_PENDING_SESSION_ID, flow.sessionId)
         if (flow.authGeneration != null) {
@@ -421,7 +447,6 @@ class TokenStore internal constructor(
         val kind = prefs.getString(KEY_PENDING_KIND, null) ?: return null
         val provider = prefs.getString(KEY_PENDING_PROVIDER, null) ?: return null
         val verifier = prefs.getString(KEY_PENDING_VERIFIER, null) ?: return null
-        val state = prefs.getString(KEY_PENDING_STATE, null) ?: return null
         val createdAt = prefs.getLong(KEY_PENDING_CREATED_AT, 0L)
         if (createdAt == 0L || System.currentTimeMillis() - createdAt > PENDING_TTL_MS) {
             clearPendingOAuthFlow()
@@ -429,16 +454,25 @@ class TokenStore internal constructor(
         }
         val sessionId = prefs.getString(KEY_PENDING_SESSION_ID, null)
         val generation = if (prefs.contains(KEY_PENDING_GENERATION)) prefs.getLong(KEY_PENDING_GENERATION, 0L) else null
-        return PendingOAuthFlow(kind, provider, verifier, state, createdAt, sessionId, generation)
+        return PendingOAuthFlow(kind, provider, verifier, createdAt, sessionId, generation)
     }
 
     /**
-     * Removes the pending flow and returns it, once, but only for that flow's own callback:
-     * [state] must equal the state saved with it, compared and removed under one lock. A
-     * callback with any other state (an older flow's link delivered again: through
-     * onNewIntent, a relaunch from recents, a recreation) gets null and leaves the pending
-     * flow exactly as it was, so its real callback can still complete it. A second delivery
-     * of the same callback (a double tap on the browser's return) gets null.
+     * The pending flow for the callback that brought [code], once per code: a second delivery
+     * of the same callback (a double tap on the browser's return, an old link delivered again)
+     * gets null, whatever became of the first.
+     *
+     * A callback carries a code and nothing that names its flow, so this phone cannot tell an
+     * older flow's callback from the pending one's. The server can: it refuses a code that
+     * comes with another flow's verifier. So a claim leaves the record in place, and an older
+     * flow's callback that is tried with it and refused costs the flow's own callback, which
+     * brings another code, nothing. The record goes when an exchange succeeds (in the commit
+     * that stores its tokens: [installSession], [rotateIfCurrent]), when a newer flow replaces
+     * it, when a sign-in of another kind starts ([beginAuthAttempt]), with any sign-out or demo
+     * mode, and when it expires.
+     *
+     * The codes are remembered in memory only, the latest [MAX_SEEN_CODES]. A callback delivered
+     * again after a process death is tried again; the server takes a code once.
      *
      * A link flow saved by 1.62 has no session id. Every sign-in and sign-out since it was
      * saved would have dropped it, so it belongs to the session current NOW: it is bound to
@@ -448,26 +482,26 @@ class TokenStore internal constructor(
      * Suspends: the callback's owner calls it from the main thread, and the lock is taken on
      * an IO thread.
      */
-    suspend fun claimPendingOAuthFlow(state: String): PendingOAuthFlow? = withContext(io) {
-        synchronized(this@TokenStore) { claimPendingOAuthFlowLocked(state) }
+    suspend fun claimPendingOAuthFlow(code: String): PendingOAuthFlow? = withContext(io) {
+        synchronized(this@TokenStore) { claimPendingOAuthFlowLocked(code) }
     }
 
     /**
-     * The pending flow, left in place: for a callback that carries no state (a cancel or an
-     * error from the provider), which says which kind of flow to report on but cannot prove
-     * it belongs to this one. Suspends, like [claimPendingOAuthFlow].
+     * The pending flow for a callback without a code (a cancel or an error from the provider):
+     * it says which kind of flow to report on. Suspends, like [claimPendingOAuthFlow].
      */
     suspend fun peekPendingOAuthFlow(): PendingOAuthFlow? = withContext(io) {
         synchronized(this@TokenStore) { loadPendingOAuthFlow() }
     }
 
-    private fun claimPendingOAuthFlowLocked(state: String): PendingOAuthFlow? {
+    private fun claimPendingOAuthFlowLocked(code: String): PendingOAuthFlow? {
+        if (!seenCodes.add(code)) return null
+        if (seenCodes.size > MAX_SEEN_CODES) seenCodes.remove(seenCodes.first())
         val flow = loadPendingOAuthFlow() ?: return null
-        if (flow.state != state) return null
-        clearPendingOAuthFlow()
         if (flow.kind == "link" && flow.sessionId == null) {
-            val owner = currentSessionIdLocked() ?: return null
-            return flow.copy(sessionId = owner)
+            val owner = currentSessionIdLocked()
+            if (owner == null) clearPendingOAuthFlow()
+            return owner?.let { flow.copy(sessionId = it) }
         }
         return flow
     }
@@ -575,6 +609,9 @@ class TokenStore internal constructor(
         /** Teardown marker for cache rows an older version may have left behind. */
         const val LEGACY_CACHE_MARKER = "legacy-cache"
 
+        /** How many callback codes [claimPendingOAuthFlow] remembers. */
+        internal const val MAX_SEEN_CODES = 32
+
         private const val KEY_ACCESS_TOKEN = "access_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_ACCESS_RECEIVED_AT = "access_received_at"
@@ -592,6 +629,7 @@ class TokenStore internal constructor(
         private const val KEY_PENDING_KIND = "pending_oauth_kind"
         private const val KEY_PENDING_PROVIDER = "pending_oauth_provider"
         private const val KEY_PENDING_VERIFIER = "pending_oauth_verifier"
+        /** Written by 1.63 and earlier; never read, only removed. */
         private const val KEY_PENDING_STATE = "pending_oauth_state"
         private const val KEY_PENDING_CREATED_AT = "pending_oauth_created_at"
         private const val KEY_PENDING_SESSION_ID = "pending_oauth_session_id"

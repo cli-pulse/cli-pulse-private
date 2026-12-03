@@ -7,26 +7,29 @@ import org.junit.Test
 /**
  * Mirror of `OAuthCallbackParserTests` in CLIPulseCore (Swift). Both parsers
  * must classify the same Supabase callbacks identically so iOS and Android
- * surface the same UX on cancel/error/state-mismatch paths.
+ * surface the same UX on success, cancel and error.
  */
 class OAuthCallbackParserTest {
 
     @Test
-    fun `success on query params`() {
-        val result = OAuthCallbackParser.parseEncoded(
-            query = "code=abc123&state=xyz789",
-            fragment = null,
-        )
-        assertEquals(OAuthCallbackResult.Success(code = "abc123", state = "xyz789"), result)
+    fun `a code alone on the query is a success`() {
+        val result = OAuthCallbackParser.parseEncoded(query = "code=abc123", fragment = null)
+        assertEquals(OAuthCallbackResult.Success(code = "abc123"), result)
     }
 
     @Test
-    fun `success on fragment params`() {
-        val result = OAuthCallbackParser.parseEncoded(
-            query = null,
-            fragment = "code=abc123&state=xyz789",
-        )
-        assertEquals(OAuthCallbackResult.Success(code = "abc123", state = "xyz789"), result)
+    fun `a code alone on the fragment is a success`() {
+        val result = OAuthCallbackParser.parseEncoded(query = null, fragment = "code=abc123")
+        assertEquals(OAuthCallbackResult.Success(code = "abc123"), result)
+    }
+
+    /** 1.63 and earlier sent a state of their own: their callback may arrive after the update. */
+    @Test
+    fun `a state beside the code is ignored, whatever its value`() {
+        for (query in listOf("code=abc123&state=xyz789", "state=other&code=abc123", "code=abc123&state=")) {
+            val result = OAuthCallbackParser.parseEncoded(query = query, fragment = null)
+            assertEquals(query, OAuthCallbackResult.Success(code = "abc123"), result)
+        }
     }
 
     @Test
@@ -57,34 +60,29 @@ class OAuthCallbackParserTest {
     }
 
     @Test
-    fun `code without state does not leak the code`() {
-        val result = OAuthCallbackParser.parseEncoded(
-            query = "code=leaky-code",
-            fragment = null,
-        )
-        assertEquals(OAuthCallbackResult.Failed("state missing"), result)
-        val description = (result as OAuthCallbackResult.Failed).description
-        assertFalse("Failed description must not echo the raw code", description.contains("leaky-code"))
-    }
-
-    @Test
-    fun `state without code is failed`() {
-        val result = OAuthCallbackParser.parseEncoded(
-            query = "state=abc",
-            fragment = null,
-        )
-        assertEquals(OAuthCallbackResult.Failed("code missing"), result)
+    fun `a state without a code is failed`() {
+        for (query in listOf("state=abc", "code=&state=abc")) {
+            val result = OAuthCallbackParser.parseEncoded(query = query, fragment = null)
+            assertEquals(query, OAuthCallbackResult.Failed("no OAuth parameters in callback"), result)
+        }
     }
 
     @Test
     fun `does not synthesize success by mixing query and fragment`() {
-        // Query contains a recognised OAuth param (`code`) → query is authoritative,
-        // fragment `state` is ignored → state missing.
+        // Query contains a recognised OAuth param (`error`) → query is authoritative,
+        // the `code` on the fragment is ignored.
         val result = OAuthCallbackParser.parseEncoded(
-            query = "code=abc",
-            fragment = "state=xyz",
+            query = "error=server_error",
+            fragment = "code=abc",
         )
-        assertEquals(OAuthCallbackResult.Failed("state missing"), result)
+        assertEquals(OAuthCallbackResult.Failed("server_error"), result)
+    }
+
+    @Test
+    fun `an error beside a code does not leak the code`() {
+        val result = OAuthCallbackParser.parseEncoded(query = "error=server_error&code=leaky-code", fragment = null)
+        val description = (result as OAuthCallbackResult.Failed).description
+        assertFalse("Failed description must not echo the raw code", description.contains("leaky-code"))
     }
 
     @Test

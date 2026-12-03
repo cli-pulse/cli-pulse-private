@@ -52,7 +52,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var pendingIdentityToUnlink by remember { mutableStateOf<UserIdentity?>(null) }
-    var oauthLinkNoticeMessage by remember { mutableStateOf<String?>(null) }
 
     // A settings or webhook action's result (a failed save or load; the test webhook sent, not
     // sent and why, or failed), once as a snackbar. Keyed by the notice's id, so two equal
@@ -71,27 +70,26 @@ fun SettingsScreen(
         }
     }
 
-    // Handle deep-link callback from identity-linking OAuth flow.
-    // The verifier + state have already been validated by MainActivity against the durable
-    // pending-flow record, so we can exchange directly.
+    // Handle deep-link callback from identity-linking OAuth flow (claimed by
+    // OAuthCallbackViewModel, with its flow's verifier and session).
     LaunchedEffect(linkCallback) {
         val cb = linkCallback ?: return@LaunchedEffect
         viewModel.completeLinkIdentity(cb.code, cb.codeVerifier, cb.sessionId)
         (context as? MainActivity)?.consumePendingCallback()
     }
 
-    // Surface non-success link-flow deep-link outcomes inline. The pending-flow
-    // record is already cleared by MainActivity by the time we see a notice.
+    // Surface non-success link-flow deep-link outcomes inline, until this screen is left. A
+    // rotation disposes it too, but does not leave it: the notice is already consumed here, so
+    // only the view model, which outlives the rotation, can still show it.
     LaunchedEffect(linkNotice) {
         val notice = linkNotice ?: return@LaunchedEffect
-        val resId = when (notice.reason) {
-            OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_link_cancelled
-            OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_link_failed
-            OAuthDeepLinkNoticeReason.STATE_MISMATCH -> R.string.oauth_link_state_mismatch
-            OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_link_malformed
-        }
-        oauthLinkNoticeMessage = context.getString(resId)
+        viewModel.linkTripEnded(notice.reason)
         (context as? MainActivity)?.consumePendingNotice()
+    }
+    DisposableEffect(viewModel) {
+        onDispose {
+            if ((context as? MainActivity)?.isChangingConfigurations != true) viewModel.forgetLinkNotice()
+        }
     }
 
     Column(
@@ -165,9 +163,15 @@ fun SettingsScreen(
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    oauthLinkNoticeMessage?.let { msg ->
+                    state.linkNotice?.let { reason ->
                         Text(
-                            msg,
+                            stringResource(
+                                when (reason) {
+                                    OAuthDeepLinkNoticeReason.CANCELLED -> R.string.oauth_link_cancelled
+                                    OAuthDeepLinkNoticeReason.FAILED -> R.string.oauth_link_failed
+                                    OAuthDeepLinkNoticeReason.MALFORMED -> R.string.oauth_link_malformed
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

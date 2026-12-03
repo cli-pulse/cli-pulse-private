@@ -6,6 +6,7 @@ import com.clipulse.android.data.model.SettingsSnapshot
 import com.clipulse.android.data.model.UserIdentity
 import com.clipulse.android.data.remote.ApiError
 import com.clipulse.android.data.remote.EndReason
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SessionContext
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
@@ -39,6 +40,8 @@ data class SettingsUiState(
     val linkedIdentities: List<UserIdentity> = emptyList(),
     val isLinkingIdentity: Boolean = false,
     val linkIdentityError: UiError? = null,
+    /** How a link's browser trip ended that brought no code back; gone with the next link or unlink. */
+    val linkNotice: OAuthDeepLinkNoticeReason? = null,
     /** One message for the settings and webhook controls, shown once as a snackbar. */
     val notice: SettingsNotice? = null,
 )
@@ -172,78 +175,156 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 // Non-fatal — surface via linkIdentityError if something important failed
-                _state.value = _state.value.copy(linkIdentityError = UiError.action(UiError.Action.LoadLinkedAccounts, e))
+                showLinkError(UiError.action(UiError.Action.LoadLinkedAccounts, e))
             }
         }
     }
 
+    /** What the last link or unlink ran into (null: nothing), in place of any message before it. */
+    private fun showLinkError(error: UiError?) {
+        _state.value = _state.value.copy(linkIdentityError = error, linkNotice = null)
+    }
+
+    /** A link between its tap and its URL (main thread only). */
+    private var linkStarting = false
+
     /**
      * Start a link-identity flow: fetch authorize URL, persist pending-flow record to survive
-     * process death during the browser round-trip. Returns the URL to open or null on error.
+     * process death during the browser round-trip. Returns the URL to open, or null on error
+     * or when the session ended meanwhile.
+     * A second tap while one is starting also gets null, as on the sign-in form
+     * (LoginViewModel.startOAuthLogin): the server would refuse the first tab's code.
      */
     suspend fun startLinkIdentity(provider: String): String? {
-        _state.value = _state.value.copy(linkIdentityError = null)
+        if (linkStarting) return null
+        linkStarting = true
+        showLinkError(null)
         return try {
             val session = owner ?: throw ApiError.TokenExpired
-            val (url, verifier, state) = supabase.linkIdentityAuthorizeUrl(provider, session)
-            tokenStore.savePendingOAuthFlow(
+            val (url, verifier) = supabase.linkIdentityAuthorizeUrl(provider, session)
+            val saved = tokenStore.savePendingOAuthFlow(
                 TokenStore.PendingOAuthFlow(
                     kind = "link",
                     provider = provider,
                     codeVerifier = verifier,
-                    state = state,
                     createdAt = System.currentTimeMillis(),
                     // The callback completes the link for this session only.
                     sessionId = session.sessionId,
                 )
             )
-            url
+            url.takeIf { saved }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = _state.value.copy(linkIdentityError = UiError.action(UiError.Action.StartLink, e))
+            showLinkError(UiError.action(UiError.Action.StartLink, e))
             null
+        } finally {
+            linkStarting = false
         }
+    }
+
+    /** Exchanges and unlinks out: the rows are busy while there is one (main thread only). */
+    private var linkWork = 0
+
+    /** Link exchanges started so far: an older one's failure says nothing once a newer one started. */
+    private var linkExchanges = 0
+
+    /** Notices shown so far: a check that outlasts its own notice leaves the next one alone. */
+    private var linkNotices = 0
+
+    private fun linkWorkStarted() {
+        linkWork++
+        _state.value = _state.value.copy(isLinkingIdentity = true)
+        showLinkError(null)
+    }
+
+    private fun linkWorkFinished() {
+        linkWork--
+        _state.value = _state.value.copy(isLinkingIdentity = linkWork > 0)
     }
 
     /**
      * Completes a link for the session the flow belongs to ([sessionId], bound when
-     * MainActivity claimed the flow); null means the flow could not be bound and is ignored.
+     * the flow was claimed). Ignored if that is not this screen's session, or the flow could
+     * not be bound to one (null).
      */
     fun completeLinkIdentity(code: String, codeVerifier: String, sessionId: String?) {
-        if (sessionId == null) return
+        if (sessionId == null || sessionId != owner?.sessionId) return
+        val shown = _state.value.linkedIdentities
+        val mine = ++linkExchanges
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLinkingIdentity = true, linkIdentityError = null)
+            linkWorkStarted()
             try {
                 supabase.exchangeOAuthCodeForLink(code, codeVerifier, sessionId)
                 val list = supabase.userIdentities(tokenStore.snapshotIfCurrent(sessionId) ?: throw ApiError.SessionSuperseded)
-                _state.value = _state.value.copy(isLinkingIdentity = false, linkedIdentities = list)
+                _state.value = _state.value.copy(linkedIdentities = list)
+                // An older link's callback may have ended badly while this one was out.
+                showLinkError(null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isLinkingIdentity = false,
-                    linkIdentityError = UiError.action(UiError.Action.Link, e),
-                )
+                val linked = linkedAfterAll(sessionId, shown)
+                if (mine == linkExchanges) showLinkError(if (linked) null else UiError.action(UiError.Action.Link, e))
+            } finally {
+                linkWorkFinished()
             }
         }
+    }
+
+    /** A link's browser trip brought no code back: says so, unless the account is linked after all. */
+    fun linkTripEnded(reason: OAuthDeepLinkNoticeReason) {
+        val shown = _state.value.linkedIdentities
+        val mine = ++linkNotices
+        _state.value = _state.value.copy(linkIdentityError = null, linkNotice = reason)
+        val session = owner?.takeIf { !it.isDemo } ?: return
+        if (reason == OAuthDeepLinkNoticeReason.CANCELLED) return
+        viewModelScope.launch {
+            val linked = linkedAfterAll(session.sessionId, shown)
+            if (linked && mine == linkNotices) _state.value = _state.value.copy(linkNotice = null)
+        }
+    }
+
+    /** The screen went away: [SettingsUiState.linkNotice] is not shown again when it comes back. */
+    fun forgetLinkNotice() {
+        _state.value = _state.value.copy(linkNotice = null)
+    }
+
+    /**
+     * After a link that failed on this phone: reads the identities again, and returns whether
+     * there is one the screen did not show before ([shown]), so the link was made.
+     *
+     * Supabase Auth adds the identity when the provider comes back, before it redirects with
+     * the code (supabase/auth external.go). It stays when the code is then refused (an older
+     * tab's) or its exchange is lost, and linking it again only brings `identity_already_exists`
+     * and no code. Without this read the row would say "not linked", with no way to unlink it,
+     * until the app starts again. An empty [shown] was never loaded and proves nothing.
+     */
+    private suspend fun linkedAfterAll(sessionId: String, shown: List<UserIdentity>): Boolean {
+        val list = try {
+            supabase.userIdentities(tokenStore.snapshotIfCurrent(sessionId) ?: return false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        _state.value = _state.value.copy(linkedIdentities = list)
+        return shown.isNotEmpty() && list.any { identity -> shown.none { it.id == identity.id } }
     }
 
     fun unlinkIdentity(identity: UserIdentity) {
         val session = owner ?: return
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLinkingIdentity = true, linkIdentityError = null)
+            linkWorkStarted()
             try {
                 supabase.unlinkIdentity(identity.id, session)
                 val list = supabase.userIdentities(session)
-                _state.value = _state.value.copy(isLinkingIdentity = false, linkedIdentities = list)
+                _state.value = _state.value.copy(linkedIdentities = list)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isLinkingIdentity = false,
-                    linkIdentityError = UiError.action(UiError.Action.Unlink, e),
-                )
+                showLinkError(UiError.action(UiError.Action.Unlink, e))
+            } finally {
+                linkWorkFinished()
             }
         }
     }

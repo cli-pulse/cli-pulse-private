@@ -4,6 +4,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipulse.android.data.remote.ApiError
+import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
@@ -17,7 +18,10 @@ import com.clipulse.android.ui.common.UiError
 
 data class LoginUiState(
     val isLoading: Boolean = false,
+    /** Never together with [browserNotice]: the form shows how the last thing ended. */
     val error: UiError? = null,
+    /** How a browser sign-in ended that brought no code back; gone with the next thing the form does. */
+    val browserNotice: OAuthDeepLinkNoticeReason? = null,
     /**
      * The session a sign-in on this screen installed. The screen hands it to the gate, which
      * shows the tabs only if it is still the current session. Not a Boolean: "signed in" says
@@ -60,15 +64,21 @@ class LoginViewModel @Inject constructor(
      * Runs one sign-in attempt. Only the latest attempt may change the screen: an older one
      * that answers last neither completes nor shows its error. [ApiError.SessionSuperseded]
      * (a newer sign-in won in the client) is not an error.
+     *
+     * One exception: an attempt whose session is the current one completes even if another
+     * started after it. That other one can only be a browser callback that lost (an older
+     * flow's, which the server refuses, or one this sign-in had overtaken): a newer sign-in
+     * would have kept this session from being installed. Without the exception the form would
+     * stay over a signed-in session.
      */
     private fun signIn(work: suspend () -> String) {
         val mine = ++attempt
         ++screenOperation
-        _state.value = _state.value.copy(isLoading = true, error = null)
+        _state.value = _state.value.copy(isLoading = true, error = null, browserNotice = null)
         viewModelScope.launch {
             try {
                 val sessionId = work()
-                if (mine == attempt) {
+                if (mine == attempt || sessionId == tokenStore.sessionId) {
                     _state.value = _state.value.copy(isLoading = false, completedSessionId = sessionId)
                 }
             } catch (e: CancellationException) {
@@ -76,9 +86,14 @@ class LoginViewModel @Inject constructor(
             } catch (e: ApiError.SessionSuperseded) {
                 if (mine == attempt) _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                if (mine == attempt) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == attempt) failed(e)
             }
         }
+    }
+
+    /** The screen's current operation failed: [e] is what it shows now. */
+    private fun failed(e: Exception) {
+        _state.value = _state.value.copy(isLoading = false, error = UiError.from(e), browserNotice = null)
     }
 
     private fun installed(sessionId: String?): String = sessionId ?: throw ApiError.SessionSuperseded
@@ -103,9 +118,7 @@ class LoginViewModel @Inject constructor(
      */
     fun googleSignInFailed(lookup: GoogleLookup, e: Exception): Boolean {
         if (e is GetCredentialCancellationException) return false
-        if (lookup.operation == screenOperation) {
-            _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
-        }
+        if (lookup.operation == screenOperation) failed(e)
         return true
     }
 
@@ -113,7 +126,7 @@ class LoginViewModel @Inject constructor(
         val mine = ++screenOperation
         // Before launching, as signIn does: on a dispatcher that does not start it at once, a
         // resetOtp() in between must not be followed by a spinner it can never clear.
-        _state.value = _state.value.copy(isLoading = true, error = null)
+        _state.value = _state.value.copy(isLoading = true, error = null, browserNotice = null)
         viewModelScope.launch {
             try {
                 supabase.sendOTP(email)
@@ -127,7 +140,7 @@ class LoginViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (mine == screenOperation) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == screenOperation) failed(e)
             }
         }
     }
@@ -139,7 +152,13 @@ class LoginViewModel @Inject constructor(
      */
     fun resetOtp() {
         ++screenOperation
-        _state.value = _state.value.copy(isLoading = false, showOtpInput = false, otpEmail = "", error = null)
+        _state.value = _state.value.copy(
+            isLoading = false,
+            showOtpInput = false,
+            otpEmail = "",
+            error = null,
+            browserNotice = null,
+        )
     }
 
     fun verifyOTP(code: String) {
@@ -155,28 +174,28 @@ class LoginViewModel @Inject constructor(
 
     /**
      * Start a login OAuth flow: build the Supabase authorize URL and persist the pending-flow
-     * record (kind/provider/verifier/state) so we survive process death during the browser
+     * record (kind/provider/verifier) so we survive process death during the browser
      * round-trip. The flow starts a new sign-in generation, saved with it: its callback may
      * install a session only if nothing newer started meanwhile. Then [open] gets the URL.
      * Suspends while the store saves the flow on an IO thread, never blocking the main thread
      * on the store's lock.
      *
      * A second tap while one is starting does nothing: two flows would open two browser tabs,
-     * the second overwriting the first's pending record, and finishing in the first tab would
-     * end in a state mismatch.
+     * the second overwriting the first's pending record, and the server would refuse the
+     * first tab's code.
      */
     suspend fun startOAuthLogin(provider: String, open: (String) -> Unit) {
         if (oauthStarting) return
         oauthStarting = true
         ++screenOperation
+        _state.value = _state.value.copy(error = null, browserNotice = null)
         try {
-            val (url, verifier, state) = supabase.oauthAuthorizeUrl(provider)
+            val (url, verifier) = supabase.oauthAuthorizeUrl(provider)
             tokenStore.beginOAuthLogin(
                 TokenStore.PendingOAuthFlow(
                     kind = "login",
                     provider = provider,
                     codeVerifier = verifier,
-                    state = state,
                     createdAt = System.currentTimeMillis(),
                 )
             )
@@ -186,12 +205,21 @@ class LoginViewModel @Inject constructor(
         }
     }
 
+    /** A browser sign-in brought no code back (a cancel, an error). */
+    fun browserSignInEnded(reason: OAuthDeepLinkNoticeReason) {
+        _state.value = _state.value.copy(error = null, browserNotice = reason)
+    }
+
     /**
-     * Exchange an OAuth authorization code obtained via deep link (MainActivity claimed the
-     * record), under the sign-in generation the browser flow started with.
+     * Exchange an OAuth authorization code obtained via deep link, under the sign-in
+     * generation the browser flow started with. A flow that something newer has overtaken
+     * (its callback was claimed just before) is not an attempt: counted as one, it would end
+     * the spinner of the sign-in that is out, and that one's failure would not be shown.
      */
-    fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?) =
+    fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?) {
+        if (authGeneration == null || authGeneration != tokenStore.authGeneration) return
         signIn { supabase.exchangeOAuthCode(code, codeVerifier, authGeneration) }
+    }
 
     /**
      * Demo mode is a session of its own, with a synthetic id; it needs no check. Entering it

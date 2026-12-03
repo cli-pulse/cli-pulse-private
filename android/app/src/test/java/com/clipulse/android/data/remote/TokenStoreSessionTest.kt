@@ -23,6 +23,9 @@ class TokenStoreSessionTest {
 
     private fun installA(): String = store.installSession("access-A", "refresh-A", "user-A")!!
 
+    private fun link(verifier: String, sessionId: String) =
+        TokenStore.PendingOAuthFlow("link", "github", verifier, System.currentTimeMillis(), sessionId = sessionId)
+
     @Test
     fun `a sign-in installs the credentials with a fresh session id in one transaction`() {
         val before = prefs.commits
@@ -155,6 +158,20 @@ class TokenStoreSessionTest {
     }
 
     @Test
+    fun `an attempt installs one session, not another after it or after its end`() {
+        val attempt = store.beginAuthAttempt()
+        val first = store.installSession("access-X", "refresh-X", "user-X", attempt = attempt)!!
+
+        assertNull(store.installSession("access-Y", "refresh-Y", "user-X", attempt = attempt))
+        assertEquals(first, store.sessionId)
+        assertTrue("on disk with the session", TokenStore(prefs.restart()).authGeneration > attempt)
+
+        store.endIfCurrent(first, EndReason.UserSignedOut)
+        assertNull(store.installSession("access-Y", "refresh-Y", "user-X", attempt = attempt))
+        assertNull(store.snapshot())
+    }
+
+    @Test
     fun `demo mode abandons every sign-in still out`() {
         val attempt = store.beginAuthAttempt()
         val demo = store.enterDemoMode()
@@ -167,11 +184,11 @@ class TokenStoreSessionTest {
     @Test
     fun `a browser sign-in carries the generation it started with, through the claim`() = runBlocking<Unit> {
         val generation = store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
         assertEquals(generation, store.authGeneration)
 
-        val claimed = store.claimPendingOAuthFlow("state-1")!!
+        val claimed = store.claimPendingOAuthFlow("code-1")!!
         assertEquals(generation, claimed.authGeneration)
 
         // A password sign-in started after the browser flow: the late callback is no longer the latest.
@@ -182,39 +199,92 @@ class TokenStoreSessionTest {
     @Test
     fun `the browser flow and its generation are saved together, across a process death`() = runBlocking<Unit> {
         val generation = store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
-        prefs.flushApplies()
 
+        // On disk before the browser opens: the process can die at any time from then on.
         val afterDeath = TokenStore(prefs.restart())
         assertEquals(generation, afterDeath.authGeneration)
-        assertEquals(generation, afterDeath.claimPendingOAuthFlow("state-1")!!.authGeneration)
+        assertEquals(generation, afterDeath.claimPendingOAuthFlow("code-1")!!.authGeneration)
+    }
+
+    @Test
+    fun `a link flow is on disk before the browser opens`() = runBlocking<Unit> {
+        val a = installA()
+        assertTrue(store.savePendingOAuthFlow(link("verifier-1", a)))
+
+        val claimed = TokenStore(prefs.restart()).claimPendingOAuthFlow("code-1")
+        assertEquals("verifier-1", claimed?.codeVerifier)
+        assertEquals(a, claimed?.sessionId)
+    }
+
+    @Test
+    fun `a sign-in of another kind drops the pending browser flow with the generation it ends`() = runBlocking<Unit> {
+        store.beginOAuthLogin(
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
+        )
+        val before = prefs.commits
+
+        store.beginAuthAttempt()
+
+        assertEquals("one transaction", before + 1, prefs.commits)
+        assertNull("no callback claims it", store.claimPendingOAuthFlow("code-1"))
+        assertNull("no cancel is reported for it", store.peekPendingOAuthFlow())
+        assertEquals(emptyList<String>(), prefs.all.keys.filter { it.startsWith("pending_oauth") })
+
+        // A process that dies before this is on disk has both back, and the flow can finish.
+        val afterDeath = TokenStore(prefs.restart())
+        assertEquals(afterDeath.authGeneration, afterDeath.claimPendingOAuthFlow("code-1")?.authGeneration)
+        prefs.flushApplies()
+        assertNull(TokenStore(prefs.restart()).claimPendingOAuthFlow("code-1"))
+
+        // The next browser sign-in has its own.
+        store.beginOAuthLogin(
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-2", System.currentTimeMillis()),
+        )
+        assertEquals("verifier-2", store.claimPendingOAuthFlow("code-2")?.codeVerifier)
+    }
+
+    @Test
+    fun `a link flow is saved only while its session is current`() = runBlocking<Unit> {
+        val a = installA()
+        store.endIfCurrent(a, EndReason.UserSignedOut)
+        val before = prefs.commits
+        assertFalse(store.savePendingOAuthFlow(link("verifier-A", a)))
+        assertEquals("nothing written", before, prefs.commits)
+        assertNull(store.peekPendingOAuthFlow())
+
+        // Nor over the flow of whoever came next.
+        val b = store.installSession("access-B", "refresh-B", "user-B")!!
+        assertTrue(store.savePendingOAuthFlow(link("verifier-B", b)))
+        assertFalse(store.savePendingOAuthFlow(link("verifier-A", a)))
+        assertEquals("verifier-B", store.peekPendingOAuthFlow()?.codeVerifier)
     }
 
     @Test
     fun `entering demo mode drops pending browser flows`() = runBlocking<Unit> {
         store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
         store.enterDemoMode()
-        assertNull(store.claimPendingOAuthFlow("state-1"))
+        assertNull(store.claimPendingOAuthFlow("code-1"))
     }
 
     @Test
     fun `a 1_62 link flow is bound to the current session when it is claimed`() = runBlocking<Unit> {
         val a = installA()
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", System.currentTimeMillis()),
         )
-        assertEquals(a, store.claimPendingOAuthFlow("state-1")!!.sessionId)
+        assertEquals(a, store.claimPendingOAuthFlow("code-1")!!.sessionId)
     }
 
     @Test
     fun `a 1_62 link flow with no session to bind to is discarded`() = runBlocking<Unit> {
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", System.currentTimeMillis()),
         )
-        assertNull(store.claimPendingOAuthFlow("state-1"))
+        assertNull(store.claimPendingOAuthFlow("code-1"))
         assertNull(store.loadPendingOAuthFlow())
     }
 
@@ -370,57 +440,130 @@ class TokenStoreSessionTest {
     @Test
     fun `a sign-in drops every pending OAuth flow`() = runBlocking<Unit> {
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
         installA()
-        assertNull("an abandoned browser sign-in cannot complete later", store.claimPendingOAuthFlow("state-1"))
+        assertNull("an abandoned browser sign-in cannot complete later", store.claimPendingOAuthFlow("code-1"))
     }
 
     @Test
-    fun `a pending flow is claimed exactly once and keeps its session id`() = runBlocking<Unit> {
+    fun `a code claims the pending flow exactly once, and the flow keeps its session id`() = runBlocking<Unit> {
         val a = installA()
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", "state-1", System.currentTimeMillis(), sessionId = a),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", System.currentTimeMillis(), sessionId = a),
         )
-        val claimed = store.claimPendingOAuthFlow("state-1")
+        val claimed = store.claimPendingOAuthFlow("code-1")
         assertEquals(a, claimed!!.sessionId)
         assertEquals("link", claimed.kind)
-        assertNull(store.claimPendingOAuthFlow("state-1"))
+        assertNull(store.claimPendingOAuthFlow("code-1"))
     }
 
+    /** Which flow a code belongs to only the server knows: a claim leaves the record for the next code. */
     @Test
-    fun `a claim with another flow's state takes nothing and leaves the pending flow`() = runBlocking<Unit> {
+    fun `a claim writes nothing and leaves the flow to another code`() = runBlocking<Unit> {
         store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-2", "state-2", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-2", System.currentTimeMillis()),
         )
         val writes = prefs.commits
 
-        assertNull(store.claimPendingOAuthFlow("state-1"))
+        assertEquals("verifier-2", store.claimPendingOAuthFlow("code-1")?.codeVerifier)
 
         assertEquals("nothing written", writes, prefs.commits)
-        assertEquals("state-2", store.peekPendingOAuthFlow()?.state)
-        assertEquals("verifier-2", store.claimPendingOAuthFlow("state-2")?.codeVerifier)
-        assertNull("claimed once", store.claimPendingOAuthFlow("state-2"))
+        assertEquals("verifier-2", store.claimPendingOAuthFlow("code-2")?.codeVerifier)
+        assertNull("code-1 was here", store.claimPendingOAuthFlow("code-1"))
+        assertNull("code-2 was here", store.claimPendingOAuthFlow("code-2"))
+    }
+
+    @Test
+    fun `a code seen before a newer flow started does not claim that flow`() = runBlocking<Unit> {
+        store.beginOAuthLogin(
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
+        )
+        store.claimPendingOAuthFlow("code-1")
+        installA() // flow 1 completed: its record is gone
+        store.endCurrent(EndReason.UserSignedOut)
+        assertNull("no flow", store.claimPendingOAuthFlow("code-0"))
+        store.beginOAuthLogin(
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-2", System.currentTimeMillis()),
+        )
+
+        assertNull("claimed by flow 1", store.claimPendingOAuthFlow("code-1"))
+        assertNull("dropped without a flow", store.claimPendingOAuthFlow("code-0"))
+        assertEquals("verifier-2", store.claimPendingOAuthFlow("code-2")?.codeVerifier)
+    }
+
+    @Test
+    fun `a link's tokens take its record with them in one commit, and only its own`() = runBlocking<Unit> {
+        val a = installA()
+
+        store.savePendingOAuthFlow(link("verifier-1", a))
+        assertTrue(store.rotateIfCurrent(a, "access-A2", "refresh-A2"))
+        assertEquals("a renewal leaves the flow", "verifier-1", store.peekPendingOAuthFlow()?.codeVerifier)
+
+        val before = prefs.commits
+        assertTrue(store.rotateIfCurrent(a, "access-A3", "refresh-A3", linkVerifier = "verifier-1"))
+        assertEquals("one transaction", before + 1, prefs.commits)
+        assertNull("the flow is finished", store.peekPendingOAuthFlow())
+
+        store.savePendingOAuthFlow(link("verifier-2", a))
+        assertTrue(store.rotateIfCurrent(a, "access-A4", "refresh-A4", linkVerifier = "verifier-1"))
+        assertEquals("a newer flow stays", "verifier-2", store.peekPendingOAuthFlow()?.codeVerifier)
+    }
+
+    @Test
+    fun `a pending flow expires after ten minutes`() = runBlocking<Unit> {
+        fun login(minutesAgo: Long) = TokenStore.PendingOAuthFlow(
+            "login", "github", "verifier-$minutesAgo", System.currentTimeMillis() - minutesAgo * 60_000,
+        )
+        store.beginOAuthLogin(login(minutesAgo = 9))
+        assertEquals("verifier-9", store.claimPendingOAuthFlow("code-1")?.codeVerifier)
+
+        store.beginOAuthLogin(login(minutesAgo = 11))
+        assertNull(store.claimPendingOAuthFlow("code-2"))
+        assertNull(prefs.getString("pending_oauth_verifier", null))
+    }
+
+    /** What 1.63 wrote, key by key: the record of a browser trip the update interrupted. */
+    @Test
+    fun `a flow saved by 1_63 is read after the update, and its state goes with it`() = runBlocking<Unit> {
+        prefs.edit()
+            .putLong("auth_generation", 5L)
+            .putString("pending_oauth_kind", "login")
+            .putString("pending_oauth_provider", "github")
+            .putString("pending_oauth_verifier", "verifier-163")
+            .putString("pending_oauth_state", "state-163")
+            .putLong("pending_oauth_created_at", System.currentTimeMillis() - 60_000)
+            .putLong("pending_oauth_generation", 5L)
+            .apply()
+        val updated = TokenStore(prefs)
+
+        val claimed = updated.claimPendingOAuthFlow("code-1")!!
+        assertEquals("login", claimed.kind)
+        assertEquals("verifier-163", claimed.codeVerifier)
+        assertEquals(5L, claimed.authGeneration)
+
+        assertNotNull(updated.installSession("access-A", "refresh-A", "user-A", attempt = claimed.authGeneration))
+        assertEquals(emptyList<String>(), prefs.all.keys.filter { it.startsWith("pending_oauth") })
     }
 
     @Test
     fun `a peek leaves the pending flow in place`() = runBlocking<Unit> {
         store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
-        assertEquals("state-1", store.peekPendingOAuthFlow()?.state)
-        assertEquals("state-1", store.peekPendingOAuthFlow()?.state)
-        assertEquals("verifier-1", store.claimPendingOAuthFlow("state-1")?.codeVerifier)
+        assertEquals("verifier-1", store.peekPendingOAuthFlow()?.codeVerifier)
+        assertEquals("verifier-1", store.peekPendingOAuthFlow()?.codeVerifier)
+        assertEquals("verifier-1", store.claimPendingOAuthFlow("code-1")?.codeVerifier)
     }
 
     @Test
     fun `ending a session drops a pending link flow started under it`() = runBlocking<Unit> {
         val a = installA()
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", "state-1", System.currentTimeMillis(), sessionId = a),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", System.currentTimeMillis(), sessionId = a),
         )
         store.endIfCurrent(a, EndReason.UserSignedOut)
-        assertNull(store.claimPendingOAuthFlow("state-1"))
+        assertNull(store.claimPendingOAuthFlow("code-1"))
     }
 
     // ── the main thread never waits for a commit ────────
@@ -489,10 +632,10 @@ class TokenStoreSessionTest {
         val main = mainThread.asCoroutineDispatcher()
         try {
             BlockedCommit(prefs) { store.rotateIfCurrent(a, "access-A2", "refresh-A2") }.use {
-                val flow = TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis())
+                val flow = TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis())
                 val begin = async(main) { store.beginOAuthLogin(flow) }
                 val save = async(main) { store.savePendingOAuthFlow(flow.copy(kind = "link", sessionId = a)) }
-                val claim = async(main) { store.claimPendingOAuthFlow("state-1") }
+                val claim = async(main) { store.claimPendingOAuthFlow("code-1") }
 
                 // All three are waiting for the lock now. The thread that called them is free.
                 // A plain task and latch, not a coroutine: if that thread is stuck, a cancelled

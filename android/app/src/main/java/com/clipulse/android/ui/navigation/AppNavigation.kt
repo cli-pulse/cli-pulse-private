@@ -77,14 +77,23 @@ fun AppNavigation(
     val activityOwner = checkNotNull(LocalViewModelStoreOwner.current)
 
     // Only deliver a callback to the screen whose flow-kind matches. A login callback
-    // received while we're on the authenticated stack, or vice versa, is ignored — the
-    // MainActivity has already claimed the pending-flow record.
+    // received while we're on the authenticated stack, or vice versa, is ignored.
     val loginCallback = pendingCallback?.takeIf { it.kind == "login" }
     val linkCallback = pendingCallback?.takeIf { it.kind == "link" }
     val loginNotice = pendingNotice?.takeIf { it.kind == "login" }
     val linkNotice = pendingNotice?.takeIf { it.kind == "link" }
+    val activity = LocalContext.current as? MainActivity
 
     if (gateState.screen != GateScreen.Tabs) {
+        // A link's callback (or its notice) on the sign-in form belongs to a session that has
+        // ended, e.g. refused by the check after a process death in the browser: drop it, or the
+        // next account's tabs would open on Settings with it. While the check is still running
+        // (Restoring) it waits for that session's tabs.
+        LaunchedEffect(gateState.screen, linkCallback, linkNotice) {
+            if (gateState.screen != GateScreen.Login) return@LaunchedEffect
+            if (linkCallback != null) activity?.consumePendingCallback()
+            if (linkNotice != null) activity?.consumePendingNotice()
+        }
         LoginScreen(
             // A new sign-in screen view model for every epoch: the previous one may still hold
             // the last session's completed sign-in.
@@ -101,7 +110,6 @@ fun AppNavigation(
     // A sign-in callback (or its notice) that arrives while the tabs show belongs to a browser
     // sign-in the user did not finish before this session started: consume and drop it, so it
     // cannot complete over a later sign-in screen. (Its sign-in generation is stale anyway.)
-    val activity = LocalContext.current as? MainActivity
     LaunchedEffect(loginCallback, loginNotice) {
         if (loginCallback != null) activity?.consumePendingCallback()
         if (loginNotice != null) activity?.consumePendingNotice()

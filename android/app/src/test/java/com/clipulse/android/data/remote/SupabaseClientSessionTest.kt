@@ -778,9 +778,9 @@ class SupabaseClientSessionTest {
     @Test
     fun `a browser sign-in callback that arrives after a newer sign-in started installs nothing`() = runBlocking<Unit> {
         val generation = store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
-        val claimed = store.claimPendingOAuthFlow("state-1")!!
+        val claimed = store.claimPendingOAuthFlow("code-1")!!
         // A password sign-in starts while the claimed callback waits to be delivered.
         route { json(400, """{"code":400,"error_code":"invalid_credentials","msg":"x"}""") }
         expect<ApiError.Http> { client.signInWithPassword("a@example.test", "wrong") }
@@ -797,9 +797,9 @@ class SupabaseClientSessionTest {
     @Test
     fun `a browser sign-in callback with its own generation installs`() = runBlocking<Unit> {
         store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
-        val claimed = store.claimPendingOAuthFlow("state-1")!!
+        val claimed = store.claimPendingOAuthFlow("code-1")!!
         route { json(200, signInAnswer) }
 
         val id = client.exchangeOAuthCode("code-1", "verifier-1", claimed.authGeneration)
@@ -814,9 +814,9 @@ class SupabaseClientSessionTest {
     fun `a 1_62 link flow bound at the claim cannot rotate the next account's session`() = runBlocking<Unit> {
         val a = install()
         store.savePendingOAuthFlow(
-            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("link", "github", "verifier-1", System.currentTimeMillis()),
         )
-        val claimed = store.claimPendingOAuthFlow("state-1")!!
+        val claimed = store.claimPendingOAuthFlow("code-1")!!
         store.endIfCurrent(a, EndReason.UserSignedOut)
         val b = install(access = "access-B", refresh = "refresh-B", user = "user-B")
         route { json(200, """{"access_token":"access-link","refresh_token":"refresh-link"}""") }
@@ -913,7 +913,7 @@ class SupabaseClientSessionTest {
         assertEquals("sign-in", answeredAt, store.snapshotIfCurrent(p)!!.accessReceivedAt)
 
         val generation = store.beginOAuthLogin(
-            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", "state-1", System.currentTimeMillis()),
+            TokenStore.PendingOAuthFlow("login", "github", "verifier-1", System.currentTimeMillis()),
         )
         val o = client.exchangeOAuthCode("code-1", "verifier-1", generation)
         assertEquals("browser sign-in", answeredAt, store.snapshotIfCurrent(o)!!.accessReceivedAt)

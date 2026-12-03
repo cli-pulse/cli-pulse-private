@@ -1,5 +1,6 @@
 package com.clipulse.android.ui.navigation
 
+import com.clipulse.android.MainActivityDeepLinkWiringTest.Companion.stripComments
 import com.clipulse.android.repoFile
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,6 +57,19 @@ class SessionNavigationWiringTest {
         val tabsBranch = nav.substringAfter("if (gateState.screen != GateScreen.Tabs) {").substringAfter("return\n")
         assertTrue(tabsBranch.contains("consumePendingCallback()"))
         assertTrue(tabsBranch.contains("consumePendingNotice()"))
+    }
+
+    @Test
+    fun `a link's callback is dropped on the sign-in form, but not while a session is checked`() {
+        val nav = stripComments(source("navigation/AppNavigation.kt")).replace(Regex("""\s+"""), " ")
+        assertTrue(
+            nav.contains(
+                "if (gateState.screen != GateScreen.Tabs) { LaunchedEffect(gateState.screen, linkCallback, linkNotice) { " +
+                    "if (gateState.screen != GateScreen.Login) return@LaunchedEffect " +
+                    "if (linkCallback != null) activity?.consumePendingCallback() " +
+                    "if (linkNotice != null) activity?.consumePendingNotice() }",
+            ),
+        )
     }
 
     @Test
