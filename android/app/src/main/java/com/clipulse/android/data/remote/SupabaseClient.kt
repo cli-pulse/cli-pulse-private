@@ -847,6 +847,7 @@ class SupabaseClient internal constructor(
             // PostgREST refuses a whole insert whose rows have different keys (PGRST102), so
             // each set of keys is a request of its own.
             for (group in rows.groupBy { it.keys().asSequence().toSet() }.values) {
+                currentCoroutineContext().ensureActive()
                 val arr = JSONArray().apply { group.forEach { put(it) } }
                 sendAuthed(ctx, "$supabaseUrl/rest/v1/provider_quotas") {
                     post(arr.toString().toRequestBody(jsonMedia))
@@ -855,7 +856,7 @@ class SupabaseClient internal constructor(
                 }.use { r ->
                     if (!r.isSuccessful) {
                         // Log but don't throw — quota sync is non-critical
-                        android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}")
+                        runCatching { android.util.Log.w("SupabaseClient", "syncProviderQuotas failed: ${r.code}") }
                     }
                 }
             }
@@ -937,7 +938,7 @@ class SupabaseClient internal constructor(
                     accessToken = at,
                     refreshToken = rt,
                     userId = user?.string("id") ?: "",
-                    name = meta?.string("name") ?: meta?.string("full_name") ?: "",
+                    name = meta?.stringOrNull("name") ?: meta?.stringOrNull("full_name") ?: "",
                     email = user?.string("email") ?: "",
                     receivedAtMillis = receivedAt,
                 )

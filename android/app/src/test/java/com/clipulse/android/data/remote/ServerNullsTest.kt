@@ -334,6 +334,35 @@ class ServerNullsTest {
     }
 
     @Test
+    fun `a browser sign-in without a name uses the full name`() = runBlocking<Unit> {
+        answers["/auth/v1/token"] = nullRow(
+            "access_token" to "\"access-E\"",
+            "refresh_token" to "\"refresh-E\"",
+            "user" to nullRow("id" to "\"user-E\"", "user_metadata" to nullRow("full_name" to "\"Example Person\"")),
+        )
+
+        client.exchangeOAuthCode("code", "verifier", store.beginAuthAttempt())
+
+        assertEquals("Example Person", store.userName)
+    }
+
+    @Test
+    fun `a browser sign-in without a refresh token is no sign-in`() = runBlocking<Unit> {
+        answers["/auth/v1/token"] = nullRow(
+            "access_token" to "\"access-F\"",
+            "user" to nullRow("id" to "\"user-F\""),
+        )
+
+        try {
+            client.exchangeOAuthCode("code", "verifier", store.beginAuthAttempt())
+            fail("signed in with a refresh token called null")
+        } catch (e: ApiError.Http) {
+            // expected
+        }
+        assertNull(store.snapshot())
+    }
+
+    @Test
     fun `null tokens are no sign-in`() = runBlocking<Unit> {
         answers["/auth/v1/"] = nullRow("user" to nullRow("id" to "\"user-D\""))
 
