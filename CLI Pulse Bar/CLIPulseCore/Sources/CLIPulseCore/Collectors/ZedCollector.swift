@@ -68,7 +68,8 @@ enum ZedKeychainGate {
     }
     /// 1.64 (SEN-1): the login last read. Used while a keychain dialog is up:
     /// a read then would wait for its answer, with the collector pass behind
-    /// it, and no refresh starts another pass until that one returns.
+    /// it, and no refresh starts another pass until that one returns. Every
+    /// other answer of the keychain drops it: no such item, or a Deny.
     static var lastCredentials: ZedCollector.ZedCredentials? {
         get { lock.withLock { lastRead } }
         set { lock.withLock { lastRead = newValue } }
@@ -189,6 +190,9 @@ public struct ZedCollector: ProviderCollector, Sendable {
             if status == errSecSuccess { return true }
             if status == errSecInteractionNotAllowed { ZedKeychainGate.noteInteractionDenied() }
         }
+        // Signed out of Zed, say. `loadCredentials` is not reached then, so
+        // the login read before goes here: not used once a dialog is up.
+        ZedKeychainGate.lastCredentials = nil
         return false
     }
 
@@ -196,8 +200,10 @@ public struct ZedCollector: ProviderCollector, Sendable {
     /// first, then generic-password. nil if absent; throws on lock/denial.
     static func loadCredentials() throws -> ZedCredentials? {
         if KeychainInteraction.shared.isDialogUp { return ZedKeychainGate.lastCredentials }
-        let found = try read(kSecClassInternetPassword) ?? read(kSecClassGenericPassword)
-        ZedKeychainGate.lastCredentials = found
+        var found: ZedCredentials?
+        // Also when the read throws: after a Deny there is no login to go on with.
+        defer { ZedKeychainGate.lastCredentials = found }
+        found = try read(kSecClassInternetPassword) ?? read(kSecClassGenericPassword)
         return found
     }
 

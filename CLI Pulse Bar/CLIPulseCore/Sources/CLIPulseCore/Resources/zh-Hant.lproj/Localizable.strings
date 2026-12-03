@@ -1504,6 +1504,8 @@
 "auth.error_invalid_response" = "伺服器回應無效";
 "auth.error_session_expired" = "登入已過期，請重新登入。";
 "auth.error_not_signed_in" = "尚未登入。";
+/* 1.64 (SEN-1), Mac only: a change or Delete Account was refused because the renewed session waits for a keychain dialog of the app */
+"auth.error_keychain_dialog_open" = "請先在已開啟的 macOS 鑰匙圈對話框中做出選擇，然後重試。";
 "subscription.store_plans_not_offered" = "商店未提供 %d 個方案";
 "subscription.store_returned_no_plans" = "商店未傳回任何方案";
 "subscription.store_request_failed" = "商店請求失敗";

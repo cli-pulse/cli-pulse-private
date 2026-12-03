@@ -317,6 +317,93 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         XCTAssertEqual(fake.dialogs, [service])
     }
 
+    /// A login a person allowed, which the Keychain did not take: the copy in
+    /// there is the LoginItem helper's, and does not trust this process.
+    private func holdALoginInMemory() {
+        putClaudeItem(trusted: false)
+        fake.put(service: KeychainHelper.service, account: copyKey, value: login("sk-ant-oat01-other"), trusted: false)
+        XCTAssertEqual(token(userRead()), "sk-ant-oat01-a")
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a", "control: it is in use")
+        XCTAssertEqual(fake.dialogs, [claude])
+    }
+
+    /// OAuth refuses that login while a dialog is up. The delete of the saved
+    /// copy is only turned away then, and is not made again with macOS free to
+    /// ask: that one would wait for the answer, with the collector pass behind it.
+    func test_aRefusedLoginHeldInMemory_isDroppedWithoutWaitingForADialog() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        holdALoginInMemory()
+        let dialog = openDialog(clock: clock)
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a", "control: still in use")
+
+        XCTAssertEqual(onWorker("drop") { ClaudeCredentials.dropRejectedKeychainCopy(token: "sk-ant-oat01-a") }, true)
+        XCTAssertEqual(fake.stalls, [], "it waited for the dialog")
+        XCTAssertNil(token(backgroundRead()), "the refused login is sent again")
+        answer(dialog)
+    }
+
+    /// Claude Code renews its item, and this app may read it without asking.
+    /// The Keychain still takes no copy, so the renewed login is held in place
+    /// of the older one, and works on when the item's next version does not
+    /// trust this app.
+    func test_aLoginReadQuietly_takesThePlaceOfOneHeldInMemory() {
+        func renew(to token: String, trusted: Bool, after seconds: TimeInterval) {
+            fake.remove(service: claude)
+            fake.put(service: claude, value: login(token), trusted: trusted, modified: itemDate.addingTimeInterval(seconds))
+        }
+        holdALoginInMemory()
+        renew(to: "sk-ant-oat01-b", trusted: true, after: 60)
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-b")
+        renew(to: "sk-ant-oat01-c", trusted: false, after: 120)
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-b", "the login read last was not kept")
+        XCTAssertEqual(fake.dialogs, [claude])
+    }
+
+    /// The copy is of this Mac's Claude Code login, not of one account: it goes
+    /// with the last account that may use it.
+    @MainActor
+    func test_removingTheLastClaudeAccountThatMayUseTheLogin_deletesTheCopy() {
+        let originalDefaults = ProviderSharedCredentialOwner.defaults
+        let originalLock = ProviderSharedCredentialOwner.mutationLock
+        let lockPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keychain-quiet-\(UUID().uuidString).lock").path
+        ProviderSharedCredentialOwner.defaults = nil
+        ProviderSharedCredentialOwner.mutationLock = GeminiCredentialMutationLock(lockFilePath: lockPath)
+        defer {
+            ProviderSharedCredentialOwner.defaults = originalDefaults
+            ProviderSharedCredentialOwner.mutationLock = originalLock
+            try? FileManager.default.removeItem(atPath: lockPath)
+        }
+        putClaudeItem(trusted: true)
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a")
+        func copyIsThere() -> Bool {
+            fake.value(service: KeychainHelper.service, account: copyKey) != nil
+                && fake.value(service: KeychainHelper.service, account: copyDateKey) != nil
+        }
+        XCTAssertTrue(copyIsThere(), "control")
+
+        let state = AppState(
+            runtimeEnvironment: TestRuntimeFixtures.productionApp, defaults: defaults("app"), performLaunchSetup: false)
+        let first = ProviderConfig(kind: .claude, accountID: UUID())
+        let second = ProviderConfig(kind: .claude, accountID: UUID())
+        let withItsOwnKey = ProviderConfig(kind: .claude, accountID: UUID(), sharedCredentialFallbackDisabled: true)
+        state.providerConfigs = [first, second, withItsOwnKey]
+
+        XCTAssertTrue(state.removeProviderAccount(first.accountID))
+        // Only to give a wrong delete, made off this thread, time to show.
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(copyIsThere(), "another account still uses the login")
+
+        XCTAssertTrue(state.removeProviderAccount(second.accountID))
+        eventually("the copy is deleted") {
+            fake.value(service: KeychainHelper.service, account: copyKey) == nil
+                && fake.value(service: KeychainHelper.service, account: copyDateKey) == nil
+        }
+        XCTAssertEqual(state.providerConfigs.map(\.accountID), [withItsOwnKey.accountID])
+        XCTAssertNotNil(fake.value(service: claude), "Claude Code's own item is not CLI Pulse's to delete")
+    }
+
     // MARK: - KeychainHelper
 
     func test_aQuietLoadOrRead_showsNoDialog() {
@@ -501,6 +588,89 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
         XCTAssertFalse(ZedKeychainGate.isCoolingDown(), "nobody said no")
         answer(dialog)
         XCTAssertEqual(header(), "user-1 zed-token")
+    }
+
+    /// The user signs out of Zed: its item goes, and with it the login read
+    /// before. The check without a dialog says so, and is the only one that
+    /// runs: an account that is not set up is not collected.
+    func test_aZedLoginThatIsGone_isNotUsedOnceADialogIsUp() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        fake.put(service: ZedCollector.keychainServer, account: "user-1", value: "zed-token", trusted: true)
+        XCTAssertEqual(zedHeader(), "user-1 zed-token")
+        fake.remove(service: ZedCollector.keychainServer, account: "user-1")
+        XCTAssertEqual(onWorker("Zed's item") { ZedCollector.credentialsPresent() }, false)
+        expectNoZedLoginDuringADialog(clock)
+    }
+
+    /// Allowed once, then not: the last answer is the one that counts.
+    func test_aZedLoginTheUserDenied_isNotUsedOnceADialogIsUp() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        fake.put(service: ZedCollector.keychainServer, account: "user-1", value: "zed-token", trusted: false)
+        for refusal in [FakeKeychain.Answer.deny, .cancel] {
+            fake.answer = .allow
+            XCTAssertEqual(zedHeader(), "user-1 zed-token", "control")
+            fake.answer = refusal
+            XCTAssertEqual(
+                onWorker("refused") { () -> Bool in
+                    do { _ = try ZedCollector.loadCredentials(); return false } catch { return true }
+                }, true, "control: \(refusal) is an error")
+            fake.answer = .allow
+            expectNoZedLoginDuringADialog(clock)
+        }
+    }
+
+    private func zedHeader() -> String? {
+        onWorker("Zed's login") { (try? ZedCollector.loadCredentials())?.authorizationHeader } ?? nil
+    }
+
+    private func expectNoZedLoginDuringADialog(_ clock: ManualClock, line: UInt = #line) {
+        let dialog = openDialog(for: "another app's item \(UUID().uuidString)", clock: clock)
+        XCTAssertEqual(onWorker("Zed's item") { ZedCollector.credentialsPresent() }, false, line: line)
+        XCTAssertNil(zedHeader(), "a login the user withdrew is sent to Zed", line: line)
+        XCTAssertEqual(fake.stalls, [], line: line)
+        answer(dialog)
+    }
+
+    /// The other half: an account with tokens of its own goes on with them.
+    /// (No shipped build can make such tokens yet.)
+    func test_withADialogUp_geminiUsesTheLoginItLastRead() {
+        let clock = ManualClock()
+        limits(dialogAfter: 10, clock: clock)
+        let originalDefaults = ProviderSharedCredentialOwner.defaults
+        let originalLock = ProviderSharedCredentialOwner.mutationLock
+        let lockPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keychain-quiet-\(UUID().uuidString).lock").path
+        ProviderSharedCredentialOwner.defaults = nil
+        ProviderSharedCredentialOwner.mutationLock = GeminiCredentialMutationLock(lockFilePath: lockPath)
+        defer {
+            releaseAndJoinWorkers()
+            ProviderSharedCredentialOwner.defaults = originalDefaults
+            ProviderSharedCredentialOwner.mutationLock = originalLock
+            try? FileManager.default.removeItem(atPath: lockPath)
+        }
+        // No login file: the real one would be read, and another account's
+        // claimed. So the shared sources are off.
+        let config = ProviderConfig(kind: .gemini, accountID: UUID(), sharedCredentialFallbackDisabled: true)
+        let expiry = Date().addingTimeInterval(3600).timeIntervalSince1970
+        fake.put(
+            service: KeychainHelper.service,
+            account: GeminiOAuthManager.accountBundleKey(accountID: config.accountID, credentialEpoch: 0),
+            value: #"{"version":1,"generation":"\#(UUID().uuidString)","origin":"independent","#
+                + #""accessToken":"gem-1","refreshToken":"r","expiry":\#(expiry)}"#,
+            trusted: true)
+        func accessToken() -> String? {
+            onWorker("Gemini") { GeminiCollector().readCredentials(config: config)?.accessToken } ?? nil
+        }
+        XCTAssertEqual(accessToken(), "gem-1")
+        let before = fake.calls(to: KeychainHelper.service).count
+
+        let dialog = openDialog(clock: clock)
+        XCTAssertEqual(accessToken(), "gem-1")
+        XCTAssertEqual(fake.calls(to: KeychainHelper.service).count, before)
+        XCTAssertEqual(fake.stalls, [])
+        answer(dialog)
     }
 
     /// Never looked: the login files may be another account's, so none is used.

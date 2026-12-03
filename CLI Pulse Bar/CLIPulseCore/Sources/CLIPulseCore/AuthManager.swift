@@ -599,9 +599,9 @@ extension AppState {
     /// - Parameter onItsOwn: 1.64 (SEN-1): the server refused the session in a
     ///   refresh; nobody clicked. This runs on the main thread, so its keychain
     ///   calls are quiet then. With a keychain dialog up, the stored pair is
-    ///   only held as deleted (`SessionTokenStore`), and goes with the next
-    ///   refresh or sign-in. Should the app end before that, the next launch
-    ///   finds the pair, and the server refuses it again.
+    ///   only held as deleted (`SessionTokenStore`), and goes when that has
+    ///   ended, or with the next sign-in. Should the app end before that, the
+    ///   next launch finds the pair, and the server refuses it again.
     func signOut(onItsOwn: Bool) {
         // 1.61: before anything else, and before this reaches the API client:
         // a refresh already out (a session restore's, say) may land first, and

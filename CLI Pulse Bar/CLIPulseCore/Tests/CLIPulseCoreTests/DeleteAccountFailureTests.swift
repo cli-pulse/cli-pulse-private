@@ -90,6 +90,18 @@ final class DeleteAccountFailureTests: XCTestCase {
         XCTAssertEqual(DeleteAccountFailure.classify(CancellationError()), .cancelled)
     }
 
+    #if os(macOS)
+    /// 1.64 (SEN-1): the up-front refresh was held back, because the last
+    /// renewal waits for a keychain dialog of the app. Nothing was deleted; the
+    /// user is told what to do, not the error's type.
+    func testARefreshThatWaitsForAKeychainDialogSaysSo() {
+        XCTAssertEqual(DeleteAccountFailure.classify(SessionRefreshPostponed()),
+                       .other(message: L10n.auth.errorKeychainDialogOpen))
+        XCTAssertFalse(SessionRefreshPostponed().localizedDescription.contains("SessionRefreshPostponed"))
+        XCTAssertNotEqual(L10n.auth.errorKeychainDialogOpen, "auth.error_keychain_dialog_open", "no such text")
+    }
+    #endif
+
     // MARK: - Equatable contract sanity
 
     /// Pin Equatable so callsites can compare `result == .sessionExpired`

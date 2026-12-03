@@ -579,7 +579,10 @@ public enum ClaudeCredentials {
                 // the dialog may still be in its way, or another dialog is up.
                 // Kept, and saved at the next read; asking again would be the
                 // alternative. Not an expired one: nothing is lost with it.
-                unsavedCopy = saved || expired || read != .mayAsk ? nil : copy
+                // A login read quietly takes the place of one held this way,
+                // which is older, and is not held otherwise.
+                let held = read == .mayAsk || unsavedCopy != nil
+                unsavedCopy = saved || expired || !held ? nil : copy
                 return saved && copy.dateRecord != nil
             }
         }
@@ -685,7 +688,7 @@ public enum ClaudeCredentials {
     /// keychain dialog is up: it may hold a newer login. (A copy macOS would
     /// have to ask about is the other process's, and is dropped as before.)
     static func dropRejectedKeychainCopy(token: String) -> Bool {
-        let dropped: Bool? = copyLock.withLock { () -> Bool? in
+        let dropped: KeychainHelper.Write? = copyLock.withLock { () -> KeychainHelper.Write? in
             let held: String?
             if let unsavedCopy {
                 held = unsavedCopy.json
@@ -704,8 +707,11 @@ public enum ClaudeCredentials {
         }
         guard let dropped else { return false }
         // The other process's copy: macOS asks, as before, but not under the
-        // lock.
-        if !dropped { deleteSavedCopy(quiet: false) }
+        // lock. Not when the delete was only turned away: an open one would
+        // wait for the dialog that is up, and could then take a newer copy with
+        // it. What is still saved is an expired copy, this token or the other
+        // process's copy, and is dropped when it is next refused.
+        if dropped != .saved, dropped != .deferred { deleteSavedCopy(quiet: false) }
         return true
     }
 
@@ -747,10 +753,14 @@ public enum ClaudeCredentials {
         return unsaved ?? KeychainHelper.load(key: keychainCacheKey, quiet: true)
     }
 
+    /// Both items are tried. `.deferred` when either was turned away, else what
+    /// the first that is still there came to.
     @discardableResult
-    private static func deleteSavedCopy(quiet: Bool) -> Bool {
-        let copyDeleted = KeychainHelper.delete(key: keychainCacheKey, quiet: quiet)
-        return KeychainHelper.delete(key: keychainCacheItemModifiedKey, quiet: quiet) && copyDeleted
+    private static func deleteSavedCopy(quiet: Bool) -> KeychainHelper.Write {
+        let copy = KeychainHelper.remove(key: keychainCacheKey, quiet: quiet)
+        let date = KeychainHelper.remove(key: keychainCacheItemModifiedKey, quiet: quiet)
+        if copy == .deferred || date == .deferred { return .deferred }
+        return copy == .saved ? date : copy
     }
 
     /// When Claude Code last wrote its keychain item, read from the item's
@@ -827,10 +837,11 @@ public enum ClaudeCredentials {
     }
 
     /// Clear the cached Claude Code credentials (cache-only — does NOT arm the
-    /// cooldown). Used by both the OAuth-401 path and the Settings "Disconnect"
-    /// button; only the 401 path arms the cooldown (it calls
-    /// `installKeychainReadCooldown()` itself), so a user Disconnect followed by
-    /// Connect is never blocked by the cooldown (codex review 2026-06-19).
+    /// cooldown). 1.64 (SEN-1): used when the last account that may use this
+    /// Mac's Claude Code login is removed (`AppState.removeProviderAccount`).
+    /// The OAuth-401 path is `dropRejectedKeychainCopy`; the Settings
+    /// "Disconnect" button leaves the copy. May ask, and then waits for the
+    /// answer: not for the main thread.
     public static func clearCachedKeychainCredentials() {
         copyLock.withLock { unsavedCopy = nil }
         deleteSavedCopy(quiet: false)

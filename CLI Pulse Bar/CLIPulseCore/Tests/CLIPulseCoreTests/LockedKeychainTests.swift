@@ -498,6 +498,13 @@ final class LockedKeychainTests: XCTestCase {
         XCTAssertTrue(ios.contains("await api.setRefreshBackgroundTime {"))
         XCTAssertTrue(ios.contains("BackgroundTime(\"Token refresh\")"))
 
+        // 1.64 (SEN-1): the Mac's half of the same. What each does is
+        // `KeychainOpenDialogTests`.
+        let mac = try Self.section(String(launch), from: "#elseif os(macOS)", to: "#endif")
+        XCTAssertTrue(mac.contains("await api.setRotationPersistenceCheck { SessionTokenStore.shared.mayRotateNow() }"),
+                      "nothing keeps a second renewal back while the first cannot be saved")
+        XCTAssertTrue(mac.contains("SessionTokenStore.shared.trySavingAsTheAppEnds()"))
+
         let phone = try Self.code("CLI Pulse Bar iOS/PhoneSessionManager.swift")
         let answer = try Self.section(phone, from: "func credentialAnswer(", to: "private func currentIdentity()")
         XCTAssertTrue(answer.contains("await state.refreshSessionForWatch()"))

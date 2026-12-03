@@ -2736,10 +2736,17 @@ extension AppState {
     /// request: the session it was for is gone, and its text
     /// ("Swift.CancellationError error 1.") is never for the screen.
     ///
-    /// 1.64 (SEN-1): nor `SessionRefreshPostponed`, which a Mac can now meet
-    /// too, while a keychain dialog is up (`SessionTokenStore.mayRotateNow`).
+    /// 1.64 (SEN-1): nor is `SessionRefreshPostponed` on an iPhone: it is locked
+    /// then, and nobody is looking. A Mac meets it while a keychain dialog is up
+    /// (`SessionTokenStore.mayRotateNow`), and shows it: every request that comes
+    /// here is one the user made, its change is lost, and answering the dialog
+    /// is up to them. (The background refresh has a catch of its own.)
     nonisolated static func shownError(for error: Error, _ message: @autoclosure () -> String) -> String? {
-        error is CancellationError || error is SessionRefreshPostponed ? nil : message()
+        if error is CancellationError { return nil }
+        #if !os(macOS)
+        if error is SessionRefreshPostponed { return nil }
+        #endif
+        return message()
     }
 
     public func refreshAll() async {

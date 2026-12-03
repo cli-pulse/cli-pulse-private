@@ -17,9 +17,14 @@ import Security
 ///    goes away with the process.
 ///
 /// So an open call may take as long as any dialog of this process does.
-/// Nothing that runs on its own makes one on the main thread, or while it
-/// holds a lock the main thread takes: it calls quietly, which never waits for
-/// a dialog, and says what it does when that is turned away.
+/// Nothing that runs on its own waits behind another item's dialog on the main
+/// thread, or while it holds a lock the main thread takes: it calls quietly,
+/// which never waits for a dialog, and says what it does when that is turned
+/// away. Two such calls are still made openly after a quiet one said that macOS
+/// has to ask about the session tokens themselves, or that the login keychain
+/// is locked (SEN-1b): `SessionTokenStore.write`, under its lock and, for a
+/// renewal, the sign-out fence, and `KeychainHelper.readNotBehindADialog`, on the
+/// main thread.
 ///
 /// That function is a switch for the whole process, so every call here says
 /// which way it needs it:

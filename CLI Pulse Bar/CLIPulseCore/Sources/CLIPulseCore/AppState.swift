@@ -1363,6 +1363,7 @@ public final class AppState: ObservableObject {
                 }
                 #elseif os(macOS)
                 // 1.64 (SEN-1): the same for a keychain dialog (`SessionTokenStore`).
+                SessionTokenStore.shared.trySavingAsTheAppEnds()
                 await api.setRotationPersistenceCheck { SessionTokenStore.shared.mayRotateNow() }
                 #endif
                 await restoreSession()
@@ -1608,9 +1609,12 @@ public final class AppState: ObservableObject {
     /// 1.64 (SEN-1): this Mac's pairing with its secret, for a report the app
     /// makes on its own, or nil for "not now": not paired with this account, or
     /// the secret cannot be read without a dialog, or while one is up. The next
-    /// refresh, or launch, asks again. Read off the main thread: every refresh
-    /// ends here, and on the main thread one that waited for a dialog would
-    /// stop the app until somebody answered it.
+    /// refresh, or launch, tries again, quietly too: so when the secret's access
+    /// list does not name this build (another build of CLI Pulse, or the
+    /// LoginItem helper, wrote it), these reports stay off. Nothing in the app
+    /// asks for this item any more (SEN-1b). Read off the main thread: every
+    /// refresh ends here, and on the main thread one that waited for a dialog
+    /// would stop the app until somebody answered it.
     private func helperConfigForReport() async -> HelperConfig? {
         let reportingUserId = userId
         guard !reportingUserId.isEmpty else { return nil }
@@ -1950,6 +1954,21 @@ public final class AppState: ObservableObject {
         }
         saveProviderConfigMetadata()
         buildProviderDetails()
+        #if os(macOS)
+        // 1.64 (SEN-1): the copy of this Mac's Claude Code login is not one
+        // account's: it goes with the last account that may use it. Off the main
+        // thread, and not on the cooperative pool: the delete may ask, and waits
+        // for any keychain dialog that is up.
+        if config.kind == .claude,
+           runtimeEnvironment.capabilities.allowsLiveCollection,
+           !providerConfigs.contains(where: {
+               $0.kind == .claude && $0.sharedCredentialFallbackDisabled != true
+           }) {
+            DispatchQueue.global(qos: .utility).async {
+                ClaudeCredentials.clearCachedKeychainCredentials()
+            }
+        }
+        #endif
         if let deletionOwnerID {
             Task { [weak self] in
                 await self?.flushPendingProviderAccountDeletions(

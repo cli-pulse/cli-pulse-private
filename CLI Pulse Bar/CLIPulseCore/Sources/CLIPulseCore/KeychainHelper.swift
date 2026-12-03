@@ -176,6 +176,7 @@ public enum KeychainHelper {
     /// 1.64 (SEN-1): what a write came to. `save` reports all but `.saved` as
     /// false.
     enum Write: Equatable, Sendable {
+        /// Of a delete (`remove`): the item is gone, or was not there.
         case saved
         /// Quiet, and not made: see `Read.deferred`.
         case deferred
@@ -318,8 +319,10 @@ public enum KeychainHelper {
     ///   access list trusts the process that created an item, and the app and
     ///   the LoginItem helper share this service, so each can find the other's
     ///   item and be asked about it, in a refresh nobody started. Claude Code's
-    ///   copy (`ClaudeCredentials`) is read this way; every other caller keeps
-    ///   today's read for now (SEN-1b, `sharedAccessGroup`).
+    ///   copy (`ClaudeCredentials`), the helper's secret where the app reads it
+    ///   (`HelperConfig.loadIfMatchesQuietly`) and the session of a sign-out
+    ///   nobody clicked are read this way; every other caller keeps today's
+    ///   read for now (SEN-1b, `sharedAccessGroup`).
     public static func load(key: String, accessGroup: String? = nil, quiet: Bool = false) -> String? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -370,6 +373,12 @@ public enum KeychainHelper {
         accessGroup: String? = nil,
         quiet: Bool = false
     ) -> Bool {
+        remove(key: key, accessGroup: accessGroup, quiet: quiet) == .saved
+    }
+
+    /// `delete`, saying what it came to: a quiet one that was turned away is
+    /// not one macOS would have had to ask about.
+    static func remove(key: String, accessGroup: String? = nil, quiet: Bool) -> Write {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -379,11 +388,11 @@ public enum KeychainHelper {
             query[kSecAttrAccessGroup as String] = group
         }
         if usesInMemoryStore {
-            if isLockedForTesting(key) { return false }
+            if isLockedForTesting(key) { return .needsApproval }
             inMemoryStoreForTesting[testStoreKey(key, accessGroup)] = nil
-            return true
+            return .saved
         }
         let status = KeychainInteraction.shared.delete(query as CFDictionary, mode: quiet ? .quiet : .open)
-        return status == errSecSuccess || status == errSecItemNotFound
+        return status == errSecItemNotFound ? .saved : Write(status: status)
     }
 }

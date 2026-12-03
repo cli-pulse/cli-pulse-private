@@ -398,7 +398,8 @@ final class KeychainInteractionTests: FakeKeychainTestCase {
         XCTAssertEqual(real.copyMatching(query, nil, mode: .quiet), errSecItemNotFound)
         XCTAssertEqual(real.update(query, query, mode: .open), errSecItemNotFound)
         XCTAssertEqual(real.delete(query, mode: .open), errSecItemNotFound)
-        XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: service), 4)
+        XCTAssertEqual(real.add(query, mode: .open), errSecInteractionNotAllowed)
+        XCTAssertEqual(KeychainTestBoundary.refusedCalls(for: service), 5)
     }
 }
 #endif

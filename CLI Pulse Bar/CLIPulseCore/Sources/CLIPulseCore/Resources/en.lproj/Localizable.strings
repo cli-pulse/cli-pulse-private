@@ -1516,6 +1516,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "auth.error_invalid_response" = "Invalid response from server";
 "auth.error_session_expired" = "Session expired. Please sign in again.";
 "auth.error_not_signed_in" = "Not signed in.";
+/* 1.64 (SEN-1), Mac only: a change or Delete Account was refused because the renewed session waits for a keychain dialog of the app */
+"auth.error_keychain_dialog_open" = "Answer the open macOS keychain dialog, then try again.";
 "subscription.store_plans_not_offered" = "%d plan(s) not offered by the store";
 "subscription.store_returned_no_plans" = "store returned no plans";
 "subscription.store_request_failed" = "store request failed";

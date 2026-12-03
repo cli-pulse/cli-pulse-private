@@ -112,10 +112,20 @@ public struct APIAuthorizationLease: Equatable, Sendable {
 }
 
 /// 1.61: a refresh not attempted because its new tokens could not be written
-/// now (a locked iPhone). Not a refusal: the session is kept.
+/// now (a locked iPhone; 1.64, SEN-1: a Mac whose last renewal waits for a
+/// keychain dialog). Not a refusal: the session is kept.
 public struct SessionRefreshPostponed: Error, Equatable {
     public init() {}
 }
+
+#if os(macOS)
+/// 1.64 (SEN-1): what the Mac shows when something the user asked for needs the
+/// session renewed: they can answer the dialog. Nobody reads it on a locked
+/// iPhone (`AppState.shownError`).
+extension SessionRefreshPostponed: LocalizedError {
+    public var errorDescription: String? { L10n.auth.errorKeychainDialogOpen }
+}
+#endif
 
 /// 1.61: a count of the app's sign-outs that any thread can read and advance
 /// without waiting for the API client's actor (`fenceCurrentSession()`).
@@ -4368,7 +4378,8 @@ public actor APIClient {
         /// (1.64) a keychain dialog is up; they are not told apart
         /// (`HelperConfig.pairedDeviceId`). `syncDailyUsage` sends this
         /// device id, as for `.paired`: the upload needs no secret. The
-        /// rebuild's cloud part still waits for a refresh that can read it.
+        /// rebuild's cloud part still waits for a refresh that can read it,
+        /// which does not come while macOS would have to ask (SEN-1b).
         case undetermined(String)
     }
 

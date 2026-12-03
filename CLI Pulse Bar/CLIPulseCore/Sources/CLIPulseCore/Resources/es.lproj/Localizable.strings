@@ -1471,6 +1471,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "auth.error_invalid_response" = "Respuesta no válida del servidor";
 "auth.error_session_expired" = "Tu sesión caducó. Vuelve a iniciar sesión.";
 "auth.error_not_signed_in" = "No has iniciado sesión.";
+/* 1.64 (SEN-1), Mac only: a change or Delete Account was refused because the renewed session waits for a keychain dialog of the app */
+"auth.error_keychain_dialog_open" = "Responde al diálogo del Llavero de macOS que está abierto y vuelve a intentarlo.";
 "subscription.store_plans_not_offered" = "la tienda no ofrece %d plan(es)";
 "subscription.store_returned_no_plans" = "la tienda no devolvió ningún plan";
 "subscription.store_request_failed" = "falló la solicitud a la tienda";

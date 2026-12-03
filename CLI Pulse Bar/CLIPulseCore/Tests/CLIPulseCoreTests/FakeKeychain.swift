@@ -131,6 +131,12 @@ final class FakeKeychain: @unchecked Sendable {
         }
     }
 
+    /// The app that wrote the item deletes it: signed out, or about to write it
+    /// anew.
+    func remove(service: String, account: String = "someone") {
+        lock.withLock { items.removeAll { $0.service == service && $0.account == account } }
+    }
+
     var answer: Answer {
         get { lock.withLock { reply } }
         set { lock.withLock { reply = newValue } }
@@ -389,8 +395,11 @@ final class FakeKeychain: @unchecked Sendable {
 final class ManualClock: @unchecked Sendable {
     private let lock = NSLock()
     private var nanoseconds: UInt64 = 1_000_000_000_000
+    private var looks = 0
 
-    var now: @Sendable () -> UInt64 { { [self] in lock.withLock { nanoseconds } } }
+    var now: @Sendable () -> UInt64 { { [self] in lock.withLock { looks += 1; return nanoseconds } } }
+    /// How often it was read.
+    var reads: Int { lock.withLock { looks } }
 
     func advance(_ seconds: UInt64) { lock.withLock { nanoseconds += seconds * 1_000_000_000 } }
 }
