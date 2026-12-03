@@ -5,6 +5,7 @@ import com.clipulse.android.MainDispatcherRule
 import com.clipulse.android.data.local.CachedDashboard
 import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.model.SettingsSnapshot
+import com.clipulse.android.data.model.UserIdentity
 import com.clipulse.android.data.model.WebhookEventFilter
 import com.clipulse.android.data.remote.WebhookTestResult
 import io.mockk.coVerifyOrder
@@ -627,6 +628,125 @@ class SettingsViewModelTest {
         assertNull(vm.startLinkIdentity("github"))
         assertNull(vm.startLinkIdentity("github"))
         coVerify(exactly = 4) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    private fun identity(provider: String) = UserIdentity("identity-$provider", provider, email = null, createdAt = null)
+
+    private val refused = ApiError.Http(400, """{"error_code":"bad_code_verifier"}""")
+
+    @Test
+    fun `an older link's failure leaves a newer one's spinner and message alone`() = runTest {
+        val a = installA()
+        coEvery { supabase.userIdentities(any()) } returns listOf(identity("email"))
+        coEvery { supabase.exchangeOAuthCodeForLink("code-old", any(), any()) } throws refused
+        val newer = CompletableDeferred<Unit>()
+        coEvery { supabase.exchangeOAuthCodeForLink("code-new", any(), any()) } coAnswers { newer.await() }
+        val vm = vm()
+        // Two refused codes, each followed by a read of the identities that takes its time.
+        val reads = List(2) { CompletableDeferred<List<UserIdentity>>() }
+        coEvery { supabase.userIdentities(any()) } coAnswers { reads[0].await() } coAndThen { reads[1].await() }
+        vm.completeLinkIdentity("code-old", "verifier", a)
+        vm.completeLinkIdentity("code-old", "verifier", a)
+        vm.completeLinkIdentity("code-new", "verifier", a)
+
+        reads[0].complete(listOf(identity("email")))
+        assertTrue("the rows stay busy", vm.state.value.isLinkingIdentity)
+        assertNull(vm.state.value.linkIdentityError)
+
+        coEvery { supabase.userIdentities(any()) } returns listOf(identity("email"), identity("github"))
+        newer.complete(Unit)
+        reads[1].completeExceptionally(IOException("offline"))
+        assertFalse(vm.state.value.isLinkingIdentity)
+        assertNull("nothing under a link that worked", vm.state.value.linkIdentityError)
+        assertEquals(listOf("email", "github"), vm.state.value.linkedIdentities.map { it.provider })
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a link's callback that ends while an unlink is out leaves the rows busy`() = runTest {
+        val a = installA()
+        coEvery { supabase.userIdentities(any()) } returns listOf(identity("email"), identity("google"))
+        coEvery { supabase.exchangeOAuthCodeForLink(any(), any(), any()) } throws refused
+        val unlink = CompletableDeferred<Unit>()
+        coEvery { supabase.unlinkIdentity(any(), any()) } coAnswers { unlink.await() }
+        val vm = vm()
+
+        vm.unlinkIdentity(identity("google"))
+        vm.completeLinkIdentity("code-old", "verifier", a)
+        assertTrue(vm.state.value.isLinkingIdentity)
+
+        unlink.complete(Unit)
+        assertFalse(vm.state.value.isLinkingIdentity)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the linked accounts show how the last thing ended, and only that`() = runTest {
+        val a = installA()
+        coEvery { supabase.userIdentities(any()) } returns listOf(identity("email"), identity("google"))
+        coEvery { supabase.unlinkIdentity(any(), any()) } throws IOException("offline")
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } throws IOException("offline")
+        val vm = vm()
+        fun shown() = vm.state.value.linkIdentityError to vm.state.value.linkNotice
+        fun failed(action: UiError.Action, cause: UiError) = UiError.ActionFailed(action, cause) to null
+        val cancelled = null to OAuthDeepLinkNoticeReason.CANCELLED
+
+        coEvery { supabase.exchangeOAuthCodeForLink(any(), any(), any()) } throws refused
+        vm.completeLinkIdentity("code-old", "verifier", a)
+        assertEquals(failed(UiError.Action.Link, UiError.CodeInvalidOrExpired), shown())
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        assertEquals("a cancel after a refused code", cancelled, shown())
+
+        vm.unlinkIdentity(identity("google"))
+        assertEquals("a failed unlink after a cancel", failed(UiError.Action.Unlink, UiError.Offline), shown())
+
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        vm.startLinkIdentity("github")
+        assertEquals("a link that did not start", failed(UiError.Action.StartLink, UiError.Offline), shown())
+
+        val exchange = CompletableDeferred<Unit>()
+        coEvery { supabase.exchangeOAuthCodeForLink(any(), any(), any()) } coAnswers { exchange.await() }
+        vm.completeLinkIdentity("code-new", "verifier", a)
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED) // an older tab's
+        assertEquals(cancelled, shown())
+        exchange.completeExceptionally(IOException("offline"))
+        assertEquals("a link that failed after it", failed(UiError.Action.Link, UiError.Offline), shown())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a check that outlasts its own notice leaves the next one alone`() = runTest {
+        installA()
+        coEvery { supabase.userIdentities(any()) } returns listOf(identity("email"))
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } returns ("https://example.test/authorize" to "verifier-1")
+        val vm = vm()
+        val read = CompletableDeferred<List<UserIdentity>>()
+        coEvery { supabase.userIdentities(any()) } coAnswers { read.await() }
+
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.FAILED) // GitHub, which is linked after all
+        assertNotNull(vm.startLinkIdentity("google"))
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        read.complete(listOf(identity("email"), identity("github")))
+
+        assertEquals(listOf("email", "github"), vm.state.value.linkedIdentities.map { it.provider })
+        assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, vm.state.value.linkNotice)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a link's callback for another session is ignored`() = runTest {
+        val a = installA()
+        store.installSession("access-B", "refresh-B", "user-B")!!
+        val vm = vm()
+        vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        val before = vm.state.value
+
+        vm.completeLinkIdentity("code-1", "verifier-1", a)
+        vm.completeLinkIdentity("code-1", "verifier-1", null)
+
+        assertEquals(before, vm.state.value)
+        coVerify(exactly = 0) { supabase.exchangeOAuthCodeForLink(any(), any(), any()) }
         vm.viewModelScope.cancel()
     }
 

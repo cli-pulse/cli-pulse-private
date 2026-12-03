@@ -18,6 +18,7 @@ import com.clipulse.android.ui.common.UiError
 
 data class LoginUiState(
     val isLoading: Boolean = false,
+    /** Never together with [browserNotice]: the form shows how the last thing ended. */
     val error: UiError? = null,
     /** How a browser sign-in ended that brought no code back; gone with the next thing the form does. */
     val browserNotice: OAuthDeepLinkNoticeReason? = null,
@@ -85,9 +86,14 @@ class LoginViewModel @Inject constructor(
             } catch (e: ApiError.SessionSuperseded) {
                 if (mine == attempt) _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                if (mine == attempt) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == attempt) failed(e)
             }
         }
+    }
+
+    /** The screen's current operation failed: [e] is what it shows now. */
+    private fun failed(e: Exception) {
+        _state.value = _state.value.copy(isLoading = false, error = UiError.from(e), browserNotice = null)
     }
 
     private fun installed(sessionId: String?): String = sessionId ?: throw ApiError.SessionSuperseded
@@ -112,9 +118,7 @@ class LoginViewModel @Inject constructor(
      */
     fun googleSignInFailed(lookup: GoogleLookup, e: Exception): Boolean {
         if (e is GetCredentialCancellationException) return false
-        if (lookup.operation == screenOperation) {
-            _state.value = _state.value.copy(isLoading = false, error = UiError.from(e), browserNotice = null)
-        }
+        if (lookup.operation == screenOperation) failed(e)
         return true
     }
 
@@ -136,7 +140,7 @@ class LoginViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (mine == screenOperation) _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                if (mine == screenOperation) failed(e)
             }
         }
     }
@@ -184,6 +188,7 @@ class LoginViewModel @Inject constructor(
         if (oauthStarting) return
         oauthStarting = true
         ++screenOperation
+        _state.value = _state.value.copy(error = null, browserNotice = null)
         try {
             val (url, verifier) = supabase.oauthAuthorizeUrl(provider)
             tokenStore.beginOAuthLogin(
@@ -202,15 +207,19 @@ class LoginViewModel @Inject constructor(
 
     /** A browser sign-in brought no code back (a cancel, an error). */
     fun browserSignInEnded(reason: OAuthDeepLinkNoticeReason) {
-        _state.value = _state.value.copy(browserNotice = reason)
+        _state.value = _state.value.copy(error = null, browserNotice = reason)
     }
 
     /**
      * Exchange an OAuth authorization code obtained via deep link, under the sign-in
-     * generation the browser flow started with.
+     * generation the browser flow started with. A flow that something newer has overtaken
+     * (its callback was claimed just before) is not an attempt: counted as one, it would end
+     * the spinner of the sign-in that is out, and that one's failure would not be shown.
      */
-    fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?) =
+    fun exchangeOAuthCode(code: String, codeVerifier: String, authGeneration: Long?) {
+        if (authGeneration == null || authGeneration != tokenStore.authGeneration) return
         signIn { supabase.exchangeOAuthCode(code, codeVerifier, authGeneration) }
+    }
 
     /**
      * Demo mode is a session of its own, with a synthetic id; it needs no check. Entering it

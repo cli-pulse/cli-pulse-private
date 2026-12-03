@@ -196,6 +196,7 @@ class LoginViewModelTest {
         val exchange = CompletableDeferred<String>()
         coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
         coEvery { supabase.exchangeOAuthCode(any(), any(), any()) } coAnswers { exchange.await() }
+        every { tokenStore.authGeneration } returns 7L
         val vm = vm()
 
         vm.sendOTP("user-2@example.test")                 // still out
@@ -300,6 +301,7 @@ class LoginViewModelTest {
     @Test
     fun `an OAuth exchange completes with its session, under the generation its flow started with`() = runTest {
         coEvery { supabase.exchangeOAuthCode("code-1", "verifier-1", 7L) } returns "session-X"
+        every { tokenStore.authGeneration } returns 7L
         val vm = vm()
 
         vm.exchangeOAuthCode("code-1", "verifier-1", 7L)
@@ -403,6 +405,73 @@ class LoginViewModelTest {
             vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED)
             assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, vm.state.value.browserNotice)
             action()
+            assertNull(what, vm.state.value.browserNotice)
+        }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an overtaken browser sign-in's callback changes nothing on the form`() = runTest {
+        val check = CompletableDeferred<AuthResponse>()
+        coEvery { supabase.signInWithPassword(any(), any()) } coAnswers { check.await() }
+        every { tokenStore.authGeneration } returns 8L
+        val vm = vm()
+        vm.signInWithPassword("user-1@example.test", "wrong")
+        val waiting = vm.state.value
+        assertTrue(waiting.isLoading)
+
+        vm.exchangeOAuthCode("code-1", "verifier-1", 7L)
+        vm.exchangeOAuthCode("code-1", "verifier-1", null) // saved by 1.62, without one
+
+        assertEquals(waiting, vm.state.value)
+        coVerify(exactly = 0) { supabase.exchangeOAuthCode(any(), any(), any()) }
+        check.completeExceptionally(ApiError.Http(400, """{"error_code":"invalid_credentials"}"""))
+        assertEquals("its failure is shown", UiError.InvalidCredentials, vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a browser sign-in takes the form's last message away, and its own end replaces one`() = runTest {
+        coEvery { supabase.signInWithPassword(any(), any()) } throws ApiError.Http(400, """{"error_code":"invalid_credentials"}""")
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
+        val vm = vm()
+        fun shown() = vm.state.value.error to vm.state.value.browserNotice
+
+        vm.signInWithPassword("user-1@example.test", "wrong")
+        assertEquals(UiError.InvalidCredentials to null, shown())
+        vm.startOAuthLogin("github") {}
+        assertEquals("a wrong password, gone when GitHub opens", null to null, shown())
+
+        vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        vm.startOAuthLogin("github") {}
+        assertEquals("an earlier cancel too", null to null, shown())
+
+        // Something failed while the browser was open.
+        vm.signInWithPassword("user-1@example.test", "wrong")
+        vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED)
+        assertEquals("only the cancel", null to OAuthDeepLinkNoticeReason.CANCELLED, shown())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failure replaces a cancel that came while it was out`() = runTest {
+        val exchange = CompletableDeferred<String>()
+        val code = CompletableDeferred<Unit>()
+        coEvery { supabase.exchangeOAuthCode(any(), any(), any()) } coAnswers { exchange.await() }
+        coEvery { supabase.sendOTP(any()) } coAnswers { code.await() }
+        every { tokenStore.authGeneration } returns 7L
+        val vm = vm()
+
+        val failures = listOf(
+            Triple("a sign-in", { vm.exchangeOAuthCode("code-1", "verifier-1", 7L) }, { exchange.completeExceptionally(java.io.IOException("offline")) }),
+            Triple("a code request", { vm.sendOTP("user-1@example.test") }, { code.completeExceptionally(java.io.IOException("offline")) }),
+        )
+        for ((what, start, fail) in failures) {
+            start()
+            vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED) // an older tab's
+            fail()
+            assertEquals(what, UiError.Offline, vm.state.value.error)
             assertNull(what, vm.state.value.browserNotice)
         }
         vm.viewModelScope.cancel()

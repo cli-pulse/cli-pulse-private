@@ -78,14 +78,18 @@ fun SettingsScreen(
         (context as? MainActivity)?.consumePendingCallback()
     }
 
-    // Surface non-success link-flow deep-link outcomes inline, until this screen is left.
+    // Surface non-success link-flow deep-link outcomes inline, until this screen is left. A
+    // rotation disposes it too, but does not leave it: the notice is already consumed here, so
+    // only the view model, which outlives the rotation, can still show it.
     LaunchedEffect(linkNotice) {
         val notice = linkNotice ?: return@LaunchedEffect
         viewModel.linkTripEnded(notice.reason)
         (context as? MainActivity)?.consumePendingNotice()
     }
     DisposableEffect(viewModel) {
-        onDispose { viewModel.forgetLinkNotice() }
+        onDispose {
+            if ((context as? MainActivity)?.isChangingConfigurations != true) viewModel.forgetLinkNotice()
+        }
     }
 
     Column(

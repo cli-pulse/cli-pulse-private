@@ -19,7 +19,9 @@ import java.util.UUID
  * are called ONLY by SessionLifecycle, which serialises them with cache writes, hydration and
  * the deletion of an ended session's data (SessionNavigationWiringTest checks the sources).
  * They and token rotations use `commit()`: they run on an IO thread, and the next account's
- * cache writes must never be durable while the transition that allowed them is not. Any
+ * cache writes must never be durable while the transition that allowed them is not. So do the
+ * browser flows ([beginOAuthLogin], [savePendingOAuthFlow]): the browser opens next, and the
+ * process may not be there when it comes back. Any
  * successful commit writes the whole map, so one success also makes every earlier change
  * durable; [isDurable] reports whether the last commit reached disk.
  *
@@ -140,10 +142,15 @@ class TokenStore internal constructor(
      * demo mode overtakes every older one, whichever order the answers come back in. (A sign-in
      * whose screen went away is cancelled with it and installs nothing: the client checks for
      * cancellation right before the install.)
+     *
+     * A pending browser flow goes in the same write. It could install nothing any more, and its
+     * callback, or its cancel, must not touch the screen on which this attempt is out or has
+     * failed. The next browser sign-in saves its own.
      */
     @Synchronized
     fun beginAuthAttempt(): Long {
         val (generation, edit) = nextGenerationLocked(prefs.edit())
+        removePendingFlow(edit)
         edit.apply()
         publishLocked()
         return generation
@@ -153,13 +160,14 @@ class TokenStore internal constructor(
      * Starts a browser sign-in: the generation moves on and is saved WITH the pending flow
      * in one transaction, so the callback carries the generation of the moment the user
      * left for the browser (across a process death too), not of the moment it came back.
-     * Suspends: the sign-in screen calls it, and the lock is taken on an IO thread.
+     * Suspends: the sign-in screen calls it; the lock is taken, and the write waited for, on
+     * an IO thread.
      */
     suspend fun beginOAuthLogin(flow: PendingOAuthFlow): Long = withContext(io) {
         synchronized(this@TokenStore) {
             val (generation, edit) = nextGenerationLocked(prefs.edit())
             putPendingFlow(edit, flow.copy(authGeneration = generation))
-            edit.apply()
+            commitLocked(edit)
             publishLocked()
             generation
         }
@@ -406,12 +414,18 @@ class TokenStore internal constructor(
     /** Max age of a pending flow before it's considered stale. */
     private val PENDING_TTL_MS = 10 * 60 * 1000L // 10 min
 
-    /** Saves a link flow (login flows go through [beginOAuthLogin]). Suspends, like it. */
-    suspend fun savePendingOAuthFlow(flow: PendingOAuthFlow): Unit = withContext(io) {
+    /**
+     * Saves a link flow (login flows go through [beginOAuthLogin]), but only while its session
+     * is current; returns whether it did. Its session may end while the link's URL is fetched,
+     * and must leave nothing here. Suspends, like [beginOAuthLogin].
+     */
+    suspend fun savePendingOAuthFlow(flow: PendingOAuthFlow): Boolean = withContext(io) {
         synchronized(this@TokenStore) {
+            if (flow.sessionId != null && flow.sessionId != currentSessionIdLocked()) return@synchronized false
             val edit = prefs.edit()
             putPendingFlow(edit, flow)
-            edit.apply()
+            commitLocked(edit)
+            true
         }
     }
 
@@ -454,7 +468,8 @@ class TokenStore internal constructor(
      * flow's callback that is tried with it and refused costs the flow's own callback, which
      * brings another code, nothing. The record goes when an exchange succeeds (in the commit
      * that stores its tokens: [installSession], [rotateIfCurrent]), when a newer flow replaces
-     * it, with any sign-in, sign-out or demo mode, and when it expires.
+     * it, when a sign-in of another kind starts ([beginAuthAttempt]), with any sign-out or demo
+     * mode, and when it expires.
      *
      * The codes are remembered in memory only, the latest [MAX_SEEN_CODES]. A callback delivered
      * again after a process death is tried again; the server takes a code once.

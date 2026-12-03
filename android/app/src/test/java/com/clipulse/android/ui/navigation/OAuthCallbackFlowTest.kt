@@ -2,7 +2,7 @@ package com.clipulse.android.ui.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.clipulse.android.MainDispatcherRule
+import com.clipulse.android.MainThreadRule
 import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.remote.EndReason
 import com.clipulse.android.data.remote.InMemorySharedPreferences
@@ -12,16 +12,23 @@ import com.clipulse.android.data.remote.OAuthDeepLinkNoticeReason
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.session.SessionLifecycle
+import com.clipulse.android.ui.common.UiError
+import com.clipulse.android.ui.login.LoginUiState
 import com.clipulse.android.ui.login.LoginViewModel
 import com.clipulse.android.ui.settings.SettingsViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -36,6 +43,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -61,7 +69,7 @@ import java.util.concurrent.TimeUnit
 class OAuthCallbackFlowTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainThreadRule = MainThreadRule()
 
     private val server = MockWebServer()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -75,10 +83,21 @@ class OAuthCallbackFlowTest {
         var exchanged = false
     }
 
-    /** An exchange kept waiting at the server. */
+    /** A request kept waiting at the server until released. */
     private class Held {
-        val arrived = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        private val here = CompletableDeferred<Unit>()
+        private val release = CountDownLatch(1)
+
+        /** Returns when the request is there. */
+        suspend fun arrived() = withTimeout(5_000) { here.await() }
+
+        fun release() = release.countDown()
+
+        /** On the server's thread. */
+        fun waitHere() {
+            here.complete(Unit)
+            release.await(10, TimeUnit.SECONDS)
+        }
     }
 
     private val flows = ConcurrentHashMap<String, Flow>()
@@ -114,11 +133,7 @@ class OAuthCallbackFlowTest {
     /** Keeps the exchange of [code] (or the check of an email code) at the server until released. */
     private fun hold(code: String) = Held().also { held[code] = it }
 
-    private fun waitIfHeld(code: String) {
-        val exchange = held[code] ?: return
-        exchange.arrived.countDown()
-        exchange.release.await(10, TimeUnit.SECONDS)
-    }
+    private fun waitIfHeld(code: String) = held[code]?.waitHere()
 
     private fun exchange(request: RecordedRequest): MockResponse {
         val body = JSONObject(request.body.readUtf8())
@@ -167,8 +182,9 @@ class OAuthCallbackFlowTest {
                 return when (url.encodedPath) {
                     "/auth/v1/token" -> exchange(request)
                     "/auth/v1/verify" -> {
-                        waitIfHeld(JSONObject(request.body.readUtf8()).getString("token"))
-                        session("user-C")
+                        val code = JSONObject(request.body.readUtf8()).getString("token")
+                        waitIfHeld(code)
+                        if (code in failing) gotrue(403, "otp_expired") else session("user-C")
                     }
                     "/auth/v1/user/identities/authorize" -> {
                         linkRequests += url
@@ -186,8 +202,8 @@ class OAuthCallbackFlowTest {
 
     @After
     fun tearDown() {
-        held.values.forEach { it.release.countDown() }
-        apps.forEach { it.close() }
+        held.values.forEach { it.release() }
+        runBlocking { apps.forEach { it.close() } }
         server.shutdown()
         scope.cancel()
     }
@@ -219,9 +235,13 @@ class OAuthCallbackFlowTest {
         /** Signs in [user] without a browser and opens Settings. */
         suspend fun signIn(user: String): String {
             val id = lifecycle.install("access-$user", "refresh-$user", user, attempt = store.beginAuthAttempt())!!
+            openSettings()
+            return id
+        }
+
+        suspend fun openSettings() {
             settings = SettingsViewModel(client, store, lifecycle, scope)
             settle()
-            return id
         }
 
         /** "Sign in with GitHub": the URL the browser opens. */
@@ -238,8 +258,17 @@ class OAuthCallbackFlowTest {
 
         /** The callback reaches the app, and the screen of its kind does what it does with one. */
         suspend fun receiveRedirect(query: String) {
+            claimRedirect(query)
+            takeDelivered()
+        }
+
+        /** The callback has reached the app; no screen has taken it yet. */
+        suspend fun claimRedirect(query: String) {
             callbacks.receive(OAuthCallbackParser.parseEncoded(query = query, fragment = null))
             join(callbacks)
+        }
+
+        fun takeDelivered() {
             callbacks.pendingNotice.value?.let { notice ->
                 when (notice.kind) {
                     "login" -> login.browserSignInEnded(notice.reason)
@@ -258,7 +287,12 @@ class OAuthCallbackFlowTest {
             }
         }
 
-        private suspend fun join(vm: ViewModel) = vm.viewModelScope.coroutineContext.job.children.toList().joinAll()
+        private fun workOf(vm: ViewModel): List<Job> = vm.viewModelScope.coroutineContext.job.children.toList()
+
+        /** What Settings has out now. */
+        fun settingsWork(): List<Job> = workOf(settings)
+
+        private suspend fun join(vm: ViewModel) = workOf(vm).joinAll()
 
         suspend fun settle() {
             join(login)
@@ -276,8 +310,9 @@ class OAuthCallbackFlowTest {
         /** The providers Settings shows as linked. */
         fun shownLinked(): List<String> = settings.state.value.linkedIdentities.map { it.provider }
 
-        fun close() {
-            listOfNotNull(callbacks, login, if (::settings.isInitialized) settings else null).forEach { it.viewModelScope.cancel() }
+        suspend fun close() {
+            listOfNotNull(callbacks, login, if (::settings.isInitialized) settings else null)
+                .forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
 
         fun assertSignedIn(user: String) {
@@ -303,7 +338,24 @@ class OAuthCallbackFlowTest {
         }
     }
 
-    private fun flowTest(block: suspend () -> Unit) = runBlocking<Unit> { withTimeout(20_000) { block() } }
+    /** [block] runs on the main thread, as everything that calls a view model does in the app. */
+    private fun flowTest(block: suspend () -> Unit) = runBlocking<Unit> {
+        withTimeout(20_000) { withContext(Dispatchers.Main) { block() } }
+    }
+
+    /** What every other test here relies on, and what Android does (see [MainThreadRule]). */
+    @Test
+    fun `a view model goes on on the main thread when its work elsewhere is done`() = flowTest {
+        val main = Thread.currentThread()
+        val app = App(prefs)
+        var wentOnOn: Thread? = null
+        app.login.viewModelScope.launch {
+            withContext(Dispatchers.IO) { Thread.sleep(20) }
+            wentOnOn = Thread.currentThread()
+        }
+        app.settle()
+        assertSame(main, wentOnOn)
+    }
 
     // ── the two authorize URLs ──────────────────────────
 
@@ -368,12 +420,25 @@ class OAuthCallbackFlowTest {
     @Test
     fun `a sign-in survives the process that left for the browser`() = flowTest {
         val url = App(prefs).startLogin()
-        prefs.flushApplies()
+        // It can die as soon as the browser is open.
         val app = App(prefs.restart())
 
         app.deliver(finishInBrowser(url, "user-B"))
 
         app.assertSignedIn("user-B")
+    }
+
+    @Test
+    fun `a link survives the process that left for the browser`() = flowTest {
+        val before = App(prefs)
+        val a = before.signIn("user-A")
+        val url = before.startLink()
+        val app = App(prefs.restart())
+        app.openSettings()
+
+        app.deliver(finishInBrowser(url, "user-A-linked"))
+
+        app.assertLinked(a, "user-A-linked")
     }
 
     // ── an older flow's callback ────────────────────────
@@ -418,10 +483,10 @@ class OAuthCallbackFlowTest {
         val exchange = hold(newer)
 
         app.receive(newer)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         app.receive(older)
         app.login.state.first { it.error != null } // refused
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         // Not only installed: the form that started a second attempt still completes with it.
@@ -436,10 +501,10 @@ class OAuthCallbackFlowTest {
         val exchange = hold(older)
 
         app.receive(older)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         app.receive(newer)
         app.login.state.first { it.completedSessionId != null }
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         app.assertSignedIn("user-new")
@@ -491,12 +556,16 @@ class OAuthCallbackFlowTest {
         identitiesFail = true
 
         app.receive(older)
-        assertTrue(first.arrived.await(5, TimeUnit.SECONDS))
+        first.arrived()
+        val olderWork = app.settingsWork()
         app.receive(newer)
-        first.release.countDown()
-        app.settings.state.first { it.linkIdentityError != null } // refused
+        first.release()
+        olderWork.joinAll() // refused, and the identities could not be read
+        second.arrived()
+        assertTrue("the rows stay busy", app.settings.state.value.isLinkingIdentity)
+        assertNull("and say nothing yet", app.settings.state.value.linkIdentityError)
         identitiesFail = false
-        second.release.countDown()
+        second.release()
         app.settle()
 
         app.assertLinked(a, "user-new")
@@ -511,9 +580,9 @@ class OAuthCallbackFlowTest {
         val exchange = hold(newer)
 
         app.receive(newer)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         app.receive(older)
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         app.assertLinked(a, "user-new")
@@ -608,11 +677,11 @@ class OAuthCallbackFlowTest {
         app.deliverRedirect("error=access_denied")
         val exchange = hold(code)
         app.receive(code)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         assertNull(app.settings.state.value.linkNotice)
         app.receiveRedirect("error=access_denied")
         assertEquals(OAuthDeepLinkNoticeReason.CANCELLED, app.settings.state.value.linkNotice)
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         app.assertLinked(a, "user-new")
@@ -693,9 +762,9 @@ class OAuthCallbackFlowTest {
         val exchange = hold(code)
 
         app.receive(code)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         app.receive(code) // while its exchange is out
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
         val session = app.store.sessionId
         app.deliver(code) // after it succeeded
@@ -734,8 +803,7 @@ class OAuthCallbackFlowTest {
         assertEquals(listOf(loginCode), exchanges)
 
         val linking = App(prefs)
-        linking.settings = SettingsViewModel(linking.client, linking.store, linking.lifecycle, scope)
-        linking.settle()
+        linking.openSettings()
         val linkCode = finishInBrowser(linking.startLink(), "user-A-linked")
         linking.deliver(linkCode)
         val afterLink = App(prefs.restart())
@@ -755,8 +823,8 @@ class OAuthCallbackFlowTest {
         val codes = List(2) { finishInBrowser(url, "user-B") }
         val out = codes.map { hold(it) }
         codes.forEach { app.receive(it) }
-        out.forEach { assertTrue(it.arrived.await(5, TimeUnit.SECONDS)) }
-        out[0].release.countDown()
+        out.forEach { it.arrived() }
+        out[0].release()
         app.login.state.first { it.completedSessionId != null }
         return out[1]
     }
@@ -767,7 +835,7 @@ class OAuthCallbackFlowTest {
         val second = firstOfTwoCodes(app)
         val session = app.store.sessionId
 
-        second.release.countDown()
+        second.release()
         app.settle()
 
         assertEquals(session, app.store.sessionId)
@@ -781,7 +849,7 @@ class OAuthCallbackFlowTest {
         val second = firstOfTwoCodes(app)
         app.lifecycle.endCurrent(EndReason.UserSignedOut)
 
-        second.release.countDown()
+        second.release()
         app.settle()
 
         assertNull(app.store.snapshot())
@@ -795,10 +863,10 @@ class OAuthCallbackFlowTest {
         val code = finishInBrowser(app.startLogin(), "user-B")
         val exchange = hold(code)
         app.receive(code)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         val demo = app.lifecycle.enterDemoMode()
 
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         assertTrue("the server did sign in", flows[code]!!.exchanged)
@@ -811,10 +879,10 @@ class OAuthCallbackFlowTest {
         val code = finishInBrowser(app.startLogin(), "user-B")
         val exchange = hold(code)
         app.receive(code)
-        assertTrue(exchange.arrived.await(5, TimeUnit.SECONDS))
+        exchange.arrived()
         val a = app.lifecycle.install("access-user-A", "refresh-user-A", "user-A", attempt = app.store.beginAuthAttempt())
 
-        exchange.release.countDown()
+        exchange.release()
         app.settle()
 
         assertTrue("the server did sign in", flows[code]!!.exchanged)
@@ -842,28 +910,90 @@ class OAuthCallbackFlowTest {
         val code = finishInBrowser(app.startLogin(), "user-B")
         val check = hold("123456")
         app.login.verifyOTP("123456")
-        assertTrue(check.arrived.await(5, TimeUnit.SECONDS))
+        check.arrived()
 
         app.receive(code)
         assertNull(app.store.snapshot())
-        check.release.countDown()
+        assertTrue("the form still waits", app.login.state.value.isLoading)
+        check.release()
         app.settle()
 
         app.assertSignedIn("user-C")
+        assertEquals("no screen gets it", emptyList<String>(), app.taken)
         assertEquals(emptyList<String>(), exchanges)
     }
 
     @Test
-    fun `a sign-in's callback after demo mode started does nothing`() = flowTest {
+    fun `a sign-in's callback claimed just before another sign-in started does not hide that one's failure`() = flowTest {
         val app = App(prefs)
-        val code = finishInBrowser(app.startLogin(), "user-B")
+        app.claimRedirect("code=${finishInBrowser(app.startLogin(), "user-B")}")
+        val check = hold("123456")
+        failing += "123456"
+        app.login.verifyOTP("123456")
+        check.arrived()
+
+        app.takeDelivered()
+        app.receiveRedirect("error=access_denied")
+        assertTrue("the form still waits", app.login.state.value.isLoading)
+        check.release()
+        app.settle()
+
+        assertFalse(app.login.state.value.isLoading)
+        assertEquals(UiError.CodeInvalidOrExpired, app.login.state.value.error)
+        assertNull(app.login.state.value.browserNotice)
+        assertEquals(emptyList<String>(), exchanges)
+    }
+
+    @Test
+    fun `after a wrong email code the open browser sign-in does nothing, and the next one works`() = flowTest {
+        val app = App(prefs)
+        val url = app.startLogin()
+        failing += "123456"
+        app.login.verifyOTP("123456")
+        app.settle()
+        val form = app.login.state.value
+        assertEquals(UiError.CodeInvalidOrExpired, form.error)
+
+        // Finished or cancelled: the form stays as it was, the code's error included.
+        app.deliver(finishInBrowser(url, "user-B"))
+        app.deliverRedirect("error=access_denied")
+        assertEquals(form, app.login.state.value)
+        assertEquals("no screen gets it", emptyList<String>(), app.taken)
+        assertEquals(emptyList<String>(), exchanges)
+
+        app.deliver(finishInBrowser(app.startLogin(), "user-B"))
+        app.assertSignedIn("user-B")
+    }
+
+    @Test
+    fun `a sign-in's callback after demo mode started does nothing, nor after it ended`() = flowTest {
+        val app = App(prefs)
+        val url = app.startLogin()
+        val code = finishInBrowser(url, "user-B")
         val demo = app.lifecycle.enterDemoMode()
 
         app.deliver(code)
-
         assertEquals(demo, app.store.sessionId)
-        assertEquals("no screen gets it", emptyList<String>(), app.taken)
+
+        app.lifecycle.endCurrent(EndReason.DemoExit)
+        app.deliver(finishInBrowser(url, "user-B"))
+        assertNull(app.store.snapshot())
+        assertEquals("the form is as it was", LoginUiState(), app.login.state.value)
+        assertEquals("no screen gets either", emptyList<String>(), app.taken)
         assertEquals(emptyList<String>(), exchanges)
+    }
+
+    @Test
+    fun `a link whose session ends while its URL is fetched opens nothing and leaves nothing`() = flowTest {
+        val app = App(prefs)
+        val a = app.signIn("user-A")
+        // The server's answer is in, and the session ends before Settings has it.
+        app.client.afterRequestHook = { app.store.endIfCurrent(a, EndReason.UserSignedOut) }
+
+        assertNull(app.settings.startLinkIdentity("github"))
+
+        assertEquals("the URL was fetched", 1, linkRequests.size)
+        assertEquals(emptyList<String>(), prefs.all.keys.filter { it.startsWith("pending_oauth") })
     }
 
     @Test
@@ -918,8 +1048,7 @@ class OAuthCallbackFlowTest {
         val code = savedBy163("link", sessionId = a, user = "user-A-linked")
         linked += "github"
         val app = App(prefs)
-        app.settings = SettingsViewModel(app.client, app.store, app.lifecycle, scope)
-        app.settle()
+        app.openSettings()
 
         app.deliverRedirect("code=$code&state=state-of-1-63")
 

@@ -2,6 +2,7 @@ package com.clipulse.android.ui.settings
 
 import com.clipulse.android.MainActivityDeepLinkWiringTest.Companion.stripComments
 import com.clipulse.android.repoFile
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,9 +18,16 @@ class SettingsScreenWiringTest {
             .replace(Regex("""\s+"""), " ")
 
     @Test
-    fun `a link that brought no code reaches the view model, is shown, and goes with the screen`() {
+    fun `a link that brought no code reaches the view model, is shown, and goes with the screen but not with a rotation`() {
         assertTrue(source.contains("viewModel.linkTripEnded(notice.reason) (context as? MainActivity)?.consumePendingNotice()"))
         assertTrue(source.contains("state.linkNotice?.let { reason -> Text( stringResource( when (reason) {"))
-        assertTrue(source.contains("DisposableEffect(viewModel) { onDispose { viewModel.forgetLinkNotice() } }"))
+        // Once, and only here: leaving for another tab keeps the view model, and so does a rotation.
+        assertTrue(
+            source.contains(
+                "DisposableEffect(viewModel) { onDispose { " +
+                    "if ((context as? MainActivity)?.isChangingConfigurations != true) viewModel.forgetLinkNotice() } }",
+            ),
+        )
+        assertEquals(1, Regex("forgetLinkNotice").findAll(source).count())
     }
 }
