@@ -667,11 +667,42 @@ final class OverviewSyncSetupTests: XCTestCase {
 
     /// Every sign-in sets `isLoading` until it has ended. Demo chosen meanwhile
     /// stayed on when the account came: its figures, under the account's name.
-    func testDemoCannotBeChosenWhileASignInIsOut() throws {
+    /// And a second request that ends clears the flag under the first, so none
+    /// of the buttons that send one may be on either.
+    func testNothingElseCanBeChosenWhileASignInIsOut() throws {
         let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
-        let demo = try XCTUnwrap(login.range(of: "Button { state.enterDemoMode() } label: {"))
-        let button = login[demo.upperBound...].prefix(400)
-        XCTAssertTrue(button.contains(".buttonStyle(.bordered) .tint(.secondary) .disabled(state.isLoading)"), String(button))
+        XCTAssertTrue(login.contains(".frame(height: 50) .disabled(currentNonce == nil || state.isLoading)"), "Apple")
+        for (button, off) in [
+            ("Button { signInWithProvider(\"google\") } label: {", ".tint(.blue) .disabled(state.isLoading)"),
+            ("Button { signInWithProvider(\"github\") } label: {",
+             ".tint(Color(red: 0.14, green: 0.16, blue: 0.22)) .disabled(state.isLoading)"),
+            ("Button { state.enterDemoMode() } label: {", ".tint(.secondary) .disabled(state.isLoading)"),
+            ("Task { await state.sendOTP(email: state.otpEmail) } } label: {",
+             "Text(L10n.auth.resendCode) .font(.subheadline) } .disabled(state.isLoading)"),
+        ] {
+            let start = try XCTUnwrap(login.range(of: button), button)
+            XCTAssertTrue(login[start.upperBound...].prefix(400).contains(off), button)
+        }
+        for request in ["sendOTP(email: email)", "signInWithPassword(", "verifyOTP("] {
+            let start = try XCTUnwrap(login.range(of: "Task { await state." + request), request)
+            let next = try XCTUnwrap(login.range(of: ".disabled(", range: start.upperBound..<login.endIndex), request)
+            XCTAssertTrue(login[next.upperBound...].prefix(120).contains("|| state.isLoading)"), request)
+        }
+    }
+
+    /// The kept account can come back while Apple's sheet or the browser is open,
+    /// and is signed in then. As on the Mac (`MacSignInFlow.isWaiting`), what the
+    /// sheet returns afterwards is not sent.
+    func testAnAnswerAfterAnAccountCameBackIsNotSent() throws {
+        let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
+        XCTAssertTrue(login.contains(
+            "if !state.isAuthenticated, let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential,"))
+        XCTAssertTrue(login.contains(
+            "guard let state, !state.isAuthenticated else { return } await state.exchangeOAuthCode("))
+        for request in ["state.signInWithApple(", "state.exchangeOAuthCode("] {
+            XCTAssertEqual(login.components(separatedBy: request).count - 1, 1, request)
+        }
+        XCTAssertFalse(login.contains("state?.exchangeOAuthCode("))
     }
 
     // MARK: - Source helpers

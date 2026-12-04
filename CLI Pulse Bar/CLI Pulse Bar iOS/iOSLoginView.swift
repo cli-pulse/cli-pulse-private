@@ -91,7 +91,9 @@ struct iOSLoginView: View {
                         defer { prepareNonce() }
                         switch result {
                         case .success(let authorization):
-                            if let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                            // Not when a kept account came back behind the sheet.
+                            if !state.isAuthenticated,
+                               let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential,
                                let identityTokenData = appleIDCredential.identityToken,
                                let identityToken = String(data: identityTokenData, encoding: .utf8) {
                                 let fullName = AppleSignInName.fullName(from: appleIDCredential.fullName)
@@ -114,7 +116,10 @@ struct iOSLoginView: View {
                     }
                     .signInWithAppleButtonStyle(.black)
                     .frame(height: 50)
-                    .disabled(currentNonce == nil)
+                    // Two sign-ins at once would leave one account in the API
+                    // client and the other on screen. Cancelling Apple's sheet
+                    // or the browser starts nothing, so it blocks nothing.
+                    .disabled(currentNonce == nil || state.isLoading)
                     .padding(.horizontal)
 
                     // Sign in with Google (via Supabase OAuth)
@@ -131,6 +136,7 @@ struct iOSLoginView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
+                    .disabled(state.isLoading)
                     .padding(.horizontal)
 
                     // Sign in with GitHub
@@ -148,6 +154,7 @@ struct iOSLoginView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.14, green: 0.16, blue: 0.22))
+                    .disabled(state.isLoading)
                     .padding(.horizontal)
 
                     if let error = state.lastError {
@@ -278,7 +285,11 @@ struct iOSLoginView: View {
                         : "\(L10n.auth.signInFailedGeneric) (\(description))"
                     Task { @MainActor in state?.lastError = safeDetail }
                 case .success(let code):
-                    Task { await state?.exchangeOAuthCode(code: code, codeVerifier: codeVerifier) }
+                    Task { @MainActor in
+                        // A kept account may have come back behind the browser.
+                        guard let state, !state.isAuthenticated else { return }
+                        await state.exchangeOAuthCode(code: code, codeVerifier: codeVerifier)
+                    }
                 }
             }
             session.presentationContextProvider = Self.webAuthContextProvider
@@ -471,6 +482,8 @@ struct iOSLoginView: View {
                     Text(L10n.auth.resendCode)
                         .font(.subheadline)
                 }
+                // Its end would clear `isLoading` under the code being checked.
+                .disabled(state.isLoading)
             }
             .foregroundStyle(PulseTheme.accent)
         }
