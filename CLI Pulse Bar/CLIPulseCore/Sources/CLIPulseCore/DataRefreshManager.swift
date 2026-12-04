@@ -4489,9 +4489,10 @@ extension AppState {
                 Task { [weak self] in await self?.reportCollectorStatusIfNeeded(outcomes, scan: scan) }
                 // v1.44 W5: synchronous — registering a login item is local and
                 // instant, and the notice must appear on the same tick the
-                // numbers do, not a beat later.
+                // numbers do, not a beat later. 1.65: not after "Not now", as
+                // in `applyPayload`.
                 self.enableLaunchAtLoginAtFirstValueIfNeeded(
-                    producedValue: FirstValueLaunchAtLogin.producedValue(outcomes))
+                    producedValue: self.mayRescanLogs && FirstValueLaunchAtLogin.producedValue(outcomes))
                 #endif
             }
         )

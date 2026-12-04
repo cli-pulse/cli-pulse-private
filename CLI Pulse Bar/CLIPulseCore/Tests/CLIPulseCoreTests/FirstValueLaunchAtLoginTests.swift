@@ -200,6 +200,9 @@ final class FirstValueLaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(closure[..<asked.lowerBound].contains("if self.mayRescanLogs,"),
                       "a refresh that began before \"Not now\" turns on starting at login after it")
         XCTAssertTrue(closure[asked.upperBound...].contains("self.enableLaunchAtLoginAtFirstValueIfNeeded(producedValue: true)"))
+        XCTAssertTrue(source[end.upperBound...].contains(
+            "producedValue: self.mayRescanLogs && FirstValueLaunchAtLogin.producedValue(outcomes))"),
+            "a quota check that began before \"Not now\" turns on starting at login after it")
     }
 
     private static let claudeRow = ProviderUsage(
