@@ -101,7 +101,8 @@ public final class MacSetupController: ObservableObject {
         var askForFolder: @MainActor (FolderRequest, NSWindow) async -> FolderRequestAnswer
         var askForClaudeLogin: @Sendable () async -> ClaudeCredentials.LoginAnswer
         var folderAccessChanged: @MainActor () -> Void
-        /// Whether the logs held usage; nil when they may not be read.
+        /// False when both tools' logs were read and held no usage
+        /// (`mayHoldUsage`); nil when they may not be read.
         var rescanLogs: @MainActor () async -> Bool?
         /// Until the refresh that may be running has ended.
         var waitForRefresh: @MainActor () async -> Void
@@ -163,7 +164,13 @@ public final class MacSetupController: ObservableObject {
                 settled.remove(.claudeLogin)
             case .declined: finish(.claudeDeclined)
             case .waiting: finish(.claudeUnanswered)
-            case .expired: finish(.claudeExpired)
+            case .expired:
+                // The answer was given, and only Claude Code can renew the
+                // login: its row must not go on asking for the click.
+                settled.insert(.claudeLogin)
+                finish(.claudeExpired)
+                await followUp(actions)
+                settled.remove(.claudeLogin)
             case .notFound: finish(.claudeNotFound)
             }
         }
@@ -183,9 +190,19 @@ public final class MacSetupController: ObservableObject {
 
     func windowClosed() { message = nil }
 
-    func outcomesArrived() { toolsWereChecked = true }
+    func outcomesArrived(_ outcomes: [ProviderKind: CollectorOutcome] = [:]) {
+        toolsWereChecked = true
+        // Somebody did what it says, ran claude and pressed ⌘R.
+        if message == .claudeExpired, outcomes[.claude] == .producedData { message = nil }
+    }
 
     // MARK: - Pieces
+
+    /// "It found no Claude Code or Codex usage" may be said only when both could
+    /// be read: somebody who chose .claude has not shown CLI Pulse Codex's logs.
+    nonisolated static func mayHoldUsage(_ scan: CostUsageScanResult, unreadableLogs: Set<String>) -> Bool {
+        !scan.entries.isEmpty || !unreadableLogs.isEmpty
+    }
 
     /// False when the step may not start: nothing may be read, or one is
     /// running. A click then, a second one of a double click too, finds the
@@ -261,7 +278,8 @@ extension AppState {
             folderAccessChanged: { self.updateScannerFolderAccess() },
             rescanLogs: {
                 guard let scan = await self.rescanLogs() else { return nil }
-                return !scan.entries.isEmpty
+                return MacSetupController.mayHoldUsage(
+                    scan, unreadableLogs: CostUsageScanner.logProvidersWithoutUsableFolderAccess())
             },
             waitForRefresh: { _ = await self.waitForCurrentRefresh() },
             refresh: { await self.refreshAll() },

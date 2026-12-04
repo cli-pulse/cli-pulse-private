@@ -557,7 +557,7 @@
 /* ── Advanced section ── */
 "advanced.launch_at_login" = "Launch at login";
 "advanced.background_sync" = "Enable background sync";
-"advanced.background_sync_hint" = "Syncs usage data to the cloud for iPhone, Apple Watch, and Android";
+"advanced.background_sync_hint" = "Syncs usage data to the cloud for your other devices";
 "advanced.background_sync_hint_local_mode" = "Reads this Mac's usage in the background. In local mode, nothing is uploaded.";
 "advanced.full_details" = "Full details:";
 "advanced.hide_personal_info_help" = "Hides email addresses, device names, project folder names and paths, and session names, on screen and in exports.";

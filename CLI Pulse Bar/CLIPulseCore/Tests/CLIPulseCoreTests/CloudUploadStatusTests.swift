@@ -327,7 +327,8 @@ final class CloudUploadStatusTests: XCTestCase {
         }
         let card = try code("CLI Pulse Bar/AccountCardView.swift")
         XCTAssertTrue(card.contains("AccountSyncBadge.of( isThisMacSyncing: authState.isThisMacSyncing, "
-                                    + "hasUploaded: state.isDemoMode || uploads.status.hasUploaded )"), card)
+                                    + "hasUploaded: state.isDemoMode "
+                                    + "|| (uploads.status.hasUploaded && authState.thisMacPairing != .deviceRemoved) )"), card)
         XCTAssertFalse(card.contains("isThisMacSyncing ?"), "the badge says \"Synced\" before anything was sent")
         XCTAssertTrue(card.contains("case .connected: StatusBadge(text: badge.text, color: .secondary)"))
 
@@ -335,6 +336,10 @@ final class CloudUploadStatusTests: XCTestCase {
         XCTAssertTrue(pairing.contains("if !authState.isAuthenticated || state.isDemoMode { "
                                        + "hint(L10n.onboarding.notSyncedHint) } else if state.mayScanThisMac { "
                                        + "hint(L10n.settings.unpairedSyncHint) }"))
+
+        // "Detects AI tools running on this Mac" under "Local scan is off".
+        XCTAssertTrue(pairing.contains("} else if state.isLocalMode, !state.showsLocalScanDeclined { "
+                                       + "modeIndicator(icon: \"desktopcomputer\", text: L10n.onboarding.localModeDesc"))
 
         let general = try code("CLI Pulse Bar/GeneralSection.swift")
         XCTAssertTrue(general.contains("} else if let idle = status.idleText {"))

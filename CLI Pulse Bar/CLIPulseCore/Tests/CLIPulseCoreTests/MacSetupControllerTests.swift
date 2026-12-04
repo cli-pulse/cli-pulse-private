@@ -178,7 +178,7 @@ final class MacSetupControllerTests: XCTestCase {
     func testEveryAnswerToTheKeychainDialogIsSaid() async {
         for (answer, message, refreshes) in [
             (.allowed, .claudeAllowed, true), (.declined, .claudeDeclined, false), (.waiting, .claudeUnanswered, false),
-            (.expired, .claudeExpired, false), (.notFound, .claudeNotFound, false),
+            (.expired, .claudeExpired, true), (.notFound, .claudeNotFound, false),
         ] as [(ClaudeCredentials.LoginAnswer, MacSetupController.Message, Bool)] {
             let recorder = Recorder()
             recorder.login = answer
@@ -228,6 +228,79 @@ final class MacSetupControllerTests: XCTestCase {
         await controller.running?.value
         XCTAssertEqual(settled(["login", "wait", "refresh"]), [[], [.claudeLogin], [.claudeLogin]])
         XCTAssertEqual(controller.settled, [])
+
+        // "Always Allow" with a login past its date: the row would ask for the
+        // same click again, above "Run claude in Terminal once".
+        recorder.settledAt = [:]
+        recorder.login = .expired
+        controller.connectClaude(recorder.actions)
+        await controller.running?.value
+        XCTAssertEqual(settled(["login", "wait", "refresh"]), [[], [.claudeLogin], [.claudeLogin]])
+        XCTAssertEqual(controller.settled, [])
+    }
+
+    /// "Run claude in Terminal once, then click Refresh (⌘R)." Done, and the
+    /// window still open: that refresh takes the sentence away.
+    func testTheExpiredLoginsMessageGoesOnceTheLoginWorks() async {
+        let setup = MacSetupWindow(controller: controller)
+        defer { setup.close() }
+        let state = self.state()
+        setup.show(state)
+        let recorder = Recorder()
+        recorder.login = .expired
+        recorder.onRefresh = { state.collectorOutcomes = [.claude: .notReady(.missingCredentials)] }
+        controller.connectClaude(recorder.actions)
+        await controller.running?.value
+        XCTAssertTrue(controller.toolsWereChecked, "control")
+        XCTAssertEqual(controller.message, .claudeExpired)
+
+        state.collectorOutcomes = [.claude: .producedData]
+        XCTAssertNil(controller.message, "⌘R changed nothing in the window")
+    }
+
+    /// Only .claude was chosen, and it is empty: nothing is known of Codex.
+    func testNoUsageIsSaidOnlyWhenBothLogsWereRead() throws {
+        let empty = CostUsageScanResult(entries: [])
+        XCTAssertFalse(MacSetupController.mayHoldUsage(empty, unreadableLogs: []))
+        XCTAssertTrue(MacSetupController.mayHoldUsage(empty, unreadableLogs: ["Codex"]))
+        let found = CostUsageScanResult(entries: [
+            .init(date: "2026-12-05", provider: "Claude", model: "model",
+                  inputTokens: 1, cachedTokens: 0, outputTokens: 1, costUSD: nil),
+        ])
+        XCTAssertTrue(MacSetupController.mayHoldUsage(found, unreadableLogs: []))
+
+        // And the app's own step asks it, of the folders that really open.
+        let source = try Self.source("MacSetupController.swift")
+        XCTAssertTrue(source.contains("""
+            return MacSetupController.mayHoldUsage( scan, \
+            unreadableLogs: CostUsageScanner.logProvidersWithoutUsableFolderAccess())
+            """))
+    }
+
+    /// `notChecked` names Refresh, and the popover with that button closed when
+    /// the window opened.
+    func testTheWindowHasTheRefreshItsTextNames() throws {
+        let body = try Self.source("MacSetupCard.swift")
+        let start = try XCTUnwrap(body.range(of: "case .unchecked:"))
+        let end = try XCTUnwrap(body.range(of: "case .closed:", range: start.upperBound..<body.endIndex))
+        XCTAssertTrue(body[start.upperBound..<end.lowerBound].contains("""
+            secondary(L10n.finishSetup.notChecked) \
+            Button(L10n.common.refresh) { onAction(.checkAgain) } \
+            .controlSize(.small) .keyboardShortcut("r", modifiers: .command)
+            """))
+    }
+
+    /// A Core source file without its comment lines, one space for every run of
+    /// white space.
+    private static func source(_ name: String) throws -> String {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/\(name)")
+        return try String(contentsOf: file, encoding: .utf8)
+            .components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Under another row, "Still not signed in" would be about nothing on
@@ -403,6 +476,17 @@ final class MacSetupControllerTests: XCTestCase {
         XCTAssertFalse(inputs.skipsClaudeKeychain)
         XCTAssertEqual(state.setupRows(on: .providers, privacy: privacy()), [.claudeLogin(declined: false)])
         XCTAssertEqual(state.setupRows(on: .providers, privacy: privacy(), settled: [.claudeLogin]), [])
+
+        // A row a helper up to 1.64 left behind.
+        state.providerConfigs.append(ProviderConfig(kind: .ollama))
+        state.providers = [ProviderUsage(
+            provider: "Ollama", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Estimated", cost_status_week: "Estimated", quota: 100, remaining: 100,
+            status_text: "Operational", trend: [], recent_sessions: [], recent_errors: [])]
+        inputs = state.setupInputs(privacy: privacy())
+        XCTAssertEqual(inputs.shownKinds, [.ollama], "control: it has a card")
+        XCTAssertEqual(inputs.measuredKinds, [])
+        state.providers = []
 
         state.needsScannerFolderAccess = true
         XCTAssertEqual(state.setupRows(on: .overview, privacy: privacy()), [.folderAccess, .claudeLogin(declined: false)])

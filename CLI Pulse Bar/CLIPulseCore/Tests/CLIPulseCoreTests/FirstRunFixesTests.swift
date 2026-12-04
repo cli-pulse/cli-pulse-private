@@ -268,14 +268,45 @@ final class FirstRunFixesTests: XCTestCase {
                      "English words in the Chinese risk signal: \(signal)")
     }
 
+    /// 1.65: a tool that was found and shows nothing yet is named by "Finish
+    /// setup" on the same page. A Mac without tools still gets the hint.
+    @MainActor
+    func testAToolThatWasFoundRaisesNoSignal() async throws {
+        for (kind, outcome, found) in [
+            (.claude, .notReady(.keychainApprovalNeeded), true),
+            (.claude, .notReady(.keychainDenied), true),
+            (.claude, .failed(.auth), true),
+            (.codex, .notReady(.missingCredentials), true),
+            (.codex, .failed(.network), true),
+            (.gemini, .notReady(.missingCredentials), true),
+            (.gemini, .failed(.retired), true),
+            (.claude, .notReady(.missingCredentials), false),
+            (.codex, .notReady(.notInstalled), false),
+            (.gemini, .notReady(.notInstalled), false),
+            (.cursor, .failed(.auth), false),
+            (.cursor, .notReady(.missingCredentials), false),
+        ] as [(ProviderKind, CollectorOutcome, Bool)] {
+            let payload = try await Self.localRefreshPayload(
+                costEntries: [], configs: [ProviderConfig(kind: kind)], outcome: outcome)
+            XCTAssertTrue(payload.providers.isEmpty, "control")
+            XCTAssertEqual(payload.dashboard.risk_signals, found ? [] : [L10n.dashboard.noAiToolsDetected],
+                           "\(kind) \(outcome)")
+        }
+    }
+
     @MainActor
     private static func localRefreshPayload(
         costEntries: [CostUsageScanResult.DailyEntry],
-        configs: [ProviderConfig]
+        configs: [ProviderConfig],
+        outcome: CollectorOutcome? = nil
     ) async throws -> DataRefreshManager.RefreshPayload {
         let manager = DataRefreshManager(
             api: APIClient(supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon"),
-            localRuntime: .recording(LocalRuntimeRecorder(), costEntries: costEntries))
+            localRuntime: .recording(
+                LocalRuntimeRecorder(), costEntries: costEntries,
+                collectorPass: AccountCollectorPass(runs: outcome.map { outcome in
+                    configs.map { AccountCollectorRun(config: $0, outcome: outcome, scopedResult: nil) }
+                } ?? [])))
         let box = PayloadBox()
         await manager.refreshAll(
             context: DataRefreshManager.Context(
@@ -441,6 +472,23 @@ final class FirstRunFixesTests: XCTestCase {
         XCTAssertTrue(consent.contains(
             "if authState.isAuthenticated { Button(L10n.localScanConsent.chooseAgain) { state.chooseLocalScanAgain() }"))
         XCTAssertTrue(consent.contains("} else { Button(L10n.localScanConsent.start) { state.localScanConsent = .granted"))
+    }
+
+    /// 1.65: after "Not now" two tabs promised that using a tool would show
+    /// something there.
+    func testTheEmptyTabsSayThatTheScanIsOff() throws {
+        let providers = Self.squeezed(try Self.appCode("CLI Pulse Bar/ProvidersTab.swift"))
+        XCTAssertTrue(providers.contains("""
+            title: L10n.providers.noProviders, subtitle: state.showsLocalScanDeclined \
+            ? L10n.localScanConsent.declinedBody : L10n.providers.emptyHint )
+            """))
+        let sessions = Self.squeezed(try Self.appCode("CLI Pulse Bar/SessionsTab.swift"))
+        XCTAssertTrue(sessions.contains("""
+            private var emptyHint: String { state.showsLocalScanDeclined \
+            ? L10n.localScanConsent.declinedBody : L10n.sessions.emptyHint }
+            """))
+        XCTAssertEqual(sessions.components(
+            separatedBy: "title: L10n.sessions.noSessions, subtitle: emptyHint )").count - 1, 2)
     }
 
     /// The first ask says that the folder comes next, where it will.

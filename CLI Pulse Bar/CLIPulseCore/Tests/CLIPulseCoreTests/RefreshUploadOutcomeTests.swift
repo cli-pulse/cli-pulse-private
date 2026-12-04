@@ -252,6 +252,23 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         }
     }
 
+    /// Nothing is on screen after any launch. Over an account that has data,
+    /// this Mac's logs alone would show too little usage, no devices and no
+    /// alerts until the pass ends. A quota nobody measured is not data.
+    func testTheScanDoesNotComeFirstOverAnAccountWithData() async {
+        for (remaining, first) in [(40, 0), (100, 1)] {
+            Self.answerCloudReads(providerSummary: #"[{"provider":"Codex","quota":100,"remaining":\#(remaining)}]"#)
+            let harness = await Harness(costEntries: Self.todaysClaude)
+            await harness.refresh(Self.context(
+                isAuthenticated: true, isPaired: true, configs: [ProviderConfig(kind: .claude), ProviderConfig(kind: .codex)]))
+            // The refresh waits for its early scan, and the scan is handed out
+            // before that, so nothing can come after this line.
+            XCTAssertEqual(harness.publishedScans.count, first, "remaining \(remaining)")
+            XCTAssertEqual(harness.payloads.map { Set($0.providers.map(\.provider)) }, [["Claude", "Codex"]])
+            XCTAssertEqual(harness.uploadLog.scans, 1, "the logs were not read, or twice")
+        }
+    }
+
     /// 1.65: a paired Mac whose logs were read and whose quotas were not has a
     /// card too. Until 1.64 only the local route gave it one.
     func testTheCloudRouteShowsAProviderOnlyTheLogsHave() async throws {
@@ -443,13 +460,14 @@ final class RefreshUploadOutcomeTests: XCTestCase {
 
     /// The five reads and the budget evaluation of the cloud route, all
     /// answered, except `failing`.
-    static func answerCloudReads(failing: String? = nil, status: Int = 500) {
+    static func answerCloudReads(failing: String? = nil, status: Int = 500, providerSummary: String = "[]") {
         UploadOutcomeStubProtocol.respond { request in
             let path = request.url?.path ?? ""
             if path == failing { return .status(status, #"{"message":"boom"}"#) }
             switch path {
             case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
             case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
+            case "/rest/v1/rpc/provider_summary": return .status(200, providerSummary)
             default: return .status(200, "[]")
             }
         }

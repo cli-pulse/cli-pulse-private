@@ -39,6 +39,9 @@ public enum MacSetupChecklist {
         public var enabledKinds: Set<ProviderKind>
         /// Enabled providers with a row, so with a card on the Providers tab.
         public var shownKinds: Set<ProviderKind>
+        /// `shownKinds` without the quotas nobody measured
+        /// (`ProviderUsage.isPlaceholderQuota`).
+        public var measuredKinds: Set<ProviderKind>
         public var scanFoundUsage: Bool
         /// `PrivacySettings.skipsClaudeKeychainOnItsOwn`.
         public var skipsClaudeKeychain: Bool
@@ -51,6 +54,7 @@ public enum MacSetupChecklist {
             outcomes: [ProviderKind: CollectorOutcome] = [:],
             enabledKinds: Set<ProviderKind> = [],
             shownKinds: Set<ProviderKind> = [],
+            measuredKinds: Set<ProviderKind>? = nil,
             scanFoundUsage: Bool = false,
             skipsClaudeKeychain: Bool = false,
             settled: Set<Settled> = []
@@ -60,6 +64,7 @@ public enum MacSetupChecklist {
             self.outcomes = outcomes
             self.enabledKinds = enabledKinds
             self.shownKinds = shownKinds
+            self.measuredKinds = measuredKinds ?? shownKinds
             self.scanFoundUsage = scanFoundUsage
             self.skipsClaudeKeychain = skipsClaudeKeychain
             self.settled = settled
@@ -79,7 +84,7 @@ public enum MacSetupChecklist {
         // told to sign in to a tool they do not use. Nor right after a grant: what
         // is known of these tools is from before it.
         if !inputs.lacksEveryLogFolder, !inputs.settled.contains(.folders),
-           inputs.shownKinds.isEmpty, !inputs.scanFoundUsage {
+           inputs.measuredKinds.isEmpty, !inputs.scanFoundUsage {
             // The folder also helps a tool that is signed out, so it goes first.
             let noAccess = tools([.codex, .gemini], .folderAccess, inputs)
             // Not Gemini: Google ended its CLI for personal accounts, and for
@@ -165,6 +170,8 @@ extension AppState {
             outcomes: collectorOutcomes,
             enabledKinds: enabled,
             shownKinds: enabled.intersection(providers.compactMap { ProviderKind(rawValue: $0.provider) }),
+            measuredKinds: enabled.intersection(
+                providers.filter { !$0.isPlaceholderQuota }.compactMap { ProviderKind(rawValue: $0.provider) }),
             scanFoundUsage: !(costUsageScanResult?.entries.isEmpty ?? true),
             skipsClaudeKeychain: privacy.skipsClaudeKeychainOnItsOwn,
             settled: settled ?? MacSetupController.shared.settled)

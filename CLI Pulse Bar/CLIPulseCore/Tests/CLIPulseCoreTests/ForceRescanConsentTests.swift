@@ -319,6 +319,57 @@ final class ForceRescanConsentTests: XCTestCase {
         await scanGate.open()
     }
 
+    // MARK: - Something that happens while a refresh runs
+
+    /// The question about older logs comes right after a sign-in, while the
+    /// sign-in's refresh is still out. The answer must not cancel it and then
+    /// be skipped behind it.
+    func testAnAnswerDuringARefreshLetsItEndAndOneFollows() async {
+        let (gate, log) = (RefreshOutcomeGate(), UploadCallLog())
+        let manager = self.manager(gate, log)
+        let state = self.state(consent: .granted, manager: manager)
+        state.requestRefresh()
+        await gate.waitUntilEntered()
+        let running = manager.refreshTask
+
+        state.answerLocalScanDisclosure(.last30DaysOnly, to: .olderLogs)
+        XCTAssertEqual(state.localScanConsentV2, .declined, "control: the answer was taken")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        await gate.open()
+        await running?.value
+        XCTAssertNotNil(state.lastRefresh, "the refresh in flight was thrown away")
+
+        let end = Date().addingTimeInterval(5)
+        while log.scans < 2 || state.isLoading, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(log.scans, 2, "no refresh followed the answer")
+    }
+
+    /// A sign-in from local mode whose refresh found this one still out, and was
+    /// skipped. This one had no account to upload to.
+    func testASignInDuringALocalRefreshIsFollowedByOneForTheAccount() async {
+        let gate = RefreshOutcomeGate()
+        let state = self.state(consent: .granted, manager: manager(gate, UploadCallLog()))
+        let refresh = Task { @MainActor in await state.refreshAll() }
+        await gate.waitUntilEntered()
+        state.isAuthenticated = true
+        state.isPaired = true                    // the route whose refreshes the stub can count
+        await gate.open()
+        await refresh.value
+        XCTAssertNotNil(state.lastRefresh, "control: the first one published")
+        XCTAssertEqual(SessionRestoreStub.count("/auth/v1/health"), 1, "nothing was sent for the account")
+
+        await state.refreshAll()
+        XCTAssertEqual(SessionRestoreStub.count("/auth/v1/health"), 2, "signed in from the start, one is enough")
+    }
+
+    private func manager(_ gate: RefreshOutcomeGate, _ log: UploadCallLog) -> DataRefreshManager {
+        DataRefreshManager(
+            api: api, localRuntime: .outcomeTest(uploadLog: log, collectorGate: gate),
+            hostIdentity: HostIdentity(provider: { "test-mac" }),
+            uploadOutcomes: UploadOutcomeTracker(
+                reporter: RecordingUploadReporter(), defaults: UploadOutcomeTests.freshDefaults(), log: { _ in }))
+    }
+
     // MARK: - The refresh's own early scan, through the app
 
     /// The first refresh after a yes, with the collectors held: the figures

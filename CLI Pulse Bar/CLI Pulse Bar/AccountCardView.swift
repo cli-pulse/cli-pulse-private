@@ -31,8 +31,11 @@ struct AccountCardView: View {
             VStack(alignment: .trailing, spacing: 2) {
                 AccountSyncBadgeView(badge: AccountSyncBadge.of(
                     isThisMacSyncing: authState.isThisMacSyncing,
-                    // Demo is drawn as an account that is in use.
-                    hasUploaded: state.isDemoMode || uploads.status.hasUploaded
+                    // Demo is drawn as an account that is in use. Not once the server has
+                    // refused this Mac's pairing: "It has stopped syncing" stands below
+                    // (`PairingSection`), whatever arrived before.
+                    hasUploaded: state.isDemoMode
+                        || (uploads.status.hasUploaded && authState.thisMacPairing != .deviceRemoved)
                 ))
             }
         }

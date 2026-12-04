@@ -641,7 +641,7 @@
 /* ── 高级 ── */
 "advanced.launch_at_login" = "登录时打开";
 "advanced.background_sync" = "启用后台同步";
-"advanced.background_sync_hint" = "将用量数据同步到云端，供 iPhone、Apple Watch 和 Android 使用";
+"advanced.background_sync_hint" = "将用量数据同步到云端，供其他设备使用";
 "advanced.background_sync_hint_local_mode" = "在后台读取这台 Mac 的用量。本地模式下不上传任何数据。";
 "advanced.full_details" = "详细信息：";
 "advanced.hide_personal_info_help" = "在屏幕上和导出的文件中隐藏邮箱地址、设备名称、项目文件夹的名称和路径，以及会话名称。";

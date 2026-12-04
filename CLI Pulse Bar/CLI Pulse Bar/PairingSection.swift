@@ -35,7 +35,8 @@ struct PairingSection: View {
             case .notNeeded:
                 if authState.isPaired {
                     modeIndicator(icon: "cloud.fill", text: L10n.onboarding.syncedMode, color: PulseTheme.accent)
-                } else if state.isLocalMode {
+                } else if state.isLocalMode, !state.showsLocalScanDeclined {
+                    // Not after "Not now": nothing is detected then.
                     modeIndicator(icon: "desktopcomputer", text: L10n.onboarding.localModeDesc, color: .green)
                     // 1.65: a signed-in Mac uploads without being paired. It was
                     // told to sign in. After "Not now" it uploads nothing:

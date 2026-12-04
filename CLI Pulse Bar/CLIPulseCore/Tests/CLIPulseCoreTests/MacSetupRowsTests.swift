@@ -12,11 +12,12 @@ final class MacSetupRowsTests: XCTestCase {
     private func inputs(
         mayRead: Bool = true, lacksFolders: Bool = false, _ outcomes: [ProviderKind: CollectorOutcome] = [:],
         enabled: Set<ProviderKind> = MacSetupRowsTests.enabled, shown: Set<ProviderKind> = [],
+        measured: Set<ProviderKind>? = nil,
         foundUsage: Bool = false, skipsKeychain: Bool = false, settled: Set<MacSetupChecklist.Settled> = []
     ) -> Inputs {
         Inputs(
             mayReadThisMac: mayRead, lacksEveryLogFolder: lacksFolders, outcomes: outcomes, enabledKinds: enabled,
-            shownKinds: shown, scanFoundUsage: foundUsage, skipsClaudeKeychain: skipsKeychain,
+            shownKinds: shown, measuredKinds: measured, scanFoundUsage: foundUsage, skipsClaudeKeychain: skipsKeychain,
             settled: settled)
     }
 
@@ -104,6 +105,9 @@ final class MacSetupRowsTests: XCTestCase {
         // Someone with data is not told to sign in to a tool they do not use.
         XCTAssertEqual(rows(inputs(signedOut, shown: [.cursor])), [])
         XCTAssertEqual(rows(inputs(signedOut, foundUsage: true)), [])
+        // A quota nobody measured draws a card and is not data.
+        XCTAssertEqual(rows(inputs(signedOut, shown: [.cursor], measured: [])), [.tools([.codex], .signedOut)])
+        XCTAssertEqual(rows(inputs(needsApproval, shown: [.claude], measured: []), on: .providers), [], "its card says it")
         // Cursor needs its own window, so it is never in this list.
         XCTAssertEqual(rows(inputs([.cursor: .notReady(.missingCredentials)])), [])
     }

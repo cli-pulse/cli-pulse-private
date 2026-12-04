@@ -199,6 +199,37 @@ final class RefreshAfterSessionRestoreTests: XCTestCase {
         await Self.settle()
         XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 0)
     }
+
+    /// ⌘R works while a refresh runs (the buttons are off then). It must not
+    /// cancel that one, and held down it is one refresh.
+    func test_a_manual_refresh_during_another_lets_it_end_and_then_runs_once() async {
+        let state = Self.signedInState()
+        SessionRestoreStub.respond { _ in .held(200, "{}") }
+        state.requestRefresh()                   // a timer tick
+        await Self.until { SessionRestoreStub.count(Self.healthPath) == 1 }
+        let running = state.dataRefreshManager.refreshTask
+
+        state.requestManualRefresh()
+        state.requestManualRefresh()
+        await Self.settle()
+        XCTAssertEqual(running?.isCancelled, false, "the refresh in flight was thrown away")
+        XCTAssertEqual(state.dataRefreshManager.refreshTask, running, "another started beside it, to be skipped")
+
+        SessionRestoreStub.respond { _ in .fail(URLError(.notConnectedToInternet)) }
+        SessionRestoreStub.releaseHeld()
+        await running?.value
+        await Self.until { SessionRestoreStub.count(Self.healthPath) >= 2 && !state.isLoading }
+        await Self.settle()
+        XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 2)
+        XCTAssertFalse(state.manualRefreshWaits)
+
+        // Nothing in flight: at once, as before.
+        let second = state.dataRefreshManager.refreshTask
+        state.requestManualRefresh()
+        XCTAssertNotEqual(state.dataRefreshManager.refreshTask, second)
+        await state.dataRefreshManager.refreshTask?.value
+        XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 3)
+    }
     #endif
 
     // MARK: - Nothing to refresh
