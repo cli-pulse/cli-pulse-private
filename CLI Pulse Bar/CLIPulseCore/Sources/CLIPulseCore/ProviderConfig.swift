@@ -307,7 +307,8 @@ public enum CookieSource: String, Codable, CaseIterable, Sendable {
     /// CodexBar-parity G1: auto-import the session cookie from any installed
     /// browser (macOS only, via SweetCookieKit). Opt-in — existing configs
     /// keep `nil`/`.manual` and behave exactly as before. Not offered on
-    /// iOS/watchOS (no browser cookie stores there).
+    /// iOS/watchOS (no browser cookie stores there), nor, from 1.65, in the App
+    /// Store build on the Mac (`offered(readsBrowserStores:)`).
     case automatic = "Automatic"
     case safari = "Safari"
     case chrome = "Chrome"

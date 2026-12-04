@@ -38,11 +38,11 @@ public enum DashboardRiskSignals {
     /// raises exactly what an account in its state would.
     ///
     /// v1.59 (59-15 F4): not while this Mac's log scan read rows, and not
-    /// while the App Store build cannot read the log folders at all
-    /// (`needsFolderAccess`, the folder-access banner). Both used to raise it:
-    /// under the banner it told the user to start a coding session when what
-    /// was missing was the grant, and beside a cost read from the logs it
-    /// contradicted the figure above it.
+    /// while the App Store build may not read one of the two log providers'
+    /// folders (`needsFolderAccess`; 1.65: either one, while the folder-access
+    /// banner needs both). Both used to raise it: without the grant it told the
+    /// user to start a coding session when what was missing was the grant, and
+    /// beside a cost read from the logs it contradicted the figure above it.
     public static func local(
         foundSessions: Bool,
         foundProviderData: Bool,

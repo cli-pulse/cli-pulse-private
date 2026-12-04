@@ -72,6 +72,11 @@ public final class BookmarkManager {
     /// Currently active security-scoped resource URLs (need to be stopped when done)
     private var activeResources: [String: URL] = [:]
 
+    /// 1.65: the folders whose bookmark the direct-download app could not open.
+    /// It does not remove them (`isSandboxed`), so without this every lookup
+    /// would ask macOS again, on the main thread, and log the same error.
+    private var unopenableHere: Set<String> = []
+
     /// Known directories that collectors need access to
     public struct KnownDirectory: Identifiable, Sendable {
         public let id: String
@@ -267,6 +272,7 @@ public final class BookmarkManager {
             var bookmarks = loadBookmarks()
             bookmarks[key] = bookmarkData
             saveBookmarks(bookmarks)
+            unopenableHere.remove(key)
             logger.info("Stored bookmark for: \(key, privacy: .public)")
         } catch {
             logger.error("Failed to create bookmark for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -291,7 +297,7 @@ public final class BookmarkManager {
             if let active = activeResources[dir] { return active }
             if let active = activeResources[dir + "/"] { return active }
 
-            if let data = bookmarks[dir] ?? bookmarks[dir + "/"] {
+            if !unopenableHere.contains(dir), let data = bookmarks[dir] ?? bookmarks[dir + "/"] {
                 if let url = resolveBookmarkData(data, key: dir, sourcePath: directoryPath) {
                     return url
                 }
@@ -336,7 +342,16 @@ public final class BookmarkManager {
             // saw zero files — the $9.6-instead-of-$9,940 bug. Prune it so the
             // row reverts to un-granted and the grant prompt re-surfaces, which
             // lets the user re-grant and get a fresh, resolvable bookmark.
-            pruneBookmark(key: key)
+            //
+            // 1.65: the sandboxed app only (`isSandboxed`). A bookmark that a
+            // differently signed copy cannot open may be a good one of the App
+            // Store copy's: starting the direct-download app once could remove
+            // every grant. That app leaves it alone, and is done asking.
+            if isSandboxed {
+                pruneBookmark(key: key)
+            } else {
+                unopenableHere.insert(key)
+            }
             return nil
         }
     }
@@ -344,12 +359,7 @@ public final class BookmarkManager {
     /// Remove a single unresolvable bookmark from persistent storage (both the
     /// canonical and trailing-slash keys) so its directory reverts to
     /// "not granted" and the grant prompt / scanner-access banner can re-surface.
-    ///
-    /// 1.65: the sandboxed app only (`isSandboxed`). A bookmark that a
-    /// differently signed copy cannot open may be a good one of the App Store
-    /// copy's: starting the direct-download app once could remove every grant.
     private func pruneBookmark(key: String) {
-        guard isSandboxed else { return }
         var bookmarks = loadBookmarks()
         let removed = bookmarks.removeValue(forKey: key) != nil
         let removedSlash = bookmarks.removeValue(forKey: key + "/") != nil

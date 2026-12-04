@@ -767,14 +767,14 @@ struct ProviderConfigEditor: View {
                         .lineLimit(2)
                 }
             case .failure(let msg):
-                HStack(spacing: 3) {
+                HStack(alignment: .top, spacing: 3) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.red)
                         .font(.system(size: 10))
                     Text(msg)
                         .font(.system(size: 9))
                         .foregroundStyle(.red)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()

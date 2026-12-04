@@ -97,15 +97,29 @@ final class BookmarkManagerRoleTests: XCTestCase {
     /// The direct-download copy shares the bundle id and the app group with
     /// the App Store copy, so it is an owner too, and it is signed differently.
     /// Started once beside the App Store copy, it must leave that copy's grants
-    /// as they are, whether they open for it or not.
+    /// as they are, whether they open for it or not. It asks macOS once, not at
+    /// every lookup of every refresh: that is the main thread waiting.
     func testTheDirectDownloadAppNeverRemovesAGrantItCannotOpen() {
         let granted = grantHome()
-        let app = manager(.owner, isSandboxed: false) { _ in throw WillNotOpen() }
+        let home = self.home
+        var asked = 0, opens = false
+        let app = manager(.owner, isSandboxed: false) { _ in
+            asked += 1
+            if opens { return (URL(fileURLWithPath: home), false) }
+            throw WillNotOpen()
+        }
 
         XCTAssertNil(app.resolveBookmark(for: home + "/.codex"))
+        XCTAssertNil(app.resolveBookmark(for: home + "/.gemini"))
 
         XCTAssertEqual(storedBookmarks(), granted)
         XCTAssertTrue(app.hasAccess(to: home))
+        XCTAssertEqual(asked, 1, "it asks again at every lookup")
+
+        // Granted here, the folder is this copy's to open.
+        opens = true
+        app.storeBookmark(for: URL(fileURLWithPath: home))
+        XCTAssertEqual(app.resolveBookmark(for: home + "/.codex")?.path, home)
     }
 
     func testTheDirectDownloadAppNeverRewritesAStaleGrant() {

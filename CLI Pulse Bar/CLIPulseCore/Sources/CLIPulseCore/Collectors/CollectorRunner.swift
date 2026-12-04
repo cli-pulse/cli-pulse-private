@@ -277,7 +277,8 @@ public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable 
 /// 1.63.3: a run that failed for a reason `readiness` would have named, had it
 /// been able to see it before the run.
 ///
-/// Claude is the producer. Its OAuth source cannot use Claude Code's login when
+/// Claude was the first producer (1.65: Cursor throws it too, for
+/// `noBrowserSession`). Claude's OAuth source cannot use Claude Code's login when
 /// that login was refused, has expired, or macOS's keychain dialog was
 /// declined, and `readiness` says so ("Not signed in", "Keychain access
 /// declined") when nothing else could run. With the `claude` binary installed
