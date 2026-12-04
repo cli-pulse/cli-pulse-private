@@ -577,8 +577,6 @@
 "onboarding_wizard.sign_in_title" = "登入";
 "onboarding_wizard.sign_in_subtitle" = "登入以同步資料。首次登入時會建立你的帳號。";
 "onboarding_wizard.skip" = "暫時跳過";
-"onboarding_wizard.code_sent_to" = "驗證碼已傳送至 %@";
-"onboarding_wizard.verify" = "驗證";
 "onboarding_wizard.back_to_email" = "重新輸入電子郵件";
 "onboarding_wizard.all_set_title" = "全部就緒";
 "onboarding_wizard.all_set_body" = "Mac App 執行時資料會自動同步。在任何其他裝置上用同一帳號登入，用量資料就會出現——無需配對或額外設定。";

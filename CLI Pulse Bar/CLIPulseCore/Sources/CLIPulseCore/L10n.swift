@@ -2307,8 +2307,6 @@ public enum L10n {
         public static var signInTitle: String { tr("onboarding_wizard.sign_in_title") }
         public static var signInSubtitle: String { tr("onboarding_wizard.sign_in_subtitle") }
         public static var skip: String { tr("onboarding_wizard.skip") }
-        public static func codeSentTo(_ email: String) -> String { tr("onboarding_wizard.code_sent_to", email) }
-        public static var verify: String { tr("onboarding_wizard.verify") }
         public static var backToEmail: String { tr("onboarding_wizard.back_to_email") }
         public static var allSetTitle: String { tr("onboarding_wizard.all_set_title") }
         public static var allSetBody: String { tr("onboarding_wizard.all_set_body") }

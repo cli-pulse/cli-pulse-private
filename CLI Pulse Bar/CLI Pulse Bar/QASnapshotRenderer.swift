@@ -52,9 +52,15 @@ struct QARenderViewState: Equatable {
     var settingsSection: String?
     /// The signed-out sign-in form in its password mode.
     var usePasswordLogin = false
+    /// The sign-in form in Settings with or without Apple's button; nil as
+    /// this build has it.
+    var offersApple: Bool?
     /// Setup v2: discover accounts on appear, as they would have been for a
     /// user who reached this page through the discovery page.
     var onboardingRunsDiscovery = false
+    /// Setup v2: cloud sync chosen on the last page, which is where its
+    /// sign-in form is.
+    var onboardingChoosesSync = false
     /// Setup v2: show the finish page, in this mode.
     var onboardingFinish: QARenderFinishMode?
     /// Settings › General: the webhook event filter open.
@@ -1023,6 +1029,16 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                 viewState: QARenderViewState(usePasswordLogin: true)
             )
 
+        case .signedOutDeveloperIDSignIn:
+            shapeExistingUser(onboardingV2: false)
+            state.selectedTab = .settings
+            await capturePopover(
+                surface, index: index,
+                viewState: QARenderViewState(offersApple: false),
+                note: "The sign-in form as the Developer ID build draws it: no Apple button, and the note"
+                    + " for people who signed up with Apple."
+            )
+
         case .demo(let tab):
             enterDemoIfNeeded()
             shapeExistingUser(onboardingV2: false)
@@ -1190,6 +1206,14 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " no filter saved; a saved filter of two"
                     + " severities and two types; a filter saved with \"Long session\", which nothing"
                     + " raises any more, shown selected with the line that says so."
+            )
+
+        case .signInWindowStates:
+            await captureWindow(
+                QASignInWindowStates(), surface: surface, index: index,
+                note: windowNote(L10n.macSignIn.windowTitle) + " Each phase on a strip of its own:"
+                    + " waiting for the browser, waiting for Apple's sheet, our server answering, signed in"
+                    + " with a sample address, signed in with Hide personal information on, failed."
             )
 
         case .costUnknownDays:
@@ -1498,14 +1522,18 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             ),
             upgradePromptDismissed: true
         )
+        let choosesSync = step == .syncMode && finish == nil
+        var note = "Existing-user flow (four pages). "
+        if step != .discovery { note += "Accounts discovered as on arrival from the discovery page." }
+        if choosesSync { note += " Cloud sync chosen, which opens the sign-in form." }
         await capturePopover(
             surface, index: index,
             viewState: QARenderViewState(
                 onboardingRunsDiscovery: step != .discovery,
+                onboardingChoosesSync: choosesSync,
                 onboardingFinish: finish
             ),
-            note: "Existing-user flow (four pages). "
-                + (step == .discovery ? "" : "Accounts discovered as on arrival from the discovery page.")
+            note: note
         )
     }
 
@@ -3028,6 +3056,30 @@ struct QACollectorReasons: View {
                 .frame(width: 356, alignment: .leading)
                 .background(PulseTheme.cardBackground.opacity(0.5))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .padding(12)
+    }
+}
+
+/// The sign-in window `QARenderSurface.signInWindowStates` draws, given each
+/// phase that has one. `.idle` has none.
+private struct QASignInWindowStates: View {
+    private let states: [(phase: MacSignInPhase, account: String?)] = [
+        (.waiting(.google), nil),
+        (.waiting(.apple), nil),
+        (.finishing(.google), nil),
+        (.signedIn, "someone@example.com"),
+        (.signedIn, nil),
+        (.failed(L10n.auth.signInFailedGeneric), nil),
+    ]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                MacSignInWindowView(phase: state.phase, account: state.account, onCancel: {}, onClose: {})
+                    .background(PulseTheme.cardBackground.opacity(0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
         .padding(12)

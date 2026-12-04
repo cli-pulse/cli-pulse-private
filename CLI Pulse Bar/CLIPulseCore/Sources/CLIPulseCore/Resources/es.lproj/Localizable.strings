@@ -947,8 +947,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "onboarding_wizard.sign_in_title" = "Iniciar sesión";
 "onboarding_wizard.sign_in_subtitle" = "Inicia sesión para sincronizar tus datos. Si es tu primera vez, tu cuenta se crea al iniciar sesión.";
 "onboarding_wizard.skip" = "Omitir por ahora";
-"onboarding_wizard.code_sent_to" = "Código enviado a %@";
-"onboarding_wizard.verify" = "Verificar";
 "onboarding_wizard.back_to_email" = "Cambiar correo";
 "onboarding_wizard.all_set_title" = "Todo listo";
 "onboarding_wizard.all_set_body" = "La sincronización se ejecuta automáticamente mientras la app de Mac está abierta. Inicia sesión con la misma cuenta en cualquier otro dispositivo y tus datos de uso también aparecerán allí, sin necesidad de vincular ni configurar nada.";

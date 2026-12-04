@@ -577,8 +577,6 @@
 "onboarding_wizard.sign_in_title" = "登录";
 "onboarding_wizard.sign_in_subtitle" = "登录以同步数据。首次登录时会创建你的账户。";
 "onboarding_wizard.skip" = "暂时跳过";
-"onboarding_wizard.code_sent_to" = "验证码已发送至 %@";
-"onboarding_wizard.verify" = "验证";
 "onboarding_wizard.back_to_email" = "返回邮箱";
 "onboarding_wizard.all_set_title" = "全部就绪";
 "onboarding_wizard.all_set_body" = "Mac 应用运行期间，数据会自动同步。在其他设备上用同一账户登录，即可看到用量数据，无需配对或额外设置。";

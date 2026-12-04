@@ -8,6 +8,7 @@
 #if os(macOS)
 import AppKit
 import AuthenticationServices
+import Combine
 import XCTest
 @testable import CLIPulseCore
 
@@ -363,6 +364,27 @@ final class MacSignInFlowTests: XCTestCase {
         rig.flow.start(.google)
         await until { rig.browser.opened.count == 2 }
         XCTAssertEqual(rig.flow.phase, .waiting(.google))
+    }
+
+    /// The form's buttons go out with the request and come back with its answer,
+    /// also in a form that was made in between.
+    func test_the_form_hears_that_an_email_sign_in_is_out_and_that_it_is_over() async {
+        SessionRestoreStub.respond { _ in .held(400, #"{"error_code":"invalid_credentials"}"#) }
+        let rig = makeRig()
+        XCTAssertFalse(rig.flow.emailSignInIsOut, "control: nothing is out yet")
+        var changes = 0
+        let watch = rig.flow.objectWillChange.sink { _ in changes += 1 }
+        defer { watch.cancel() }
+
+        let password = Task { await rig.state.signInWithPassword(email: "someone@example.test", password: "wrong") }
+        await until { SessionRestoreStub.count(Self.tokenPath) == 1 }
+        XCTAssertTrue(rig.flow.emailSignInIsOut)
+        XCTAssertEqual(changes, 1)
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await password.value
+        XCTAssertFalse(rig.flow.emailSignInIsOut)
+        XCTAssertEqual(changes, 2)
     }
 
     /// Our server already has the browser's code, which cannot be taken back.

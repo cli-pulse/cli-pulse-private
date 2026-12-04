@@ -121,6 +121,12 @@ way the QA build enters local mode, with the five sample accounts switched on
 as finishing setup with them would (the seed leaves them off, and Providers
 would show only "All providers hidden").
 
+The Sign in with Apple button (`setup-step-4`, `setup-v2-sync-mode`,
+`signed-out-settings`, `signed-out-settings-password`) is AuthenticationServices'
+own control. Nobody has checked yet that it draws in a window that is never on
+screen: if its place is empty in the first run, say so here, and look at the
+button in the app once.
+
 Views are told they are in the key window (`controlActiveState`), as the open
 popover is, so prominent buttons take the accent colour. AppKit-drawn switches
 and segmented controls keep their inactive tint: a process that may never be
@@ -130,12 +136,13 @@ activated cannot have active controls. Read a switch's state from its knob.
 | --- | --- |
 | `first-launch` | First open on a new install: the anonymous-statistics notice, which scrolls together with the setup wizard below it (`-p2` is the wizard) |
 | `setup-step-1` … `setup-step-5` | The production setup wizard: welcome, features, privacy, sign in, all set |
-| `setup-v2-welcome` … `setup-v2-sync-mode` | Setup v2, off in production and on in QA; discovery onwards as the existing-user flow with three of the five accounts chosen |
+| `setup-v2-welcome` … `setup-v2-sync-mode` | Setup v2, off in production and on in QA; discovery onwards as the existing-user flow with three of the five accounts chosen. The last page has cloud sync chosen, which opens the sign-in form |
 | `setup-v2-finished-local`, `-sync` | Setup v2's finish page, local-only and cloud-sync |
 | `local-scan-consent` | Local mode asking before it reads the Mac |
 | `local-scan-consent-older-logs` | A 30-day "yes" on file, asked once about reading up to a year of older logs (disclosure v2) |
-| `signed-out-overview` … `signed-out-settings` | Signed out: Overview, Providers, Sessions, Alerts, Settings (email code) |
+| `signed-out-overview` … `signed-out-settings` | Signed out: Overview, Providers, Sessions, Alerts, Settings (the sign-in form as the App Store build has it: Apple, Google, GitHub and the email code) |
 | `signed-out-settings-password` | Signed out, Settings with password sign-in |
+| `signed-out-settings-developer-id` | The same form as the Developer ID build draws it (1.65): no Apple button, and the note for people who signed up with Apple |
 | `demo-overview` … `demo-pet` | Demo data: Overview, Machine, Providers, Sessions, Alerts, Pet |
 | `demo-settings-general` … `-advanced` | Demo data, Settings, each of the four sections |
 | `demo-setup-v2-upgrade-prompt` | Setup v2's prompt to existing users (QA flags) |
@@ -154,6 +161,7 @@ activated cannot have active controls. Read a switch's state from its knob.
 | `card-codex-reset-credits` | The Codex card's limit-reset-credits line in each state it draws, on card-wide strips: Demo mode's two credits, six credits (four countdowns and "+2"), five day-and-hour countdowns (as many as fit and "+N"), a credit without an expiry, the App Store build without the Codex CLI folder grant, which the unsandboxed QA build cannot reach otherwise, and last the line in its place under 5-hour and Weekly bars whose detail says when each resets, as production's do and Demo's Weekly bar does not |
 | `card-webhook-event-filter` | The webhook event filter, open, in each state it draws, at the popover's content width: signed out, which Demo mode also draws (the line says the filter is saved to the account), before the account's saved filter has been read (the chips cannot be changed, and say why), a saved filter this build cannot read (the chips cannot be changed, and say so), no filter saved, a saved filter, and a filter saved with "Long session", which nothing raises any more, shown selected with the line that says so (1.58) |
 | `card-collector-reasons` | The provider card's reason line (`CollectorOutcomeRow`, 1.65) at the card's width, one strip each: Codex without folder access (App Store build), Gemini not installed, Cursor needing a pasted cookie, and Cursor with no sign-in found in a browser. The QA build runs no collector, so no Demo card draws one. Check that the two Cursor hints wrap in ja, ko and es |
+| `window-sign-in` | The window beside an Apple, Google or GitHub sign-in (1.65), each phase on a strip of its own: waiting for the browser, waiting for Apple's sheet, our server answering, signed in with a sample address, signed in with Hide personal information on (no address), failed |
 | `chart-cost-unknown-days` | A day with usage and no known cost in Cost (v1.58), on strips (card-wide, and Trends as wide as in the usage panel), from the Claude sample as synced rows with two days whose every row arrived with a cost of 0 (`QARenderSnapshot.costUnknownSample`): the Mac card's small chart and its help text, the iPhone card's history (the panel's chart) with the later of the two days tapped, and the Usage Dashboard's Trends over 30 days, each of the last two with the line under the chart that says what a grey bar is. Each such day is a short, outlined grey stub on the baseline, not an empty slot or a gap the chart closes over; the tapped day's line reads "cost unknown". Trends covers calendar days, so a day with no usage keeps its empty slot |
 | `card-claude-this-mac-messages` | The Demo Claude card with this Mac's scan put in for the picture (`QARenderSnapshot.claudeMessagesScanSample`: the sample's Claude rows and a heavy month of message counts), as a signed-in Mac that scans its logs draws it: this Mac's messages beside every device's tokens and cost, and the note saying so. 380 points, as in the popover, so it shows which of the card's usage layouts fits in each language: the chart beside the figures, beside them with each unit under its number (v1.58), under them, or the narrow one. Demo's own Claude card (`demo-providers`) shows messages too, from its Mac's scan (`DemoDataProvider.macScan`); this sample's tokens and costs run wider than Demo's |
 | `chart-cost-unknown-every-day` | The same strips with no day's cost known (`QARenderSnapshot.costAllUnknownSample`, every synced row with a cost of 0): stubs only, on an axis without figures, the card chart's help without a highest day, the latest day tapped |

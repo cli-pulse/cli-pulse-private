@@ -577,8 +577,6 @@
 "onboarding_wizard.sign_in_title" = "サインイン";
 "onboarding_wizard.sign_in_subtitle" = "サインインしてデータを同期します。初めての方は、最初のサインイン時にアカウントが作成されます。";
 "onboarding_wizard.skip" = "今はスキップ";
-"onboarding_wizard.code_sent_to" = "%@ にコードを送信しました";
-"onboarding_wizard.verify" = "認証";
 "onboarding_wizard.back_to_email" = "メール入力に戻る";
 "onboarding_wizard.all_set_title" = "準備完了";
 "onboarding_wizard.all_set_body" = "Mac アプリの実行中は同期が自動で行われます。同じアカウントで他のデバイスにサインインすれば、ペアリングや設定なしで使用状況がそこにも表示されます。";

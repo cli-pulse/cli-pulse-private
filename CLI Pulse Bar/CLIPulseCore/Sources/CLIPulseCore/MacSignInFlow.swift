@@ -162,7 +162,7 @@ public final class MacSignInFlow: ObservableObject {
     private var attempt: UInt64 = 0
     private var session: MacSignInSession?
     private var signInWatch: AnyCancellable?
-    private var emailSignInsOut = 0
+    @Published private var emailSignInsOut = 0
 
     init(state: AppState, seams: Seams) {
         self.state = state
@@ -175,7 +175,7 @@ public final class MacSignInFlow: ObservableObject {
             seams.window.bringForward()
             return
         }
-        guard !state.isAuthenticated, emailSignInsOut == 0 else { return }
+        guard !state.isAuthenticated, !emailSignInIsOut else { return }
         state.lastError = nil
         attempt &+= 1
         let mine = attempt
@@ -238,6 +238,11 @@ public final class MacSignInFlow: ObservableObject {
     func emailSignInEnded() {
         emailSignInsOut -= 1
     }
+
+    /// `start` does nothing while this is true, so the form's buttons must not
+    /// look as if it would. Kept here, because the form is rebuilt by a tab or a
+    /// language switch while the request is out.
+    public var emailSignInIsOut: Bool { emailSignInsOut > 0 }
 
     /// Asked here and not of `AppState.isLoading`: a refresh that ends
     /// meanwhile clears that flag.
