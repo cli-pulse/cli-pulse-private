@@ -217,5 +217,8 @@ final class WidgetNoDataTests: XCTestCase {
             "if read == .absent, !isAuthenticated, !isDemoMode, !isLocalMode { clearWidgetData() }",
             "#endif", "cancelDeferredSessionRestore()",
         ])
+        // 1.65: and not while a sign-in is on its way.
+        let waits = try XCTUnwrap(deferred.firstIndex(of: "guard !isSignInOut else { return postponeSessionRestore() }"))
+        XCTAssertLessThan(waits, try XCTUnwrap(deferred.firstIndex(of: "let read = storedTokenRead")))
     }
 }

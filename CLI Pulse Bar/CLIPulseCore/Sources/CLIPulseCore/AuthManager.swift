@@ -52,6 +52,8 @@ public enum RestoreSessionResult {
     /// way still wrote its rotation, unless a sign-out had fenced it: the
     /// Keychain session is then still a good one, and Demo or local mode keep
     /// it for later.)
+    /// 1.65: or a sign-in was on its way to our server. Nothing is written then
+    /// either, and the restore is tried again if that sign-in fails.
     case superseded
 }
 
@@ -100,6 +102,7 @@ public final class AuthManager {
     /// was out (`AppState.sessionGeneration`): the answer is then about a
     /// session the app has left, and writing its tokens would bring back a
     /// session the user signed out of, or replace the one they signed in to.
+    /// 1.65: false too while a sign-in is on its way (`AppState.isSignInOut`).
     public func restoreSession(
         isDemoMode: Bool,
         accessToken: String,
@@ -290,6 +293,16 @@ extension AppState {
         isLoading = false
     }
 
+    /// 1.65: the request of every sign-in the person asks for, on every
+    /// platform. It goes before a session restore: while it is out, the kept
+    /// session is neither asked about nor signed in to (`isSignInOut`). The
+    /// caller applies what it returns at once, with no wait in between.
+    private func requestSignIn(_ request: () async throws -> AuthSessionState) async throws -> AuthSessionState {
+        signInsOut += 1
+        defer { signInsOut -= 1 }
+        return try await request()
+    }
+
     /// 1.65: an email code or a password on its way to the server. On the Mac
     /// a browser or Apple sign-in that is open meanwhile is taken back first,
     /// so that only one of them can sign in (`MacSignInFlow.emailSignInBegan`).
@@ -298,8 +311,18 @@ extension AppState {
         macSignIn.emailSignInBegan()
         defer { macSignIn.emailSignInEnded() }
         #endif
-        return try await request()
+        return try await requestSignIn(request)
     }
+
+    /// 1.65: our server is being asked to sign the person in. On the Mac from
+    /// the moment the browser's code or Apple's token is here, which is a turn
+    /// of the main thread before the request.
+    ///
+    /// Without this a deferred restore that came back meanwhile signed in to the
+    /// kept account: the Mac's sign-in window announced that one, a failure of
+    /// the real sign-in went unsaid, and its success replaced the account, also
+    /// after a sign-out of it.
+    private var isSignInOut: Bool { signInsOut > 0 || isBrowserSignInFinishing }
 
     /// Our server is already answering a browser or Apple sign-in, which cannot
     /// be taken back: an email code or a password is not sent beside it. The
@@ -323,12 +346,14 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.signInWithApple(
-                identityToken: identityToken,
-                nonce: nonce,
-                fullName: fullName,
-                email: email
-            )
+            let session = try await requestSignIn {
+                try await authManager.signInWithApple(
+                    identityToken: identityToken,
+                    nonce: nonce,
+                    fullName: fullName,
+                    email: email
+                )
+            }
             await completeAuthenticatedSignIn(session)
         } catch {
             lastError = error.localizedDescription
@@ -341,7 +366,9 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.signInWithGoogle(idToken: idToken, name: name, email: email)
+            let session = try await requestSignIn {
+                try await authManager.signInWithGoogle(idToken: idToken, name: name, email: email)
+            }
             await completeAuthenticatedSignIn(session)
         } catch {
             lastError = error.localizedDescription
@@ -354,7 +381,9 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let authState = try await authManager.exchangeOAuthCode(code: code, codeVerifier: codeVerifier)
+            let authState = try await requestSignIn {
+                try await authManager.exchangeOAuthCode(code: code, codeVerifier: codeVerifier)
+            }
             await completeAuthenticatedSignIn(authState)
         } catch {
             lastError = error.localizedDescription
@@ -911,6 +940,8 @@ extension AppState {
         // 1.63 (A1): not while a sign-out is still revoking its session: the
         // session it would find is the one being left.
         guard !api.hasPendingSignOut else { return }
+        // 1.65: nor while a sign-in is on its way: that one goes first.
+        guard !isSignInOut else { return postponeSessionRestore() }
         sessionRestoresInFlight += 1
         defer { sessionRestoresInFlight -= 1 }
         #if os(iOS)
@@ -936,7 +967,8 @@ extension AppState {
         let storedAccess: String = { if case .value(let token) = accessRead { return token }; return "" }()
         let storedRefresh: String? = { if case .value(let token) = refreshRead { return token }; return nil }()
         // 1.61: the session this try answers for. A sign-in, a sign-out, Demo
-        // or local mode while it is out ends it (`sessionGeneration`).
+        // or local mode while it is out ends it (`sessionGeneration`). 1.65: and
+        // nothing is installed under a sign-in that is on its way.
         let generation = sessionGeneration
         let fence = api.signOutFenceValue
         let result = await authManager.restoreSession(
@@ -944,7 +976,10 @@ extension AppState {
             accessToken: storedAccess,
             refreshToken: storedRefresh,
             signOutFence: fence,
-            isCurrent: { [weak self] in self?.sessionGeneration == generation }
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return self.sessionGeneration == generation && !self.isSignInOut
+            }
         )
         if case .demoMode = result {
             enterDemoMode()
@@ -958,9 +993,15 @@ extension AppState {
         // 1.61 a try still out then signed it back in.
         guard sessionGeneration == generation else { return }
         guard !isAuthenticated, !isDemoMode, !isLocalMode else { return }
-        switch result {
-        case .demoMode, .superseded:
+        // 1.65: under a sign-in that is on its way no answer changes anything:
+        // not the account, the tab or what the form says.
+        switch isSignInOut ? RestoreSessionResult.superseded : result {
+        case .demoMode:
             break
+        case .superseded:
+            // 1.65: by none of the above, so by a sign-in. It may have failed
+            // since; if it succeeds, it cancels this.
+            postponeSessionRestore()
         case .restored(let session):
             isLoading = true
             // Reuse the same post-auth helper the active sign-in paths
@@ -1043,6 +1084,17 @@ extension AppState {
         startDeferredSessionRestoreTriggers()
     }
 
+    /// 1.65: a restore that was due, or came back, while a sign-in was on its
+    /// way. It is a deferred one from here on, but nothing on screen says so: the
+    /// sleeping retry asks again after the least time between two tries, and
+    /// while the sign-in is still out it only sleeps once more. A sign-in that
+    /// succeeds cancels it (`applyAuthenticatedState`). Not a step of the
+    /// backoff, which counts tries our server did not answer.
+    private func postponeSessionRestore() {
+        armDeferredSessionRestore(after: Self.deferredSessionRestoreMinimumSpacing)
+        startDeferredSessionRestoreTriggers()
+    }
+
     /// Seconds before deferred restore attempt `attempt` (1-based): 5 s,
     /// doubling, at most a minute. Each try is one `GET /auth/v1/user`, and
     /// the user is looking at the sign-in screen until one gets through.
@@ -1101,6 +1153,8 @@ extension AppState {
         deferredSessionRestoreInFlight = true
         defer { deferredSessionRestoreInFlight = false }
         deferredSessionRestoreDueAt = nil
+        // 1.65: before anything is read or cleared under a sign-in.
+        guard !isSignInOut else { return postponeSessionRestore() }
         // Something else decided meanwhile: a sign-in, Demo, local mode,
         // or a sign-out that deleted the tokens.
         // 1.61: a Keychain that cannot be read (locked) is not one without a

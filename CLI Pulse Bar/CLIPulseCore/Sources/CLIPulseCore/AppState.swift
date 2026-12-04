@@ -1151,6 +1151,7 @@ public final class AppState: ObservableObject {
     #endif
     /// 1.60: the next try of a cold-launch restore that could not reach the
     /// server (`applyDeferredSessionRestore`), and how many have been made.
+    /// 1.65: or of one that waits for a sign-in (`postponeSessionRestore`).
     var deferredSessionRestoreTask: Task<Void, Never>?
     var deferredSessionRestoreAttempts = 0
     /// 1.61: which session the app is in. Every sign-in, sign-out and switch
@@ -1164,6 +1165,11 @@ public final class AppState: ObservableObject {
     /// Demo nor in local mode, and signed it back in.
     private(set) var sessionGeneration: UInt64 = 0
     func beginSessionGeneration() { sessionGeneration &+= 1 }
+    /// 1.65: the sign-ins the person asked for that are on their way to our
+    /// server: an email code, a password, Apple, Google, GitHub. Counted from
+    /// the request until its session is the app's, or it has failed
+    /// (`requestSignIn`). A session restore waits for them (`isSignInOut`).
+    var signInsOut = 0
     /// 1.61: a session restore is out (`restoreSession()`), however it started.
     var sessionRestoresInFlight = 0
     /// 1.61: the restore `restoreSessionIfIdle()` started. Kept so a test can
