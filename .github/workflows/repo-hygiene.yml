@@ -204,6 +204,9 @@ jobs:
       # the release, latest.json and the tap back; offline, from fixtures.
       - run: bash scripts/test_update_cask.sh
       - run: bash scripts/test_check_release_surfaces.sh
+      # The version drift gate (swift-ci.yml runs the gate itself), and that
+      # running it in a full clone leaves the clone's history whole.
+      - run: bash scripts/test_check_versions.sh
 
       # The Python replica of the app's Codex accounting, on the fixtures the
       # Swift scanner is held to (CodexAccountingFixtureTests). The replica is
