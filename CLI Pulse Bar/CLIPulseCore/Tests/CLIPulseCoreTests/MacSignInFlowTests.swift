@@ -145,7 +145,7 @@ final class MacSignInFlowTests: XCTestCase {
         XCTAssertEqual(rig.window.broughtForward, 2)
     }
 
-    /// The system keeps neither the session nor its context provider.
+    /// The system holds the session's context provider weakly, and that is its owner.
     func test_the_session_is_kept_until_it_answers_and_not_longer() async throws {
         let rig = makeRig()
         rig.flow.start(.google)
@@ -363,6 +363,58 @@ final class MacSignInFlowTests: XCTestCase {
         rig.flow.start(.google)
         await until { rig.browser.opened.count == 2 }
         XCTAssertEqual(rig.flow.phase, .waiting(.google))
+    }
+
+    /// Our server already has the browser's code, which cannot be taken back.
+    /// The form is locked by `isLoading`, and a local refresh that ends while
+    /// the exchange is out clears that.
+    func test_no_email_code_or_password_goes_out_while_our_server_has_the_browsers_code() async {
+        SessionRestoreStub.respond { request in
+            request.url?.path == "/auth/v1/token" ? .held(200, Self.session) : Self.signsIn(request)
+        }
+        let rig = makeRig()
+        rig.flow.start(.google)
+        await until { rig.browser.opened.count == 1 }
+        rig.browser.opened.first?.answer("clipulse://auth/callback?code=code-1")
+        await until { SessionRestoreStub.count(Self.tokenPath) == 1 }
+        XCTAssertEqual(rig.flow.phase, .finishing(.google), "control: the exchange is out, and held")
+
+        rig.state.isLoading = false
+        rig.state.otpEmail = "someone@example.test"
+        // Not awaited: without the guard the password's answer is held too.
+        let code = Task { await rig.state.verifyOTP(code: "123456") }
+        let password = Task { await rig.state.signInWithPassword(email: "someone@example.test", password: "x") }
+        await settle()
+        XCTAssertEqual(SessionRestoreStub.count(Self.verifyPath), 0)
+        XCTAssertEqual(SessionRestoreStub.count(Self.tokenPath), 1, "the browser's code only")
+        XCTAssertEqual(rig.flow.phase, .finishing(.google))
+        XCTAssertEqual(rig.state.otpEmail, "someone@example.test", "the form keeps where it was")
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { rig.flow.phase == .signedIn }
+        XCTAssertEqual(rig.flow.phase, .signedIn)
+        await code.value
+        await password.value
+    }
+
+    /// The window may still be open when the person signs out in Settings.
+    func test_signing_out_takes_back_youre_signed_in() async {
+        let rig = makeRig()
+        rig.flow.start(.google)
+        await until { rig.browser.opened.count == 1 }
+        rig.browser.opened.first?.answer("clipulse://auth/callback?code=code-1")
+        await until { rig.flow.phase == .signedIn }
+        await settle()
+        XCTAssertEqual(rig.flow.phase, .signedIn, "control: the sign-in itself does not close it")
+        XCTAssertTrue(rig.window.isOpen)
+
+        rig.state.isAuthenticated = false
+        XCTAssertEqual(rig.flow.phase, .idle)
+        XCTAssertFalse(rig.window.isOpen)
+
+        rig.flow.start(.github)
+        await until { rig.browser.opened.count == 2 }
+        XCTAssertEqual(rig.flow.phase, .waiting(.github), "and the way in is free again")
     }
 
     // MARK: - Apple

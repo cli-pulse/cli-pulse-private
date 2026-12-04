@@ -5,7 +5,8 @@ import os
 private let webAuthLogger = Logger(subsystem: "com.clipulse", category: "WebAuthSession")
 
 /// What to show when an `ASWebAuthenticationSession` ends in an error: Google and
-/// GitHub sign-in and linking on the iPhone, and Connect Gemini on the Mac.
+/// GitHub sign-in on the iPhone and the Mac, linking them on the iPhone, and
+/// Connect Gemini on the Mac.
 ///
 /// The same decision as `AppleSignInFailure`, for the browser sheet. Closing the
 /// sheet is not an error. The session's other errors (in practice
@@ -24,7 +25,7 @@ public enum WebAuthSessionFailure {
         return generic
     }
 
-    /// Google / GitHub sign-in on the login screen.
+    /// Google / GitHub sign-in, on the iPhone's login screen and in `MacSignInFlow`.
     public static func signInMessage(for error: Error) -> String? {
         message(for: error, generic: L10n.auth.signInFailedGeneric)
     }

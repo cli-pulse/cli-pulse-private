@@ -23,6 +23,9 @@ final class MacSignInWindowControllerTests: XCTestCase {
     override func setUp() async throws {
         savedLanguage = LocaleOverrideStore.shared.override
         LocaleOverrideStore.shared.set("en")
+        KeychainHelper.inMemoryStoreForTesting = [:]
+        SessionRestoreStub.reset()
+        SessionRestoreStub.respond { _ in .status(400, "{}") }
         controller = MacSignInWindowController()
         state = AppState(
             runtimeEnvironment: .init(
@@ -57,6 +60,8 @@ final class MacSignInWindowControllerTests: XCTestCase {
         flow = nil
         state = nil
         answer = nil
+        SessionRestoreStub.reset()
+        KeychainHelper.inMemoryStoreForTesting = [:]
         LocaleOverrideStore.shared.set(savedLanguage)
     }
 
@@ -125,16 +130,38 @@ final class MacSignInWindowControllerTests: XCTestCase {
         XCTAssertEqual(visible.count, 0)
     }
 
-    /// The address is shown only while "Hide personal information" is off.
-    func test_the_account_line_respects_the_switch() {
+    /// Also when "Hide personal information" is turned on with the window open.
+    func test_the_address_leaves_an_open_window_when_personal_information_is_hidden() async throws {
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey: PersonalInfoMask.defaultsKey)
         defer { defaults.set(saved, forKey: PersonalInfoMask.defaultsKey) }
         defaults.set(false, forKey: PersonalInfoMask.defaultsKey)
-        XCTAssertEqual(MacSignInWindowController.shownAccount("someone@example.test"), "someone@example.test")
-        XCTAssertNil(MacSignInWindowController.shownAccount(""))
+
+        flow.start(.google)
+        let content = try XCTUnwrap(visible.first?.contentView)
+        func height() -> CGFloat {
+            content.layoutSubtreeIfNeeded()
+            return content.fittingSize.height
+        }
+        func until(_ condition: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(5)
+            while !condition(), Date() < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        try await until { answer != nil }
+        answer?(URL(string: "clipulse://auth/callback?code=code-1"), nil)
+        // The account arrives before our server's answer, which the stub refuses.
+        state.isAuthenticated = true
+        XCTAssertEqual(flow.phase, .signedIn)
+
+        let without = height()
+        state.userEmail = "someone@example.test"
+        try await until { height() > without }
+        XCTAssertGreaterThan(height(), without, "control: the address has a line of its own")
+
         defaults.set(true, forKey: PersonalInfoMask.defaultsKey)
-        XCTAssertNil(MacSignInWindowController.shownAccount("someone@example.test"))
+        try await until { height() == without }
+        XCTAssertEqual(height(), without)
+        XCTAssertEqual(visible.count, 1, "the rest of the window stays")
     }
 }
 #endif

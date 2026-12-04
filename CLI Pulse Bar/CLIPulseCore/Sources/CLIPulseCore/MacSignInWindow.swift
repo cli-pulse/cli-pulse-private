@@ -75,7 +75,7 @@ final class MacSignInWindowController: MacSignInWindowing {
         // Idle: the window is about to close.
         guard phase != .idle, let window, let hosting else { return }
         hosting.rootView.phase = phase
-        hosting.rootView.account = Self.shownAccount(email)
+        hosting.rootView.account = email.isEmpty ? nil : email
         // As in `FirstRunWelcomeController`: the measured size only if it is
         // sane. The messages differ in length, so it is measured again for each.
         hosting.layoutSubtreeIfNeeded()
@@ -83,19 +83,20 @@ final class MacSignInWindowController: MacSignInWindowing {
         if measured.width >= 200, measured.height >= 80 { window.setContentSize(measured) }
     }
 
-    static func shownAccount(_ email: String) -> String? {
-        email.isEmpty || PersonalInfoMask.isOn() ? nil : email
-    }
-
     struct Root: View {
         var phase: MacSignInPhase
         var account: String?
         let onCancel: () -> Void
         let onClose: () -> Void
+        /// Watched here, so that turning the switch on takes the address off a
+        /// window that is already open.
+        @AppStorage(PersonalInfoMask.defaultsKey) var hidePersonalInfo = false
 
         var body: some View {
-            MacSignInWindowView(phase: phase, account: account, onCancel: onCancel, onClose: onClose)
-                .displayLocaleRoot()
+            MacSignInWindowView(
+                phase: phase, account: hidePersonalInfo ? nil : account, onCancel: onCancel, onClose: onClose
+            )
+            .displayLocaleRoot()
         }
     }
 

@@ -263,6 +263,7 @@ extension AppState {
     }
 
     public func verifyOTP(code: String) async {
+        guard !isBrowserSignInFinishing else { return }
         isLoading = true
         lastError = nil
         do {
@@ -277,6 +278,7 @@ extension AppState {
     }
 
     public func signInWithPassword(email: String, password: String) async {
+        guard !isBrowserSignInFinishing else { return }
         isLoading = true
         lastError = nil
         do {
@@ -297,6 +299,17 @@ extension AppState {
         defer { macSignIn.emailSignInEnded() }
         #endif
         return try await request()
+    }
+
+    /// Our server is already answering a browser or Apple sign-in, which cannot
+    /// be taken back: an email code or a password is not sent beside it. The
+    /// sign-in window says "Signing in…" meanwhile.
+    private var isBrowserSignInFinishing: Bool {
+        #if os(macOS)
+        return macSignIn.isFinishing
+        #else
+        return false
+        #endif
     }
 
     public func resetOTP() {

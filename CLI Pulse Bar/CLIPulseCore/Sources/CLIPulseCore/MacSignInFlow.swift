@@ -121,8 +121,8 @@ struct AppleIDAnswer: Equatable, Sendable {
     let email: String?
 }
 
-/// A browser session or an Apple request that is out. The system keeps neither
-/// alive, nor their delegates: the flow does.
+/// A browser session or an Apple request that is out. The system holds their
+/// delegates and context providers weakly, so the flow keeps the owner alive.
 @MainActor protocol MacSignInSession: AnyObject {
     func start() -> Bool
     func cancel()
@@ -227,7 +227,9 @@ public final class MacSignInFlow: ObservableObject {
     /// account and the app showing the other, and then no refresh works until
     /// a relaunch. Submitting an email code or a password therefore takes the
     /// open browser or Apple sheet back, and no new one starts until the
-    /// server has answered (`AppState.emailSignIn`).
+    /// server has answered (`AppState.emailSignIn`). Once the server has the
+    /// browser's code or Apple's token there is nothing to take back, and the
+    /// email code or password is not sent (`isFinishing`).
     func emailSignInBegan() {
         emailSignInsOut += 1
         if case .waiting = phase { cancel() }
@@ -235,6 +237,13 @@ public final class MacSignInFlow: ObservableObject {
 
     func emailSignInEnded() {
         emailSignInsOut -= 1
+    }
+
+    /// Asked here and not of `AppState.isLoading`: a refresh that ends
+    /// meanwhile clears that flag.
+    var isFinishing: Bool {
+        if case .finishing = phase { return true }
+        return false
     }
 
     // MARK: - Google and GitHub
@@ -338,6 +347,10 @@ public final class MacSignInFlow: ObservableObject {
         case .finishing:
             endAttempt()
             phase = .signedIn
+            signInWatch = state?.authState.$isAuthenticated
+                .dropFirst()
+                .filter { !$0 }
+                .sink { [weak self] _ in self?.signedOut() }
             seams.window.bringForward()
         case .waiting:
             // Another way in was faster: a restored session, or Demo.
@@ -345,6 +358,15 @@ public final class MacSignInFlow: ObservableObject {
         case .idle, .signedIn, .failed:
             break
         }
+    }
+
+    /// Signed out again with the window still open: it must not go on saying
+    /// the opposite.
+    private func signedOut() {
+        guard phase == .signedIn else { return }
+        signInWatch = nil
+        phase = .idle
+        seams.window.close()
     }
 
     /// In the window and in the form: the popover may be closed or open.
