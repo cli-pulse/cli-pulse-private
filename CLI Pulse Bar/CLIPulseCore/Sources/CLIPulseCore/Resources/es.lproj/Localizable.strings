@@ -132,7 +132,7 @@
 "settings.last_upload_failed_http" = "El último intento falló (HTTP %1$d, %2$@)";
 "settings.upload_waiting_access" = "No hay nada que subir: CLI Pulse necesita acceso a los registros de tus herramientas de IA en este Mac.";
 "settings.upload_nothing_found" = "No hay nada que subir: no hay uso de Claude Code ni de Codex en este Mac en los últimos 30 días.";
-"settings.unpaired_sync_hint" = "El uso de este Mac se sincroniza mientras CLI Pulse está abierto. Si configuras la sincronización en la nube, también se sincroniza en segundo plano, con sesiones y alertas.";
+"settings.unpaired_sync_hint" = "El uso de este Mac se sincroniza mientras CLI Pulse está abierto. Para añadir la sincronización en segundo plano, las sesiones y las alertas, haz clic en «Configurar sincronización en la nube».";
 "settings.disconnected" = "Desconectado";
 "settings.paired" = "Sincronizado";
 "settings.not_paired" = "No sincronizado";
@@ -358,16 +358,16 @@
 "mac_setup.intro" = "La app de Mac recopila tu uso y esta app lo muestra. Necesitas las dos.";
 "mac_setup.send_link" = "Enviar el enlace a tu Mac";
 "mac_setup.share_message" = "Instala CLI Pulse en tu Mac e inicia sesión con la cuenta que usas en tu iPhone o iPad.";
-"mac_setup.step_install" = "Instala CLI Pulse desde Mac App Store";
-"mac_setup.step_sign_in" = "Ábrela e inicia sesión con esta cuenta";
-"mac_setup.step_use" = "Si te pide acceso, permítelo. Luego usa Claude Code o Codex como siempre";
+"mac_setup.step_install" = "Instala CLI Pulse desde el Mac App Store";
+"mac_setup.step_sign_in" = "Abre CLI Pulse e inicia sesión con esta cuenta";
+"mac_setup.step_use" = "Si te pide acceso, permítelo y luego usa Claude Code o Codex como siempre";
 "mac_setup.same_apple_account" = "Usa la misma cuenta de Apple que en este dispositivo.";
 "mac_setup.other_apple_account" = "Si tu Mac usa otra, primero vincula Google o GitHub aquí, en Ajustes › %@.";
 "mac_setup.silent_title" = "Tu Mac aún no ha enviado datos de uso";
 "mac_setup.last_seen" = "Visto por última vez: %@";
-"mac_setup.step_open" = "Abre CLI Pulse en ese Mac y comprueba que la sesión sea de esta cuenta";
+"mac_setup.step_open" = "Abre CLI Pulse en ese Mac y comprueba que hayas iniciado sesión con esta cuenta";
 "mac_setup.checked" = "Aún no hay datos. Última verificación: %@";
-"mac_setup.empty_hint" = "Aquí no aparecerá nada hasta que configures CLI Pulse en tu Mac.";
+"mac_setup.empty_hint" = "Aquí no aparecerá nada hasta que CLI Pulse esté configurado en tu Mac y haya enviado tu uso.";
 "mac_setup.show_steps" = "Ver los pasos";
 
 /* ── Equipo ── */
@@ -427,7 +427,7 @@
 "auth.apple_no_token" = "La autorización de Apple no devolvió un token de identidad";
 "auth.apple_nonce_failed" = "No se pudo preparar un nonce seguro para iniciar sesión. Inténtalo de nuevo.";
 "mac_sign_in.same_account_hint" = "¿Usas CLI Pulse en tu iPhone? Inicia sesión aquí de la misma forma que allí.";
-"mac_sign_in.apple_elsewhere_hint" = "¿Te registraste con Apple? En el Mac, solo la versión de App Store de CLI Pulse permite iniciar sesión con Apple. Para usar esta versión, abre Ajustes › Cuentas vinculadas en tu iPhone, vincula Google o GitHub e inicia sesión aquí con esa cuenta.";
+"mac_sign_in.apple_elsewhere_hint" = "¿Te registraste con Apple? En el Mac, solo la versión de App Store de CLI Pulse permite iniciar sesión con Apple. Para usar esta versión, abre CLI Pulse en tu iPhone, vincula Google o GitHub en Ajustes › Cuentas vinculadas e inicia sesión aquí con esa cuenta.";
 "mac_sign_in.window_title" = "Iniciar sesión en CLI Pulse";
 "mac_sign_in.waiting_browser" = "Inicia sesión con %@ en tu navegador. Esta ventana se actualizará cuando termines.";
 "mac_sign_in.waiting_apple" = "Confirma el inicio de sesión con tu cuenta de Apple.";
@@ -1088,7 +1088,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_status.strict_privacy_mode_keychain_hint" = "En el modo de privacidad estricta, CLI Pulse no lee el elemento del Llavero de %@. Para que CLI Pulse lo lea, desactiva el modo en Ajustes › Privacidad.";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "Acceso al Llavero denegado";
-"collector_status.keychain_denied_hint" = "Rechazaste la solicitud de macOS, que solo vuelve a preguntar si haces clic en «Conectar Claude Code». Elige «Permitir siempre» para que CLI Pulse pueda leer tu inicio de sesión de Claude Code. Para que no vuelva a preguntar, activa «Omitir el acceso al Llavero para Claude Code» en Ajustes › Privacidad.";
+"collector_status.keychain_denied_hint" = "Rechazaste la solicitud de macOS. Para permitir el acceso, haz clic en «Conectar Claude Code» y elige «Permitir siempre». Así CLI Pulse puede leer tu inicio de sesión de Claude Code. Para que no vuelva a preguntar, activa «Omitir el acceso al Llavero para Claude Code» en Ajustes › Privacidad.";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "Acceso al Llavero pendiente de aprobación";
 "collector_status.keychain_approval_needed_hint" = "Haz clic en «Conectar Claude Code», escribe la contraseña de tu Mac y elige «Permitir siempre». Así CLI Pulse puede leer tu inicio de sesión de Claude Code y mostrar tu cuota. Para que no vuelva a preguntar, activa «Omitir el acceso al Llavero para Claude Code» en Ajustes › Privacidad.";
@@ -1132,7 +1132,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "local_scan_consent.subtitle" = "CLI Pulse no analiza este Mac hasta que lo permitas. Esto es lo que se pone en marcha al iniciar el análisis.";
 "local_scan_consent.files_title" = "Registros de sesión: los últimos 30 días y, si lo permites, hasta un año atrás";
 "local_scan_consent.files_detail" = "~/.codex/sessions/, ~/.codex/archived_sessions/, ~/.claude/projects/ y ~/.config/claude/projects/. Cada actualización lee los últimos 30 días. Solo si lo permites, CLI Pulse lee además hasta un año de registros anteriores para completar tu historial de uso: una vez, y de nuevo los de Codex cada vez que una nueva versión de CLI Pulse cambie cómo cuenta el uso de Codex, o cuando haya que corregir cifras antiguas de Codex de este Mac en la cuenta con la que tienes la sesión iniciada. Extrae de ahí los registros de uso y guarda el resultado en caché en este Mac.";
-"local_scan_consent.files_folder_next" = "Cuando empieces, CLI Pulse te pedirá que elijas tu carpeta de inicio. Hasta entonces, macOS no deja que las apps del App Store lean estas carpetas.";
+"local_scan_consent.files_folder_next" = "Cuando inicies el análisis, CLI Pulse te pedirá que elijas tu carpeta de inicio. Hasta que la elijas, macOS no deja que las apps del App Store lean estas carpetas.";
 "local_scan_consent.derived_title" = "Lo que deduce de ellos y qué programas se están ejecutando";
 "local_scan_consent.derived_detail" = "Recuento de tokens, costo estimado, nombres de modelo y fechas, además de la ruta del archivo, la carpeta del proyecto y el id de sesión de cada conversación y, en una conversación de Codex, un hash unidireccional de la dirección de su repositorio (la dirección en sí nunca se guarda). Con ellos la lista de Sesiones puede identificar tus conversaciones, la lista de Proyectos suma el uso por carpeta de proyecto (un worktree o un clon temporal de Codex se cuenta en la copia de trabajo de la que procede) y la lista de Sesiones del Historial de uso suma los últimos 30 días por sesión. También comprueba qué programas se están ejecutando para detectar sesiones de CLI de IA; mientras tengas la sesión iniciada y la sincronización en segundo plano activada, el nombre del programa y el de la carpeta de proyecto de cada una se sincronizan con tu cuenta.";
 "local_scan_consent.network_title" = "Los proveedores, con credenciales que ya están en este Mac";
@@ -1728,33 +1728,33 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "folder_access.rescan_detail" = "Reconstruir desde cero si los totales no parecen correctos";
 "folder_access.rescan_title" = "Volver a escanear la caché de tokens";
 "folder_access.title" = "Acceso a herramientas CLI";
-"folder_access.wrong_directory" = "Esa carpeta no contiene %@. Elige esa carpeta o una que la contenga.";
+"folder_access.wrong_directory" = "Esa carpeta no es la correcta: elige %@ o una carpeta que la contenga.";
 
 /* ── Termina la configuración (tarjeta y ventana del Mac) ── */
 "finish_setup.title" = "Termina la configuración";
 "finish_setup.folder_title" = "Permite que CLI Pulse lea los registros de tus herramientas de IA";
-"finish_setup.folder_body" = "macOS no deja que las apps del App Store lean tu carpeta de inicio hasta que la elijas. Ahí guardan Claude Code, Codex y Gemini sus registros y sus inicios de sesión. Los registros no salen de este Mac.";
+"finish_setup.folder_body" = "macOS no deja que las apps del App Store lean tu carpeta de inicio hasta que la elijas. Ahí guardan Claude Code, Codex y Gemini sus registros; Codex y Gemini guardan ahí también tus datos de inicio de sesión. Los registros no salen de este Mac.";
 "finish_setup.folder_choose_home" = "Elegir carpeta de inicio…";
 "finish_setup.folder_choose_tools" = "Solo .claude y .codex…";
 "finish_setup.folder_panel_tools" = "Selecciona .claude, .codex o las dos (mantén pulsada la tecla ⌘ para elegir ambas) y haz clic en «%@».";
 "finish_setup.folder_reading" = "Leyendo tus registros…";
-"finish_setup.folder_done" = "CLI Pulse ya puede leer esa carpeta.";
-"finish_setup.folder_done_empty" = "CLI Pulse ya puede leer esa carpeta, pero no encontró uso de Claude Code ni de Codex en los últimos 30 días.";
+"finish_setup.folder_done" = "CLI Pulse ya puede leer lo que seleccionaste.";
+"finish_setup.folder_done_empty" = "CLI Pulse ya puede leer lo que seleccionaste, pero no encontró uso de Claude Code ni de Codex en los últimos 30 días.";
 "finish_setup.folder_cancelled" = "No se eligió ninguna carpeta, así que no cambió nada.";
 "finish_setup.folder_wrong" = "En esa carpeta no están tus registros de Claude Code ni de Codex. Elige tu carpeta de inicio, la que lleva tu nombre de usuario.";
 "finish_setup.folder_failed" = "macOS no guardó el acceso a esa carpeta. Inténtalo de nuevo.";
 "finish_setup.claude_title" = "Inicio de sesión de Claude Code encontrado en este Mac";
 "finish_setup.claude_waiting" = "Esperando tu respuesta al diálogo de macOS…";
-"finish_setup.claude_unanswered" = "El diálogo de macOS sigue abierto. Respóndelo y luego haz clic en «Actualizar».";
+"finish_setup.claude_unanswered" = "El diálogo de macOS sigue abierto. Responde ahí y luego haz clic en «Actualizar» (⌘R).";
 "finish_setup.claude_allowed" = "CLI Pulse ya puede leer tu inicio de sesión de Claude Code.";
-"finish_setup.claude_expired" = "Tu inicio de sesión de Claude Code ha caducado. Ejecuta claude una vez en Terminal y luego haz clic en «Actualizar».";
+"finish_setup.claude_expired" = "Tu inicio de sesión de Claude Code ha caducado. Ejecuta claude una vez en Terminal y luego haz clic en «Actualizar» (⌘R).";
 "finish_setup.tools_title" = "%@: sin conectar todavía";
-"finish_setup.tools_signed_out" = "Inicia sesión en Terminal con el comando de la propia herramienta y luego haz clic en «Volver a comprobar». No necesitas ninguna clave de API.";
-"finish_setup.tools_no_access" = "macOS todavía no permite que CLI Pulse abra la carpeta de esta herramienta. Elige tu carpeta de inicio para incluirla.";
+"finish_setup.tools_signed_out" = "Ejecuta codex en Terminal e inicia sesión. Luego haz clic en «Volver a comprobar». No necesitas ninguna clave API.";
+"finish_setup.tools_no_access" = "CLI Pulse todavía no puede leer los archivos que necesita. Elige tu carpeta de inicio para darle acceso.";
 "finish_setup.check_again" = "Volver a comprobar";
-"finish_setup.tools_still" = "Comprobado ahora mismo: sigue sin iniciar sesión.";
+"finish_setup.tools_still" = "Comprobado ahora mismo: todavía no has iniciado sesión.";
 "finish_setup.checking" = "Comprobando tus herramientas…";
-"finish_setup.not_checked" = "No se pudieron comprobar tus herramientas. Haz clic en «Actualizar» para volver a intentarlo.";
+"finish_setup.not_checked" = "No se pudieron comprobar tus herramientas. Haz clic en «Actualizar» (⌘R) para volver a intentarlo.";
 
 "pairing.copy" = "Copiar al portapapeles";
 "pairing.helper_intro" = "El helper en segundo plano sincroniza tus datos de uso con la nube para que puedas verlos en tus otros dispositivos.";

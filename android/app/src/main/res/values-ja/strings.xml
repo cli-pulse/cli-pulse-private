@@ -136,7 +136,7 @@
     <string name="sessions_empty">セッションはまだありません。</string>
     <string name="alerts_empty">アラートはありません。問題なし！</string>
     <string name="devices_empty_title">表示できる Mac はまだありません</string>
-    <string name="devices_empty_body">Mac の CLI Pulse の設定でペアリングすると、ここに表示されます。ペアリングしなくても使用量は同期されます。</string>
+    <string name="devices_empty_body">ここに Mac を表示するには、その Mac で CLI Pulse を開き、「設定」で「クラウド同期をセットアップ」をクリックしてください。セットアップしなくても使用量は同期されます。</string>
 
     <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
     <string name="setup_title">Mac で CLI Pulse をセットアップ</string>
@@ -148,7 +148,7 @@
     <string name="setup_waiting_title">%1$s からまだ使用量が届いていません</string>
     <string name="setup_waiting_step_open">その Mac で CLI Pulse を開き、このアカウントでサインインしているか確認します。</string>
     <string name="setup_send_link">リンクを Mac に送る</string>
-    <string name="setup_check_again">もう一度確認</string>
+    <string name="setup_check_again">再確認</string>
 
     <!-- アラートアクション -->
     <string name="alert_action_ack">確認</string>

@@ -130,9 +130,9 @@
 "settings.last_upload_never" = "尚未上传";
 "settings.last_upload_failed" = "最近一次尝试失败（%@）";
 "settings.last_upload_failed_http" = "最近一次尝试失败（HTTP %1$d，%2$@）";
-"settings.upload_waiting_access" = "没有可上传的内容：CLI Pulse 还需要访问这台 Mac 上的 AI 工具日志。";
+"settings.upload_waiting_access" = "没有可上传的内容：CLI Pulse 还没有权限读取这台 Mac 上的 AI 工具日志。";
 "settings.upload_nothing_found" = "没有可上传的内容：这台 Mac 最近 30 天没有 Claude Code 或 Codex 用量。";
-"settings.unpaired_sync_hint" = "CLI Pulse 打开时会同步这台 Mac 的用量。设置云同步后，还会在后台同步，并包含会话和告警。";
+"settings.unpaired_sync_hint" = "CLI Pulse 运行期间会同步这台 Mac 的用量。如需在后台同步，并同步会话和告警，请点按「设置云同步」。";
 "settings.disconnected" = "未连接";
 "settings.paired" = "已同步";
 "settings.not_paired" = "未同步";
@@ -351,15 +351,15 @@
 "mac_setup.send_link" = "把链接发送到 Mac";
 "mac_setup.share_message" = "在 Mac 上安装 CLI Pulse，然后用你在 iPhone 或 iPad 上使用的账户登录。";
 "mac_setup.step_install" = "从 Mac App Store 安装 CLI Pulse";
-"mac_setup.step_sign_in" = "打开它，用这个账户登录";
+"mac_setup.step_sign_in" = "打开 CLI Pulse，用这个账户登录";
 "mac_setup.step_use" = "如果它请求访问权限，请允许，然后照常使用 Claude Code 或 Codex";
 "mac_setup.same_apple_account" = "请使用与这台设备相同的 Apple 账户。";
-"mac_setup.other_apple_account" = "如果你的 Mac 使用的是另一个，请先在这里的「设置 › %@」中关联 Google 或 GitHub。";
+"mac_setup.other_apple_account" = "如果你的 Mac 使用其他 Apple 账户，请先在这里的「设置 › %@」中关联 Google 或 GitHub。";
 "mac_setup.silent_title" = "你的 Mac 还没有发送用量";
 "mac_setup.last_seen" = "上次在线：%@";
 "mac_setup.step_open" = "在那台 Mac 上打开 CLI Pulse，确认登录的是这个账户";
 "mac_setup.checked" = "还没有数据。上次检查：%@";
-"mac_setup.empty_hint" = "在 Mac 上设置好 CLI Pulse 之后，这里才会有内容。";
+"mac_setup.empty_hint" = "Mac 上的 CLI Pulse 设置完成并发送用量后，这里才会有内容。";
 "mac_setup.show_steps" = "查看步骤";
 
 /* ── 团队 ── */
@@ -419,14 +419,14 @@
 "auth.apple_no_token" = "Apple 授权未返回身份令牌";
 "auth.apple_nonce_failed" = "无法生成安全的登录随机数，请重试。";
 "mac_sign_in.same_account_hint" = "在 iPhone 上也使用 CLI Pulse？请在这里用相同的方式登录。";
-"mac_sign_in.apple_elsewhere_hint" = "用 Apple 注册的？在 Mac 上，只有 App Store 版 CLI Pulse 能通过 Apple 登录。要使用此版本，请在 iPhone 的「设置 › 已关联账户」中关联 Google 或 GitHub，然后在这里用它登录。";
+"mac_sign_in.apple_elsewhere_hint" = "用 Apple 注册的？在 Mac 上，只有 App Store 版 CLI Pulse 能通过 Apple 登录。要使用此版本，请在 iPhone 上打开 CLI Pulse，在「设置 › 已关联账户」中关联 Google 或 GitHub，然后在这里用关联的账户登录。";
 "mac_sign_in.window_title" = "登录 CLI Pulse";
 "mac_sign_in.waiting_browser" = "请在浏览器中使用 %@ 登录。完成后，此窗口会自动更新。";
 "mac_sign_in.waiting_apple" = "请用你的 Apple 账户确认登录。";
 "mac_sign_in.finishing" = "正在登录…";
 "mac_sign_in.done_title" = "已登录";
 "mac_sign_in.done_account" = "账户：%@";
-"mac_sign_in.done_body" = "点击菜单栏中的 CLI Pulse 图标以继续。";
+"mac_sign_in.done_body" = "点按菜单栏中的 CLI Pulse 图标，即可继续。";
 "mac_sign_in.failed_title" = "无法登录";
 "account.linked_accounts" = "已关联账户";
 "account.linked_accounts_footer" = "关联 Apple、Google 或 GitHub 后均可登录同一 CLI Pulse 账户。";
@@ -830,33 +830,33 @@
 "folder_access.force_rescan" = "强制重扫";
 "folder_access.scan_off" = "本地扫描已关闭，CLI Pulse 没有扫描这些文件夹。可在「设置 › 隐私」中开启。";
 "folder_access.panel_prompt" = "授予访问";
-"folder_access.wrong_directory" = "该文件夹不包含 %@。请选择它，或选择包含它的文件夹。";
+"folder_access.wrong_directory" = "你选择的不是所需的文件夹。请选择 %@，或选择包含它的文件夹。";
 
 /* ── 完成设置（Mac 的卡片和窗口） ── */
 "finish_setup.title" = "完成设置";
 "finish_setup.folder_title" = "让 CLI Pulse 读取你的 AI 工具日志";
-"finish_setup.folder_body" = "在你选择个人文件夹之前，macOS 不允许 App Store 版应用读取它。Claude Code、Codex 和 Gemini 的日志与登录信息都在那里。日志只留在这台 Mac 上。";
+"finish_setup.folder_body" = "在你选择个人文件夹之前，macOS 不允许 App Store 版应用读取它。Claude Code、Codex 和 Gemini 的日志都在那里，Codex 和 Gemini 的登录信息也在那里。日志只留在这台 Mac 上。";
 "finish_setup.folder_choose_home" = "选择个人文件夹…";
 "finish_setup.folder_choose_tools" = "只选 .claude 和 .codex…";
 "finish_setup.folder_panel_tools" = "选中 .claude 或 .codex，也可以两个都选（按住 ⌘），然后点按「%@」。";
 "finish_setup.folder_reading" = "正在读取日志…";
-"finish_setup.folder_done" = "CLI Pulse 现在可以读取该文件夹了。";
-"finish_setup.folder_done_empty" = "CLI Pulse 现在可以读取该文件夹了，但没有找到最近 30 天的 Claude Code 或 Codex 用量。";
-"finish_setup.folder_cancelled" = "没有选择文件夹，一切保持不变。";
+"finish_setup.folder_done" = "CLI Pulse 现在可以读取所选文件夹了。";
+"finish_setup.folder_done_empty" = "CLI Pulse 现在可以读取所选文件夹了，但没有找到最近 30 天的 Claude Code 或 Codex 用量。";
+"finish_setup.folder_cancelled" = "未选择文件夹，没有做任何更改。";
 "finish_setup.folder_wrong" = "该文件夹里没有你的 Claude Code 或 Codex 日志。请选择你的个人文件夹，也就是以你的用户名命名的那个。";
 "finish_setup.folder_failed" = "macOS 没有保存对该文件夹的访问权限。请再试一次。";
 "finish_setup.claude_title" = "在这台 Mac 上找到了 Claude Code 登录信息";
 "finish_setup.claude_waiting" = "正在等待你回应 macOS 的对话框…";
-"finish_setup.claude_unanswered" = "macOS 的对话框还开着。请先在那里回应，然后点按「刷新」。";
+"finish_setup.claude_unanswered" = "macOS 的对话框还开着。请先在那里回应，然后点按「刷新」（⌘R）。";
 "finish_setup.claude_allowed" = "CLI Pulse 现在可以读取你的 Claude Code 登录信息了。";
-"finish_setup.claude_expired" = "你的 Claude Code 登录已过期。请在「终端」中运行一次 claude，然后点按「刷新」。";
+"finish_setup.claude_expired" = "你的 Claude Code 登录已过期。请在「终端」中运行一次 claude，然后点按「刷新」（⌘R）。";
 "finish_setup.tools_title" = "%@：尚未连接";
-"finish_setup.tools_signed_out" = "请在「终端」中用该工具自己的命令登录，然后点按「重新检查」。不需要 API 密钥。";
-"finish_setup.tools_no_access" = "macOS 还没有允许 CLI Pulse 打开该工具的文件夹。选择你的个人文件夹即可包含它。";
+"finish_setup.tools_signed_out" = "请在「终端」中运行 codex 并登录，然后点按「重新检查」。不需要 API 密钥。";
+"finish_setup.tools_no_access" = "CLI Pulse 还无法读取所需的文件。选择你的个人文件夹，即可授予访问权限。";
 "finish_setup.check_again" = "重新检查";
 "finish_setup.tools_still" = "刚刚检查过，仍未登录。";
 "finish_setup.checking" = "正在检查你的工具…";
-"finish_setup.not_checked" = "刚才没能检查你的工具。请点按「刷新」重试。";
+"finish_setup.not_checked" = "刚才没能检查你的工具。请点按「刷新」（⌘R）重试。";
 
 /* ── 订阅计费切换 ── */
 "subscription.billing" = "计费";
@@ -1173,7 +1173,7 @@
 "collector_status.strict_privacy_mode_keychain_hint" = "严格隐私模式下，CLI Pulse 不会读取 %@ 的钥匙串项目。如需让 CLI Pulse 读取，请在「设置 › 隐私」中关闭严格隐私模式。";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "已拒绝钥匙串访问";
-"collector_status.keychain_denied_hint" = "你拒绝了 macOS 的请求。只有点按「连接 Claude Code」，macOS 才会再次询问。请点按「始终允许」，让 CLI Pulse 读取你的 Claude Code 登录信息。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
+"collector_status.keychain_denied_hint" = "你拒绝了 macOS 的请求。要重新授权，请点按「连接 Claude Code」，再点按「始终允许」，CLI Pulse 就能读取你的 Claude Code 登录信息。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "钥匙串访问需要授权";
 "collector_status.keychain_approval_needed_hint" = "点按「连接 Claude Code」，输入这台 Mac 的登录密码，再点按「始终允许」，CLI Pulse 就能读取你的 Claude Code 登录信息并显示配额。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";

@@ -1,1 +1,1 @@
-先在 Mac 上設定好 CLI Pulse，Claude、Codex、Gemini 的配額還剩多少、何時重置、用 AI 寫程式花了多少錢，在 Mac、iPhone、iPad 與 Apple Watch 上都能掌握。
+先在 Mac 上設定好 CLI Pulse，就能在 Mac、iPhone、iPad 與 Apple Watch 上掌握 Claude、Codex、Gemini 的配額還剩多少、何時重置，以及用 AI 寫程式花了多少錢。

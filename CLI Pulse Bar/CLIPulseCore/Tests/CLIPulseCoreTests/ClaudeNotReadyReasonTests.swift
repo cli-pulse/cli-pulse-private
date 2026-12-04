@@ -582,8 +582,8 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         XCTAssertEqual(shown.label, "已拒绝钥匙串访问")
         // L10n keeps "CLI Pulse" on one line (U+00A0) at lookup.
         XCTAssertEqual(shown.nextStep,
-                       "你拒绝了 macOS 的请求。只有点按「连接 Claude Code」，macOS 才会再次询问。"
-                       + "请点按「始终允许」，让 CLI\u{00A0}Pulse 读取你的 Claude Code 登录信息。"
+                       "你拒绝了 macOS 的请求。要重新授权，请点按「连接 Claude Code」，再点按「始终允许」，"
+                       + "CLI\u{00A0}Pulse 就能读取你的 Claude Code 登录信息。"
                        + "如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。")
         XCTAssertEqual(shown.severity, .attention)
         XCTAssertNotEqual(shown.label, L10n.collectorStatus.notSetUp)

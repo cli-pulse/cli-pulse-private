@@ -136,7 +136,7 @@
     <string name="sessions_empty">暂无会话。</string>
     <string name="alerts_empty">暂无告警，一切正常！</string>
     <string name="devices_empty_title">列表中暂无 Mac</string>
-    <string name="devices_empty_body">在那台 Mac 的 CLI Pulse 设置中配对后，它会列在这里。不配对也会同步用量。</string>
+    <string name="devices_empty_body">要在这里显示 Mac，请在那台 Mac 上打开 CLI Pulse，在「设置」中点按「设置云同步」。不设置也会同步用量。</string>
 
     <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
     <string name="setup_title">在 Mac 上设置 CLI Pulse</string>
@@ -148,7 +148,7 @@
     <string name="setup_waiting_title">%1$s 还没有发送用量</string>
     <string name="setup_waiting_step_open">在那台 Mac 上打开 CLI Pulse，确认登录的是这个账户。</string>
     <string name="setup_send_link">把链接发送到 Mac</string>
-    <string name="setup_check_again">再次检查</string>
+    <string name="setup_check_again">重新检查</string>
 
     <!-- 告警操作 -->
     <string name="alert_action_ack">确认</string>

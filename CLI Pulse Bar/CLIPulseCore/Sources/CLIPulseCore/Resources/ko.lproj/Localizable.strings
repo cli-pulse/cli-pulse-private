@@ -132,7 +132,7 @@
 "settings.last_upload_failed_http" = "마지막 시도에 실패했습니다 (HTTP %1$d, %2$@)";
 "settings.upload_waiting_access" = "업로드할 내용이 없습니다. CLI Pulse가 이 Mac의 AI 도구 로그에 접근할 수 있어야 합니다.";
 "settings.upload_nothing_found" = "업로드할 내용이 없습니다. 이 Mac에서 최근 30일 동안 Claude Code나 Codex를 사용한 기록이 없습니다.";
-"settings.unpaired_sync_hint" = "이 Mac의 사용량은 CLI Pulse가 열려 있는 동안 동기화됩니다. 클라우드 동기화를 설정하면 백그라운드 동기화와 세션, 알림도 추가됩니다.";
+"settings.unpaired_sync_hint" = "이 Mac의 사용량은 CLI Pulse가 열려 있는 동안 동기화됩니다. 백그라운드 동기화와 세션, 알림도 추가하려면 '클라우드 동기화 설정'을 클릭하세요.";
 "settings.disconnected" = "연결 안 됨";
 "settings.paired" = "동기화됨";
 "settings.not_paired" = "미동기화";
@@ -366,8 +366,8 @@
 "mac_setup.silent_title" = "Mac에서 아직 사용량을 보내지 않았습니다";
 "mac_setup.last_seen" = "마지막 활동: %@";
 "mac_setup.step_open" = "해당 Mac에서 CLI Pulse를 열고 이 계정으로 로그인되어 있는지 확인";
-"mac_setup.checked" = "아직 데이터가 없습니다. 마지막으로 확인한 시간: %@";
-"mac_setup.empty_hint" = "Mac에서 CLI Pulse를 설정해야 여기에 내용이 표시됩니다.";
+"mac_setup.checked" = "아직 데이터가 없습니다. 마지막 확인: %@";
+"mac_setup.empty_hint" = "Mac에서 CLI Pulse를 설정하고 사용량이 전송되어야 여기에 내용이 표시됩니다.";
 "mac_setup.show_steps" = "설정 방법 보기";
 
 /* ── 팀 ── */
@@ -427,7 +427,7 @@
 "auth.apple_no_token" = "Apple 인증에서 ID 토큰을 반환하지 않았습니다";
 "auth.apple_nonce_failed" = "보안 로그인 논스를 생성하지 못했습니다. 다시 시도해 주세요.";
 "mac_sign_in.same_account_hint" = "iPhone에서도 CLI Pulse를 사용하시나요? 여기에서도 같은 방법으로 로그인하세요.";
-"mac_sign_in.apple_elsewhere_hint" = "Apple로 가입하셨나요? Mac에서는 App Store 버전의 CLI Pulse에서만 Apple로 로그인할 수 있습니다. 이 버전을 사용하려면 iPhone의 설정 › 연결된 계정에서 Google 또는 GitHub을 연결한 다음 여기에서 그 계정으로 로그인하세요.";
+"mac_sign_in.apple_elsewhere_hint" = "Apple로 가입하셨나요? Mac에서는 App Store 버전의 CLI Pulse에서만 Apple로 로그인할 수 있습니다. 이 버전을 사용하려면 iPhone의 CLI Pulse 앱에서 설정 › 연결된 계정을 열어 Google 또는 GitHub을 연결한 다음 여기에서 그 계정으로 로그인하세요.";
 "mac_sign_in.window_title" = "CLI Pulse 로그인";
 "mac_sign_in.waiting_browser" = "브라우저에서 %@ 계정으로 로그인하세요. 완료되면 이 창이 자동으로 바뀝니다.";
 "mac_sign_in.waiting_apple" = "Apple 계정으로 로그인을 확인하세요.";
@@ -1075,7 +1075,7 @@
 "collector_status.strict_privacy_mode_keychain_hint" = "엄격한 개인정보 보호 모드에서는 CLI Pulse가 %@의 키체인 항목을 읽지 않습니다. CLI Pulse가 읽을 수 있게 하려면 설정 › 개인정보 보호에서 이 모드를 끄세요.";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "키체인 접근 거부됨";
-"collector_status.keychain_denied_hint" = "macOS의 요청을 거부했습니다. macOS는 'Claude Code 연결'을 클릭할 때만 다시 묻습니다. CLI Pulse가 Claude Code 로그인 정보를 읽을 수 있도록 '항상 허용'을 클릭하세요. 더 이상 묻지 않게 하려면 설정 › 개인정보 보호에서 'Claude Code 키체인 접근 건너뛰기'를 켜세요.";
+"collector_status.keychain_denied_hint" = "macOS의 요청을 거부했습니다. 허용하려면 'Claude Code 연결'을 클릭한 다음 '항상 허용'을 클릭하세요. 그러면 CLI Pulse가 Claude Code 로그인 정보를 읽을 수 있습니다. 더 이상 묻지 않게 하려면 설정 › 개인정보 보호에서 'Claude Code 키체인 접근 건너뛰기'를 켜세요.";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "키체인 접근 허용 필요";
 "collector_status.keychain_approval_needed_hint" = "'Claude Code 연결'을 클릭하고 Mac 로그인 암호를 입력한 다음 '항상 허용'을 클릭하세요. 그러면 CLI Pulse가 Claude Code 로그인 정보를 읽어 할당량을 표시할 수 있습니다. 더 이상 묻지 않게 하려면 설정 › 개인정보 보호에서 'Claude Code 키체인 접근 건너뛰기'를 켜세요.";
@@ -1125,7 +1125,7 @@
 "local_scan_consent.network_title" = "이 Mac에 이미 있는 자격 증명으로 공급자에 연결";
 "local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다. 만료된 토큰을 갱신하면 그 CLI의 자격 증명 파일이 다시 쓰입니다.";
 "local_scan_consent.keychain_title" = "키체인에 있는 Claude Code 토큰 등";
-"local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 '새로고침'을 클릭한 뒤에만 묻고, Cursor와 쿠키 소스를 '자동'으로 설정한 다른 공급자를 위해 읽습니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
+"local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 '새로고침'을 클릭한 뒤에만 읽으며, 대상은 Cursor, 그리고 쿠키 소스를 '자동'으로 설정한 다른 공급자입니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에만 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
 "local_scan_consent.telemetry_title" = "익명 통계는 별개입니다";
 "local_scan_consent.telemetry_detail" = "이 선택에 포함되지 않으며, 파일 경로나 공급자 이름을 담지 않고, 설정 › 개인정보 보호에서 끌 수 있습니다.";
 "local_scan_consent.start" = "로컬 스캔 시작";
@@ -1715,15 +1715,15 @@
 "folder_access.rescan_detail" = "합계가 이상하면 처음부터 다시 구성합니다";
 "folder_access.rescan_title" = "토큰 캐시 다시 스캔";
 "folder_access.title" = "CLI 도구 접근";
-"folder_access.wrong_directory" = "선택한 폴더에는 %@ 폴더가 없습니다. 그 폴더나 그 폴더가 들어 있는 폴더를 선택하세요.";
+"folder_access.wrong_directory" = "선택한 폴더는 필요한 폴더가 아닙니다. %@ 폴더나 그 상위 폴더를 선택하세요.";
 
 /* ── 설정 완료하기 (Mac의 카드와 창) ── */
 "finish_setup.title" = "설정 완료하기";
 "finish_setup.folder_title" = "CLI Pulse가 AI 도구 로그를 읽도록 허용";
-"finish_setup.folder_body" = "홈 폴더를 선택하기 전까지 macOS는 App Store 앱이 홈 폴더를 읽지 못하게 합니다. Claude Code, Codex, Gemini의 로그와 로그인 정보가 그 안에 있습니다. 로그는 이 Mac에만 남습니다.";
+"finish_setup.folder_body" = "홈 폴더를 선택하기 전까지 macOS는 App Store 앱이 홈 폴더를 읽지 못하게 합니다. Claude Code, Codex, Gemini의 로그가 그 안에 있으며, Codex와 Gemini의 로그인 정보도 그 안에 있습니다. 로그는 이 Mac에만 남습니다.";
 "finish_setup.folder_choose_home" = "홈 폴더 선택…";
 "finish_setup.folder_choose_tools" = ".claude와 .codex만 선택…";
-"finish_setup.folder_panel_tools" = ".claude나 .codex 또는 둘 다 선택한 다음(⌘ 키를 누른 채 클릭하면 둘 다 선택할 수 있습니다) '%@' 버튼을 클릭하세요.";
+"finish_setup.folder_panel_tools" = ".claude나 .codex 중 하나 또는 둘 다 선택한 다음 '%@' 버튼을 클릭하세요. 둘 다 선택하려면 ⌘ 키를 누른 채 클릭하세요.";
 "finish_setup.folder_reading" = "로그를 읽는 중…";
 "finish_setup.folder_done" = "이제 CLI Pulse가 이 폴더를 읽을 수 있습니다.";
 "finish_setup.folder_done_empty" = "이제 CLI Pulse가 이 폴더를 읽을 수 있지만, 최근 30일 동안의 Claude Code 또는 Codex 사용량은 없습니다.";
@@ -1731,17 +1731,17 @@
 "finish_setup.folder_wrong" = "이 폴더에는 Claude Code나 Codex 로그가 없습니다. 사용자 이름으로 된 홈 폴더를 선택하세요.";
 "finish_setup.folder_failed" = "macOS가 이 폴더에 대한 접근 권한을 저장하지 못했습니다. 다시 시도하세요.";
 "finish_setup.claude_title" = "이 Mac에서 Claude Code 로그인 정보를 찾았습니다";
-"finish_setup.claude_waiting" = "macOS 대화상자의 응답을 기다리는 중…";
-"finish_setup.claude_unanswered" = "macOS 대화상자가 아직 열려 있습니다. 먼저 응답한 다음 '새로고침'을 클릭하세요.";
+"finish_setup.claude_waiting" = "macOS 대화상자에 응답하기를 기다리는 중…";
+"finish_setup.claude_unanswered" = "macOS 대화상자가 아직 열려 있습니다. 먼저 응답한 다음 '새로고침'(⌘R)을 클릭하세요.";
 "finish_setup.claude_allowed" = "이제 CLI Pulse가 Claude Code 로그인 정보를 읽을 수 있습니다.";
-"finish_setup.claude_expired" = "Claude Code 로그인이 만료되었습니다. 터미널에서 claude를 한 번 실행한 다음 '새로고침'을 클릭하세요.";
+"finish_setup.claude_expired" = "Claude Code 로그인이 만료되었습니다. 터미널에서 claude를 한 번 실행한 다음 '새로고침'(⌘R)을 클릭하세요.";
 "finish_setup.tools_title" = "%@: 아직 연결되지 않음";
-"finish_setup.tools_signed_out" = "터미널에서 해당 도구의 명령으로 로그인한 다음 '다시 확인'을 클릭하세요. API 키는 필요 없습니다.";
-"finish_setup.tools_no_access" = "macOS가 아직 CLI Pulse에 이 도구의 폴더를 열도록 허용하지 않았습니다. 홈 폴더를 선택하면 함께 포함됩니다.";
+"finish_setup.tools_signed_out" = "터미널에서 codex를 실행해 로그인한 다음 '다시 확인'을 클릭하세요. API 키는 필요 없습니다.";
+"finish_setup.tools_no_access" = "CLI Pulse가 아직 필요한 파일을 읽을 수 없습니다. 홈 폴더를 선택하면 읽을 수 있게 됩니다.";
 "finish_setup.check_again" = "다시 확인";
 "finish_setup.tools_still" = "방금 확인했습니다. 아직 로그인되지 않았습니다.";
 "finish_setup.checking" = "도구를 확인하는 중…";
-"finish_setup.not_checked" = "방금 도구를 확인하지 못했습니다. '새로고침'을 클릭해 다시 시도하세요.";
+"finish_setup.not_checked" = "방금 도구를 확인하지 못했습니다. '새로고침'(⌘R)을 클릭해 다시 시도하세요.";
 
 "pairing.copy" = "클립보드에 복사";
 "pairing.helper_intro" = "백그라운드 헬퍼가 사용량 데이터를 클라우드에 동기화하므로 다른 기기에서 확인할 수 있습니다.";

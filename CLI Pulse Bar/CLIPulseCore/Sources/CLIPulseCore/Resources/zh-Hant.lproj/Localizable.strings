@@ -130,9 +130,9 @@
 "settings.last_upload_never" = "尚未上傳";
 "settings.last_upload_failed" = "最近一次嘗試失敗（%@）";
 "settings.last_upload_failed_http" = "最近一次嘗試失敗（HTTP %1$d，%2$@）";
-"settings.upload_waiting_access" = "沒有可上傳的內容：CLI Pulse 還需要存取這台 Mac 上的 AI 工具日誌。";
+"settings.upload_waiting_access" = "沒有可上傳的內容：CLI Pulse 尚未取得這台 Mac 上 AI 工具日誌的存取權限。";
 "settings.upload_nothing_found" = "沒有可上傳的內容：這台 Mac 最近 30 天沒有 Claude Code 或 Codex 用量。";
-"settings.unpaired_sync_hint" = "CLI Pulse 開啟時會同步這台 Mac 的用量。設定雲端同步後，還會在背景同步，並包含工作階段和警示。";
+"settings.unpaired_sync_hint" = "CLI Pulse 執行期間會同步這台 Mac 的用量。若要在背景同步，並同步工作階段和警示，請點「設定雲端同步」。";
 "settings.disconnected" = "未連線";
 "settings.paired" = "已同步";
 "settings.not_paired" = "未同步";
@@ -351,15 +351,15 @@
 "mac_setup.send_link" = "把連結傳送到 Mac";
 "mac_setup.share_message" = "在 Mac 上安裝 CLI Pulse，然後用你在 iPhone 或 iPad 上使用的帳號登入。";
 "mac_setup.step_install" = "從 Mac App Store 安裝 CLI Pulse";
-"mac_setup.step_sign_in" = "打開它，用這個帳號登入";
+"mac_setup.step_sign_in" = "打開 CLI Pulse，用這個帳號登入";
 "mac_setup.step_use" = "如果它要求存取權限，請允許，然後照常使用 Claude Code 或 Codex";
 "mac_setup.same_apple_account" = "請使用與這台裝置相同的 Apple 帳號。";
-"mac_setup.other_apple_account" = "如果你的 Mac 使用的是另一個，請先在這裡的「設定 › %@」中連結 Google 或 GitHub。";
+"mac_setup.other_apple_account" = "如果你的 Mac 使用其他 Apple 帳號，請先在這裡的「設定 › %@」中連結 Google 或 GitHub。";
 "mac_setup.silent_title" = "你的 Mac 還沒有傳送用量";
 "mac_setup.last_seen" = "上次上線：%@";
 "mac_setup.step_open" = "在那台 Mac 上打開 CLI Pulse，確認登入的是這個帳號";
 "mac_setup.checked" = "還沒有資料。上次檢查：%@";
-"mac_setup.empty_hint" = "在 Mac 上設定好 CLI Pulse 之後，這裡才會有內容。";
+"mac_setup.empty_hint" = "Mac 上的 CLI Pulse 設定完成並傳送用量後，這裡才會有內容。";
 "mac_setup.show_steps" = "查看步驟";
 
 /* ── 團隊 ── */
@@ -418,8 +418,8 @@
 "auth.watch_email_fallback" = "改用電子郵件登入";
 "auth.apple_no_token" = "Apple 授權未傳回身分權杖";
 "auth.apple_nonce_failed" = "無法產生安全的登入隨機碼，請重試。";
-"mac_sign_in.same_account_hint" = "在 iPhone 上也使用 CLI Pulse？請在這裡用相同的方式登入。";
-"mac_sign_in.apple_elsewhere_hint" = "使用 Apple 註冊的嗎？在 Mac 上，只有 App Store 版 CLI Pulse 能透過 Apple 登入。若要使用此版本，請在 iPhone 的「設定 › 已連結帳號」中連結 Google 或 GitHub，然後在這裡用它登入。";
+"mac_sign_in.same_account_hint" = "在 iPhone 上也有使用 CLI Pulse 嗎？請在這裡用與 iPhone 上相同的方式登入。";
+"mac_sign_in.apple_elsewhere_hint" = "當初是使用 Apple 註冊的嗎？在 Mac 上，只有 App Store 版 CLI Pulse 能使用 Apple 登入。若要使用此版本，請在 iPhone 上打開 CLI Pulse，在「設定 › 已連結帳號」中連結 Google 或 GitHub，然後在這裡用該帳號登入。";
 "mac_sign_in.window_title" = "登入 CLI Pulse";
 "mac_sign_in.waiting_browser" = "請在瀏覽器中使用 %@ 登入。完成後，此視窗會自動更新。";
 "mac_sign_in.waiting_apple" = "請用你的 Apple 帳號確認登入。";
@@ -830,33 +830,33 @@
 "folder_access.force_rescan" = "強制重新掃描";
 "folder_access.scan_off" = "本機掃描已關閉，CLI Pulse 沒有掃描這些資料夾。可在「設定 › 隱私」中開啟。";
 "folder_access.panel_prompt" = "授予存取權限";
-"folder_access.wrong_directory" = "這個資料夾不包含 %@。請選擇它，或選擇包含它的資料夾。";
+"folder_access.wrong_directory" = "你選擇的不是所需的資料夾。請選擇 %@，或選擇包含它的資料夾。";
 
 /* ── 完成設定（Mac 的卡片與視窗） ── */
 "finish_setup.title" = "完成設定";
 "finish_setup.folder_title" = "讓 CLI Pulse 讀取你的 AI 工具日誌";
-"finish_setup.folder_body" = "在你選擇個人專屬資料夾之前，macOS 不允許 App Store 版 App 讀取它。Claude Code、Codex 與 Gemini 的日誌和登入資訊都在那裡。日誌只會留在這台 Mac 上。";
+"finish_setup.folder_body" = "在你選擇個人專屬資料夾之前，macOS 不允許 App Store 版 App 讀取它。Claude Code、Codex 與 Gemini 的日誌都在那裡，Codex 與 Gemini 的登入資訊也在那裡。日誌只會留在這台 Mac 上。";
 "finish_setup.folder_choose_home" = "選擇個人專屬資料夾…";
 "finish_setup.folder_choose_tools" = "只選 .claude 和 .codex…";
 "finish_setup.folder_panel_tools" = "選取 .claude 或 .codex，也可以兩個都選（按住 ⌘），然後點「%@」。";
 "finish_setup.folder_reading" = "正在讀取日誌…";
-"finish_setup.folder_done" = "CLI Pulse 現在可以讀取這個資料夾了。";
-"finish_setup.folder_done_empty" = "CLI Pulse 現在可以讀取這個資料夾了，但找不到最近 30 天的 Claude Code 或 Codex 用量。";
+"finish_setup.folder_done" = "CLI Pulse 現在可以讀取所選的資料夾了。";
+"finish_setup.folder_done_empty" = "CLI Pulse 現在可以讀取所選的資料夾了，但找不到最近 30 天的 Claude Code 或 Codex 用量。";
 "finish_setup.folder_cancelled" = "沒有選擇資料夾，一切維持不變。";
 "finish_setup.folder_wrong" = "這個資料夾裡沒有你的 Claude Code 或 Codex 日誌。請選擇你的個人專屬資料夾，也就是以你的使用者名稱命名的那個。";
 "finish_setup.folder_failed" = "macOS 沒有儲存對這個資料夾的存取權限。請再試一次。";
 "finish_setup.claude_title" = "在這台 Mac 上找到了 Claude Code 登入資訊";
 "finish_setup.claude_waiting" = "正在等待你回應 macOS 的對話框…";
-"finish_setup.claude_unanswered" = "macOS 的對話框還開著。請先在那裡回應，然後點「重新整理」。";
+"finish_setup.claude_unanswered" = "macOS 的對話框還開著。請先在那裡回應，然後點「重新整理」（⌘R）。";
 "finish_setup.claude_allowed" = "CLI Pulse 現在可以讀取你的 Claude Code 登入資訊了。";
-"finish_setup.claude_expired" = "你的 Claude Code 登入已過期。請在「終端機」執行一次 claude，然後點「重新整理」。";
+"finish_setup.claude_expired" = "你的 Claude Code 登入已過期。請在「終端機」執行一次 claude，然後點「重新整理」（⌘R）。";
 "finish_setup.tools_title" = "%@：尚未連線";
-"finish_setup.tools_signed_out" = "請在「終端機」用該工具自己的指令登入，然後點「再次檢查」。不需要 API 金鑰。";
-"finish_setup.tools_no_access" = "macOS 還沒有允許 CLI Pulse 打開該工具的資料夾。選擇你的個人專屬資料夾即可包含它。";
+"finish_setup.tools_signed_out" = "請在「終端機」執行 codex 並登入，然後點「再次檢查」。不需要 API 金鑰。";
+"finish_setup.tools_no_access" = "CLI Pulse 還無法讀取所需的檔案。選擇你的個人專屬資料夾，即可授予存取權限。";
 "finish_setup.check_again" = "再次檢查";
 "finish_setup.tools_still" = "剛剛檢查過，仍未登入。";
 "finish_setup.checking" = "正在檢查你的工具…";
-"finish_setup.not_checked" = "剛才沒能檢查你的工具。請點「重新整理」再試一次。";
+"finish_setup.not_checked" = "剛才沒能檢查你的工具。請點「重新整理」（⌘R）再試一次。";
 
 /* ── 訂閱計費切換 ── */
 "subscription.billing" = "計費";
@@ -1173,7 +1173,7 @@
 "collector_status.strict_privacy_mode_keychain_hint" = "嚴格隱私模式下，CLI Pulse 不會讀取 %@ 的鑰匙圈項目。若要讓 CLI Pulse 讀取，請在「設定 › 隱私」中關閉嚴格隱私模式。";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "已拒絕鑰匙圈存取";
-"collector_status.keychain_denied_hint" = "你拒絕了 macOS 的要求。只有點「連線 Claude Code」時，macOS 才會再次詢問。請點「永遠允許」，讓 CLI Pulse 讀取你的 Claude Code 登入資訊。如果不想再被詢問，請在「設定 › 隱私」中開啟「略過 Claude Code 鑰匙圈存取」。";
+"collector_status.keychain_denied_hint" = "你拒絕了 macOS 的要求。若要重新授權，請點「連線 Claude Code」，再點「永遠允許」，CLI Pulse 就能讀取你的 Claude Code 登入資訊。如果不想再被詢問，請在「設定 › 隱私」中開啟「略過 Claude Code 鑰匙圈存取」。";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "鑰匙圈存取需要授權";
 "collector_status.keychain_approval_needed_hint" = "點「連線 Claude Code」，輸入這台 Mac 的登入密碼，再點「永遠允許」，CLI Pulse 就能讀取你的 Claude Code 登入資訊並顯示配額。如果不想再被詢問，請在「設定 › 隱私」中開啟「略過 Claude Code 鑰匙圈存取」。";
