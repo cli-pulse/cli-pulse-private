@@ -22,6 +22,7 @@
 		A10021 /* NoAutoFillFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10021 /* NoAutoFillFields.swift */; };
 		A10041 /* DangerZoneSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10041 /* DangerZoneSection.swift */; };
 		A10042 /* AccountCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10042 /* AccountCardView.swift */; };
+		A10110 /* MacSignInForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10110 /* MacSignInForm.swift */; };
 		A10043 /* HowItWorksCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10043 /* HowItWorksCard.swift */; };
 		A10044 /* SubscriptionSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10044 /* SubscriptionSection.swift */; };
 		A10045 /* PairingSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10045 /* PairingSection.swift */; };
@@ -209,6 +210,7 @@
 		B10021 /* NoAutoFillFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoAutoFillFields.swift; sourceTree = "<group>"; };
 		B10041 /* DangerZoneSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DangerZoneSection.swift; sourceTree = "<group>"; };
 		B10042 /* AccountCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCardView.swift; sourceTree = "<group>"; };
+		B10110 /* MacSignInForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSignInForm.swift; sourceTree = "<group>"; };
 		B10043 /* HowItWorksCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowItWorksCard.swift; sourceTree = "<group>"; };
 		B10044 /* SubscriptionSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionSection.swift; sourceTree = "<group>"; };
 		B10045 /* PairingSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingSection.swift; sourceTree = "<group>"; };
@@ -378,6 +380,7 @@
 				B10011 /* SettingsTab.swift */,
 				B10041 /* DangerZoneSection.swift */,
 				B10042 /* AccountCardView.swift */,
+				B10110 /* MacSignInForm.swift */,
 				B10043 /* HowItWorksCard.swift */,
 				B10044 /* SubscriptionSection.swift */,
 				B10045 /* PairingSection.swift */,
@@ -758,6 +761,7 @@
 				A10011 /* SettingsTab.swift in Sources */,
 				A10041 /* DangerZoneSection.swift in Sources */,
 				A10042 /* AccountCardView.swift in Sources */,
+				A10110 /* MacSignInForm.swift in Sources */,
 				A10043 /* HowItWorksCard.swift in Sources */,
 				A10044 /* SubscriptionSection.swift in Sources */,
 				A10045 /* PairingSection.swift in Sources */,

@@ -484,6 +484,7 @@ final class QARenderSnapshotTests: XCTestCase {
             shot(.demoSettings(.general)),
             shot(.demoUpgradePrompt),        // setup v2 flags, QA only
             shot(.signedOut(.overview)),
+            shot(.signedOutDeveloperIDSignIn),  // another build's form
             shot(.onboarding(.welcome)),
             shot(.firstLaunch),
             shot(.about),
@@ -778,6 +779,22 @@ final class QARenderSnapshotTests: XCTestCase {
                        [.activeJsonl, .recentJsonl])
     }
 
+    /// 1.65: the sign-in form without Apple's button, which no Developer ID
+    /// build is there to draw, and the window beside the sign-in.
+    func testTheReviewSetDrawsTheMacSignIn() {
+        let catalog = QARenderSnapshot.catalog
+        let expected: [(QARenderSurface, String, QARenderSurface.Kind)] = [
+            (.signedOutDeveloperIDSignIn, "signed-out-settings-developer-id", .popover),
+            (.signInWindowStates, "window-sign-in", .window),
+        ]
+        for (surface, id, kind) in expected {
+            XCTAssertTrue(catalog.contains(surface), "\(id) is not rendered")
+            XCTAssertEqual(surface.id, id)
+            XCTAssertEqual(surface.kind, kind)
+            XCTAssertFalse(QARenderSnapshot.storeCatalog.contains { $0.surface == surface })
+        }
+    }
+
     /// The provider-panel renders draw from sample rows that are the same on
     /// every run and show what the panel marks: a borrowed rate, a model with
     /// no rate, idle days. No Demo surface reads them.
@@ -821,7 +838,8 @@ final class QARenderSnapshotTests: XCTestCase {
         for (index, surface) in catalog.enumerated() {
             switch surface {
             case .firstLaunch, .legacyOnboarding, .onboarding, .onboardingFinished,
-                 .localScanConsent, .localScanConsentOlderLogs, .signedOut, .signedOutPasswordSignIn:
+                 .localScanConsent, .localScanConsentOlderLogs, .signedOut, .signedOutPasswordSignIn,
+                 .signedOutDeveloperIDSignIn:
                 XCTAssertLessThan(index, firstDemo, "\(surface.id) is drawn after Demo mode began")
             default:
                 XCTAssertGreaterThanOrEqual(index, firstDemo, "\(surface.id) is drawn before Demo mode")

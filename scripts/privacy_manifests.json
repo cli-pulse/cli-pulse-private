@@ -606,6 +606,15 @@
       },
       "collected": [
         {
+          "type": "NSPrivacyCollectedDataTypeName",
+          "linked": true,
+          "tracking": false,
+          "purposes": [
+            "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+          ],
+          "evidence": "Sign in with Apple full name (MacSignInFlow.swift, App Store build), Google/GitHub OAuth"
+        },
+        {
           "type": "NSPrivacyCollectedDataTypeEmailAddress",
           "linked": true,
           "tracking": false,

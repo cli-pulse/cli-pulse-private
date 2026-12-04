@@ -65,8 +65,8 @@ struct AgentSetupUpgradeCard: View {
 /// tap-targets:
 ///
 ///   - "Sign in to sync" → pivots to the Settings tab so the user
-///     reaches the existing sign-in form (Apple / Google / GitHub /
-///     OTP / password reviewer escape).
+///     reaches the sign-in form in Settings (`MacSignInForm`: Apple in the
+///     App Store build, Google, GitHub, email code, password).
 ///   - "Use local mode" → calls `state.continueWithoutAccount()`,
 ///     which flips `isLocalMode = true`, rebuilds the popover layout
 ///     into the connected shell, and kicks off the local scanner so

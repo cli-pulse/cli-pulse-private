@@ -934,8 +934,6 @@
 "onboarding_wizard.sign_in_title" = "로그인";
 "onboarding_wizard.sign_in_subtitle" = "로그인하여 데이터를 동기화하세요. 계정은 처음 로그인할 때 만들어집니다.";
 "onboarding_wizard.skip" = "지금은 건너뛰기";
-"onboarding_wizard.code_sent_to" = "코드가 %@(으)로 전송되었습니다";
-"onboarding_wizard.verify" = "인증";
 "onboarding_wizard.back_to_email" = "이메일 입력으로 돌아가기";
 "onboarding_wizard.all_set_title" = "모든 준비 완료";
 "onboarding_wizard.all_set_body" = "Mac 앱이 실행 중일 때 동기화가 자동으로 진행됩니다. 다른 기기에서 같은 계정으로 로그인하면 사용 데이터가 그곳에도 표시됩니다 — 페어링이나 설정이 필요 없습니다.";

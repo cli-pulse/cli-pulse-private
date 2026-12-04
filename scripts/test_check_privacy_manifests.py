@@ -222,10 +222,11 @@ CASES = [
      edit_config(lambda c: target_cfg(c, "CLI Pulse iOS")["collected"][0].__setitem__(
          "purposes", ["NSPrivacyCollectedDataTypePurposeAppFunctionality", "NSPrivacyCollectedDataTypePurposeAnalytics"])),
      1, r"privacy_manifests\.json: CLI Pulse iOS records Name linked=True .* which is not a row of the published label"),
-    ("a label row no target records (Name, only the iPhone sends it)", [IOS, CONFIG],
-     both(edit_plist(IOS, drop_collected("Name")),
-          edit_config(lambda c: target_cfg(c, "CLI Pulse iOS").__setitem__("collected", [
-              r for r in target_cfg(c, "CLI Pulse iOS")["collected"] if r["type"] != "NSPrivacyCollectedDataTypeName"]))),
+    ("a label row no target records (Name, only the iPhone and the Mac send it)", [IOS, MAC, CONFIG],
+     both(edit_plist(IOS, drop_collected("Name")), edit_plist(MAC, drop_collected("Name")),
+          edit_config(lambda c: [target_cfg(c, target).__setitem__("collected", [
+              r for r in target_cfg(c, target)["collected"] if r["type"] != "NSPrivacyCollectedDataTypeName"])
+              for target in ("CLI Pulse iOS", "CLI Pulse Bar")])),
      1, r"label row Name linked=True tracking=False purposes=\['AppFunctionality'\] is recorded for no target"),
 
     # --- MUST 3: reasons per target -----------------------------------------

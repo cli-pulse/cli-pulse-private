@@ -12,10 +12,7 @@ struct SettingsTab: View {
     /// @State below: typed sign-in details and the chosen section. Only the
     /// content under it is rebuilt (see `body`).
     @ObservedObject private var localeOverride = LocaleOverrideStore.shared
-    @State private var email = ""
-    @State private var otpCode = ""
-    @State private var password = ""
-    @State private var usePasswordLogin = false
+    @State private var signInDraft = MacSignInDraft()
     @State private var launchAtLogin = false
     @State private var helperEnabled = false
     @State private var settingsSection: SettingsSection = .general
@@ -83,6 +80,11 @@ struct SettingsTab: View {
             // so the fields bound to it keep what was typed.
             .languageKeyed(localeOverride.override)
         }
+        // In local mode this tab outlives the sign-in, and a password or a code
+        // must not be in the form again after a later sign-out.
+        .onChange(of: authState.isAuthenticated) { isAuthenticated in
+            if isAuthenticated { signInDraft = MacSignInDraft() }
+        }
         #if CLIPULSE_QA_RENDER
         .onAppear(perform: applyQARenderViewState)
         #endif
@@ -98,7 +100,7 @@ struct SettingsTab: View {
             settingsSection = section
             advancedExpanded = section == .advanced
         }
-        usePasswordLogin = qaRenderViewState.usePasswordLogin
+        signInDraft.usesPassword = qaRenderViewState.usePasswordLogin
     }
     #endif
 
@@ -141,114 +143,21 @@ struct SettingsTab: View {
 
     // MARK: - Login
 
+    /// The QA build also draws the form without Apple's button, as the
+    /// Developer ID build shows it.
+    private var offersApple: Bool {
+        #if CLIPULSE_QA_RENDER
+        return qaRenderViewState?.offersApple ?? MacSignInMethod.offersApple
+        #else
+        return MacSignInMethod.offersApple
+        #endif
+    }
+
     private var loginSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: L10n.settings.signIn, icon: "person.circle")
 
-            if usePasswordLogin {
-                // Password sign-in mode
-                NoAutoFillTextField(
-                    placeholder: L10n.settings.email,
-                    text: $email,
-                    voiceOverLabel: L10n.settings.email,
-                    fontSize: 11,
-                    singleLine: true
-                )
-                .frame(maxWidth: .infinity, minHeight: 22)
-
-                SecureField(L10n.auth.passwordLabel, text: $password)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11))
-
-                Button {
-                    Task { await state.signInWithPassword(email: email, password: password) }
-                } label: {
-                    HStack {
-                        if state.isLoading { ProgressView().controlSize(.small) }
-                        Text(L10n.auth.passwordSignIn)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(PulseTheme.accent)
-                .disabled(email.isEmpty || !email.contains("@") || password.isEmpty || state.isLoading)
-
-                Button {
-                    usePasswordLogin = false
-                    password = ""
-                    state.lastError = nil
-                } label: {
-                    Text(L10n.auth.useEmailCode)
-                        .font(.system(size: 10))
-                }
-            } else if state.otpSent {
-                Text(L10n.auth.codeSentTo(state.otpEmail))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-
-                TextField(L10n.auth.codePlaceholder, text: $otpCode)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-
-                Button {
-                    Task { await state.verifyOTP(code: otpCode) }
-                } label: {
-                    HStack {
-                        if state.isLoading { ProgressView().controlSize(.small) }
-                        Text(L10n.auth.verifyCode)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(PulseTheme.accent)
-                .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state.isLoading)
-
-                Button { otpCode = ""; state.resetOTP() } label: {
-                    Text(L10n.auth.backToEmail).font(.system(size: 10))
-                }
-            } else {
-                NoAutoFillTextField(
-                    placeholder: L10n.settings.email,
-                    text: $email,
-                    voiceOverLabel: L10n.settings.email,
-                    fontSize: 11,
-                    singleLine: true
-                )
-                .frame(maxWidth: .infinity, minHeight: 22)
-
-                Button {
-                    Task { await state.sendOTP(email: email) }
-                } label: {
-                    HStack {
-                        if state.isLoading { ProgressView().controlSize(.small) }
-                        Text(L10n.auth.sendCode)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(PulseTheme.accent)
-                .disabled(email.isEmpty || !email.contains("@") || state.isLoading)
-
-                Button {
-                    usePasswordLogin = true
-                    state.lastError = nil
-                } label: {
-                    Text(L10n.auth.usePassword)
-                        .font(.system(size: 10))
-                }
-            }
-
-            if let error = state.lastError {
-                Text(error)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.red)
-            }
+            MacSignInForm(flow: state.macSignIn, draft: $signInDraft, size: .settings, offersApple: offersApple)
 
             // iter14 hotfix (2026-04-29): pre-iter14 the only way out
             // of this signed-out Settings panel was to sign in. After

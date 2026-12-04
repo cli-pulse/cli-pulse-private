@@ -493,8 +493,6 @@
 "onboarding_wizard.sign_in_title" = "Sign In";
 "onboarding_wizard.sign_in_subtitle" = "Sign in to sync your data. New here? Your account is created the first time you sign in.";
 "onboarding_wizard.skip" = "Skip for now";
-"onboarding_wizard.code_sent_to" = "Code sent to %@";
-"onboarding_wizard.verify" = "Verify";
 "onboarding_wizard.back_to_email" = "Back to email";
 "onboarding_wizard.all_set_title" = "You're All Set";
 "onboarding_wizard.all_set_body" = "Sync runs automatically while the Mac app is running. Sign in to any other device with the same account and your usage data appears there too — no pairing or setup needed.";

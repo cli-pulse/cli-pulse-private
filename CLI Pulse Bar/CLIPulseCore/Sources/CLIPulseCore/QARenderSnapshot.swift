@@ -606,7 +606,7 @@ public enum QARenderSnapshot {
         surfaces.append(.localScanConsent)
         surfaces.append(.localScanConsentOlderLogs)
         surfaces += signedOutTabs.map { .signedOut($0) }
-        surfaces.append(.signedOutPasswordSignIn)
+        surfaces += [.signedOutPasswordSignIn, .signedOutDeveloperIDSignIn]
         surfaces += AppState.Tab.visibleCases
             .filter { $0 != .settings }
             .map { .demo($0) }
@@ -623,6 +623,7 @@ public enum QARenderSnapshot {
         surfaces.append(.codexResetCreditsStates)
         surfaces.append(.collectorReasons)
         surfaces.append(.webhookEventFilterStates)
+        surfaces.append(.signInWindowStates)
         surfaces += [.costUnknownDays, .claudeCardThisMacMessages]
         surfaces += [
             .costUnknownEveryDay, .providerPanelCostUnknown, .providerPanelNoRateDay,
@@ -1164,6 +1165,9 @@ public enum QARenderSurface: Hashable {
     case localScanConsentOlderLogs
     case signedOut(AppState.Tab)
     case signedOutPasswordSignIn
+    /// 1.65: the sign-in form as the Developer ID build draws it, without
+    /// Apple's button and with the note for people who signed up with Apple.
+    case signedOutDeveloperIDSignIn
     case demo(AppState.Tab)
     case demoSettings(QARenderSettingsSection)
     /// Setup v2's prompt to existing users (QA flags only).
@@ -1205,6 +1209,9 @@ public enum QARenderSurface: Hashable {
     /// apart (no folder access, not installed, needs a cookie, no browser
     /// sign-in). The QA build runs no collector, so no Demo card has one.
     case collectorReasons
+    /// 1.65: the window beside an Apple, Google or GitHub sign-in on the Mac
+    /// (`MacSignInWindowView`), in every phase that has one.
+    case signInWindowStates
     /// v1.58: the Usage Dashboard panel with its Trends chart in Cost, the
     /// choice the panel remembers (`UsageChartMetric.defaultsKey`).
     case usageDashboardPanelCost
@@ -1293,6 +1300,7 @@ public enum QARenderSurface: Hashable {
         switch self {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
              .webhookEventFilterStates, .topProjectsStates, .collectorReasons,
+             .signInWindowStates,
              .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines:
             return .window
         case .usageDashboardPanel, .usageDashboardPanelCost, .providerUsagePanel, .providerCardPanel,
@@ -1323,6 +1331,7 @@ public enum QARenderSurface: Hashable {
         case .localScanConsentOlderLogs: return "local-scan-consent-older-logs"
         case .signedOut(let tab): return "signed-out-\(Self.slug(tab.rawValue))"
         case .signedOutPasswordSignIn: return "signed-out-settings-password"
+        case .signedOutDeveloperIDSignIn: return "signed-out-settings-developer-id"
         case .demo(let tab): return "demo-\(Self.slug(tab.rawValue))"
         case .demoSettings(let section): return "demo-settings-\(Self.slug(section.rawValue))"
         case .demoUpgradePrompt: return "demo-setup-v2-upgrade-prompt"
@@ -1340,6 +1349,7 @@ public enum QARenderSurface: Hashable {
         case .codexResetCreditsStates: return "card-codex-reset-credits"
         case .webhookEventFilterStates: return "card-webhook-event-filter"
         case .collectorReasons: return "card-collector-reasons"
+        case .signInWindowStates: return "window-sign-in"
         case .usageDashboardPanelCost: return "panel-usage-dashboard-cost"
         case .costUnknownDays: return "chart-cost-unknown-days"
         case .claudeCardThisMacMessages: return "card-claude-this-mac-messages"

@@ -30,10 +30,7 @@ struct OnboardingWizardView: View {
     @State private var isScanning = false
     @State private var selectedMode: AgentSetupMode?
     @State private var showingCompletion = false
-    @State private var email = ""
-    @State private var otpCode = ""
-    @State private var password = ""
-    @State private var usePasswordLogin = false
+    @State private var signInDraft = MacSignInDraft()
     #if CLIPULSE_QA_RENDER
     @Environment(\.qaRenderViewState) private var qaRenderViewState
     #endif
@@ -65,7 +62,7 @@ struct OnboardingWizardView: View {
             }
 
             Button {
-                clearCredentialBuffers()
+                signInDraft.clearSecrets()
                 onClose()
             } label: {
                 Image(systemName: "xmark")
@@ -96,13 +93,13 @@ struct OnboardingWizardView: View {
         }
         .onChange(of: authState.isAuthenticated) { isAuthenticated in
             guard isAuthenticated else { return }
-            clearCredentialBuffers()
+            signInDraft.clearSecrets()
             if currentStep == .syncMode {
                 selectedMode = .sync
             }
         }
         .onDisappear {
-            clearCredentialBuffers()
+            signInDraft.clearSecrets()
         }
         #if CLIPULSE_QA_RENDER
         .onAppear(perform: applyQARenderViewState)
@@ -118,6 +115,9 @@ struct OnboardingWizardView: View {
         guard let qaRenderViewState else { return }
         if qaRenderViewState.onboardingRunsDiscovery, currentStep != .discovery {
             performDiscovery()
+        }
+        if qaRenderViewState.onboardingChoosesSync {
+            selectedMode = .sync
         }
         if let finish = qaRenderViewState.onboardingFinish {
             selectedMode = finish == .sync ? .sync : .local
@@ -464,38 +464,41 @@ struct OnboardingWizardView: View {
                 subtitle: L10n.onboardingWizard.modeSubtitle
             )
 
-            VStack(spacing: 10) {
-                modeOption(
-                    mode: .sync,
-                    icon: "icloud.and.arrow.up.fill",
-                    color: .blue,
-                    title: L10n.onboardingWizard.syncModeTitle,
-                    body: L10n.onboardingWizard.syncModeBody
-                )
-                modeOption(
-                    mode: .local,
-                    icon: "desktopcomputer",
-                    color: .green,
-                    title: L10n.onboardingWizard.localOnlyTitle,
-                    body: L10n.onboardingWizard.localOnlyBody
-                )
-            }
-
-            if selectedMode == .sync {
-                if authState.isAuthenticated {
-                    Label(
-                        L10n.onboardingWizard.signedInReady,
-                        systemImage: "checkmark.circle.fill"
+            // Scrolls: with the sign-in form the page is taller than the
+            // popover can be.
+            ScrollView {
+                VStack(spacing: 10) {
+                    modeOption(
+                        mode: .sync,
+                        icon: "icloud.and.arrow.up.fill",
+                        color: .blue,
+                        title: L10n.onboardingWizard.syncModeTitle,
+                        body: L10n.onboardingWizard.syncModeBody
                     )
-                    .font(.callout)
-                    .foregroundStyle(.green)
-                    .padding(.vertical, 8)
-                } else {
-                    syncSignInForm
-                }
-            }
+                    modeOption(
+                        mode: .local,
+                        icon: "desktopcomputer",
+                        color: .green,
+                        title: L10n.onboardingWizard.localOnlyTitle,
+                        body: L10n.onboardingWizard.localOnlyBody
+                    )
 
-            Spacer(minLength: 4)
+                    if selectedMode == .sync {
+                        if authState.isAuthenticated {
+                            Label(
+                                L10n.onboardingWizard.signedInReady,
+                                systemImage: "checkmark.circle.fill"
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.green)
+                            .padding(.vertical, 8)
+                        } else {
+                            syncSignInForm
+                        }
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
 
             navigationBar(
                 primaryDisabled:
@@ -508,111 +511,17 @@ struct OnboardingWizardView: View {
         }
     }
 
-    @ViewBuilder
     private var syncSignInForm: some View {
         VStack(spacing: 8) {
             Text(L10n.onboardingWizard.signInForSync)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            if state.otpSent {
-                Text(L10n.onboardingWizard.codeSentTo(state.otpEmail))
-                    .font(.caption)
-                    .foregroundStyle(.green)
-
-                TextField(
-                    L10n.auth.codePlaceholder,
-                    text: $otpCode
-                )
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(verifyOTP)
-
-                Button(L10n.onboardingWizard.verify, action: verifyOTP)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        otpCode.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        ).isEmpty
-                    )
-
-                Button(L10n.onboardingWizard.backToEmail) {
-                    otpCode = ""
-                    state.resetOTP()
-                }
-                .buttonStyle(.plain)
-                .font(.caption)
-            } else if usePasswordLogin {
-                NoAutoFillTextField(
-                    placeholder: L10n.login.emailPlaceholder,
-                    text: $email,
-                    voiceOverLabel: L10n.settings.email,
-                    fontSize: 13,
-                    singleLine: true,
-                    onSubmit: signInWithPassword
-                )
-                .frame(maxWidth: .infinity, minHeight: 22)
-
-                SecureField(
-                    L10n.auth.passwordPlaceholder,
-                    text: $password
-                )
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(signInWithPassword)
-
-                Button(
-                    L10n.auth.passwordSignIn,
-                    action: signInWithPassword
-                )
-                .buttonStyle(.borderedProminent)
-                .disabled(
-                    !validEmail
-                    || password.isEmpty
-                    || state.isLoading
-                )
-
-                Button(L10n.auth.useEmailCode) {
-                    password = ""
-                    usePasswordLogin = false
-                    state.lastError = nil
-                }
-                .buttonStyle(.plain)
-                .font(.caption)
-            } else {
-                NoAutoFillTextField(
-                    placeholder: L10n.login.emailPlaceholder,
-                    text: $email,
-                    voiceOverLabel: L10n.settings.email,
-                    fontSize: 13,
-                    singleLine: true,
-                    onSubmit: sendCode
-                )
-                .frame(maxWidth: .infinity, minHeight: 22)
-
-                Button(L10n.auth.sendCode, action: sendCode)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!validEmail || state.isLoading)
-
-                Button(L10n.auth.usePassword) {
-                    usePasswordLogin = true
-                    state.lastError = nil
-                }
-                .buttonStyle(.plain)
-                .font(.caption)
-            }
-
-            if let error = state.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            }
-
-            if state.isLoading {
-                ProgressView()
-                    .controlSize(.small)
-            }
+            MacSignInForm(flow: state.macSignIn, draft: $signInDraft, size: .wizard)
+                .frame(maxWidth: 260)
         }
         .padding(10)
+        .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color.secondary.opacity(0.06))
@@ -907,47 +816,8 @@ struct OnboardingWizardView: View {
         mutateSetupState {
             $0.complete()
         }
-        clearCredentialBuffers()
+        signInDraft.clearSecrets()
         onFinished()
-    }
-
-    private var validEmail: Bool {
-        !email.isEmpty && email.contains("@")
-    }
-
-    private func sendCode() {
-        guard validEmail, !state.isLoading else { return }
-        Task { await state.sendOTP(email: email) }
-    }
-
-    private func signInWithPassword() {
-        guard
-            validEmail,
-            !password.isEmpty,
-            !state.isLoading
-        else {
-            return
-        }
-        Task {
-            await state.signInWithPassword(
-                email: email,
-                password: password
-            )
-        }
-    }
-
-    private func verifyOTP() {
-        let code = otpCode.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        guard !code.isEmpty else { return }
-        Task { await state.verifyOTP(code: code) }
-    }
-
-    private func clearCredentialBuffers() {
-        password = ""
-        otpCode = ""
-        usePasswordLogin = false
     }
 
     private func setupValue(
@@ -1130,18 +1000,7 @@ struct LegacyOnboardingWizardView: View {
     @ObservedObject private var localeOverride = LocaleOverrideStore.shared
     @AppStorage("cli_pulse_onboarding_completed") private var onboardingCompleted = false
     @State private var step = 0
-    @State private var email = ""
-    @State private var otpCode = ""
-    // v1.10.3 rejection fix: add password sign-in to the onboarding wizard.
-    // macOS first-launch users are forced through this wizard (MenuBarView.swift:73),
-    // and the ASC demo mailbox cannot receive OTP (clipulse.app has no MX record),
-    // so OTP-only here was the actual blocker.
-    @State private var password = ""
-    // iter9 hotfix (2026-04-29): explicit two-mode picker for the email
-    // sign-in form. Default `.emailCode` (single button "Send Verification
-    // Code", label never changes); `.password` opt-in for App Store
-    // reviewers. Mirrors `SettingsTab.loginSection` and `iOSLoginView`.
-    @State private var usePasswordLogin = false
+    @State private var signInDraft = MacSignInDraft()
     #if CLIPULSE_QA_RENDER
     @Environment(\.qaRenderViewState) private var qaRenderViewState
     #endif
@@ -1235,9 +1094,7 @@ struct LegacyOnboardingWizardView: View {
                 // is still in flight — without the unconditional clear, those
                 // buffers would retain the plaintext password/OTP code across
                 // a later sign-out. (Gemini 3.1 Pro review 2026-04-23.)
-                password = ""
-                otpCode = ""
-                usePasswordLogin = false
+                signInDraft.clearSecrets()
                 if step == 3 {
                     step = 4
                 }
@@ -1467,32 +1324,13 @@ struct LegacyOnboardingWizardView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            Spacer()
-
-            // Three mutually-exclusive modes routed by `usePasswordLogin`
-            // and `state.otpSent`. The button labels in each mode are
-            // hard-coded — no semantic shape-shifting based on whether
-            // adjacent fields are empty.
-            if state.otpSent {
-                otpVerifyForm
-            } else if usePasswordLogin {
-                passwordForm
-            } else {
-                emailCodeForm
+            // Scrolls: at the popover's minimum height the form does not fit.
+            ScrollView {
+                MacSignInForm(flow: state.macSignIn, draft: $signInDraft, size: .wizard)
+                    .frame(maxWidth: 260)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
-
-            if let error = state.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            if state.isLoading {
-                ProgressView()
-                    .controlSize(.small)
-            }
-
-            Spacer()
 
             // iter10 hotfix (2026-04-29): step 3 was previously a hard
             // trap — the only button was "Back" (which loops to step 2)
@@ -1529,124 +1367,6 @@ struct LegacyOnboardingWizardView: View {
             .padding(.bottom, 20)
         }
         .padding(.horizontal, 20)
-    }
-
-    // MARK: - Sign-in sub-forms (iter9)
-
-    private var emailCodeForm: some View {
-        VStack(spacing: 8) {
-            NoAutoFillTextField(
-                placeholder: L10n.settings.email,
-                text: $email,
-                voiceOverLabel: L10n.settings.email,
-                fontSize: 13,
-                singleLine: true,
-                onSubmit: { sendCode() }
-            )
-            .frame(width: 260).frame(minHeight: 22)
-
-            Button {
-                sendCode()
-            } label: {
-                Text(L10n.auth.sendCode)
-                    .frame(width: 200)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(PulseTheme.accent)
-            .disabled(email.isEmpty || !email.contains("@") || state.isLoading)
-
-            // Tiny disclosure for App Store reviewers — password is not
-            // part of the regular user path on macOS either.
-            Button {
-                usePasswordLogin = true
-                state.lastError = nil
-            } label: {
-                Text(L10n.auth.usePassword)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var passwordForm: some View {
-        VStack(spacing: 8) {
-            NoAutoFillTextField(
-                placeholder: L10n.settings.email,
-                text: $email,
-                voiceOverLabel: L10n.settings.email,
-                fontSize: 13,
-                singleLine: true,
-                onSubmit: { signInWithPassword() }
-            )
-            .frame(width: 260).frame(minHeight: 22)
-
-            SecureField(L10n.auth.passwordPlaceholder, text: $password)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 260)
-                .onSubmit { signInWithPassword() }
-
-            Button {
-                signInWithPassword()
-            } label: {
-                // Hard-coded "Sign In" — never flips to "Send Code".
-                Text(L10n.auth.passwordSignIn)
-                    .frame(width: 200)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(PulseTheme.accent)
-            .disabled(email.isEmpty || !email.contains("@") || password.isEmpty || state.isLoading)
-
-            Button {
-                usePasswordLogin = false
-                password = ""
-                state.lastError = nil
-            } label: {
-                Text(L10n.auth.useEmailCode)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var otpVerifyForm: some View {
-        VStack(spacing: 8) {
-            Text(L10n.onboardingWizard.codeSentTo(state.otpEmail))
-                .font(.caption)
-                .foregroundStyle(.green)
-
-            TextField(L10n.auth.codePlaceholder, text: $otpCode)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-
-            Button {
-                Task { await state.verifyOTP(code: otpCode) }
-            } label: {
-                Text(L10n.onboardingWizard.verify)
-                    .frame(width: 200)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(PulseTheme.accent)
-            .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(L10n.onboardingWizard.backToEmail) {
-                otpCode = ""
-                password = ""
-                state.resetOTP()
-            }
-            .font(.caption)
-        }
-    }
-
-    // MARK: - Submit handlers (iter9 — single-purpose, no flip logic)
-
-    private func sendCode() {
-        guard !email.isEmpty, email.contains("@"), !state.isLoading else { return }
-        Task { await state.sendOTP(email: email) }
-    }
-
-    private func signInWithPassword() {
-        guard !email.isEmpty, email.contains("@"), !password.isEmpty, !state.isLoading else { return }
-        Task { await state.signInWithPassword(email: email, password: password) }
     }
 
     // MARK: - Step 4: All set
