@@ -420,6 +420,32 @@ extension AppState {
         }
     }
 
+    /// 1.65: the setup card's read of the same list. Once per account, and
+    /// silent: the card has an answer without it (`MacSignInGuide`), and an
+    /// error here would stand in Settings › Linked Accounts, which the person
+    /// has not opened.
+    ///
+    /// Silent except for a refused session, which ends here as it does in
+    /// `refreshSessionForWatch`: the client has dropped its tokens by then, so
+    /// the app would look signed in and every later refresh, "Check Sync
+    /// Status" included, would stop silently at the lease.
+    public func loadLinkedIdentitiesIfNeeded() async {
+        guard isAuthenticated, !isDemoMode, linkedIdentities.isEmpty else { return }
+        let owner = userId
+        guard let lease = await api.authorizationLease(expectedUserID: owner) else { return }
+        do {
+            let identities = try await api.userIdentities()
+            // Another account may have signed in meanwhile, or Settings have
+            // read a newer list.
+            guard isAuthenticated, userId == owner, linkedIdentities.isEmpty else { return }
+            linkedIdentities = identities
+        } catch let error as APIError where error == .tokenExpired {
+            if isAuthenticated, await api.consumeTokenExpiry(for: lease) {
+                refreshCallbacks().handleTokenExpired(error.localizedDescription)
+            }
+        } catch {}
+    }
+
     /// Build a link-identity OAuth authorization URL (PKCE) for Google/GitHub.
     /// Returns (url, codeVerifier). Caller opens in ASWebAuthenticationSession,
     /// then calls `completeLinkIdentity(code:codeVerifier:)`. The `code_verifier`

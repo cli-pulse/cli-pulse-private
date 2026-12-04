@@ -82,16 +82,26 @@ struct iOSProvidersTab: View {
                             .padding(.horizontal)
                     }
 
-                    if visibleDetails.isEmpty
-                        && providerState.providers.isEmpty
-                        && providerState.providerAccounts.isEmpty {
-                        // Mobile never captures provider credentials. Whether
-                        // or not the CLIPulse account is already paired, the
-                        // actionable next step is to connect an agent on Mac.
-                        iOSSyncOnboardingCard()
-                            .environmentObject(state)
+                    if let step = state.macSetupStep {
+                        // Nothing synced: the next step is on the Mac. Also
+                        // when the only rows are quotas nobody measured
+                        // (`ProviderUsage.isPlaceholderQuota`).
+                        iOSSyncOnboardingCard(step: step)
                             .padding(.horizontal)
                             .padding(.vertical, 20)
+                    } else if visibleDetails.isEmpty
+                        && providerState.providers.isEmpty
+                        && providerState.providerAccounts.isEmpty {
+                        if state.noRows == .nothingToList {
+                            // An account whose only usage is older than the
+                            // 30 days a provider row covers.
+                            ContentUnavailableView {
+                                Label(L10n.providers.noData, systemImage: "cpu")
+                            }
+                            .padding(.vertical, 40)
+                        } else {
+                            iOSNoRowsView(title: L10n.providers.noProviders, systemImage: "cpu")
+                        }
                     } else if visibleDetails.isEmpty
                         && accountOnlyGroups.isEmpty {
                         // v1.10.7: parity with macOS — when every provider is

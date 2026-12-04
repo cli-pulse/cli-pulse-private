@@ -334,23 +334,31 @@
 
 "onboarding.how_it_works" = "How CLI Pulse Works";
 "onboarding.cloud_sync_title" = "Cloud Sync";
-"onboarding.cloud_sync_desc" = "The Mac app scans your AI tool usage locally and uploads it to your account. Any device signed in with the same account — including this iPhone — shows the data automatically.";
-"onboarding.not_bluetooth" = "This is not Bluetooth or direct device pairing — sync is account-scoped.";
 "onboarding.setup_steps_title" = "Getting Started";
-"onboarding.step1_mac" = "Sign in on the Mac app";
-"onboarding.step2_helper" = "Sign in here with the same account";
-"onboarding.step3_phone" = "Data appears here automatically";
 "onboarding.local_mode_title" = "Local Mode";
 "onboarding.local_mode_desc" = "Detects AI tools running on this Mac. No cloud setup needed.";
 "onboarding.cloud_mode_title" = "Cloud Sync (Optional)";
 "onboarding.cloud_mode_desc" = "A helper script syncs data to the cloud so you can view from any device, including iPhone.";
-"onboarding.ios_waiting" = "Waiting for data";
-"onboarding.ios_waiting_desc" = "Open the Mac app and sign in with the same account. Usage data appears here automatically — no manual pairing needed.";
 "onboarding.check_sync" = "Check Sync Status";
 "onboarding.set_up_sync" = "Set Up Cloud Sync";
 "onboarding.synced_mode" = "Cloud Sync — data syncing across devices";
 "onboarding.not_synced_hint" = "Sign in to sync usage data to your account. Any other device with the same account — including iPhone — sees the data automatically.";
 "onboarding.helper_not_connected_yet" = "Helper hasn't connected yet. Run the command above, then try again.";
+"mac_setup.title" = "Set up CLI Pulse on your Mac";
+"mac_setup.intro" = "The Mac app collects your usage and this app shows it. You need both.";
+"mac_setup.send_link" = "Send the Link to Your Mac";
+"mac_setup.share_message" = "Install CLI Pulse on your Mac, then sign in with the account you use on your iPhone or iPad.";
+"mac_setup.step_install" = "Install CLI Pulse from the Mac App Store";
+"mac_setup.step_sign_in" = "Open it and sign in with this account";
+"mac_setup.step_use" = "If it asks for access, allow it. Then use Claude Code or Codex as usual";
+"mac_setup.same_apple_account" = "Use the same Apple Account as on this device.";
+"mac_setup.other_apple_account" = "If your Mac uses another one, first link Google or GitHub here, in Settings › %@.";
+"mac_setup.silent_title" = "Your Mac hasn't sent any usage yet";
+"mac_setup.last_seen" = "Last seen %@";
+"mac_setup.step_open" = "Open CLI Pulse on that Mac and check that it is signed in to this account";
+"mac_setup.checked" = "Nothing yet. Checked %@.";
+"mac_setup.empty_hint" = "Nothing shows here until CLI Pulse is set up on your Mac.";
+"mac_setup.show_steps" = "Show the Steps";
 
 /* ── Integrations ── */
 "integrations.title" = "Integrations";
@@ -368,6 +376,7 @@
 /* ── Auth (OAuth) ── */
 "auth.sign_in_google" = "Sign in with Google";
 "auth.sign_in_github" = "Sign in with GitHub";
+"auth.sign_in_apple" = "Sign in with Apple";
 "auth.sign_in_cancelled" = "Sign-in cancelled";
 "auth.sign_in_failed_generic" = "Sign-in failed. Please try again.";
 "auth.sign_in_failed_state_mismatch" = "Sign-in failed: security check did not match. Please try again.";

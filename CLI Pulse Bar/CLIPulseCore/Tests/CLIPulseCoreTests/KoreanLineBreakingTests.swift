@@ -89,7 +89,13 @@ final class KoreanLineBreakingTests: XCTestCase {
         LocaleOverrideStore.shared.set("ko")
         let shown = [
             L10n.onboardingWizard.privacyKeysDetail,
-            L10n.onboarding.cloudSyncDesc,
+            L10n.macSetup.intro,
+            L10n.macSetup.shareMessage,
+            L10n.macSetup.stepUse,
+            L10n.macSetup.sameAppleAccount,
+            L10n.macSetup.otherAppleAccount(L10n.account.linkedAccounts),
+            L10n.macSetup.stepOpen,
+            L10n.macSetup.emptyHint,
             L10n.auth.codeSentTo("dev@example.com"),
             L10n.account.unlinkMessage("GitHub"),
             L10n.alertKind.budgetDailyMessage("12.50", "10.00"),

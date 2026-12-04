@@ -1431,6 +1431,9 @@ public enum L10n {
         public static var passwordPlaceholder: String { tr("auth.password_placeholder") }
         public static var signInGoogle: String { tr("auth.sign_in_google") }
         public static var signInGithub: String { tr("auth.sign_in_github") }
+        /// Apple's own button title, for the iPhone's line on how to sign in on
+        /// the Mac (`MacSignInGuide`). The buttons themselves are Apple's.
+        public static var signInApple: String { tr("auth.sign_in_apple") }
         public static var signInCancelled: String { tr("auth.sign_in_cancelled") }
         public static var signInFailedGeneric: String { tr("auth.sign_in_failed_generic") }
         public static var signInFailedStateMismatch: String { tr("auth.sign_in_failed_state_mismatch") }
@@ -1813,21 +1816,39 @@ public enum L10n {
 
     // MARK: - Onboarding / Sync Setup
 
+    /// The iPhone's and iPad's setup card (`OverviewSyncSetup.MacStep`), and
+    /// what a screen says while the account has nothing synced.
+    public enum macSetup {
+        public static var title: String { tr("mac_setup.title") }
+        public static var intro: String { tr("mac_setup.intro") }
+        public static var sendLink: String { tr("mac_setup.send_link") }
+        /// Sent with the App Store link. Never the account's address.
+        public static var shareMessage: String { tr("mac_setup.share_message") }
+        public static var stepInstall: String { tr("mac_setup.step_install") }
+        public static var stepSignIn: String { tr("mac_setup.step_sign_in") }
+        public static var stepUse: String { tr("mac_setup.step_use") }
+        public static var sameAppleAccount: String { tr("mac_setup.same_apple_account") }
+        /// `section`: `account.linkedAccounts`. A parameter, because the parity
+        /// gate cannot type `account.linkedAccounts` inside the `tr` call.
+        public static func otherAppleAccount(_ section: String) -> String { tr("mac_setup.other_apple_account", section) }
+        public static var silentTitle: String { tr("mac_setup.silent_title") }
+        public static func lastSeen(_ when: String) -> String { tr("mac_setup.last_seen", when) }
+        /// Also asks for the account: a Mac keeps its pairing through a
+        /// sign-out, and sends nothing then.
+        public static var stepOpen: String { tr("mac_setup.step_open") }
+        public static func checked(_ when: String) -> String { tr("mac_setup.checked", when) }
+        public static var emptyHint: String { tr("mac_setup.empty_hint") }
+        public static var showSteps: String { tr("mac_setup.show_steps") }
+    }
+
     public enum onboarding {
         public static var howItWorks: String { tr("onboarding.how_it_works") }
         public static var cloudSyncTitle: String { tr("onboarding.cloud_sync_title") }
-        public static var cloudSyncDesc: String { tr("onboarding.cloud_sync_desc") }
-        public static var notBluetooth: String { tr("onboarding.not_bluetooth") }
         public static var setupStepsTitle: String { tr("onboarding.setup_steps_title") }
-        public static var step1Mac: String { tr("onboarding.step1_mac") }
-        public static var step2Helper: String { tr("onboarding.step2_helper") }
-        public static var step3Phone: String { tr("onboarding.step3_phone") }
         public static var localModeTitle: String { tr("onboarding.local_mode_title") }
         public static var localModeDesc: String { tr("onboarding.local_mode_desc") }
         public static var cloudModeTitle: String { tr("onboarding.cloud_mode_title") }
         public static var cloudModeDesc: String { tr("onboarding.cloud_mode_desc") }
-        public static var iosWaiting: String { tr("onboarding.ios_waiting") }
-        public static var iosWaitingDesc: String { tr("onboarding.ios_waiting_desc") }
         public static var checkSync: String { tr("onboarding.check_sync") }
         public static var setUpSync: String { tr("onboarding.set_up_sync") }
         public static var syncedMode: String { tr("onboarding.synced_mode") }
