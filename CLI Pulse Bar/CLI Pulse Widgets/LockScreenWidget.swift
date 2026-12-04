@@ -80,27 +80,32 @@ struct LockScreenWidgetView: View {
 
     private var circularView: some View {
         let topProvider = entry.data.providers.first
-        let percent = topProvider?.usagePercent ?? 0
         // The quota alert's rule: "93" for a window its alert calls 93%.
-        let usedPercent = QuotaPercent.usedAndLeft(usedFraction: percent).used
+        let usedPercent = topProvider.map { QuotaPercent.usedAndLeft(usedFraction: $0.usagePercent).used }
 
         return ZStack {
             AccessoryWidgetBackground()
 
-            Gauge(value: min(percent, 1.0)) {
-                Image(systemName: topProvider?.iconName ?? "waveform.path.ecg")
-                    .font(.system(size: 10))
-            } currentValueLabel: {
-                Text("\(usedPercent)")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+            if let topProvider, let usedPercent {
+                Gauge(value: min(topProvider.usagePercent, 1.0)) {
+                    Image(systemName: topProvider.iconName)
+                        .font(.system(size: 10))
+                } currentValueLabel: {
+                    Text("\(usedPercent)")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                }
+                .gaugeStyle(.accessoryCircular)
+            } else {
+                // No gauge: at 0 it states a share nobody measured.
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 15, weight: .semibold))
             }
-            .gaugeStyle(.accessoryCircular)
         }
         // The gauge's only label is a provider icon, so VoiceOver read a bare
         // number: say whose it is and that it is the USED share. With no
-        // provider it draws 0 but says "No data".
+        // provider it says "No data".
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.a11y.percentUsedOrNoData(topProvider?.name, usedPercent))
+        .accessibilityLabel(L10n.a11y.percentUsedOrNoData(topProvider?.name, usedPercent ?? 0))
     }
 
     // MARK: - Rectangular: Provider summary
@@ -145,18 +150,19 @@ struct LockScreenWidgetView: View {
 
     // MARK: - Inline: Text summary
 
+    @ViewBuilder
     private var inlineView: some View {
-        let topProvider = entry.data.providers.first
-        let percent = topProvider.map { QuotaPercent.usedAndLeft(usedFraction: $0.usagePercent).used } ?? 0
-        let name = topProvider?.name ?? L10n.auth.title
-
-        return Text(verbatim: "\(name) \(percent)% • \(L10n.watch.sessionsCount(entry.activeSessions))")
-            // The terse line says neither that the share is used (the circular
-            // and rectangular families do) nor what the count is; VoiceOver
-            // gets the whole clauses instead ("No data" in place of the 0%
-            // drawn when there is no provider).
-            .accessibilityLabel(L10n.a11y.usageAndSessions(
-                topProvider?.name, percentUsed: percent, activeSessions: entry.activeSessions))
+        if let topProvider = entry.data.providers.first {
+            let percent = QuotaPercent.usedAndLeft(usedFraction: topProvider.usagePercent).used
+            Text(verbatim: "\(topProvider.name) \(percent)% • \(L10n.watch.sessionsCount(entry.activeSessions))")
+                // The terse line says neither that the share is used (the circular
+                // and rectangular families do) nor what the count is; VoiceOver
+                // gets the whole clauses instead.
+                .accessibilityLabel(L10n.a11y.usageAndSessions(
+                    topProvider.name, percentUsed: percent, activeSessions: entry.activeSessions))
+        } else {
+            Text(verbatim: "\(L10n.auth.title) • \(L10n.widget.noData)")
+        }
     }
 }
 

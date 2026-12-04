@@ -933,6 +933,11 @@ extension AppState {
             // iOS shows its sign-in screen whatever the tab; this is the tab
             // after signing in or Try Demo (`signedOutLandingTab`).
             selectedTab = Self.signedOutLandingTab
+            // 1.65: up to 1.64 a sign-out, or leaving Demo, left its figures
+            // in the widgets and Siri, and this is where that iPhone starts.
+            // Only when the Keychain says there is no session, not when it
+            // could not be read: that account's figures are still its own.
+            if accessRead == .absent { clearWidgetData() }
             #endif
         case .failed:
             applySignedOutState()
@@ -1379,6 +1384,8 @@ extension AppState {
         dailyUsage = []
         tierLimitWarning = nil
         lastRefresh = nil
+        // 1.65: the widgets' and Siri's copy is this account's, or Demo's.
+        clearWidgetData()
         locallySupplementedProviders = []
         // The usage-activity archive is account data too (v1.41 added it after
         // this list was written, and it was missed): without this, the next

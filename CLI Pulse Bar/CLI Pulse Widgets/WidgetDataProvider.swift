@@ -214,6 +214,8 @@ struct SingleProviderTimelineProvider: TimelineProvider {
         name: "Claude", usage: 0, quota: 100, costToday: 0, iconName: "brain.head.profile"
     )
 
+    /// Sample figures, for the placeholder and the widget gallery only. Up to
+    /// 1.64 a widget on the Home Screen with nothing to show drew them too.
     private static var previewProvider: WidgetProviderData {
         WidgetData.preview.providers.first ?? fallbackProvider
     }
@@ -227,15 +229,13 @@ struct SingleProviderTimelineProvider: TimelineProvider {
             completion(SingleProviderEntry(date: Date(), provider: Self.previewProvider))
         } else {
             let data = WidgetStorage.load()
-            let provider = data.providers.first ?? Self.previewProvider
-            completion(SingleProviderEntry(date: Date(), provider: provider, isPro: data.isPro))
+            completion(SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SingleProviderEntry>) -> Void) {
         let data = WidgetStorage.load()
-        let provider = data.providers.first ?? Self.previewProvider
-        let entry = SingleProviderEntry(date: Date(), provider: provider, isPro: data.isPro)
+        let entry = SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro)
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
         completion(timeline)
@@ -244,7 +244,8 @@ struct SingleProviderTimelineProvider: TimelineProvider {
 
 struct SingleProviderEntry: TimelineEntry {
     let date: Date
-    let provider: WidgetProviderData
+    /// Nil when the app has published no provider: the widget says "No data".
+    let provider: WidgetProviderData?
     /// See WidgetData.isPro. Fail-open: nil/true → content, false → locked.
     var isPro: Bool? = nil
 }

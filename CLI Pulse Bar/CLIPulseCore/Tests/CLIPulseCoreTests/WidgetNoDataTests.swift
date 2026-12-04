@@ -1,0 +1,184 @@
+import XCTest
+@testable import CLIPulseCore
+
+/// 1.65: with nothing to show, a widget says "No data". Up to 1.64 the Usage
+/// widget drew the gallery's sample Claude figures on the Home Screen, others
+/// drew 0%, and all of them (and Siri) kept the last account's figures, or
+/// Demo's, after a sign-out.
+///
+/// SwiftPM does not build the widget target, so its half is read from the
+/// source, as in `WidgetSessionWindowTests`.
+@MainActor
+final class WidgetNoDataTests: XCTestCase {
+
+    private static let appDirectory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    /// A source file's lines, trimmed, without blank and comment lines.
+    private func code(_ path: String) throws -> [String] {
+        try String(contentsOf: Self.appDirectory.appendingPathComponent(path), encoding: .utf8)
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("//") }
+    }
+
+    /// The lines from the first that contains `opening` to the one that closes
+    /// its brace.
+    private func block(_ opening: String, in lines: [String],
+                       file: StaticString = #filePath, line: UInt = #line) throws -> [String] {
+        let start = try XCTUnwrap(lines.firstIndex { $0.contains(opening) }, "no \(opening)", file: file, line: line)
+        var depth = 0
+        for index in start..<lines.count {
+            depth += lines[index].filter { $0 == "{" }.count - lines[index].filter { $0 == "}" }.count
+            if depth == 0, lines[index].contains("}") { return Array(lines[start...index]) }
+        }
+        XCTFail("\(opening) is not closed", file: file, line: line)
+        return []
+    }
+
+    // MARK: - The single-provider widget
+
+    func testSampleFiguresAreForThePlaceholderAndTheGalleryOnly() throws {
+        let file = try code("CLI Pulse Widgets/WidgetDataProvider.swift")
+        let provider = try block("struct SingleProviderTimelineProvider", in: file)
+
+        let timeline = try block("func getTimeline(", in: provider).joined(separator: "\n")
+        XCTAssertTrue(timeline.contains("provider: data.providers.first,"), timeline)
+        for word in ["preview", "fallback"] {
+            XCTAssertFalse(timeline.lowercased().contains(word), "the timeline draws sample figures: \(timeline)")
+        }
+
+        let uses = provider.indices.filter { provider[$0].contains("Self.previewProvider") }
+        XCTAssertEqual(uses.count, 2, "\(uses.map { provider[$0] })")
+        XCTAssertTrue(try block("func placeholder(", in: provider).contains { $0.contains("Self.previewProvider") })
+        XCTAssertTrue(uses.contains { provider[$0 - 1] == "if context.isPreview {" },
+                      "the snapshot draws the sample outside the gallery")
+
+        let entry = try block("struct SingleProviderEntry", in: file)
+        XCTAssertTrue(entry.contains("let provider: WidgetProviderData?"), "an entry cannot say there is no provider")
+    }
+
+    /// The Pro lock comes first, as before; then a provider, or "No data".
+    func testTheUsageWidgetSaysNoData() throws {
+        let body = try block("var body: some View", in: code("CLI Pulse Widgets/ProviderUsageWidget.swift")
+            .drop { !$0.hasPrefix("struct ProviderUsageWidgetView") }.map { $0 })
+        XCTAssertEqual(body, [
+            "var body: some View {",
+            "if entry.isPro == false {",
+            "WidgetProLockedView()",
+            "} else if let provider = entry.provider {",
+            "content(provider)",
+            "} else {",
+            "WidgetNoDataView()",
+            "}",
+            "}",
+        ])
+        let view = try block("struct WidgetNoDataView", in: code("CLI Pulse Widgets/WidgetTheme.swift"))
+            .joined(separator: "\n")
+        XCTAssertTrue(view.contains("Text(L10n.widget.noData)"), view)
+    }
+
+    // MARK: - The Lock Screen and the small Overview widget
+
+    /// No share is made up for a provider that is not there.
+    func testNoProviderIsNotDrawnAsZeroPercent() throws {
+        for name in ["LockScreenWidget", "UsageOverviewWidget"] {
+            let source = try code("CLI Pulse Widgets/\(name).swift").joined(separator: "\n")
+            XCTAssertFalse(source.contains("usagePercent ?? 0"), "\(name) draws 0% without a provider")
+            XCTAssertFalse(source.contains("} ?? 0"), "\(name) draws 0% without a provider")
+        }
+
+        let lockScreen = try code("CLI Pulse Widgets/LockScreenWidget.swift")
+        let circular = try block("private var circularView", in: lockScreen)
+        let gauge = try XCTUnwrap(circular.firstIndex { $0.hasPrefix("Gauge(") })
+        XCTAssertEqual(circular[gauge - 1], "if let topProvider, let usedPercent {",
+                       "the gauge is drawn without a provider")
+        XCTAssertTrue(circular.contains(#"Image(systemName: "waveform.path.ecg")"#))
+
+        let inline = try block("private var inlineView", in: lockScreen)
+        XCTAssertEqual(inline.suffix(4), [
+            "} else {", #"Text(verbatim: "\(L10n.auth.title) • \(L10n.widget.noData)")"#, "}", "}",
+        ])
+
+        let small = try block("private var smallView", in: code("CLI Pulse Widgets/UsageOverviewWidget.swift"))
+        let number = try XCTUnwrap(small.firstIndex(of: #"Text("\(usedPercent)")"#))
+        let condition = try XCTUnwrap(small.firstIndex(of: "if let topProvider, let usedPercent {"))
+        XCTAssertTrue(try block("if let topProvider, let usedPercent {", in: small).count > number - condition,
+                      "the number is drawn without a provider")
+        let tokens = try XCTUnwrap(small.firstIndex(of: "Text(formatUsage(entry.data.totalUsageToday))"))
+        XCTAssertEqual(small[tokens - 1], "if topProvider != nil {", "the token line is drawn without a provider")
+    }
+
+    // MARK: - Signing out, and leaving Demo
+
+    /// Not the app's bundle, so quarantined: nothing is written to the real
+    /// widgets' data, or removed from it.
+    private func makeState() -> AppState {
+        let suite = "WidgetNoDataTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(
+            runtimeEnvironment: .resolveForTesting(
+                infoDictionary: ["CFBundleIdentifier": "com.example.clipulse"], environment: [:]),
+            defaults: defaults,
+            performLaunchSetup: false)
+        XCTAssertFalse(state.runtimeEnvironment.capabilities.allowsWidgetPublishing)
+        return state
+    }
+
+    /// Left set, the dedupe would skip the next account's first payload when
+    /// it equals the one taken back, and the widgets would stay empty.
+    func testASignedOutAppForgetsWhatItPublished() {
+        let state = makeState()
+        state.lastPublishedWidgetData = state.widgetPayload()
+        state.applySignedOutState()
+        XCTAssertNil(state.lastPublishedWidgetData)
+    }
+
+    /// The other half writes to the app group, which a test must not.
+    func testThePublishedCopyIsRemovedOnTheQueueThatWritesIt() throws {
+        let core = "CLIPulseCore/Sources/CLIPulseCore/"
+        let refresh = try code(core + "DataRefreshManager.swift")
+        XCTAssertEqual(try block("func clearWidgetData()", in: refresh), [
+            "func clearWidgetData() {",
+            "lastPublishedWidgetData = nil",
+            "guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {",
+            "return",
+            "}",
+            "Self.widgetWriteQueue.async {",
+            #"UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.removeObject(forKey: "widgetData")"#,
+            "#if canImport(WidgetKit)",
+            "WidgetCenter.shared.reloadAllTimelines()",
+            "#endif",
+            "}",
+            "}",
+        ])
+        // The same suite, key and queue as the write.
+        let publish = try block("func publishWidgetData()", in: refresh)
+        XCTAssertTrue(publish.contains(
+            #"UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.set(encoded, forKey: "widgetData")"#), "\(publish)")
+        XCTAssertTrue(publish.contains("Self.widgetWriteQueue.async {"))
+        // Leaving Demo is a sign-out: Demo ends nowhere else.
+        let auth = try code(core + "AuthManager.swift")
+        XCTAssertTrue(try block("func signOut(onItsOwn: Bool)", in: auth).contains("applySignedOutState()"))
+        XCTAssertEqual(auth.filter { $0 == "isDemoMode = false" }.count, 1)
+    }
+
+    /// An iPhone that signed out, or left Demo, under an earlier version
+    /// starts signed out with those figures still in the widgets. Only when
+    /// there is no session: an unreadable Keychain is not a sign-out, and a
+    /// launch offline (`applyDeferredSessionRestore`) keeps them too.
+    func testAnIPhoneThatStartsSignedOutEmptiesItsWidgets() throws {
+        let auth = try code("CLIPulseCore/Sources/CLIPulseCore/AuthManager.swift")
+        let restore = try block("public func restoreSession() async {", in: auth)
+        let clears = restore.indices.filter { restore[$0].contains("clearWidgetData()") }
+        XCTAssertEqual(clears.map { restore[$0] }, ["if accessRead == .absent { clearWidgetData() }"])
+        let clear = try XCTUnwrap(clears.first)
+        XCTAssertEqual(restore[(clear - 2)...(clear + 2)],
+                       ["#else", "selectedTab = Self.signedOutLandingTab",
+                        "if accessRead == .absent { clearWidgetData() }", "#endif", "case .failed:"])
+        XCTAssertFalse(try block("func applyDeferredSessionRestore()", in: auth)
+            .contains { $0.contains("clearWidgetData") })
+    }
+}

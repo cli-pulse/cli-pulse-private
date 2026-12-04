@@ -3453,6 +3453,26 @@ extension AppState {
         }
     }
 
+    /// 1.65: takes back what `publishWidgetData` wrote. Up to 1.64 the widgets
+    /// and Siri kept the last account's figures after a sign-out, and Demo's
+    /// after leaving it, until somebody signed in again.
+    func clearWidgetData() {
+        // Also where nothing is published: the next account's first payload may
+        // equal this one's, and the dedupe would then leave the widgets empty.
+        lastPublishedWidgetData = nil
+        guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
+            return
+        }
+        // On the writes' own serial queue: a publish submitted before this
+        // cannot land after it.
+        Self.widgetWriteQueue.async {
+            UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.removeObject(forKey: "widgetData")
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
+        }
+    }
+
     /// What `publishWidgetData` writes, without writing it.
     func widgetPayload(converter: CurrencyConverter = .shared) -> PublishedWidgetData {
         let widgetProviders = providers.prefix(10).map { provider in
