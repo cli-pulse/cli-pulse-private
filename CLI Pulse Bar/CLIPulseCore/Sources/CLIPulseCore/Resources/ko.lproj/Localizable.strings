@@ -387,7 +387,7 @@
 "auth.sign_in_google" = "Google로 로그인";
 "auth.sign_in_github" = "GitHub으로 로그인";
 "auth.sign_in_apple" = "Apple로 로그인";
-"auth.demo_hint" = "샘플 데이터입니다. 내 데이터를 보려면 로그인하고 Mac을 설정하세요.";
+"auth.demo_hint" = "샘플 데이터입니다. 내 데이터를 보려면 로그인하고 Mac에서 CLI Pulse를 설정하세요.";
 "auth.sign_in_cancelled" = "로그인이 취소되었습니다";
 "auth.sign_in_failed_generic" = "로그인에 실패했습니다. 다시 시도해 주세요.";
 "auth.sign_in_failed_state_mismatch" = "로그인에 실패했습니다: 보안 확인이 일치하지 않습니다. 다시 시도해 주세요.";

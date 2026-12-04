@@ -379,7 +379,7 @@
 "auth.sign_in_google" = "使用 Google 登入";
 "auth.sign_in_github" = "使用 GitHub 登入";
 "auth.sign_in_apple" = "使用 Apple 登入";
-"auth.demo_hint" = "這是範例資料。登入並設定好 Mac 後，就能看到你自己的資料。";
+"auth.demo_hint" = "這是範例資料。登入並在 Mac 上設定好 CLI Pulse 後，就能看到你自己的資料。";
 "auth.sign_in_cancelled" = "已取消登入";
 "auth.sign_in_failed_generic" = "登入失敗，請重試。";
 "auth.sign_in_failed_state_mismatch" = "登入失敗：安全性檢查不符，請重試。";
