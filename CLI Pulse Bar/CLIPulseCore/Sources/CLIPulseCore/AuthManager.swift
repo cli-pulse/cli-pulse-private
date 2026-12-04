@@ -1032,6 +1032,11 @@ extension AppState {
         let read = storedTokenRead
         let mayHaveSession: Bool = { if case .value = read { return true }; return read == .locked }()
         guard !isAuthenticated, !isDemoMode, !isLocalMode, mayHaveSession else {
+            #if os(iOS)
+            // 1.65: launched locked, and unlocked there is no session: as in
+            // `restoreSession`'s `.unavailable`.
+            if read == .absent, !isAuthenticated, !isDemoMode, !isLocalMode { clearWidgetData() }
+            #endif
             cancelDeferredSessionRestore()
             return
         }

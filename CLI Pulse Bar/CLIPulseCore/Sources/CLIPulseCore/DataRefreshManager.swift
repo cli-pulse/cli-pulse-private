@@ -3430,6 +3430,10 @@ extension AppState {
         guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
             return
         }
+        // 1.65: nothing for a signed-out app. A read that was out at the
+        // sign-out (`refreshCostForecast`) ends here after `clearWidgetData`,
+        // and Siri would read its zeros out as today's figures.
+        guard isAuthenticated || isLocalMode else { return }
         let data = widgetPayload()
 
         // Skip redundant publishes: when only `lastUpdated` differs nothing

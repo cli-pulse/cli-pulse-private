@@ -94,6 +94,7 @@ final class WidgetNoDataTests: XCTestCase {
         let gauge = try XCTUnwrap(circular.firstIndex { $0.hasPrefix("Gauge(") })
         XCTAssertEqual(circular[gauge - 1], "if let topProvider, let usedPercent {",
                        "the gauge is drawn without a provider")
+        XCTAssertEqual(circular.filter { $0.hasPrefix("Gauge(") }.count, 1)
         XCTAssertTrue(circular.contains(#"Image(systemName: "waveform.path.ecg")"#))
 
         let inline = try block("private var inlineView", in: lockScreen)
@@ -104,8 +105,15 @@ final class WidgetNoDataTests: XCTestCase {
         let small = try block("private var smallView", in: code("CLI Pulse Widgets/UsageOverviewWidget.swift"))
         let number = try XCTUnwrap(small.firstIndex(of: #"Text("\(usedPercent)")"#))
         let condition = try XCTUnwrap(small.firstIndex(of: "if let topProvider, let usedPercent {"))
-        XCTAssertTrue(try block("if let topProvider, let usedPercent {", in: small).count > number - condition,
-                      "the number is drawn without a provider")
+        let otherwise = try XCTUnwrap(small[number...].firstIndex(of: "} else {"))
+        XCTAssertTrue(condition < number, "the number is drawn without a provider")
+        XCTAssertEqual(Array(small[otherwise...].prefix(5)), [
+            "} else {",
+            #"Image(systemName: "waveform.path.ecg")"#,
+            ".font(.system(size: 20, weight: .semibold))",
+            ".foregroundStyle(WidgetTheme.accent)",
+            "}",
+        ], "more than the symbol is drawn without a provider")
         let tokens = try XCTUnwrap(small.firstIndex(of: "Text(formatUsage(entry.data.totalUsageToday))"))
         XCTAssertEqual(small[tokens - 1], "if topProvider != nil {", "the token line is drawn without a provider")
     }
@@ -159,6 +167,10 @@ final class WidgetNoDataTests: XCTestCase {
         XCTAssertTrue(publish.contains(
             #"UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.set(encoded, forKey: "widgetData")"#), "\(publish)")
         XCTAssertTrue(publish.contains("Self.widgetWriteQueue.async {"))
+        // A read still out at the sign-out publishes nothing after the removal.
+        let payload = try XCTUnwrap(publish.firstIndex(of: "let data = widgetPayload()"))
+        XCTAssertEqual(publish[payload - 1], "guard isAuthenticated || isLocalMode else { return }",
+                       "a signed-out app publishes")
         // Leaving Demo is a sign-out: Demo ends nowhere else.
         let auth = try code(core + "AuthManager.swift")
         XCTAssertTrue(try block("func signOut(onItsOwn: Bool)", in: auth).contains("applySignedOutState()"))
@@ -180,5 +192,14 @@ final class WidgetNoDataTests: XCTestCase {
                         "if accessRead == .absent { clearWidgetData() }", "#endif", "case .failed:"])
         XCTAssertFalse(try block("func applyDeferredSessionRestore()", in: auth)
             .contains { $0.contains("clearWidgetData") })
+        // Launched locked, it learns that after the unlock, and not from here.
+        let deferred = try block("private func runDeferredSessionRestore() async {", in: auth)
+        let late = try XCTUnwrap(deferred.firstIndex { $0.contains("clearWidgetData()") },
+                                 "an iPhone launched locked keeps them")
+        XCTAssertEqual(deferred[(late - 2)...(late + 2)], [
+            "guard !isAuthenticated, !isDemoMode, !isLocalMode, mayHaveSession else {", "#if os(iOS)",
+            "if read == .absent, !isAuthenticated, !isDemoMode, !isLocalMode { clearWidgetData() }",
+            "#endif", "cancelDeferredSessionRestore()",
+        ])
     }
 }
