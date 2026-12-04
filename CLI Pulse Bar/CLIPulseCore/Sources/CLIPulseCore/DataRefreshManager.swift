@@ -1571,7 +1571,9 @@ internal final class DataRefreshManager {
             // its signals from the same producer (OverviewOptionalCards).
             risk_signals: DashboardRiskSignals.local(
                 foundSessions: !synthesizedSessions.isEmpty,
-                foundProviderData: !providers.isEmpty || Self.foundATool(mainPass.providerOutcomes),
+                // Without a pass nobody looked, and the rows of the last one stay.
+                foundProviderData: !providers.isEmpty
+                    || collectedPass.map { Self.foundATool($0.providerOutcomes) } ?? true,
                 foundScanRows: costScanResult != nil,
                 needsFolderAccess: !unreadableLogs.isEmpty),
             alert_summary: AlertSummaryDTO(critical: 0, warning: 0, info: 0)
@@ -2948,11 +2950,10 @@ extension AppState {
     public func requestManualRefresh() {
         #if os(macOS)
         guard isLoading else { return requestRefresh(.userInitiated) }
-        guard !manualRefreshWaits else { return }
-        manualRefreshWaits = true
-        Task {
+        guard waitingManualRefresh == nil else { return }
+        waitingManualRefresh = Task {
             _ = await waitForCurrentRefresh()
-            manualRefreshWaits = false
+            waitingManualRefresh = nil
             requestRefresh(.userInitiated)
         }
         #else

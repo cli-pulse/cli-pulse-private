@@ -393,9 +393,9 @@ public final class AppState: ObservableObject {
     /// (`rescanLogs`). A refresh that started at an older count holds an older
     /// scan than the one on screen.
     var scanGeneration: UInt64 = 0
-    /// 1.65: a ⌘R pressed during a refresh waits for its end
+    /// 1.65: the ⌘R that was pressed during a refresh and waits for its end
     /// (`requestManualRefresh`).
-    var manualRefreshWaits = false
+    var waitingManualRefresh: Task<Void, Never>?
     /// v1.9.4: the app is sandboxed and no folder grant opens any session-log
     /// folder of either log provider (`CostUsageScanner.lacksEveryLogFolder`),
     /// so there is nothing to read until the user grants one. Drives the

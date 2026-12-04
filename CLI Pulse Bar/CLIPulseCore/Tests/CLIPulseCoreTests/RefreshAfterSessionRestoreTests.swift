@@ -210,7 +210,10 @@ final class RefreshAfterSessionRestoreTests: XCTestCase {
         let running = state.dataRefreshManager.refreshTask
 
         state.requestManualRefresh()
+        let waiting = state.waitingManualRefresh
+        XCTAssertNotNil(waiting)
         state.requestManualRefresh()
+        XCTAssertEqual(state.waitingManualRefresh, waiting, "held down, ⌘R is a queue of refreshes")
         await Self.settle()
         XCTAssertEqual(running?.isCancelled, false, "the refresh in flight was thrown away")
         XCTAssertEqual(state.dataRefreshManager.refreshTask, running, "another started beside it, to be skipped")
@@ -221,7 +224,7 @@ final class RefreshAfterSessionRestoreTests: XCTestCase {
         await Self.until { SessionRestoreStub.count(Self.healthPath) >= 2 && !state.isLoading }
         await Self.settle()
         XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 2)
-        XCTAssertFalse(state.manualRefreshWaits)
+        XCTAssertNil(state.waitingManualRefresh)
 
         // Nothing in flight: at once, as before.
         let second = state.dataRefreshManager.refreshTask
