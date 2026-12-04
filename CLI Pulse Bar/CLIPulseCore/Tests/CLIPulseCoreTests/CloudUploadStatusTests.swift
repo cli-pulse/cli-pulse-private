@@ -65,7 +65,7 @@ final class CloudUploadStatusTests: XCTestCase {
     /// nothing to send, and that any upload or failure takes it away.
     func testWhyNothingWasUploadedIsSaidUntilSomethingElseIs() {
         let words: [UploadOutcome.Reason: String] = [
-            .folderAccessMissing: "没有可上传的内容：CLI\u{00A0}Pulse 还需要访问这台 Mac 上的 AI 工具日志。",
+            .folderAccessMissing: "没有可上传的内容：CLI\u{00A0}Pulse 还没有权限读取这台 Mac 上的 AI 工具日志。",
             .scanEmpty: "没有可上传的内容：这台 Mac 最近 30 天没有 Claude Code 或 Codex 用量。",
             .consentDeclined: "本地扫描已关闭",
         ]

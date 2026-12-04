@@ -1125,7 +1125,7 @@
 "local_scan_consent.network_title" = "이 Mac에 이미 있는 자격 증명으로 공급자에 연결";
 "local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다. 만료된 토큰을 갱신하면 그 CLI의 자격 증명 파일이 다시 쓰입니다.";
 "local_scan_consent.keychain_title" = "키체인에 있는 Claude Code 토큰 등";
-"local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 '새로고침'을 클릭한 뒤에만 읽으며, 대상은 Cursor, 그리고 쿠키 소스를 '자동'으로 설정한 다른 공급자입니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에만 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
+"local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 Cursor와 쿠키 소스를 '자동'으로 설정한 다른 공급자를 위해 읽으며, macOS는 '새로고침'을 클릭한 뒤에만 묻습니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에만 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
 "local_scan_consent.telemetry_title" = "익명 통계는 별개입니다";
 "local_scan_consent.telemetry_detail" = "이 선택에 포함되지 않으며, 파일 경로나 공급자 이름을 담지 않고, 설정 › 개인정보 보호에서 끌 수 있습니다.";
 "local_scan_consent.start" = "로컬 스캔 시작";
