@@ -100,12 +100,11 @@ final class OverviewSyncSetupTests: XCTestCase {
         providers: [ProviderUsage] = [],
         providerAccounts: [ProviderAccountUsage] = [],
         dailyUsage: [DailyUsage] = [],
-        archive: DailyUsageArchive = DailyUsageArchive(),
-        sessions: [SessionRecord] = []
+        archive: DailyUsageArchive = DailyUsageArchive()
     ) -> Bool {
         OverviewSyncSetup.accountHasNothingSynced(
             isDemoMode: isDemoMode, dashboard: dashboard, providers: providers,
-            providerAccounts: providerAccounts, dailyUsage: dailyUsage, archive: archive, sessions: sessions)
+            providerAccounts: providerAccounts, dailyUsage: dailyUsage, archive: archive)
     }
 
     /// A signed-in state with no network, its widget data kept out of the
@@ -131,18 +130,27 @@ final class OverviewSyncSetupTests: XCTestCase {
                       "an account with nothing synced opens on zeros with no reason again")
     }
 
-    /// A paired Mac that is online but uploads nothing, or an alert, is not
-    /// synced usage: the card stays, since what to do is still on the Mac.
-    func testAnOnlineMacOrAnAlertDoesNotHideTheCard() throws {
+    /// A paired Mac that is online but uploads nothing, an alert, or a running
+    /// session is not synced usage: the card stays, since what to do is still on
+    /// the Mac. Android's twin takes the same cases.
+    func testAnOnlineMacAnAlertOrASessionDoesNotHideTheCard() throws {
         XCTAssertTrue(nothingSynced(dashboard: try emptyAccountDashboard(onlineDevices: 3, unresolvedAlerts: 2)))
         XCTAssertTrue(nothingSynced(dashboard: try emptyAccountDashboard(onlineDevices: 0)))
+        XCTAssertTrue(nothingSynced(dashboard: dashboard(sessions: 1)),
+                      "the card goes while a tool runs, and is back five minutes after it quits")
+
+        let state = signedInState()
+        state.dashboard = dashboard(sessions: 1)
+        state.sessions = [try XCTUnwrap(DemoDataProvider.generate().sessions.first, "Demo has no session")]
+        state.devices = [device("a")]
+        XCTAssertNotNil(state.macSetupStep, "a session is taken for usage")
+        XCTAssertEqual(state.accountSyncStatus, .connected)
     }
 
     /// Anything synced hides it, each on its own.
     func testAnythingSyncedHidesTheCard() throws {
         let demo = DemoDataProvider.generate()
         let provider = try XCTUnwrap(demo.providers.first, "Demo has no provider row to sync")
-        let session = try XCTUnwrap(demo.sessions.first, "Demo has no session to sync")
         let empty = try emptyAccountDashboard()
         let breakdown = ProviderBreakdown(provider: "Claude", usage: 1, estimated_cost: 0,
                                           cost_status: "Estimated", remaining: nil)
@@ -152,11 +160,9 @@ final class OverviewSyncSetupTests: XCTestCase {
             ("a provider account", nothingSynced(dashboard: empty, providerAccounts: [oneProviderAccount])),
             ("a daily row in the window", nothingSynced(dashboard: empty, dailyUsage: [oneDailyRow])),
             ("a day in the year's archive", nothingSynced(dashboard: empty, archive: oneArchivedDay)),
-            ("a session", nothingSynced(dashboard: empty, sessions: [session])),
             ("usage today", nothingSynced(dashboard: dashboard(usage: 1))),
             ("cost today", nothingSynced(dashboard: dashboard(cost: 0.01))),
             ("requests today", nothingSynced(dashboard: dashboard(requests: 1))),
-            ("an active session", nothingSynced(dashboard: dashboard(sessions: 1))),
             ("a provider in the dashboard", nothingSynced(dashboard: dashboard(breakdown: [breakdown]))),
         ]
         // Positive control: the fixtures above start from an empty account.
@@ -615,7 +621,7 @@ final class OverviewSyncSetupTests: XCTestCase {
             return OverviewSyncSetup.accountHasNothingSynced( \
             isDemoMode: isDemoMode || currentUserID == "demo", dashboard: dashboard, \
             providers: providers, providerAccounts: providerAccounts, \
-            dailyUsage: [], archive: DailyUsageArchive(), sessions: sessions )
+            dailyUsage: [], archive: DailyUsageArchive() )
             """), "the Watch has a rule of its own, or answers before its data arrived")
         // A quota nobody measured is not drawn as "100% left" beside "No
         // provider data".

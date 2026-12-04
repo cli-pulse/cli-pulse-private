@@ -135,6 +135,22 @@ final class WidgetNoDataTests: XCTestCase {
         return state
     }
 
+    /// A quota nobody measured ("100 of 100" from a helper up to 1.64) would be
+    /// a gauge at 0%, and Siri's "100 left".
+    func testAQuotaNobodyMeasuredIsNotPublished() {
+        func row(_ name: String, remaining: Int) -> ProviderUsage {
+            ProviderUsage(
+                provider: name, today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Estimated", cost_status_week: "Estimated", quota: 100, remaining: remaining,
+                status_text: "Operational", trend: [], recent_sessions: [], recent_errors: [])
+        }
+        let state = makeState()
+        state.providers = [row("Ollama", remaining: 100)]
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), [])
+        state.providers = [row("Ollama", remaining: 100), row("Codex", remaining: 40)]
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), ["Codex"])
+    }
+
     /// Left set, the dedupe would skip the next account's first payload when
     /// it equals the one taken back, and the widgets would stay empty.
     func testASignedOutAppForgetsWhatItPublished() {

@@ -112,8 +112,8 @@ class DashboardRepositoryAccountSetupTest {
         server()
 
         assertEquals(AccountSetup.NoComputer("a@example.test"), repository.accountSetup())
-        assertEquals(setOf("providers", "sessions", "days", "devices"), requests.toSet())
-        assertEquals(4, requests.size)
+        assertEquals(setOf("providers", "days", "devices"), requests.toSet())
+        assertEquals(3, requests.size)
 
         // Empty is not remembered: usage can arrive at any time.
         server(providers = listOf(claude))
@@ -129,14 +129,19 @@ class DashboardRepositoryAccountSetupTest {
     }
 
     @Test
-    fun `a day of last spring, or a session alone, is usage`() = runTest {
+    fun `a day of last spring is usage`() = runTest {
         signIn("a")
         server(year = listOf(day))
-        assertNull(repository.accountSetup())
 
-        signIn("b")
-        server(sessions = listOf(session))
         assertNull(repository.accountSetup())
+    }
+
+    @Test
+    fun `a session alone is not usage`() = runTest {
+        signIn("a")
+        server(sessions = listOf(session), devices = listOf(mac))
+
+        assertEquals(AccountSetup.NothingSent("Studio", "2026-12-05T10:00:00+00:00"), repository.accountSetup())
     }
 
     @Test
@@ -152,7 +157,7 @@ class DashboardRepositoryAccountSetupTest {
     fun `a check that failed says nothing, and the next one asks again`() = runTest {
         signIn("a")
         server()
-        coEvery { supabase.sessions(any()) } throws IOException("offline")
+        coEvery { supabase.dailyUsage(any(), any()) } throws IOException("offline")
 
         assertTrue(runCatching { repository.accountSetup() }.exceptionOrNull() is IOException)
 

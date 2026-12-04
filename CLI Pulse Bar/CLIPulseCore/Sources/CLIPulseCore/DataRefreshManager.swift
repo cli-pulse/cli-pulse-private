@@ -3710,7 +3710,10 @@ extension AppState {
 
     /// What `publishWidgetData` writes, without writing it.
     func widgetPayload(converter: CurrencyConverter = .shared) -> PublishedWidgetData {
-        let widgetProviders = providers.prefix(10).map { provider in
+        // Not a quota nobody measured (`isPlaceholderQuota`): a widget would draw
+        // it as 0% used, and Siri say that all of it is left.
+        let measured = providers.filter { !$0.isPlaceholderQuota }
+        let widgetProviders = measured.prefix(10).map { provider in
             PublishedWidgetProviderData(
                 name: provider.provider,
                 usage: provider.today_usage,

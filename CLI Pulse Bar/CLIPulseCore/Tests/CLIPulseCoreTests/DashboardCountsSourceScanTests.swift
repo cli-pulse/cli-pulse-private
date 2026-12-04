@@ -76,8 +76,6 @@ final class DashboardCountsSourceScanTests: XCTestCase {
             "Puts Demo's dashboard through the cloud mapping for the Watch capture; shows nothing.",
         Allowed(file: core + "WatchScreenshotLaunch.swift", code: "online_devices: d.online_devices,"):
             "Puts Demo's dashboard through the cloud mapping for the Watch capture; shows nothing.",
-        Allowed(file: core + "OverviewSyncSetup.swift", code: "|| dashboard.active_sessions > 0"):
-            "Decides only whether the account has synced anything; no figure is shown.",
         Allowed(file: "CLI Pulse Bar/CLI Pulse Widgets/WidgetDataProvider.swift",
                 code: "published: data.activeSessions, lastActiveAt: data.activeSessionLastActiveAt, now: date)"):
             "The widgets' one read: counted again at the entry's date; the figure only when no times came.",
