@@ -193,7 +193,12 @@ final class OverviewOptionalCardsTests: XCTestCase {
                 if label == "risk_signals" {
                     let boundLocal = value.range(of: #"^\w+$"#, options: .regularExpression) != nil
                         && code.contains("let \(value) = DashboardRiskSignals.local(")
-                    allowed = allowed || value.hasPrefix("DashboardRiskSignals.local(") || boundLocal
+                    // A function's own parameter, under the same label: its
+                    // callers carry that label and are read here too. Not a
+                    // local of that name, which nothing here would read.
+                    let handedOn = value == label
+                        && code.range(of: #"\b(let|var)\s+risk_signals\s*="#, options: .regularExpression) == nil
+                    allowed = allowed || value.hasPrefix("DashboardRiskSignals.local(") || boundLocal || handedOn
                 }
                 XCTAssertTrue(allowed, """
                     \(name) fills \(label) with `\(value)`. Nothing real produces Top Projects rows, and the \

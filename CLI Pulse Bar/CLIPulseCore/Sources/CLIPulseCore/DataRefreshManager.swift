@@ -3044,7 +3044,7 @@ extension AppState {
             },
             // Asked again: "No AI tools detected" beside logs that were just
             // read is false.
-            riskSignals: DashboardRiskSignals.local(
+            risk_signals: DashboardRiskSignals.local(
                 foundSessions: !sessions.isEmpty,
                 foundProviderData: !providers.isEmpty,
                 foundScanRows: true,
@@ -3943,7 +3943,7 @@ extension AppState {
                     costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
                     costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
                     breakdown: rebuiltBreakdown,
-                    riskSignals: dash.risk_signals
+                    risk_signals: dash.risk_signals
                 )
             }
         }
@@ -3951,11 +3951,13 @@ extension AppState {
 
     /// `dash` with today's totals, the breakdown and the signals replaced, and
     /// the rest as it was. The one place that copies a dashboard's frozen
-    /// counts (`DashboardCountsSourceScanTests`); it shows nothing.
+    /// counts (`DashboardCountsSourceScanTests`); it shows nothing. The signals
+    /// keep their name, so that `OverviewOptionalCardsTests` sees who fills them.
     private static func rebuilt(
         _ dash: DashboardSummary,
         usageToday: Int, costToday: Double, costStatus: String,
-        breakdown: [ProviderBreakdown], riskSignals: [String]
+        breakdown: [ProviderBreakdown],
+        risk_signals: [String]
     ) -> DashboardSummary {
         DashboardSummary(
             total_usage_today: usageToday,
@@ -3969,7 +3971,7 @@ extension AppState {
             top_projects: dash.top_projects,
             trend: dash.trend,
             recent_activity: dash.recent_activity,
-            risk_signals: riskSignals,
+            risk_signals: risk_signals,
             alert_summary: dash.alert_summary
         )
     }
