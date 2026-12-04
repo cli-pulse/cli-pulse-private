@@ -1704,6 +1704,7 @@
 "pairing.error_rate_limited" = "페어링 시도가 너무 많습니다. 1분 후에 다시 시도하세요";
 "pairing.error_too_many_attempts" = "실패 횟수가 너무 많습니다. 새 페어링 코드를 생성하세요";
 "folder_access.force_rescan" = "강제 재스캔";
+"folder_access.scan_off" = "로컬 스캔이 꺼져 있어 CLI Pulse가 이 폴더들을 스캔하지 않습니다. 설정 › 개인정보 보호에서 켤 수 있습니다.";
 "folder_access.grant" = "허용";
 "folder_access.grant_all" = "한 번에 모두 허용";
 "folder_access.granted" = "허용됨";

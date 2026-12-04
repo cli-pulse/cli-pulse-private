@@ -826,6 +826,7 @@
 "folder_access.rescan_title" = "重新掃描 token 快取";
 "folder_access.rescan_detail" = "如果總數看起來不對，從頭開始重建";
 "folder_access.force_rescan" = "強制重新掃描";
+"folder_access.scan_off" = "本機掃描已關閉，CLI Pulse 沒有掃描這些資料夾。可在「設定 › 隱私」中開啟。";
 "folder_access.panel_message" = "選擇你的個人專屬資料夾，以授予 CLI Pulse 存取所有 CLI 工具憑證的權限";
 "folder_access.panel_prompt" = "授予存取權限";
 "folder_access.banner_title" = "讀取不到本機用量";

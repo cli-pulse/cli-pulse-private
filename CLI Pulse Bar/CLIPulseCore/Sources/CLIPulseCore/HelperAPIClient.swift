@@ -141,37 +141,6 @@ public actor HelperAPIClient {
         return producedData ? "ok" : "empty"
     }
 
-    /// Collapse multiple account outcomes into the helper's deliberately-small
-    /// provider vocabulary. The worst actionable state wins, so a failed or
-    /// empty account cannot disappear behind a healthy sibling. Unknown tokens
-    /// are treated as errors rather than silently reported healthy.
-    public static func aggregateCollectorStatus(
-        current: String?,
-        candidate: String
-    ) -> String {
-        guard let current else { return candidate }
-
-        func rank(_ value: String) -> Int {
-            switch value {
-            case "error":
-                return 3
-            case "empty":
-                return 2
-            case "ok":
-                return 1
-            default:
-                return 3
-            }
-        }
-
-        let currentRank = rank(current)
-        let candidateRank = rank(candidate)
-        if currentRank != candidateRank {
-            return currentRank > candidateRank ? current : candidate
-        }
-        return current <= candidate ? current : candidate
-    }
-
     /// Report the last collector run's per-provider outcome (migrate_v0.71).
     ///
     /// Answers the question the backend previously could not: when a device is
@@ -180,10 +149,11 @@ public actor HelperAPIClient {
     /// FAILED (expired auth, parse break, or an inactive sandbox bookmark —
     /// the silent-zero class fixed in 1.30.1)?
     ///
-    /// Reported by the sync daemon, since only it runs the collectors. Shares
-    /// the v0.70 RPC — each field is coalesced independently server-side, so
-    /// omitting `p_app_version` here leaves the app-reported version untouched.
-    /// Best-effort, exactly like `reportAppVersion`.
+    /// Reported by the app and by the LoginItem helper, in the same words
+    /// (`CollectorStatusReport`). Shares the v0.70 RPC — each field is
+    /// coalesced independently server-side, so omitting `p_app_version` here
+    /// leaves the app-reported version untouched. Best-effort, exactly like
+    /// `reportAppVersion`.
     public func reportCollectorStatus(
         config: HelperConfig,
         status: [String: String]
@@ -295,14 +265,19 @@ public actor HelperAPIClient {
 
     /// Builds the legacy provider quota projection without sending collector
     /// diagnostics or external account identifiers to the backend.
+    ///
+    /// 1.65: only numbers the collector gave. A missing one used to be sent as
+    /// 100, so a credit balance had a quota nobody set, and a tool without any
+    /// number had a full one (`ProviderUsage.isPlaceholderQuota`). The server
+    /// stores a missing quota as null and a missing remaining as 0, as the
+    /// app's own upload does.
     public nonisolated static func legacyProviderTiers(
         from providers: [String: HelperIPC.CollectorUsagePayload]
     ) -> [String: Any] {
         providers.mapValues { payload in
-            var tierData: [String: Any] = [
-                "quota": payload.quota ?? 100,
-                "remaining": payload.remaining ?? 100,
-            ]
+            var tierData: [String: Any] = [:]
+            if let quota = payload.quota { tierData["quota"] = quota }
+            if let remaining = payload.remaining { tierData["remaining"] = remaining }
             if let planType =
                 ProviderAccountCloudPrivacy.reviewedPlanType(
                     payload.planType
@@ -324,6 +299,10 @@ public actor HelperAPIClient {
     /// owned by the paired CLIPulse user. Filtering before collapsing by
     /// provider prevents another local user's same-provider account from
     /// becoming the compatibility row.
+    ///
+    /// 1.65: an account that has no quota numbers makes no row. A provider
+    /// with only such accounts is not sent, and one that comes first no longer
+    /// hides the numbers of the account after it.
     public nonisolated static func legacyProviderTiers(
         from accounts: [HelperIPC.CollectorAccountPayload],
         configs: [ProviderConfig],
@@ -337,7 +316,9 @@ public actor HelperAPIClient {
         var providers:
             [String: HelperIPC.CollectorUsagePayload] = [:]
         for account in accounts
-        where syncableAccountIDs.contains(account.accountID) {
+        where syncableAccountIDs.contains(account.accountID)
+            && account.dataKind != .statusOnly
+            && account.usage.hasQuotaNumbers {
             if providers[account.provider] == nil {
                 providers[account.provider] = account.usage
             }

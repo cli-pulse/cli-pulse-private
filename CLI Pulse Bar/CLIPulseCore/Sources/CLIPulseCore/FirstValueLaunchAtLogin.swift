@@ -15,8 +15,9 @@ import Foundation
 ///
 ///  1. **Only at first value.** Enabling at launch would be a background app
 ///     making itself permanent before it has shown the user anything. Waiting
-///     until a collector actually produced numbers means the app has earned the
-///     slot, and a user who never gets data never gets a login item.
+///     until a collector actually produced numbers, or (1.65) the usage logs
+///     put some on screen, means the app has earned the slot, and a user who
+///     never gets data never gets a login item.
 ///  2. **Say so, and make undo one tap.** The caller pairs this with a visible
 ///     notice. A silent registration is the version of this feature that
 ///     deserves to be rejected.
@@ -66,7 +67,8 @@ public enum FirstValueLaunchAtLogin {
     /// unit test.
     ///
     /// - Parameters:
-    ///   - producedValue: a collector returned real numbers on this pass.
+    ///   - producedValue: there are real numbers (`producedValue(_:)`,
+    ///     `showsScannedUsage`).
     ///   - alreadyEnabled: the login item is already registered.
     ///   - alreadyAutoEnabled: we have already done this once.
     ///   - userTouchedToggle: the user has set the toggle themselves.
@@ -115,6 +117,27 @@ public enum FirstValueLaunchAtLogin {
     /// nothing at all.
     public static func producedValue(_ outcomes: [ProviderKind: CollectorOutcome]) -> Bool {
         outcomes.values.contains { $0 == .producedData }
+    }
+
+    /// 1.65: whether the log scan put figures in a row the user can see. Logs
+    /// are all there is on a Mac whose quota still needs a keychain approval
+    /// or a folder, and that Mac lost the app at the next restart.
+    ///
+    /// An entry of the rolling week, which is what a row shows, with tokens or
+    /// a cost, for a provider that has a row. A message count alone shows no
+    /// figure there.
+    public static func showsScannedUsage(
+        _ scan: CostUsageScanResult?,
+        in rows: [ProviderUsage],
+        now: Date = Date()
+    ) -> Bool {
+        guard let scan else { return false }
+        let weekStart = DateRange.rollingWeekStartYMD(from: now)
+        let shown = Set(rows.map(\.provider))
+        return scan.entries.contains {
+            $0.date >= weekStart && shown.contains($0.provider)
+                && ($0.inputTokens + $0.outputTokens > 0 || ($0.costUSD ?? 0) > 0)
+        }
     }
 }
 #endif

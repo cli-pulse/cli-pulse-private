@@ -1016,6 +1016,26 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             state.localScanConsent = savedConsent
             state.localScanConsentV2 = savedConsentV2
 
+        case .folderAccessScanOff:
+            // Before Demo, which never shows the line. The answer is put back,
+            // as above.
+            shapeExistingUser(onboardingV2: false)
+            let savedConsent = state.localScanConsent
+            state.localScanConsent = .declined
+            state.isLocalMode = true
+            await captureWindow(
+                FolderAccessView()
+                    .environmentObject(state)
+                    .padding(12)
+                    .frame(width: 380),
+                surface: surface, index: index,
+                note: "Settings › Advanced › CLI Tool Access (1.65) with the local scan answered \"Not now\","
+                    + " 380 points wide. Its line must wrap, not be cut, and Force Rescan is disabled."
+                    + " The QA build lists no folders."
+            )
+            state.isLocalMode = false
+            state.localScanConsent = savedConsent
+
         case .signedOut(let tab):
             shapeExistingUser(onboardingV2: false)
             state.selectedTab = tab

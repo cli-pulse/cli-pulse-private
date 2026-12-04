@@ -102,6 +102,11 @@ internal final class DataRefreshManager {
         /// the health check, then again after the scan. It used to come after
         /// the pass, and never on a Mac that was offline.
         let setNeedsFolderAccess: (Bool) async -> Void
+        /// 1.65: what this refresh's log scan found, right after it ran and
+        /// before the collector outcomes are published; nil when this Mac was
+        /// not read ("Not now"). For the status reports only: whether to ask
+        /// for a folder is `setNeedsFolderAccess`.
+        let setScanVerdict: (LocalScanVerdict?) async -> Void
         /// 1.65 (A3): this Mac's log scan, while the collector pass of the same
         /// refresh still runs, when nothing is on screen yet. Never an empty
         /// one. To show only (`AppState.publishScanFirst`); the payload that
@@ -130,6 +135,7 @@ internal final class DataRefreshManager {
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
                 setNeedsFolderAccess: setNeedsFolderAccess,
+                setScanVerdict: setScanVerdict,
                 publishScanFirst: publishScanFirst,
                 setCollectorOutcomes: setCollectorOutcomes
             )
@@ -152,6 +158,7 @@ internal final class DataRefreshManager {
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
                 setNeedsFolderAccess: setNeedsFolderAccess,
+                setScanVerdict: setScanVerdict,
                 publishScanFirst: publishScanFirst,
                 setCollectorOutcomes: setCollectorOutcomes
             )
@@ -832,6 +839,9 @@ internal final class DataRefreshManager {
             // remove one that no longer opens.
             let unreadableLogs = mayReadThisMac ? localRuntime.logProvidersWithoutAccess() : []
             await callbacks.setNeedsFolderAccess(CostUsageScanner.lacksEveryLogFolder(unreadableLogs))
+            await callbacks.setScanVerdict(mayReadThisMac
+                ? LocalScanVerdict(foundUsage: scanResult != nil, needsFolderAccess: !unreadableLogs.isEmpty)
+                : nil)
 
             // v1.40 PR-4: fold the scan into the durable ≥1-year usage archive
             // (Application Support), and kick the one-time 365-day backfill —
@@ -1397,6 +1407,8 @@ internal final class DataRefreshManager {
         // Again after the scan (1.65), as on the cloud route.
         let unreadableLogs = localRuntime.logProvidersWithoutAccess()
         await callbacks.setNeedsFolderAccess(CostUsageScanner.lacksEveryLogFolder(unreadableLogs))
+        await callbacks.setScanVerdict(
+            LocalScanVerdict(foundUsage: costScanResult != nil, needsFolderAccess: !unreadableLogs.isEmpty))
 
         // v1.40 PR-4: populate the durable usage archive for local-mode users
         // too (no cloud dependency) + one-time backfill once access is confirmed.
@@ -2957,6 +2969,9 @@ extension AppState {
         guard mayRescanLogs else { return nil }
         // A refresh that started before this has an older scan, or none.
         scanGeneration &+= 1
+        // That refresh's verdict is dropped with its scan (`refreshCallbacks`).
+        // An empty rescan leaves the word to the refresh that follows it.
+        if !fresh.entries.isEmpty { noteScanVerdict(.found) }
         publishScanFirst(fresh)
         return fresh
     }
@@ -4412,6 +4427,10 @@ extension AppState {
         let setNeedsFolderAccess: (Bool) async -> Void = { @MainActor [weak self] needed in
             self?.setScannerFolderAccessNeeded(needed)
         }
+        let setScanVerdict: (LocalScanVerdict?) async -> Void = { @MainActor [weak self] verdict in
+            guard let self, self.scanGeneration == startedAtScan else { return }
+            self.noteScanVerdict(verdict)
+        }
         let publishScan: (CostUsageScanResult) -> Void = { [weak self] scan in
             guard let self, self.mayRescanLogs,
                   self.scanGeneration == startedAtScan, self.sessionGeneration == session
@@ -4419,9 +4438,10 @@ extension AppState {
             self.publishScanFirst(scan)
         }
         #else
-        // Only a Mac's refresh reads logs, so nothing calls these two.
+        // Only a Mac's refresh reads logs, so nothing calls these three.
         let startedAtScan: UInt64? = nil
         let setNeedsFolderAccess: (Bool) async -> Void = { _ in }
+        let setScanVerdict: (LocalScanVerdict?) async -> Void = { _ in }
         let publishScan: (CostUsageScanResult) -> Void = { _ in }
         #endif
         return DataRefreshManager.Callbacks(
@@ -4429,8 +4449,17 @@ extension AppState {
             setLoading: { [weak self] in self?.isLoading = $0 },
             setLastError: { [weak self] in self?.lastError = $0 },
             setServerOnline: { [weak self] in self?.serverOnline = $0 },
-            applyPayload: { [weak self] in
-                self?.applyRefreshPayload($0, startedAtScanGeneration: startedAtScan)
+            applyPayload: { [weak self] payload in
+                guard let self else { return }
+                self.applyRefreshPayload(payload, startedAtScanGeneration: startedAtScan)
+                #if os(macOS)
+                // 1.65: figures from the logs are a first value too. The rows
+                // are the ones just put on screen; the scan is this refresh's,
+                // which is nil after "Not now".
+                if FirstValueLaunchAtLogin.showsScannedUsage(payload.costUsageScanResult, in: self.providers) {
+                    self.enableLaunchAtLoginAtFirstValueIfNeeded(producedValue: true)
+                }
+                #endif
             },
             sendNotification: { [weak self] in self?.sendNotification(for: $0) },
             afterRefresh: { [weak self] in self?.completeRefresh() },
@@ -4442,6 +4471,7 @@ extension AppState {
                 self?.activeSuppressedAlertIDs() ?? []
             },
             setNeedsFolderAccess: setNeedsFolderAccess,
+            setScanVerdict: setScanVerdict,
             publishScanFirst: publishScan,
             setCollectorOutcomes: { @MainActor [weak self] outcomes in
                 guard let self else { return }
@@ -4451,12 +4481,15 @@ extension AppState {
                 // the refresh path. `reportCollectorStatusIfNeeded` self-gates
                 // on pairing and throttles itself, so a fire-and-forget here is
                 // at most one write per hour per device — and none at all for
-                // unpaired or local-mode users.
-                Task { [weak self] in await self?.reportCollectorStatusIfNeeded(outcomes) }
+                // unpaired or local-mode users. The scan's verdict is taken
+                // now, so that a later refresh's does not go with these.
+                let scan = self.scanVerdict
+                Task { [weak self] in await self?.reportCollectorStatusIfNeeded(outcomes, scan: scan) }
                 // v1.44 W5: synchronous — registering a login item is local and
                 // instant, and the notice must appear on the same tick the
                 // numbers do, not a beat later.
-                self.enableLaunchAtLoginAtFirstValueIfNeeded(outcomes)
+                self.enableLaunchAtLoginAtFirstValueIfNeeded(
+                    producedValue: FirstValueLaunchAtLogin.producedValue(outcomes))
                 #endif
             }
         )

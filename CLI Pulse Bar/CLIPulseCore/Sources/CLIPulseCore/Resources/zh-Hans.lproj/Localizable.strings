@@ -826,6 +826,7 @@
 "folder_access.rescan_title" = "重新扫描 token 缓存";
 "folder_access.rescan_detail" = "如果总数看起来不对，从头开始重建";
 "folder_access.force_rescan" = "强制重扫";
+"folder_access.scan_off" = "本地扫描已关闭，CLI Pulse 没有扫描这些文件夹。可在「设置 › 隐私」中开启。";
 "folder_access.panel_message" = "选择你的个人文件夹，以授予 CLI Pulse 访问所有 CLI 工具凭据的权限";
 "folder_access.panel_prompt" = "授予访问";
 "folder_access.banner_title" = "CLI Pulse 无法读取本地用量";

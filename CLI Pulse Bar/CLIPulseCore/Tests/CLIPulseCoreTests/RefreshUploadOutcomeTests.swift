@@ -124,6 +124,31 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         XCTAssertFalse(harness.folderFlags.contains(true))
     }
 
+    // MARK: - 1.65: what the scan found, for the status reports
+
+    /// `_scan`'s word, on both routes: said once, after the scan and before
+    /// the outcomes it is reported with. An unreadable folder matters only
+    /// when nothing was found, and one is then enough, while the folder
+    /// request above waits until no log folder can be read.
+    func testTheScansVerdictIsToldBeforeTheOutcomes() async {
+        let cases: [([CostUsageScanResult.DailyEntry], Set<String>, LocalScanVerdict)] = [
+            (Self.todaysClaude, [], .found),
+            (Self.todaysClaude, ["Codex"], .found),
+            ([], ["Claude", "Codex"], .folderAccessMissing),
+            ([], ["Codex"], .folderAccessMissing),
+            ([], [], .empty),
+        ]
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            for (entries, unreadable, verdict) in cases {
+                let harness = await Harness(costEntries: entries, unreadableLogs: unreadable)
+                await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                XCTAssertEqual(harness.statusEvents, [.scan(verdict), .outcomes],
+                               "isPaired=\(isPaired) rows=\(entries.count) \(unreadable)")
+            }
+        }
+    }
+
     // MARK: - 1.65 (A3): log figures before the quota pass
 
     private static let today = DateRange.ymd(Date())
@@ -402,6 +427,9 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         /// 1.65 (A3): every "is a folder needed", every scan shown ahead of
         /// its payload, and every payload, in order.
         private(set) var folderFlags: [Bool] = []
+        /// 1.65: what a status report is made of, in the order it was told.
+        enum StatusEvent: Equatable { case scan(LocalScanVerdict?), outcomes }
+        private(set) var statusEvents: [StatusEvent] = []
         private(set) var publishedScans: [CostUsageScanResult] = []
         private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
         var onScanPublished: () -> Void = {}
@@ -483,11 +511,15 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                 handleTokenExpired: { [weak self] _ in self?.signOuts += 1 },
                 activeSuppressedAlertIDs: { [] },
                 setNeedsFolderAccess: { @MainActor [weak self] in self?.folderFlags.append($0) },
+                setScanVerdict: { @MainActor [weak self] in self?.statusEvents.append(.scan($0)) },
                 publishScanFirst: { [weak self] in
                     self?.publishedScans.append($0)
                     self?.onScanPublished()
                 },
-                setCollectorOutcomes: { [weak self] _ in self?.outcomePublications += 1 }
+                setCollectorOutcomes: { [weak self] _ in
+                    self?.outcomePublications += 1
+                    self?.statusEvents.append(.outcomes)
+                }
             )
         }
 

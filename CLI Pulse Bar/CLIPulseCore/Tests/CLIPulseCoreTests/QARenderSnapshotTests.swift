@@ -747,6 +747,7 @@ final class QARenderSnapshotTests: XCTestCase {
             (.demoSessionsWithLogs, "demo-sessions-with-logs", .popover),
             (.cardSourceLines, "card-source-lines", .window),
             (.collectorReasons, "card-collector-reasons", .window),
+            (.folderAccessScanOff, "card-folder-access-scan-off", .window),
         ]
         for (surface, id, kind) in expected {
             XCTAssertTrue(catalog.contains(surface), "\(id) is not rendered")
@@ -838,8 +839,8 @@ final class QARenderSnapshotTests: XCTestCase {
         for (index, surface) in catalog.enumerated() {
             switch surface {
             case .firstLaunch, .legacyOnboarding, .onboarding, .onboardingFinished,
-                 .localScanConsent, .localScanConsentOlderLogs, .signedOut, .signedOutPasswordSignIn,
-                 .signedOutDeveloperIDSignIn:
+                 .localScanConsent, .localScanConsentOlderLogs, .folderAccessScanOff,
+                 .signedOut, .signedOutPasswordSignIn, .signedOutDeveloperIDSignIn:
                 XCTAssertLessThan(index, firstDemo, "\(surface.id) is drawn after Demo mode began")
             default:
                 XCTAssertGreaterThanOrEqual(index, firstDemo, "\(surface.id) is drawn before Demo mode")

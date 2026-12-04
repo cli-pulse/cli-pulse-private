@@ -78,6 +78,21 @@ public enum HelperIPC {
         defaults.string(forKey: appAccountKey).map(HelperAccountRecord.init(storedValue:))
     }
 
+    /// What the app's last log scan found (`LocalScanVerdict`), for the
+    /// helper's copy of `_scan` (`CollectorStatusReport`). Written by the app
+    /// only. No notification: the helper reads it once per cycle.
+    public static let scanVerdictKey = "cli_pulse_scan_verdict"
+
+    public static func recordScanVerdict(_ verdict: LocalScanVerdict, to defaults: UserDefaults) {
+        guard defaults.string(forKey: scanVerdictKey) != verdict.rawValue else { return }
+        defaults.set(verdict.rawValue, forKey: scanVerdictKey)
+    }
+
+    /// Nil when the app has recorded none, or a word this build does not know.
+    public static func loadScanVerdict(_ defaults: UserDefaults) -> LocalScanVerdict? {
+        defaults.string(forKey: scanVerdictKey).flatMap(LocalScanVerdict.init(rawValue:))
+    }
+
     // MARK: - Collector results wire contract
 
     public enum CollectorDataKind: String, Codable, Equatable, Sendable {
@@ -179,6 +194,12 @@ public enum HelperIPC {
             self.resetTime = resetTime
             self.tiers = tiers
             self.metadata = metadata
+        }
+
+        /// Whether the collector measured a quota or a balance, rather than a
+        /// status alone (Ollama running, a key that works).
+        var hasQuotaNumbers: Bool {
+            quota != nil || remaining != nil || !(tiers ?? []).isEmpty
         }
     }
 

@@ -320,6 +320,49 @@ final class LocalScanConsentMirrorAppStateTests: XCTestCase {
         LocalScanConsentStore.loadMirror(helperDefaults)
     }
 
+    /// 1.65: what the app's log scan found is copied for the helper's status
+    /// report. After "Not now" the app forgets it, also when a refresh that
+    /// began before the answer says it again; the helper is paused then, and
+    /// its copy stays.
+    func testWhatTheScanFoundIsCopiedForTheHelper() {
+        LocalScanConsentStore.save(.granted)
+        let state = makeState()
+        XCTAssertNil(state.scanVerdict)
+        XCTAssertNil(HelperIPC.loadScanVerdict(helperDefaults))
+
+        state.noteScanVerdict(.empty)
+        XCTAssertEqual(state.scanVerdict, .empty)
+        XCTAssertEqual(HelperIPC.loadScanVerdict(helperDefaults), .empty)
+
+        state.localScanConsent = .declined
+        XCTAssertNil(state.scanVerdict, "a later report would carry it")
+        state.noteScanVerdict(.found)
+        XCTAssertNil(state.scanVerdict)
+        XCTAssertEqual(HelperIPC.loadScanVerdict(helperDefaults), .empty, "recorded after \"Not now\"")
+
+        state.localScanConsent = .granted
+        state.isDemoMode = true
+        state.noteScanVerdict(.found)
+        XCTAssertNil(state.scanVerdict)
+        XCTAssertEqual(HelperIPC.loadScanVerdict(helperDefaults), .empty, "recorded in Demo")
+    }
+
+    /// Whether to ask for a folder is worked out from the grants alone
+    /// (`updateScannerFolderAccess`). With one provider's folder readable and
+    /// nothing found, the verdict says a folder is missing and the request
+    /// must stay away, or it would come and go with every refresh.
+    func testTheVerdictNeverDecidesTheFolderRequest() {
+        LocalScanConsentStore.save(.granted)
+        let state = makeState()
+        for asked in [false, true] {
+            for verdict in LocalScanVerdict.allCases {
+                state.needsScannerFolderAccess = asked
+                state.noteScanVerdict(verdict)
+                XCTAssertEqual(state.needsScannerFolderAccess, asked, "\(verdict)")
+            }
+        }
+    }
+
     /// An answer given before the copy existed: without this the helper would
     /// wait for an answer the user already gave.
     func testLaunchCopiesTheAnswersAlreadyOnFile() throws {

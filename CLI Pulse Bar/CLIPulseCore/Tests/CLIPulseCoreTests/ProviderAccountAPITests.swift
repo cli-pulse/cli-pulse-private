@@ -2231,6 +2231,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
             )
             var payloads: [DataRefreshManager.RefreshPayload] = []
             var outcomePublications = 0
+            var verdicts: [LocalScanVerdict?] = []
             await manager.refreshAll(
                 context: makeContext(
                     notificationsEnabled: false,
@@ -2240,6 +2241,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
                 callbacks: makeCallbacks(
                     applyPayload: { payloads.append($0) },
                     afterRefresh: {},
+                    setScanVerdict: { verdicts.append($0) },
                     setCollectorOutcomes: { _ in outcomePublications += 1 }
                 )
             )
@@ -2248,6 +2250,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
             XCTAssertEqual(syncReads.names, [], "declined + v2 \(consentV2)")
             XCTAssertEqual(history.historyReadAllowed, [], "declined + v2 \(consentV2) reached the stores")
             XCTAssertEqual(outcomePublications, 0, "declined + v2 \(consentV2) published collector outcomes")
+            XCTAssertEqual(verdicts, [nil], "declined + v2 \(consentV2) claimed something about logs it did not read")
             XCTAssertEqual(payloads.count, 1, "the account's cloud data must still be shown")
             XCTAssertNil(payloads.first?.costUsageScanResult)
         }
@@ -2348,6 +2351,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
         afterRefresh: @escaping () -> Void,
         handleTokenExpired: @escaping (String) -> Void = { _ in },
         activeSuppressedAlertIDs: @escaping () async -> Set<String> = { [] },
+        setScanVerdict: @escaping (LocalScanVerdict?) async -> Void = { _ in },
         setCollectorOutcomes:
             @escaping ([ProviderKind: CollectorOutcome]) -> Void =
                 { _ in }
@@ -2362,7 +2366,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
             afterRefresh: afterRefresh,
             handleTokenExpired: handleTokenExpired,
             activeSuppressedAlertIDs: activeSuppressedAlertIDs,
-            setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
+            setNeedsFolderAccess: { _ in }, setScanVerdict: setScanVerdict, publishScanFirst: { _ in },
             setCollectorOutcomes: setCollectorOutcomes
         )
     }

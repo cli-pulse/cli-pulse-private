@@ -24,6 +24,15 @@ public struct FolderAccessView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            // 1.65: after "Not now" a grant below is kept and nothing is read
+            // (`AppState.rescanLogs`). Said here, or the buttons look broken.
+            if !state.mayScanThisMac && !state.isDemoMode {
+                Label(L10n.folderAccess.scanOff, systemImage: "hand.raised")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             // v1.9.4: show a row when the dir exists on disk OR when the
             // entry is flagged `alwaysShow` (sandbox hides session-log dirs
             // until a bookmark is granted → filter would strip the only way
@@ -136,7 +145,7 @@ public struct FolderAccessView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(isRescanning)
+                .disabled(isRescanning || !state.mayScanThisMac)
             }
         }
         .onAppear { refreshStatuses() }

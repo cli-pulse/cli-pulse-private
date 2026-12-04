@@ -140,6 +140,7 @@ activated cannot have active controls. Read a switch's state from its knob.
 | `setup-v2-finished-local`, `-sync` | Setup v2's finish page, local-only and cloud-sync |
 | `local-scan-consent` | Local mode asking before it reads the Mac |
 | `local-scan-consent-older-logs` | A 30-day "yes" on file, asked once about reading up to a year of older logs (disclosure v2) |
+| `card-folder-access-scan-off` | Settings › Advanced › CLI Tool Access after "Not now" (1.65), at 380 points: the line that says the local scan is off and where to turn it on, and Force Rescan disabled. The QA build lists no folders, so the rows with Grant are not in it. Check that the line wraps in every language |
 | `signed-out-overview` … `signed-out-settings` | Signed out: Overview, Providers, Sessions, Alerts, Settings (the sign-in form as the App Store build has it: Apple, Google, GitHub and the email code) |
 | `signed-out-settings-password` | Signed out, Settings with password sign-in |
 | `signed-out-settings-developer-id` | The same form as the Developer ID build draws it (1.65): no Apple button, and the note for people who signed up with Apple |

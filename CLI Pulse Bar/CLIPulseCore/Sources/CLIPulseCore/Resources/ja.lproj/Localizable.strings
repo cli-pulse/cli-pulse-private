@@ -826,6 +826,7 @@
 "folder_access.rescan_title" = "トークンキャッシュを再スキャン";
 "folder_access.rescan_detail" = "合計値が正しくない場合に最初から再構築";
 "folder_access.force_rescan" = "強制再スキャン";
+"folder_access.scan_off" = "ローカルスキャンがオフのため、CLI Pulse はこれらのフォルダをスキャンしていません。「設定 › プライバシー」でオンにできます。";
 "folder_access.panel_message" = "ホームフォルダを選択して、CLI Pulse にすべての CLI ツール認証情報へのアクセスを許可します";
 "folder_access.panel_prompt" = "アクセスを許可";
 "folder_access.banner_title" = "ローカルの使用量を読み取れません";
