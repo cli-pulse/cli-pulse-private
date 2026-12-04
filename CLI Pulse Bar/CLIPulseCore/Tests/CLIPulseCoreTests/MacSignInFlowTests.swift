@@ -32,6 +32,8 @@ final class MacSignInFlowTests: XCTestCase {
     private nonisolated static let sessionB =
         #"{"access_token":"access-b","refresh_token":"refresh-b","user":{"id":"\#(idB)","email":"b@example.test"}}"#
     private nonisolated static let tooMany = #"{"error_code":"over_request_rate_limit"}"#
+    private nonisolated static let profilesPath = "/rest/v1/profiles"
+    private nonisolated static let logoutPath = "/auth/v1/logout"
 
     private var savedLanguage: String?
     private var states: [AppState] = []
@@ -554,16 +556,17 @@ final class MacSignInFlowTests: XCTestCase {
 
     /// Called as the iPhone calls them: it has no `MacSignInFlow`, and only the
     /// request itself says that a sign-in is out.
+    private static let ways: [(String, @MainActor (AppState) async -> Void)] = [
+        ("an email code", { await $0.verifyOTP(code: "123456") }),
+        ("a password", { await $0.signInWithPassword(email: "b@example.test", password: "x") }),
+        ("Apple", { await $0.signInWithApple(identityToken: "token", nonce: "nonce", fullName: nil, email: nil) }),
+        ("a Google token", { await $0.signInWithGoogle(idToken: "token", name: nil, email: nil) }),
+        ("a browser's code", { await $0.exchangeOAuthCode(code: "code", codeVerifier: "verifier") }),
+    ]
+
     func test_a_restore_waits_for_every_way_to_sign_in() async {
-        let ways: [(String, @MainActor (AppState) async -> Void)] = [
-            ("an email code", { await $0.verifyOTP(code: "123456") }),
-            ("a password", { await $0.signInWithPassword(email: "b@example.test", password: "x") }),
-            ("Apple", { await $0.signInWithApple(identityToken: "token", nonce: "nonce", fullName: nil, email: nil) }),
-            ("a Google token", { await $0.signInWithGoogle(idToken: "token", name: nil, email: nil) }),
-            ("a browser's code", { await $0.exchangeOAuthCode(code: "code", codeVerifier: "verifier") }),
-        ]
         AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
-        for (way, signIn) in ways {
+        for (way, signIn) in Self.ways {
             SessionRestoreStub.reset()
             SessionRestoreStub.respond { _ in .held(429, Self.tooMany) }
             let state = makeRigWithTriggers().rig.state
@@ -582,6 +585,101 @@ final class MacSignInFlowTests: XCTestCase {
             // Its retry must not be counted for the next one.
             state.cancelDeferredSessionRestore()
         }
+    }
+
+    // MARK: - Accepted, and then no profile
+    //
+    // Our server has accepted the sign-in and started a session for it, and the
+    // profile, read right after it, does not come. That sign-in has failed.
+
+    func test_a_sign_in_without_its_profile_fails_and_the_kept_account_has_its_own_tokens() async {
+        let kept = await keptAccountAnswers(
+            whileOut: Self.tokenPath, .held(200, Self.sessionB), profileOfB: .status(500), signIn: browserAnswers)
+        let state = kept.rig.state
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { !kept.rig.flow.phase.isBusy }
+        let said = state.lastError ?? ""
+        XCTAssertFalse(said.isEmpty)
+        XCTAssertEqual(kept.rig.flow.phase, .failed(said))
+        let held = await state.api.getToken()
+        XCTAssertNil(held, "the client does not go on holding B")
+        XCTAssertEqual(state.storedToken, "access-a")
+
+        await assertTheKeptAccountComesBack(kept)
+        XCTAssertEqual(state.storedRefreshToken, "refresh-a")
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.userPath).last, "access-a", "asked with its own token")
+    }
+
+    /// Every way in, with no other account kept: the client ends up with nothing,
+    /// and the session nobody can use is ended on our server.
+    func test_a_sign_in_without_its_profile_leaves_no_session_anywhere() async {
+        for (way, signIn) in Self.ways {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { request in
+                switch request.url?.path {
+                case Self.logoutPath: return .status(204, "")
+                case Self.profilesPath: return .status(500)
+                default: return .status(200, Self.sessionB)
+                }
+            }
+            let state = makeRig().state
+            await signIn(state)
+            XCTAssertFalse(state.isAuthenticated, way)
+            XCTAssertNotNil(state.lastError, way)
+            let access = await state.api.getToken()
+            let refresh = await state.api.getRefreshToken()
+            XCTAssertNil(access, way)
+            XCTAssertNil(refresh, way)
+            XCTAssertEqual(state.storedToken, "", way)
+
+            await until { SessionRestoreStub.count(Self.logoutPath) == 1 }
+            XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), ["access-b"], way)
+            SessionRestoreStub.assertEveryLogoutIsLocal()
+        }
+    }
+
+    /// A renewal would write B's new pair over A's, before B is signed in.
+    func test_the_profile_read_renews_nothing() async {
+        let state = makeRig().state
+        await state.api.setTokenRefreshHandler { AppState.persistRotatedTokens(access: $0, refresh: $1) }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        serve(kept: .status(500), Self.verifyPath, .status(200, Self.sessionB), profileOfB: .status(401))
+        state.otpEmail = "b@example.test"
+        await state.verifyOTP(code: "123456")
+
+        XCTAssertFalse(state.isAuthenticated)
+        XCTAssertEqual(SessionRestoreStub.count(Self.profilesPath), 1)
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), [])
+        XCTAssertEqual(state.storedToken, "access-a")
+        XCTAssertEqual(state.storedRefreshToken, "refresh-a")
+    }
+
+    /// What the client holds by the time the read fails may be another sign-in's
+    /// session, or one that is being signed out of. Neither is this one's to take.
+    func test_a_failed_profile_read_takes_only_its_own_session() async {
+        let api = makeRig().state.api
+        serve(kept: .status(500), Self.tokenPath, .status(200, Self.sessionB), profileOfB: .held(500, "{}"))
+        let b = Task { _ = try? await api.signInWithPassword(email: "b@example.test", password: "x") }
+        await until { SessionRestoreStub.count(Self.profilesPath) == 1 }
+        await api.installExternalAuthenticatedSession(
+            accessToken: "access-c", refreshToken: "refresh-c", userID: Self.idA, transitionGeneration: 0)
+        SessionRestoreStub.releaseHeld(path: Self.profilesPath)
+        await b.value
+        let newer = await api.getToken()
+        XCTAssertEqual(newer, "access-c")
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0)
+
+        // Signed out of while its profile is out: the sign-out ends it, once.
+        let again = Task { _ = try? await api.signInWithPassword(email: "b@example.test", password: "x") }
+        await until { SessionRestoreStub.count(Self.profilesPath) == 2 }
+        let fence = api.fenceCurrentSession()
+        SessionRestoreStub.releaseHeld(path: Self.profilesPath)
+        await again.value
+        let removed = await api.signOutServer(fence: fence, snapshot: .init(accessToken: nil, refreshToken: nil))
+        XCTAssertEqual(removed, "access-b", "still there for the sign-out")
+        await settle()
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), ["access-b"])
     }
 
     /// The window may still be open when the person signs out in Settings.
@@ -736,26 +834,31 @@ final class MacSignInFlowTests: XCTestCase {
     }
 
     /// Our server: what it says about A's kept session, and to B's sign-in at `path`.
-    private func serve(kept: SessionRestoreStub.Answer, _ path: String, _ signIn: SessionRestoreStub.Answer) {
+    private func serve(
+        kept: SessionRestoreStub.Answer, _ path: String, _ signIn: SessionRestoreStub.Answer,
+        profileOfB: SessionRestoreStub.Answer = .status(200, #"[{"paired":false,"name":"B","email":"b@example.test"}]"#)
+    ) {
         SessionRestoreStub.respond { request in
             guard let url = request.url else { return .status(500) }
             if url.path == Self.userPath { return kept }
             if url.path == path { return signIn }
-            guard url.path == "/rest/v1/profiles" else { return .fail(URLError(.notConnectedToInternet)) }
+            if url.path == Self.logoutPath { return .status(204, "") }
+            guard url.path == Self.profilesPath else { return .fail(URLError(.notConnectedToInternet)) }
             return url.absoluteString.contains(Self.idA)
-                ? .status(200, #"[{"paired":false,"name":"A","email":"a@example.test"}]"#)
-                : .status(200, #"[{"paired":false,"name":"B","email":"b@example.test"}]"#)
+                ? .status(200, #"[{"paired":false,"name":"A","email":"a@example.test"}]"#) : profileOfB
         }
     }
 
     /// A's restore is out again when the person signs in to B, and is answered
     /// while B's request is out, and held.
     private func keptAccountAnswers(
-        whileOut path: String, _ answer: SessionRestoreStub.Answer, signIn: @MainActor (Rig) async -> Void
+        whileOut path: String, _ answer: SessionRestoreStub.Answer,
+        profileOfB: SessionRestoreStub.Answer = .status(200, #"[{"paired":false,"name":"B","email":"b@example.test"}]"#),
+        signIn: @MainActor (Rig) async -> Void
     ) async -> Kept {
         let kept = await makeRigWithKeptAccount()
         let state = kept.rig.state
-        serve(kept: .held(200, Self.userA), path, answer)
+        serve(kept: .held(200, Self.userA), path, answer, profileOfB: profileOfB)
         kept.tryNow()
         await until { SessionRestoreStub.count(Self.userPath) == 2 }
         await signIn(kept.rig)
@@ -764,7 +867,7 @@ final class MacSignInFlowTests: XCTestCase {
 
         SessionRestoreStub.releaseHeld(path: Self.userPath)
         await state.deferredSessionRestoreRetryTask?.value
-        XCTAssertEqual(SessionRestoreStub.count("/rest/v1/profiles"), 1, "control: A was answered")
+        XCTAssertEqual(SessionRestoreStub.count(Self.profilesPath), 1, "control: A was answered")
         XCTAssertFalse(state.isAuthenticated, "A does not come in under B's sign-in")
         let held = await state.api.getToken()
         XCTAssertNil(held, "nor stay in the API client")
