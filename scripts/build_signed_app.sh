@@ -518,6 +518,8 @@ codesign --verify --deep "$APP_PATH"
 #   * LaunchAgent helper is never sandboxed; on DEVID it carries NO restricted
 #     entitlements at all (bare Mach-O can't embed a profile) — reaches the Group
 #     Container by path. Non-DEVID keeps the historical keychain/app-group.
+#   * Sign in with Apple is on the non-DEVID app only: a Developer ID profile
+#     cannot grant it, and AMFI then kills the app at launch.
 #   * no entitlement contains an unexpanded "$(" macro.
 #   * (DEVID only) every signed binary has the Hardened Runtime flag — ad-hoc
 #     signing ignores --options runtime, so this is gated off for the Debug CI.
@@ -580,6 +582,11 @@ if app_ent is not None:
           "app missing application-group %s" % app_group)
     check(has_group(app_ent, "keychain-access-groups", kc_group),
           "app keychain group != %s (got %r)" % (kc_group, app_ent.get("keychain-access-groups")))
+    apple = app_ent.get("com.apple.developer.applesignin")
+    if is_devid:
+        check(not apple, "DEVID app MUST NOT carry com.apple.developer.applesignin: its profile cannot grant it and AMFI kills the app at launch")
+    else:
+        check(apple == ["Default"], "app missing com.apple.developer.applesignin (got %r)" % apple)
     if is_devid:
         # v1.34: the embedded Developer ID profile is what AMFI uses to authorise
         # the app's keychain-access-groups (it grants KHMK6Q3L3K.*). Without it the
@@ -623,6 +630,10 @@ if login_ent is not None:
               "DEVID LoginItem missing Contents/embedded.provisionprofile (authorises keychain-access-groups)")
 elif os.path.isdir(login_app):
     errors.append("could not read LoginItem entitlements")
+
+for label, ent in (("helper", helper_ent), ("LoginItem", login_ent)):
+    check(not (ent or {}).get("com.apple.developer.applesignin"),
+          "%s MUST NOT carry com.apple.developer.applesignin" % label)
 
 for label, ent in (("app", app_ent), ("helper", helper_ent), ("LoginItem", login_ent)):
     if ent is not None and b"$(" in plistlib.dumps(ent):

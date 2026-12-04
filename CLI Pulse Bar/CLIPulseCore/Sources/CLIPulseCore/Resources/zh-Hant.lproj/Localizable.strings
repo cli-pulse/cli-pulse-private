@@ -406,6 +406,16 @@
 "auth.watch_email_fallback" = "改用電子郵件登入";
 "auth.apple_no_token" = "Apple 授權未傳回身分權杖";
 "auth.apple_nonce_failed" = "無法產生安全的登入隨機碼，請重試。";
+"mac_sign_in.same_account_hint" = "在 iPhone 上也使用 CLI Pulse？請在這裡用相同的方式登入。";
+"mac_sign_in.apple_elsewhere_hint" = "使用 Apple 註冊的嗎？在 Mac 上，只有 App Store 版 CLI Pulse 能透過 Apple 登入。若要使用此版本，請在 iPhone 的「設定 › 已連結帳號」中連結 Google 或 GitHub，然後在這裡用它登入。";
+"mac_sign_in.window_title" = "登入 CLI Pulse";
+"mac_sign_in.waiting_browser" = "請在瀏覽器中使用 %@ 登入。完成後，此視窗會自動更新。";
+"mac_sign_in.waiting_apple" = "請用你的 Apple 帳號確認登入。";
+"mac_sign_in.finishing" = "正在登入…";
+"mac_sign_in.done_title" = "已登入";
+"mac_sign_in.done_account" = "帳號：%@";
+"mac_sign_in.done_body" = "按一下選單列中的 CLI Pulse 圖示以繼續。";
+"mac_sign_in.failed_title" = "無法登入";
 "account.linked_accounts" = "已連結帳號";
 "account.linked_accounts_footer" = "連結 Apple、Google 或 GitHub 後，皆可登入同一個帳號。";
 "account.unlink_confirm_title" = "要解除連結此帳號嗎？";
@@ -555,7 +565,7 @@
 "onboarding_wizard.privacy_title" = "資料由你掌控";
 "onboarding_wizard.privacy_body" = "下面說明哪些資料留在 Mac 上，哪些會同步到你的帳號；完整清單請見隱私權政策。";
 "onboarding_wizard.sign_in_title" = "登入";
-"onboarding_wizard.sign_in_subtitle" = "登入以同步資料——首次驗證時會建立你的帳號。";
+"onboarding_wizard.sign_in_subtitle" = "登入以同步資料。首次登入時會建立你的帳號。";
 "onboarding_wizard.skip" = "暫時跳過";
 "onboarding_wizard.code_sent_to" = "驗證碼已傳送至 %@";
 "onboarding_wizard.verify" = "驗證";

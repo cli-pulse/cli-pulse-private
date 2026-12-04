@@ -406,6 +406,16 @@
 "auth.watch_email_fallback" = "代わりにメールでサインイン";
 "auth.apple_no_token" = "Apple 認証で ID トークンが返されませんでした";
 "auth.apple_nonce_failed" = "安全なサインイン用ノンスを生成できませんでした。もう一度お試しください。";
+"mac_sign_in.same_account_hint" = "iPhone でも CLI Pulse をお使いですか？ここでも iPhone と同じ方法でサインインしてください。";
+"mac_sign_in.apple_elsewhere_hint" = "Apple で登録した場合：Mac で Apple を使ってサインインできるのは、App Store 版の CLI Pulse だけです。このバージョンを使うには、iPhone の「設定 › 連携済みアカウント」で Google または GitHub を連携し、ここでそれを使ってサインインしてください。";
+"mac_sign_in.window_title" = "CLI Pulse にサインイン";
+"mac_sign_in.waiting_browser" = "ブラウザで %@ にサインインしてください。完了すると、このウィンドウの表示が変わります。";
+"mac_sign_in.waiting_apple" = "Apple Account でサインインを確認してください。";
+"mac_sign_in.finishing" = "サインイン中…";
+"mac_sign_in.done_title" = "サインインしました";
+"mac_sign_in.done_account" = "アカウント: %@";
+"mac_sign_in.done_body" = "メニューバーの CLI Pulse アイコンをクリックして続けてください。";
+"mac_sign_in.failed_title" = "サインインできませんでした";
 "account.linked_accounts" = "連携済みアカウント";
 "account.linked_accounts_footer" = "Apple、Google、GitHub を連携しておくと、どれを使っても同じ CLI Pulse アカウントにサインインできます。";
 "account.unlink_confirm_title" = "このアカウントの連携を解除しますか？";
@@ -555,7 +565,7 @@
 "onboarding_wizard.privacy_title" = "あなたのデータ、あなたの管理";
 "onboarding_wizard.privacy_body" = "Mac に残るデータと、アカウントに同期されるデータの概要です。すべての項目はプライバシーポリシーに記載しています。";
 "onboarding_wizard.sign_in_title" = "サインイン";
-"onboarding_wizard.sign_in_subtitle" = "サインインしてデータを同期します。初めての方は、メールアドレスを確認した時点でアカウントが作成されます。";
+"onboarding_wizard.sign_in_subtitle" = "サインインしてデータを同期します。初めての方は、最初のサインイン時にアカウントが作成されます。";
 "onboarding_wizard.skip" = "今はスキップ";
 "onboarding_wizard.code_sent_to" = "%@ にコードを送信しました";
 "onboarding_wizard.verify" = "認証";

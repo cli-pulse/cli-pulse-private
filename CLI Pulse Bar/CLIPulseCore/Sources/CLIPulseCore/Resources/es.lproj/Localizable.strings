@@ -414,6 +414,16 @@
 "auth.watch_email_fallback" = "Iniciar sesión con correo";
 "auth.apple_no_token" = "La autorización de Apple no devolvió un token de identidad";
 "auth.apple_nonce_failed" = "No se pudo preparar un nonce seguro para iniciar sesión. Inténtalo de nuevo.";
+"mac_sign_in.same_account_hint" = "¿Usas CLI Pulse en tu iPhone? Inicia sesión aquí de la misma forma que allí.";
+"mac_sign_in.apple_elsewhere_hint" = "¿Te registraste con Apple? En el Mac, solo la versión de App Store de CLI Pulse permite iniciar sesión con Apple. Para usar esta versión, abre Ajustes › Cuentas vinculadas en tu iPhone, vincula Google o GitHub e inicia sesión aquí con esa cuenta.";
+"mac_sign_in.window_title" = "Iniciar sesión en CLI Pulse";
+"mac_sign_in.waiting_browser" = "Inicia sesión con %@ en tu navegador. Esta ventana se actualizará cuando termines.";
+"mac_sign_in.waiting_apple" = "Confirma el inicio de sesión con tu cuenta de Apple.";
+"mac_sign_in.finishing" = "Iniciando sesión…";
+"mac_sign_in.done_title" = "Has iniciado sesión";
+"mac_sign_in.done_account" = "Cuenta: %@";
+"mac_sign_in.done_body" = "Haz clic en el icono de CLI Pulse en la barra de menús para continuar.";
+"mac_sign_in.failed_title" = "No se pudo iniciar sesión";
 "account.linked_accounts" = "Cuentas vinculadas";
 "account.linked_accounts_footer" = "Vincula Apple, Google o GitHub para iniciar sesión con cualquiera de ellos: todos llevan a la misma cuenta de CLI Pulse.";
 "account.unlink_confirm_title" = "¿Desvincular esta cuenta?";
@@ -926,7 +936,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "onboarding_wizard.privacy_title" = "Tus datos, bajo tu control";
 "onboarding_wizard.privacy_body" = "Esto es lo que se queda en tu Mac y lo que se sincroniza con tu cuenta. En la Política de privacidad encontrarás la lista completa.";
 "onboarding_wizard.sign_in_title" = "Iniciar sesión";
-"onboarding_wizard.sign_in_subtitle" = "Inicia sesión para sincronizar tus datos: crearemos tu cuenta cuando verifiques el código por primera vez.";
+"onboarding_wizard.sign_in_subtitle" = "Inicia sesión para sincronizar tus datos. Si es tu primera vez, tu cuenta se crea al iniciar sesión.";
 "onboarding_wizard.skip" = "Omitir por ahora";
 "onboarding_wizard.code_sent_to" = "Código enviado a %@";
 "onboarding_wizard.verify" = "Verificar";

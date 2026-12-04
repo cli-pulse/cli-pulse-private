@@ -404,6 +404,16 @@
 "auth.watch_email_fallback" = "Sign in with email instead";
 "auth.apple_no_token" = "Apple authorization returned no identity token";
 "auth.apple_nonce_failed" = "Couldn't prepare a secure sign-in nonce. Please try again.";
+"mac_sign_in.same_account_hint" = "Using CLI Pulse on your iPhone? Sign in here the same way you did there.";
+"mac_sign_in.apple_elsewhere_hint" = "Signed up with Apple? On a Mac, only the App Store version of CLI Pulse can sign in with Apple. To use this version, open Settings › Linked Accounts on your iPhone, link Google or GitHub, then sign in with it here.";
+"mac_sign_in.window_title" = "Sign in to CLI Pulse";
+"mac_sign_in.waiting_browser" = "Sign in with %@ in your browser. This window updates when you're done.";
+"mac_sign_in.waiting_apple" = "Confirm the sign-in with your Apple Account.";
+"mac_sign_in.finishing" = "Signing in…";
+"mac_sign_in.done_title" = "You're signed in";
+"mac_sign_in.done_account" = "Account: %@";
+"mac_sign_in.done_body" = "Click the CLI Pulse icon in the menu bar to continue.";
+"mac_sign_in.failed_title" = "Couldn't sign in";
 "account.linked_accounts" = "Linked Accounts";
 "account.linked_accounts_footer" = "Link Apple, Google, or GitHub to sign in with any of them — they all resolve to the same CLI Pulse account.";
 "account.unlink_confirm_title" = "Unlink this account?";
@@ -471,7 +481,7 @@
 "onboarding_wizard.privacy_title" = "Your data, your control";
 "onboarding_wizard.privacy_body" = "Here's what stays on your Mac and what syncs to your account. The Privacy Policy has the full list.";
 "onboarding_wizard.sign_in_title" = "Sign In";
-"onboarding_wizard.sign_in_subtitle" = "Sign in to sync your data. New here? Your account is created when you verify your email.";
+"onboarding_wizard.sign_in_subtitle" = "Sign in to sync your data. New here? Your account is created the first time you sign in.";
 "onboarding_wizard.skip" = "Skip for now";
 "onboarding_wizard.code_sent_to" = "Code sent to %@";
 "onboarding_wizard.verify" = "Verify";
