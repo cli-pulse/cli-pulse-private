@@ -26,6 +26,14 @@ class LoginScreenWiringTest {
         assertEquals("one BackHandler that calls resetOtp", 1, handler.findAll(source).count())
     }
 
+    /** Above the spinner's early return too, so it is there before any form is. */
+    @Test
+    fun `the screen says where the usage comes from before anyone signs in`() {
+        val needsMac = source.indexOf("stringResource(R.string.auth_needs_mac)")
+        assertTrue("the line is gone", needsMac > source.indexOf("stringResource(R.string.auth_tagline)"))
+        assertTrue("the line is drawn on one form only", needsMac < source.indexOf("if (state.isLoading) {"))
+    }
+
     @Test
     fun `the code form has a button back to the email form`() {
         val otpBranch = source.substringAfter("if (state.showOtpInput) {").substringBefore("} else if (showPasswordLogin) {")

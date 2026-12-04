@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">No se encontró ningún navegador para abrir la política de privacidad</string>
     <string name="delete_account">Eliminar cuenta</string>
     <string name="try_demo">Probar demo</string>
+    <string name="demo_banner">Datos de ejemplo</string>
 
     <!-- Dashboard -->
     <string name="today_usage">Uso de hoy</string>
@@ -106,7 +107,8 @@
     <string name="oauth_link_malformed">Error al vincular: respuesta con formato incorrecto. Inténtalo de nuevo.</string>
 
     <!-- Auth (extendido) -->
-    <string name="auth_tagline">Monitorea el uso de tu API de IA</string>
+    <string name="auth_tagline">Supervisa tus herramientas de programación con IA</string>
+    <string name="auth_needs_mac">Muestra el uso que CLI Pulse recopila en tu Mac.</string>
     <string name="auth_otp_sent_to">Código enviado a %1$s</string>
     <string name="auth_otp_resent_to">Nuevo código enviado a %1$s. Los códigos anteriores ya no sirven.</string>
     <string name="auth_resend_code">Reenviar código</string>

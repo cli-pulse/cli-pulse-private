@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">找不到可開啟隱私權政策的瀏覽器</string>
     <string name="delete_account">刪除帳號</string>
     <string name="try_demo">試用示範</string>
+    <string name="demo_banner">範例資料</string>
 
     <!-- Dashboard -->
     <string name="today_usage">今日用量</string>
@@ -106,7 +107,8 @@
     <string name="oauth_link_malformed">連結失敗：回應格式錯誤，請重試。</string>
 
     <!-- 認證（擴充） -->
-    <string name="auth_tagline">監控你的 AI API 使用情況</string>
+    <string name="auth_tagline">監控你的 AI 程式設計工具</string>
+    <string name="auth_needs_mac">顯示 CLI Pulse 在你的 Mac 上收集的用量。</string>
     <string name="auth_otp_sent_to">驗證碼已傳送至 %1$s</string>
     <string name="auth_otp_resent_to">新驗證碼已傳送至 %1$s。先前的驗證碼已失效。</string>
     <string name="auth_resend_code">重新傳送</string>

@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">No browser found to open the privacy policy</string>
     <string name="delete_account">Delete Account</string>
     <string name="try_demo">Try Demo</string>
+    <string name="demo_banner">Sample data</string>
 
     <!-- Dashboard -->
     <string name="today_usage">Today\'s Usage</string>
@@ -106,7 +107,8 @@
     <string name="oauth_link_malformed">Linking failed: malformed response. Please try again.</string>
 
     <!-- Auth (extended) — P2 localization slice -->
-    <string name="auth_tagline">Monitor your AI API usage</string>
+    <string name="auth_tagline">Monitor your AI coding tools</string>
+    <string name="auth_needs_mac">Shows the usage CLI Pulse collects on your Mac.</string>
     <string name="auth_otp_sent_to">Code sent to %1$s</string>
     <string name="auth_otp_resent_to">New code sent to %1$s. Earlier codes no longer work.</string>
     <string name="auth_resend_code">Resend code</string>

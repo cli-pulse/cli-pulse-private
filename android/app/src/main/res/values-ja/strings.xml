@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">プライバシーポリシーを開けるブラウザが見つかりません</string>
     <string name="delete_account">アカウント削除</string>
     <string name="try_demo">デモを試す</string>
+    <string name="demo_banner">サンプルデータ</string>
 
     <!-- Dashboard -->
     <string name="today_usage">本日の使用量</string>
@@ -106,7 +107,8 @@
     <string name="oauth_link_malformed">連携に失敗しました：応答が不正です。もう一度お試しください。</string>
 
     <!-- 認証（拡張） -->
-    <string name="auth_tagline">AI API の使用状況を監視</string>
+    <string name="auth_tagline">AI コーディングツールを監視</string>
+    <string name="auth_needs_mac">Mac で CLI Pulse が収集した使用量を表示します。</string>
     <string name="auth_otp_sent_to">認証コードを %1$s に送信しました</string>
     <string name="auth_otp_resent_to">新しい認証コードを %1$s に送信しました。以前のコードは使えません。</string>
     <string name="auth_resend_code">再送信</string>

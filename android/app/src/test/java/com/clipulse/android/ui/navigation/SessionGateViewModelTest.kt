@@ -19,6 +19,7 @@ import com.clipulse.android.ui.common.UiError
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.verify
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -35,7 +36,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
@@ -231,6 +234,35 @@ class SessionGateViewModelTest {
 
         assertEquals(GateState(GateScreen.Login, null, 1), g.state.value)
         coVerify(exactly = 0) { supabase.me(any()) }
+        g.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the demo banner's way out ends demo mode and lands on the sign-in form`() = runTest {
+        val demo = store.enterDemoMode()
+        val g = gate()
+        assertTrue(g.state.value.isDemo)
+
+        g.leaveDemo()
+
+        assertEquals(GateState(GateScreen.Login, null, 1), g.state.value)
+        assertFalse(g.state.value.isDemo)
+        assertEquals(EndReason.DemoExit, store.state.value.endedReason)
+        assertNull("demo mode has ended", store.endIfCurrent(demo, EndReason.DemoExit))
+        verify(exactly = 1) { supabase.clearDemoState() }
+        g.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an account is not demo mode, and the banner's way out leaves it alone`() = runTest {
+        val (g, a) = onTabsWithA()
+        assertFalse(g.state.value.isDemo)
+
+        g.leaveDemo()
+
+        assertEquals(GateState(GateScreen.Tabs, a, 0), g.state.value)
+        assertEquals(a, store.sessionId)
+        verify(exactly = 0) { supabase.clearDemoState() }
         g.viewModelScope.cancel()
     }
 
