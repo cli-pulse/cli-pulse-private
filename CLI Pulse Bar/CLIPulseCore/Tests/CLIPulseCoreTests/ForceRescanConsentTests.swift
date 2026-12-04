@@ -104,6 +104,17 @@ final class ForceRescanConsentTests: XCTestCase {
         XCTAssertNil(demo.costUsageScanResult, "this Mac's logs were put into Demo")
     }
 
+    /// A sign-out while the logs are being read: the signed-out screen has no
+    /// dashboard, and the sign-out has just emptied it.
+    func testARescanThatOutlivesASignOutFillsNoDashboard() async {
+        let state = self.state(consent: .granted)
+        await state.rescanLogs { state.isLocalMode = false; return Self.usage() }
+        XCTAssertEqual(state.refreshRoute, .noOp, "control")
+        XCTAssertTrue(state.providers.isEmpty)
+        XCTAssertNil(state.dashboard)
+        XCTAssertEqual(state.costSummary.todayTotal, 0)
+    }
+
     /// No second way to re-read the logs, so none without the question.
     func testThereIsOneRescan() throws {
         let package = URL(fileURLWithPath: #filePath)

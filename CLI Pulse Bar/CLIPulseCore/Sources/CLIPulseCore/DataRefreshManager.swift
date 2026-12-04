@@ -2974,6 +2974,8 @@ extension AppState {
     /// refresh's own state (`isLoading`, `lastRefresh`) is left alone.
     func publishScanFirst(_ scan: CostUsageScanResult) {
         showScan(scan)
+        // Signed out and not in local mode: there is no dashboard to fill.
+        guard refreshRoute != .noOp else { return }
         buildProviderDetails()
         updateCostSummary()
         applyCostSummaryToDashboard()
