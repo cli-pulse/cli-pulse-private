@@ -407,6 +407,33 @@ final class ScreenshotLaunchTests: XCTestCase {
         XCTAssertEqual(badged, ["alerts"], "a sidebar count besides the unresolved alerts")
     }
 
+    /// 1.65: Try Demo's Overview says it shows sample data, with a button that
+    /// leaves Demo. Every App Store panel is drawn from Demo, and nothing
+    /// recaptures them in CI, so a lost guard would first show in the next
+    /// release's panels. The iPhone app has no test bundle, so this reads it.
+    func test_theDemoHintIsNotPhotographed() throws {
+        let source = try String(contentsOf: Self.appSourceRoot
+            .appendingPathComponent("CLI Pulse Bar iOS/iOSOverviewTab.swift"), encoding: .utf8)
+        let code = source.split(separator: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: " ")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(code.contains("""
+            private var showsDemoHint: Bool { \
+            #if DEBUG guard ScreenshotLaunch.activeRequest == nil else { return false } #endif \
+            return state.isDemoMode }
+            """), "the Demo banner is in the App Store screenshots, or on a real account's Overview")
+
+        // Drawn once, under that rule, and so are its text and its button.
+        XCTAssertTrue(code.contains("if showsDemoHint { demoHint }"), "Demo does not say that it is sample data")
+        XCTAssertEqual(code.components(separatedBy: "showsDemoHint").count - 1, 2)
+        let uses = try NSRegularExpression(pattern: #"\bdemoHint\b"#)
+            .numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code))
+        XCTAssertEqual(uses, 3, "the property, its one use and its string")
+        XCTAssertTrue(code.contains("Button(L10n.settings.signIn) { state.signOut() }"),
+                      "the banner's button no longer leaves Demo")
+    }
+
     /// The Sessions screen and a named Gemini window on Providers are part of
     /// what the screenshots show; without the window Gemini's bar said
     /// "Default". The Sessions screen has no Recent section any more: Demo's

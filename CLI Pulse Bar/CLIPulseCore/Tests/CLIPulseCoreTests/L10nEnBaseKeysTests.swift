@@ -182,11 +182,11 @@ final class L10nEnBaseKeysTests: XCTestCase {
         for locale in ["en", "ja", "zh-Hans", "zh-Hant", "es", "ko"] {
             LocaleOverrideStore.shared.set(locale)
 
-            let connect = L10n.watch.connectAgentsOnMac
+            let setUp = L10n.macSetup.title
             let stale = L10n.watch.staleUpdated("5m")
             let tightest = L10n.watch.tightestAccount("Work")
 
-            assertOwnCopy(connect, key: "watch.connect_agents_on_mac", in: locale,
+            assertOwnCopy(setUp, key: "mac_setup.title", in: locale,
                           "the Mac setup guidance")
             assertOwnCopy(nil, key: "watch.stale_updated", in: locale,
                           "stale-data copy")

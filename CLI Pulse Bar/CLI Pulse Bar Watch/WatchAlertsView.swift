@@ -95,14 +95,26 @@ struct WatchAlertsView: View {
 
     private var allClearState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.title3)
-                .foregroundStyle(.green)
-            Text(L10n.alerts.allClear)
-                .font(.caption.weight(.semibold))
-            Text(L10n.alerts.noAlerts)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if state.nothingSynced {
+                // Nothing is being watched yet, so nothing is clear.
+                Image(systemName: "laptopcomputer")
+                    .font(.title3)
+                    .foregroundStyle(PulseTheme.accent)
+                    .accessibilityHidden(true)
+                Text(L10n.macSetup.title)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.title3)
+                    .foregroundStyle(.green)
+                Text(L10n.alerts.allClear)
+                    .font(.caption.weight(.semibold))
+                Text(L10n.alerts.noAlerts)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)

@@ -96,6 +96,7 @@ final class KoreanLineBreakingTests: XCTestCase {
             L10n.macSetup.otherAppleAccount(L10n.account.linkedAccounts),
             L10n.macSetup.stepOpen,
             L10n.macSetup.emptyHint,
+            L10n.auth.demoHint,
             L10n.auth.codeSentTo("dev@example.com"),
             L10n.account.unlinkMessage("GitHub"),
             L10n.alertKind.budgetDailyMessage("12.50", "10.00"),

@@ -1434,6 +1434,9 @@ public enum L10n {
         /// Apple's own button title, for the iPhone's line on how to sign in on
         /// the Mac (`MacSignInGuide`). The buttons themselves are Apple's.
         public static var signInApple: String { tr("auth.sign_in_apple") }
+        /// Over the iPhone's and iPad's Overview in Demo, with a button that
+        /// leaves it for the sign-in screen.
+        public static var demoHint: String { tr("auth.demo_hint") }
         public static var signInCancelled: String { tr("auth.sign_in_cancelled") }
         public static var signInFailedGeneric: String { tr("auth.sign_in_failed_generic") }
         public static var signInFailedStateMismatch: String { tr("auth.sign_in_failed_state_mismatch") }
@@ -2575,7 +2578,6 @@ public enum L10n {
         // Quota countdown tier bars (5h / Weekly)
         public static func percentLeft(_ pct: Int) -> String { tr("watch.percent_left", pct) }
         public static func tokensUsed(_ value: String) -> String { tr("watch.tokens_used", value) }
-        public static var connectAgentsOnMac: String { tr("watch.connect_agents_on_mac") }
         public static func staleUpdated(_ value: String) -> String { tr("watch.stale_updated", value) }
         /// Stale with no observation time at all. A placeholder dash cannot go into
         /// the time slot: "%@更新" would read "—更新".

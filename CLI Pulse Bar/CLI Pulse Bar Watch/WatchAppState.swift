@@ -586,7 +586,35 @@ public final class WatchAppState: ObservableObject {
         WatchLivePage.sections(sessions, now: clock)
     }
 
+    // MARK: - Nothing synced
+
+    /// 1.65: nothing from any Mac has reached this account, the iPhone's rule
+    /// (`OverviewSyncSetup`), so "All Clear" and "No Sessions" are no answers.
+    /// On the Watch's own rows: it holds no daily rows and no archive. False
+    /// until the provider rows and a dashboard have arrived.
+    var nothingSynced: Bool {
+        guard providerDataLoaded, let dashboard else { return false }
+        return OverviewSyncSetup.accountHasNothingSynced(
+            isDemoMode: isDemoMode || currentUserID == "demo",
+            dashboard: dashboard,
+            providers: providers,
+            providerAccounts: providerAccounts,
+            dailyUsage: [],
+            archive: DailyUsageArchive(),
+            sessions: sessions
+        )
+    }
+
     // MARK: - Provider Helpers
+
+    /// The provider rows the Pulse and Quota pages draw. None while nothing is
+    /// synced: all there can be then is quotas nobody measured
+    /// (`ProviderUsage.isPlaceholderQuota`), which would read "100% left".
+    var visibleProviders: [ProviderUsage] {
+        guard !nothingSynced else { return [] }
+        let enabled = enabledProviderNames
+        return providers.filter { enabled.contains($0.provider) }
+    }
 
     var enabledProviderNames: Set<String> {
         ProviderAccountPresentation.visibleProviderNames(

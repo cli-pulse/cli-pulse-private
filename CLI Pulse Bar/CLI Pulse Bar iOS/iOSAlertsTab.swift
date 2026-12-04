@@ -86,7 +86,12 @@ struct iOSAlertsTab: View {
                     .padding(.horizontal)
 
                     // Alert List
-                    if filteredAlerts.isEmpty {
+                    if alertState.alerts.isEmpty, state.noRows != .nothingToList {
+                        // 1.65: "All Clear" only for an account with data.
+                        // The whole list, not the filtered one: a filter with
+                        // no match still says so.
+                        iOSNoRowsView(title: L10n.alerts.noAlerts, systemImage: "bell.slash")
+                    } else if filteredAlerts.isEmpty {
                         ContentUnavailableView {
                             Label(
                                 filter == .open ? L10n.alerts.allClear : L10n.alerts.noAlerts,

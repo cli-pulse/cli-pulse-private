@@ -41,6 +41,10 @@ struct iOSOverviewTab: View {
                     }
                     .padding(.horizontal)
 
+                    if showsDemoHint {
+                        demoHint
+                    }
+
                     // System Monitor S5: read-only device-health summary for any
                     // paired Mac that reports sensors. Independent of the cost
                     // dashboard so it shows even before/without dashboard data.
@@ -352,6 +356,52 @@ struct iOSOverviewTab: View {
             }
             .padding(.horizontal)
         }
+    }
+
+    // MARK: - Demo (1.65)
+
+    /// Not in a screenshot capture: every App Store panel is drawn from Demo.
+    private var showsDemoHint: Bool {
+        #if DEBUG
+        guard ScreenshotLaunch.activeRequest == nil else { return false }
+        #endif
+        return state.isDemoMode
+    }
+
+    /// Demo looks like an account with data, and the only way out of it was
+    /// Settings › Sign Out. This does the same: back to the sign-in screen.
+    private var demoHint: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                demoHintText
+                Spacer(minLength: 0)
+                demoSignInButton
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                demoHintText
+                demoSignInButton
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(PulseTheme.accent.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+    }
+
+    private var demoHintText: some View {
+        Text(L10n.auth.demoHint)
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var demoSignInButton: some View {
+        Button(L10n.settings.signIn) {
+            state.signOut()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(PulseTheme.accent)
     }
 
     // MARK: - Nearby Macs (remote-control M0)

@@ -89,6 +89,13 @@ struct WatchSessionsView: View {
             Text(L10n.sessions.noSessions)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if state.nothingSynced {
+                Text(L10n.macSetup.title)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)

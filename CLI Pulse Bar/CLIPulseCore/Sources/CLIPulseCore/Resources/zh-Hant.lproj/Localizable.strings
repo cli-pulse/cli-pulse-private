@@ -379,6 +379,7 @@
 "auth.sign_in_google" = "使用 Google 登入";
 "auth.sign_in_github" = "使用 GitHub 登入";
 "auth.sign_in_apple" = "使用 Apple 登入";
+"auth.demo_hint" = "這是範例資料。登入並設定好 Mac 後，就能看到你自己的資料。";
 "auth.sign_in_cancelled" = "已取消登入";
 "auth.sign_in_failed_generic" = "登入失敗，請重試。";
 "auth.sign_in_failed_state_mismatch" = "登入失敗：安全性檢查不符，請重試。";
@@ -744,7 +745,6 @@
 "watch.live" = "即時";
 "watch.percent_left" = "剩餘 %d%%";
 "watch.tokens_used" = "%@ token";
-"watch.connect_agents_on_mac" = "請先在 Mac 上連接 AI 程式設計工具。";
 "watch.stale_updated" = "資料已過期 · 上次更新 %@";
 "watch.tightest_account" = "配額最緊張：%@";
 "watch.unread" = "未讀";

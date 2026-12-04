@@ -38,9 +38,7 @@ struct PulseHomeView: View {
             dashboardFigure: dash.online_devices, dashboardAt: state.lastRefresh, now: state.sessionsClock())
     }
 
-    private var visibleProviders: [ProviderUsage] {
-        state.providers.filter { state.enabledProviderNames.contains($0.provider) }
-    }
+    private var visibleProviders: [ProviderUsage] { state.visibleProviders }
 
     /// Uses the same pressure order as Rings and provider cards.
     private var mainQuotaSnapshot:
@@ -133,14 +131,17 @@ struct PulseHomeView: View {
                     .accessibilityHidden(true)
                 Text(L10n.providers.noData)
                     .font(.caption.weight(.semibold))
-                Text(L10n.watch.connectAgentsOnMac)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(
-                        horizontal: false,
-                        vertical: true
-                    )
+                // Not when every provider is only switched off on the Mac.
+                if state.nothingSynced {
+                    Text(L10n.macSetup.title)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(
+                            horizontal: false,
+                            vertical: true
+                        )
+                }
             }
             .frame(maxWidth: .infinity)
         }
