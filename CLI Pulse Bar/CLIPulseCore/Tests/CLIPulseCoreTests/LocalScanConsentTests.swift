@@ -303,7 +303,7 @@ final class LocalScanConsentTests: XCTestCase {
             afterRefresh: {},
             handleTokenExpired: { _ in },
             activeSuppressedAlertIDs: { [] },
-            setNeedsFolderAccess: { _ in },
+            setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
             setCollectorOutcomes: { _ in }
         )
     }
@@ -400,7 +400,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 await recorder.record("scanCostUsage")
                 return CostUsageScanResult(entries: costEntries)
             },
-            needsFolderAccessNudge: { _ in false },
+            logProvidersWithoutAccess: { [] },
             syncLegacyQuotas: { _, _ in await recorder.record("syncLegacyQuotas") },
             syncDailyUsage: { _, _ in
                 await recorder.record("syncDailyUsage")

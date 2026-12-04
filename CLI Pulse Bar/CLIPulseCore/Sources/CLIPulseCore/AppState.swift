@@ -174,7 +174,14 @@ public final class AppState: ObservableObject {
             // card's reset-credits reading: it goes now, not at the next launch.
             if localScanConsent == .declined {
                 CodexResetCreditsStore.shared.clearAll()
+                // 1.65: nor may the folder banner stay above a scan that is off.
+                needsScannerFolderAccess = false
             }
+            // 1.65 (A3): after a yes the folder is asked for at once, not when
+            // the first refresh gets there. Here, so that every way to answer
+            // has it: the disclosure (which stores this answer last), the
+            // Settings switch, and "Start local scan" on the Overview.
+            updateScannerFolderAccess()
             #endif
         }
     }
@@ -372,10 +379,15 @@ public final class AppState: ObservableObject {
     /// (PersonalInfoMaskSessions.swift). Not published: keeping it changes
     /// nothing anyone sees.
     var projectNameNumbersMemo: ProjectNameNumbersMemo?
-    /// v1.9.4: true when the last cost scan returned empty AND the app is
-    /// sandboxed AND no bookmark has been granted for the session-log dirs.
-    /// Drives a one-shot banner in Providers tab nudging the user to grant
-    /// access via `FolderAccessView`.
+    /// 1.65 (A3): how often the logs have been read again on request
+    /// (`rescanLogs`). A refresh that started at an older count holds an older
+    /// scan than the one on screen.
+    var scanGeneration: UInt64 = 0
+    /// v1.9.4: the app is sandboxed and no folder grant opens any session-log
+    /// folder of either log provider (`CostUsageScanner.lacksEveryLogFolder`),
+    /// so there is nothing to read until the user grants one. Drives the
+    /// folder-access banner. 1.65 (A3): the grants alone decide it, so it is
+    /// known before anything is read (`updateScannerFolderAccess`).
     @Published public var needsScannerFolderAccess: Bool = false
 
     /// v1.44 W3: what happened to each provider on the last collector pass.

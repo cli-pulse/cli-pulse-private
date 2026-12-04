@@ -392,18 +392,6 @@ public enum CostUsageScanner {
         return await scanAsync(options: opts)
     }
 
-    /// Returns the subset of `sandboxScanRoots` that are missing a bookmark
-    /// AND are expected to hold data (at minimum `~/.codex/sessions/` OR
-    /// `~/.claude/projects/`). Use to drive the first-run folder-access banner.
-    @MainActor
-    public static func missingScanRoots() -> [String] {
-        let home = realUserHome()
-        return sandboxScanRoots.compactMap { template in
-            let expanded = (home as NSString).appendingPathComponent(String(template.dropFirst(2)))
-            return BookmarkManager.shared.hasAccess(to: expanded) ? nil : expanded
-        }
-    }
-
     /// v1.58 (P1-4): each log provider's own scan roots, from
     /// `sandboxScanRoots`.
     static let logProviderScanRoots: [ProviderKind: [String]] = [
@@ -418,12 +406,17 @@ public enum CostUsageScanner {
     /// list, and says so (`ProjectUsageList.folderNote`) rather than leaving
     /// the provider out without a word. Empty for the unsandboxed Developer
     /// ID build, which reads the folders directly and never stores a
-    /// bookmark (as `DataRefreshManager.needsFolderAccessNudge`).
+    /// bookmark.
     ///
     /// Unlike the folder-access banner (`needsScannerFolderAccess`, only
-    /// while the whole scan is empty), this names one provider while the
-    /// other's folder is allowed. The two checks are injected for tests:
-    /// `BookmarkManager` reads the shared app group.
+    /// while neither provider's folders may be read: `lacksEveryLogFolder`),
+    /// this names one provider while the other's folder is allowed. The two
+    /// checks are injected for tests: `BookmarkManager` reads the shared app
+    /// group.
+    ///
+    /// A view asks with the default, which looks the saved bookmarks up and
+    /// opens none. What a refresh acts on is whether they open:
+    /// `logProvidersWithoutUsableFolderAccess`.
     @MainActor
     public static func logProvidersWithoutFolderAccess(
         isSandboxed: Bool = MASSandboxGate.isSandboxed,
@@ -439,6 +432,30 @@ public enum CostUsageScanner {
             if !readable { unreadable.insert(provider.rawValue) }
         }
         return unreadable
+    }
+
+    /// 1.65 (A3): `logProvidersWithoutFolderAccess`, by whether a saved
+    /// bookmark opens. One that macOS refuses to open is kept on purpose
+    /// (`BookmarkManager.resolveBookmark`), and with it the scan is as empty
+    /// as with none: by the saved entry alone the user was told there is no
+    /// usage, and never asked for the folder. A bookmark already open answers
+    /// at once, and `scanAsync` opens the same ones in every refresh.
+    @MainActor
+    public static func logProvidersWithoutUsableFolderAccess(
+        isSandboxed: Bool = MASSandboxGate.isSandboxed,
+        bookmarks: BookmarkManager = .shared
+    ) -> Set<String> {
+        logProvidersWithoutFolderAccess(isSandboxed: isSandboxed) {
+            bookmarks.resolveBookmark(for: $0) != nil
+        }
+    }
+
+    /// 1.65 (A3): `unreadable` names every log provider: the App Store build
+    /// before any grant. The grants alone decide it, so it is known before
+    /// anything is read. One readable provider is enough for a first number,
+    /// so then the folder is no longer what stands in the way.
+    public static func lacksEveryLogFolder(_ unreadable: Set<String>) -> Bool {
+        unreadable == Set(logProviderScanRoots.keys.map(\.rawValue))
     }
 
     // MARK: - Convert cache to result entries

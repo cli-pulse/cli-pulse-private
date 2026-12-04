@@ -96,9 +96,17 @@ internal final class DataRefreshManager {
         /// v1.9.3: returns the set of alert IDs the user resolved/snoozed
         /// locally so we don't re-fire them.
         let activeSuppressedAlertIDs: () async -> Set<String>
-        /// v1.9.4: signal when the cost scan came up empty because the
-        /// sandbox blocked the scanner roots → prompt user via banner.
+        /// v1.9.4: whether the sandbox keeps the scanner out of every log
+        /// folder, so the user must be asked for one. 1.65 (A3): told before
+        /// the collector pass (up to 240 s) and, on the cloud route, before
+        /// the health check, then again after the scan. It used to come after
+        /// the pass, and never on a Mac that was offline.
         let setNeedsFolderAccess: (Bool) async -> Void
+        /// 1.65 (A3): this Mac's log scan, while the collector pass of the same
+        /// refresh still runs, when nothing is on screen yet. Never an empty
+        /// one. To show only (`AppState.publishScanFirst`); the payload that
+        /// follows has the same scan.
+        let publishScanFirst: (CostUsageScanResult) -> Void
         /// v1.44 W3: per-provider outcome of the pass that just ran — including
         /// the providers that never executed (disabled / unsupported / not
         /// ready). Before this the UI could only see results, so those three
@@ -122,6 +130,7 @@ internal final class DataRefreshManager {
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
                 setNeedsFolderAccess: setNeedsFolderAccess,
+                publishScanFirst: publishScanFirst,
                 setCollectorOutcomes: setCollectorOutcomes
             )
         }
@@ -143,6 +152,7 @@ internal final class DataRefreshManager {
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
                 setNeedsFolderAccess: setNeedsFolderAccess,
+                publishScanFirst: publishScanFirst,
                 setCollectorOutcomes: setCollectorOutcomes
             )
         }
@@ -162,8 +172,9 @@ internal final class DataRefreshManager {
             @Sendable ([ProviderConfig]) -> HelperCollectorSnapshot
         let scanLocal: @Sendable () async -> LocalScanResult
         let scanCostUsage: @Sendable () async -> CostUsageScanResult
-        let needsFolderAccessNudge:
-            @MainActor @Sendable (_ scanIsEmpty: Bool) -> Bool
+        /// The log providers whose folders this process cannot open
+        /// (`CostUsageScanner.logProvidersWithoutUsableFolderAccess`).
+        let logProvidersWithoutAccess: @MainActor @Sendable () -> Set<String>
         let syncLegacyQuotas:
             @Sendable (
                 _ results: [CollectorResult],
@@ -242,10 +253,8 @@ internal final class DataRefreshManager {
                 scanCostUsage: {
                     await CostUsageScanner.scanAsync()
                 },
-                needsFolderAccessNudge: { scanIsEmpty in
-                    DataRefreshManager.needsFolderAccessNudge(
-                        scanIsEmpty: scanIsEmpty
-                    )
+                logProvidersWithoutAccess: {
+                    CostUsageScanner.logProvidersWithoutUsableFolderAccess()
                 },
                 syncLegacyQuotas: { results, lease in
                     await api.syncProviderQuotas(
@@ -543,6 +552,24 @@ internal final class DataRefreshManager {
     }
     #endif
 
+    #if os(macOS)
+    /// 1.65 (A3): this refresh's log scan, started beside its collector pass
+    /// when nothing is on screen yet, and shown as soon as it is done. The pass
+    /// can take up to `collectorPassDeadline`, and the scan used to wait for
+    /// it: a Mac whose logs could be read in seconds showed zeros for minutes.
+    /// nil when there is something on screen: the scan then runs after the
+    /// pass, as before.
+    private func startScanFirst(context: Context, callbacks: Callbacks) -> Task<CostUsageScanResult, Never>? {
+        guard context.providers.isEmpty else { return nil }
+        let runtime = localRuntime
+        return Task {
+            let scan = await runtime.scanCostUsage()
+            if !scan.entries.isEmpty { callbacks.publishScanFirst(scan) }
+            return scan
+        }
+    }
+    #endif
+
     /// What a refresh that ran but had no scan to send reports: the reason
     /// nothing was read, or why the scan came back empty.
     private static func noScanOutcome(
@@ -618,6 +645,32 @@ internal final class DataRefreshManager {
         // Set by the two `catch`es below; every other path returns its own.
         let outcome: UploadOutcome
 
+        #if os(macOS)
+        // v1.55: the v1.50 consent gate, on this route too.
+        //
+        // `refreshLocal` has checked it since 1.50; this route never did.
+        // It is not a rare route: `isPaired` comes from `profiles.paired`,
+        // which is per account, and pairing a helper or signing in to the
+        // desktop app with a one-time code sets it. So any signed-in Mac on
+        // such an account came here, and a "Not now" on file still ran the
+        // collectors, the credential sync and the 30-day scan — while the
+        // policy says "Not now" is not overridden by signing in later.
+        //
+        // Declined skips everything that reads this Mac, and what would
+        // upload its results; the account's cloud data is still shown.
+        // The route is only taken when signed in, so this is "not declined".
+        let mayReadThisMac = LocalCollectionPolicy.allowsCollection(
+            isAuthenticated: context.isAuthenticated,
+            consent: context.localScanConsent
+        )
+        // 1.65 (A3): before the health check, so a Mac that is offline says it
+        // too. Not after "Not now": asking for folder access to logs the user
+        // said not to read would be the nag that answer rules out.
+        await callbacks.setNeedsFolderAccess(
+            mayReadThisMac && CostUsageScanner.lacksEveryLogFolder(localRuntime.logProvidersWithoutAccess())
+        )
+        #endif
+
         do {
             callbacks.setServerOnline(try await api.health())
         } catch {
@@ -663,30 +716,15 @@ internal final class DataRefreshManager {
                 providerSummaryData.providerAccounts
 
             #if os(macOS)
-            // v1.55: the v1.50 consent gate, on this route too.
-            //
-            // `refreshLocal` has checked it since 1.50; this route never did.
-            // It is not a rare route: `isPaired` comes from `profiles.paired`,
-            // which is per account, and pairing a helper or signing in to the
-            // desktop app with a one-time code sets it. So any signed-in Mac on
-            // such an account came here, and a "Not now" on file still ran the
-            // collectors, the credential sync and the 30-day scan — while the
-            // policy says "Not now" is not overridden by signing in later.
-            //
-            // Declined skips everything that reads this Mac, and what would
-            // upload its results; the account's cloud data is still shown.
-            // The route is only taken when signed in, so this is "not declined".
-            let mayReadThisMac = LocalCollectionPolicy.allowsCollection(
-                isAuthenticated: context.isAuthenticated,
-                consent: context.localScanConsent
-            )
-
             // Sync credentials from bookmarked directories to app group
             // so both main app collectors and helper can use them
             if mayReadThisMac {
                 localRuntime.prepareCredentials()
             }
 
+            let scanFirst = mayReadThisMac
+                ? startScanFirst(context: context, callbacks: callbacks)
+                : nil
             // 1.64 (SEN-1): nil when the pass ran out of time or an earlier one has not returned.
             let collectedPass: AccountCollectorPass? = mayReadThisMac
                 ? await collectAccountPassWithinDeadline(
@@ -749,7 +787,7 @@ internal final class DataRefreshManager {
             // happens inside `APIClient.syncProviderQuotas` to avoid the
             // Postgres 21000 ON CONFLICT error.
 
-            let (resolvedProviders, supplementedProviders) = Self.mergeCloudWithLocal(
+            let (resolvedProviders, supplementedByCollectors) = Self.mergeCloudWithLocal(
                 cloud: providerData,
                 local: localResults
             )
@@ -757,18 +795,19 @@ internal final class DataRefreshManager {
             // Scan local JSONL logs for precise token counts and costs.
             // v1.9.4: uses the sandbox-aware entry point so bookmarks are
             // resolved on the main actor before the enumerator runs.
-            let costScanData = mayReadThisMac
-                ? await localRuntime.scanCostUsage()
-                : CostUsageScanResult(entries: [])
+            let costScanData: CostUsageScanResult
+            if let scanFirst {
+                costScanData = await scanFirst.value
+            } else if mayReadThisMac {
+                costScanData = await localRuntime.scanCostUsage()
+            } else {
+                costScanData = CostUsageScanResult(entries: [])
+            }
             let scanResult: CostUsageScanResult? = costScanData.entries.isEmpty ? nil : costScanData
-            // Surface the "grant folder access" banner when a scan came back
-            // empty AND at least one core scan root still lacks a bookmark.
-            // Not after "Not now": asking for folder access to logs the user
-            // said not to read would be the nag that answer rules out.
-            let needsAccess = mayReadThisMac
-                ? localRuntime.needsFolderAccessNudge(scanResult == nil)
-                : false
-            await callbacks.setNeedsFolderAccess(needsAccess)
+            // Again after the scan (1.65): it opens the bookmarks, and can
+            // remove one that no longer opens.
+            let unreadableLogs = mayReadThisMac ? localRuntime.logProvidersWithoutAccess() : []
+            await callbacks.setNeedsFolderAccess(CostUsageScanner.lacksEveryLogFolder(unreadableLogs))
 
             // v1.40 PR-4: fold the scan into the durable ≥1-year usage archive
             // (Application Support), and kick the one-time 365-day backfill —
@@ -794,8 +833,21 @@ internal final class DataRefreshManager {
             Self.dumpMergeDiagnostic(cloud: providerData, local: localResults, merged: resolvedProviders)
             #endif
 
+            // 1.65 (A3): a provider this Mac's logs have and neither the cloud
+            // nor a collector does gets a row from the scan, as on the local
+            // route since 1.59. Without it a paired Mac that had just been
+            // given its folder still read "No providers". Display only: the
+            // uploads below read the collector results and the scan itself.
+            let shownProviders = Self.withScanBackedRows(
+                resolvedProviders,
+                scan: scanResult,
+                enabledKinds: Set(context.providerConfigs.filter(\.isEnabled).map(\.kind))
+            )
+            let supplementedProviders = supplementedByCollectors.union(
+                Set(shownProviders.map(\.provider)).subtracting(resolvedProviders.map(\.provider))
+            )
             // v1.9.3: bridge JSONL scan → per-provider cost/token fields.
-            let costAdjustedProviders = Self.applyCostScan(to: resolvedProviders, scan: scanResult)
+            let costAdjustedProviders = Self.applyCostScan(to: shownProviders, scan: scanResult)
             #else
             let costAdjustedProviders = providerData
             let providerAccounts = cloudProviderAccounts
@@ -1001,7 +1053,7 @@ internal final class DataRefreshManager {
             let noScan = Self.noScanOutcome(
                 mayReadThisMac: mayReadThisMac,
                 consent: context.localScanConsent,
-                needsFolderAccess: needsAccess
+                needsFolderAccess: !unreadableLogs.isEmpty
             )
             async let dailyUsageSync: UploadOutcome = {
                 guard let scanResult else { return noScan }
@@ -1253,6 +1305,11 @@ internal final class DataRefreshManager {
         callbacks.setLoading(true)
         callbacks.setLastError(nil)
         callbacks.setServerOnline(true)
+        // 1.65 (A3): before the pass. After `setLoading(true)`: an `await`
+        // before it would let a second refresh past the `isLoading` guard.
+        await callbacks.setNeedsFolderAccess(
+            CostUsageScanner.lacksEveryLogFolder(localRuntime.logProvidersWithoutAccess())
+        )
         let authorizationLease = context.isAuthenticated
             ? await api.authorizationLease(
                 expectedUserID: context.authenticatedUserID
@@ -1263,6 +1320,7 @@ internal final class DataRefreshManager {
             return .authorizationChanged
         }
 
+        let scanFirst = startScanFirst(context: context, callbacks: callbacks)
         // 1.64 (SEN-1): nil when the pass ran out of time or an earlier one has not returned.
         let collectedPass = await collectAccountPassWithinDeadline(
             context.providerConfigs
@@ -1305,12 +1363,16 @@ internal final class DataRefreshManager {
 
         // Scan local JSONL logs for precise token counts and costs.
         // v1.9.4: sandbox-aware (resolves bookmarks on main actor first).
-        let costScanData = await localRuntime.scanCostUsage()
+        let costScanData: CostUsageScanResult
+        if let scanFirst {
+            costScanData = await scanFirst.value
+        } else {
+            costScanData = await localRuntime.scanCostUsage()
+        }
         let costScanResult: CostUsageScanResult? = costScanData.entries.isEmpty ? nil : costScanData
-        let needsAccess = localRuntime.needsFolderAccessNudge(
-            costScanResult == nil
-        )
-        await callbacks.setNeedsFolderAccess(needsAccess)
+        // Again after the scan (1.65), as on the cloud route.
+        let unreadableLogs = localRuntime.logProvidersWithoutAccess()
+        await callbacks.setNeedsFolderAccess(CostUsageScanner.lacksEveryLogFolder(unreadableLogs))
 
         // v1.40 PR-4: populate the durable usage archive for local-mode users
         // too (no cloud dependency) + one-time backfill once access is confirmed.
@@ -1430,14 +1492,14 @@ internal final class DataRefreshManager {
             // Suppress the "No AI tools detected" hint when either the live
             // process scanner OR the JSONL synthesis surfaced any sessions,
             // when there is a provider row to show, when the log scan read
-            // anything, and while the folder-access banner is up (v1.59,
-            // 59-15 F4). Demo takes its signals from the same producer
-            // (OverviewOptionalCards).
+            // anything, and while a log folder may not be read (v1.59,
+            // 59-15 F4; 1.65: either provider's, not only both). Demo takes
+            // its signals from the same producer (OverviewOptionalCards).
             risk_signals: DashboardRiskSignals.local(
                 foundSessions: !synthesizedSessions.isEmpty,
                 foundProviderData: !providers.isEmpty,
                 foundScanRows: costScanResult != nil,
-                needsFolderAccess: needsAccess),
+                needsFolderAccess: !unreadableLogs.isEmpty),
             alert_summary: AlertSummaryDTO(critical: 0, warning: 0, info: 0)
         )
 
@@ -1546,7 +1608,7 @@ internal final class DataRefreshManager {
         return Self.noScanOutcome(
             mayReadThisMac: true,
             consent: context.localScanConsent,
-            needsFolderAccess: needsAccess
+            needsFolderAccess: !unreadableLogs.isEmpty
         )
     }
 
@@ -2155,52 +2217,6 @@ internal final class DataRefreshManager {
         return lhs.accountID.uuidString < rhs.accountID.uuidString
     }
 
-    /// v1.9.4: returns true when the cost scan came back empty AND the
-    /// sandbox hasn't been granted access to the scan roots — i.e. the user
-    /// should be nudged to click "Grant access" in Settings. Called on the
-    /// main actor because `BookmarkManager` is `@MainActor`-isolated.
-    ///
-    /// `missingRoots` is injected as a closure rather than called directly so
-    /// tests are deterministic. `CostUsageScanner.missingScanRoots()` resolves
-    /// through `BookmarkManager`, which reads the SHARED app-group suite
-    /// (`group.yyh.CLI-Pulse`) — so a test that let it run for real would be
-    /// asserting against whatever bookmarks the developer's own installed copy
-    /// of CLI Pulse happens to hold. That passes on an unsandboxed DEVID
-    /// machine (never stores bookmarks) and fails on one where MAS has been
-    /// granted access. Kept lazy so the cheap guards below still short-circuit.
-    #if os(macOS)
-    @MainActor
-    static func needsFolderAccessNudge(
-        scanIsEmpty: Bool,
-        isSandboxed: Bool = MASSandboxGate.isSandboxed,
-        missingRoots: @MainActor () -> [String] = { CostUsageScanner.missingScanRoots() }
-    ) -> Bool {
-        guard scanIsEmpty else { return false }
-        // v1.44 W1: bookmarks are an App Sandbox mechanism. An unsandboxed
-        // Developer ID build reads `~/.codex` and `~/.claude` directly and
-        // never stores one, so `missingScanRoots()` reports every root as
-        // "missing" there — truthfully, but the conclusion does not follow.
-        // Pre-W1 this was masked: the banner was gated on `isAuthenticated`
-        // on Overview and nobody landed there without an account. W1 makes
-        // that the default path, so without this guard a DEVID user who has
-        // simply never run Claude or Codex is told their access is blocked
-        // and asked to hand over their home folder. That trades an empty
-        // first screen for a misleading one — strictly worse than the
-        // problem W1 set out to fix.
-        //
-        // The honest signal for that user is "no CLI usage yet", which the
-        // empty state already says. Separating detection from readiness
-        // properly is W3's job; this guard just stops us from lying.
-        guard isSandboxed else { return false }
-        // If at least one core scan root is missing a bookmark, surface the
-        // banner. We check the two Claude variants and the two Codex roots;
-        // nudge the user if ANY key root is unbookmarked (they only need one
-        // to start getting data, but the banner drives them to Settings
-        // where all four are listed).
-        return !missingRoots().isEmpty
-    }
-    #endif
-
     /// v1.9.4: collapse multiple `CollectorResult`s for the same (provider,
     /// dataKind) into a single row, keeping the LAST occurrence. Used to
     /// normalise the main-app + helper result lists before merging or
@@ -2339,6 +2355,25 @@ internal final class DataRefreshManager {
             return $0.provider < $1.provider
         }
         return applyCostScan(to: sorted, scan: scan, now: now)
+    }
+
+    /// 1.65 (A3): `rows`, and one from this Mac's log scan for each enabled
+    /// provider that has none (`scanBackedProviders`), in
+    /// `mergeCloudWithLocal`'s order. Not priced: `applyCostScan` is. For the
+    /// screen only, as `localDisplayProviders` is.
+    nonisolated static func withScanBackedRows(
+        _ rows: [ProviderUsage],
+        scan: CostUsageScanResult?,
+        enabledKinds: Set<ProviderKind>,
+        now: Date = Date()
+    ) -> [ProviderUsage] {
+        let added = scanBackedProviders(
+            scan: scan, excluding: Set(rows.map(\.provider)), enabledKinds: enabledKinds, now: now)
+        guard !added.isEmpty else { return rows }
+        return (rows + added).sorted {
+            if $0.today_usage != $1.today_usage { return $0.today_usage > $1.today_usage }
+            return $0.provider < $1.provider
+        }
     }
 
     /// v1.59 (59-15 F1): one row per enabled provider that this Mac's
@@ -2850,28 +2885,165 @@ extension AppState {
     }
 
     #if os(macOS)
+    /// 1.65: whether this Mac's logs may be read now: the refresh's own rule.
+    public var mayScanThisMac: Bool {
+        LocalCollectionPolicy.allowsCollection(isAuthenticated: isAuthenticated, consent: localScanConsent)
+    }
+
     /// v1.9.4: wipe the scanner cache and rebuild it from scratch. Use when
     /// the user has just granted a new bookmark, since prior sandbox-blocked
     /// runs may have recorded negative deltas that incremental scanning
-    /// wouldn't undo.
+    /// wouldn't undo. Then a whole refresh, for the quotas and the upload.
     public func forceRescanTokenCache() async {
-        guard runtimeEnvironment.capabilities.allowsLiveCollection else {
-            return
+        updateScannerFolderAccess()
+        guard await rescanLogs() != nil else { return }
+        await refreshAfterCurrent()
+    }
+
+    /// 1.65 (A3): clears the scanner's cache, reads the logs again, and shows
+    /// what it found at once (`publishScanFirst`), without waiting for the
+    /// refresh that may be running. Returns the scan, or nil when nothing may
+    /// be read: after "Not now", before the question is answered, and in Demo.
+    /// Until 1.64 Force Rescan and a folder grant in Settings read the logs
+    /// after "Not now".
+    ///
+    /// The only rescan there is (`ForceRescanConsentTests`): every button goes
+    /// through it, so none needs a check of its own. `scan` is a parameter so
+    /// that a test can count the reads.
+    @discardableResult
+    func rescanLogs(
+        scan: @MainActor () async -> CostUsageScanResult = {
+            // Re-activate stored security-scoped bookmarks BEFORE scanning. The
+            // folder-access grant only persists a bookmark; the cost scan reads via
+            // FileManager and needs an ACTIVE security-scoped resource, else
+            // fileExists(~/.claude/projects) returns false in the sandbox and
+            // scanClaudeRoot silently bails → 0 usage. Resolving here makes a
+            // same-session "grant + force re-scan" work without an app relaunch
+            // (the user report: data present in ~/.claude/projects, authorized,
+            // re-scanned, still nothing — because no resource was active).
+            await BookmarkManager.shared.resolveAllBookmarks()
+            return await CostUsageScanner.forceRescanAsync()
         }
-        // Re-activate stored security-scoped bookmarks BEFORE scanning. The
-        // folder-access grant only persists a bookmark; the cost scan reads via
-        // FileManager and needs an ACTIVE security-scoped resource, else
-        // fileExists(~/.claude/projects) returns false in the sandbox and
-        // scanClaudeRoot silently bails → 0 usage. Resolving here makes a
-        // same-session "grant + force re-scan" work without an app relaunch
-        // (the user report: data present in ~/.claude/projects, authorized,
-        // re-scanned, still nothing — because no resource was active).
-        await BookmarkManager.shared.resolveAllBookmarks()
-        let fresh = await CostUsageScanner.forceRescanAsync()
-        costUsageScanResult = fresh.entries.isEmpty ? nil : fresh
-        // Kick a full refresh so provider cards pick up the new data.
+    ) async -> CostUsageScanResult? {
+        guard mayRescanLogs else { return nil }
+        let fresh = await scan()
+        // Asked again: the person may have signed out, answered "Not now" or
+        // entered Demo meanwhile, and none of those may be shown this.
+        guard mayRescanLogs else { return nil }
+        // A refresh that started before this has an older scan, or none.
+        scanGeneration &+= 1
+        publishScanFirst(fresh)
+        return fresh
+    }
+
+    private var mayRescanLogs: Bool {
+        runtimeEnvironment.capabilities.allowsLiveCollection && !isDemoMode && mayScanThisMac
+    }
+
+    /// 1.65 (A3): a refresh that starts once the one in flight has ended.
+    /// `requestRefresh()` would cancel that one and then be skipped behind it,
+    /// and nothing would follow until the next tick.
+    public func refreshAfterCurrent() async {
+        while isLoading {
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }   // cancelled
+        }
         await refreshAll()
     }
+
+    /// 1.65 (A3): `needsScannerFolderAccess`, worked out now from the grants.
+    /// Every refresh does it too; this is for the moments before one runs or
+    /// says so: the answer to the scan question, a sign-in, a grant, and the
+    /// bookmarks restored at launch. Writes only on a change.
+    public func updateScannerFolderAccess(
+        unreadable: @MainActor () -> Set<String> = { CostUsageScanner.logProvidersWithoutUsableFolderAccess() }
+    ) {
+        guard runtimeEnvironment.capabilities.allowsLiveCollection else { return }
+        setScannerFolderAccessNeeded(mayRescanLogs && CostUsageScanner.lacksEveryLogFolder(unreadable()))
+    }
+
+    /// The one writer of a yes. Never after "Not now" or in Demo, also when a
+    /// refresh that began before that answer says so.
+    func setScannerFolderAccessNeeded(_ needed: Bool) {
+        let needed = needed && !isDemoMode && mayScanThisMac
+        if needsScannerFolderAccess != needed { needsScannerFolderAccess = needed }
+    }
+
+    /// 1.65 (A3): shows this Mac's log scan now, over the rows on screen,
+    /// instead of at the end of a refresh that first waits for the quota
+    /// collectors (up to 240 s). On screen only: no upload, no alert, and the
+    /// refresh's own state (`isLoading`, `lastRefresh`) is left alone.
+    func publishScanFirst(_ scan: CostUsageScanResult) {
+        showScan(scan)
+        buildProviderDetails()
+        updateCostSummary()
+        applyCostSummaryToDashboard()
+    }
+
+    /// `scan` as this Mac's scan, its costs on the rows, a row for each
+    /// enabled provider that has none, and a dashboard if there is none to put
+    /// them on.
+    private func showScan(_ scan: CostUsageScanResult) {
+        costUsageScanResult = scan.entries.isEmpty ? nil : scan
+        guard !scan.entries.isEmpty, refreshRoute != .noOp else { return }
+        let before = Set(providers.map(\.provider))
+        providers = DataRefreshManager.applyCostScan(
+            to: DataRefreshManager.withScanBackedRows(
+                providers,
+                scan: scan,
+                enabledKinds: Set(providerConfigs.filter(\.isEnabled).map(\.kind))
+            ),
+            scan: scan
+        )
+        let added = providers.filter { !before.contains($0.provider) }
+        if refreshRoute == .localOnly {
+            // What this route's payload says at its end. Until then a Mac that
+            // is signed in and not paired has no tabs to show the rows on.
+            isLocalMode = true
+        } else {
+            locallySupplementedProviders.formUnion(added.map(\.provider))
+        }
+        let dash = dashboard ?? Self.emptyLocalDashboard
+        dashboard = DashboardSummary(
+            total_usage_today: dash.total_usage_today,
+            total_estimated_cost_today: dash.total_estimated_cost_today,
+            cost_status: dash.cost_status,
+            total_requests_today: dash.total_requests_today,
+            active_sessions: dash.active_sessions,
+            online_devices: dash.online_devices,
+            unresolved_alerts: dash.unresolved_alerts,
+            // Empty is left empty: `applyCostSummaryToDashboard` then builds it
+            // from every row, and takes today's totals from the Cost Summary.
+            provider_breakdown: dash.provider_breakdown.isEmpty ? [] : dash.provider_breakdown + added.map {
+                ProviderBreakdown(provider: $0.provider, usage: $0.today_usage,
+                                  estimated_cost: $0.estimated_cost_today,
+                                  cost_status: $0.cost_status_today, remaining: $0.remaining)
+            },
+            top_projects: dash.top_projects,
+            trend: dash.trend,
+            recent_activity: dash.recent_activity,
+            // Asked again: "No AI tools detected" beside logs that were just
+            // read is false.
+            risk_signals: DashboardRiskSignals.local(
+                foundSessions: !sessions.isEmpty,
+                foundProviderData: !providers.isEmpty,
+                foundScanRows: true,
+                needsFolderAccess: false),
+            alert_summary: dash.alert_summary
+        )
+    }
+
+    /// What the Overview stands on when the first figures come from the logs
+    /// and no refresh has ended yet.
+    private static let emptyLocalDashboard = DashboardSummary(
+        total_usage_today: 0, total_estimated_cost_today: 0, cost_status: "Estimated",
+        total_requests_today: 0, active_sessions: 0, online_devices: 1, unresolved_alerts: 0,
+        provider_breakdown: [],
+        top_projects: [],
+        trend: [],
+        recent_activity: [],
+        risk_signals: [],
+        alert_summary: AlertSummaryDTO(critical: 0, warning: 0, info: 0)
+    )
     #endif
 
     public func acknowledgeAlert(_ alert: AlertRecord) async {
@@ -3662,7 +3834,20 @@ extension AppState {
         }
     }
 
-    func applyRefreshPayload(_ payload: DataRefreshManager.RefreshPayload) {
+    /// `startedAtScanGeneration`: `scanGeneration` when the refresh started;
+    /// nil for a payload that comes from no refresh.
+    func applyRefreshPayload(
+        _ payload: DataRefreshManager.RefreshPayload,
+        startedAtScanGeneration: UInt64? = nil
+    ) {
+        #if os(macOS)
+        // 1.65 (A3): the logs were read again after this refresh started (a
+        // folder grant, Force Rescan), and its own scan is the older one:
+        // before the grant, an empty one. The newer stays, with its rows.
+        let newerScan = startedAtScanGeneration.map { $0 != scanGeneration } == true
+            ? costUsageScanResult ?? CostUsageScanResult(entries: [])
+            : nil
+        #endif
         dashboard = payload.dashboard
         // The UI's copy: an exhausted weekly Codex window reads through to its
         // 5-hour window and to the provider's headline (`QuotaBindingCap`).
@@ -3687,6 +3872,9 @@ extension AppState {
         lastRefresh = payload.lastRefresh
         isLocalMode = payload.isLocalMode
         costUsageScanResult = payload.costUsageScanResult
+        #if os(macOS)
+        if let newerScan { showScan(newerScan) }
+        #endif
     }
 
     func completeRefresh() {
@@ -4152,12 +4340,34 @@ extension AppState {
     }
 
     func refreshCallbacks() -> DataRefreshManager.Callbacks {
-        DataRefreshManager.Callbacks(
+        #if os(macOS)
+        // 1.65 (A3): taken as the refresh starts, so that what it brings later
+        // is not shown over a newer scan, nor to another session.
+        let startedAtScan: UInt64? = scanGeneration
+        let session = sessionGeneration
+        let setNeedsFolderAccess: (Bool) async -> Void = { @MainActor [weak self] needed in
+            self?.setScannerFolderAccessNeeded(needed)
+        }
+        let publishScan: (CostUsageScanResult) -> Void = { [weak self] scan in
+            guard let self, self.mayRescanLogs,
+                  self.scanGeneration == startedAtScan, self.sessionGeneration == session
+            else { return }
+            self.publishScanFirst(scan)
+        }
+        #else
+        // Only a Mac's refresh reads logs, so nothing calls these two.
+        let startedAtScan: UInt64? = nil
+        let setNeedsFolderAccess: (Bool) async -> Void = { _ in }
+        let publishScan: (CostUsageScanResult) -> Void = { _ in }
+        #endif
+        return DataRefreshManager.Callbacks(
             isAuthenticated: { [weak self] in self?.isAuthenticated ?? false },
             setLoading: { [weak self] in self?.isLoading = $0 },
             setLastError: { [weak self] in self?.lastError = $0 },
             setServerOnline: { [weak self] in self?.serverOnline = $0 },
-            applyPayload: { [weak self] in self?.applyRefreshPayload($0) },
+            applyPayload: { [weak self] in
+                self?.applyRefreshPayload($0, startedAtScanGeneration: startedAtScan)
+            },
             sendNotification: { [weak self] in self?.sendNotification(for: $0) },
             afterRefresh: { [weak self] in self?.completeRefresh() },
             handleTokenExpired: { [weak self] message in
@@ -4167,9 +4377,8 @@ extension AppState {
             activeSuppressedAlertIDs: { @MainActor [weak self] in
                 self?.activeSuppressedAlertIDs() ?? []
             },
-            setNeedsFolderAccess: { @MainActor [weak self] value in
-                self?.needsScannerFolderAccess = value
-            },
+            setNeedsFolderAccess: setNeedsFolderAccess,
+            publishScanFirst: publishScan,
             setCollectorOutcomes: { @MainActor [weak self] outcomes in
                 guard let self else { return }
                 self.collectorOutcomes = outcomes

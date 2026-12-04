@@ -192,6 +192,8 @@ struct CLIPulseBarApp: App {
             Task { @MainActor in
                 if runtimeEnvironment.capabilities.allowsBookmarkRestoration {
                     await BookmarkManager.shared.resolveAllBookmarks()
+                    // 1.65 (A3): a grant that no longer opens is removed there.
+                    state.updateScannerFolderAccess()
                 }
                 // v1.42 Pulse Cat: re-show the floating companion at launch iff the
                 // user had it on + Pulse Cat is enabled (startup bootstrap, Codex M2b#6).

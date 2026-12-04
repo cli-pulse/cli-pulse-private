@@ -2362,7 +2362,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
             afterRefresh: afterRefresh,
             handleTokenExpired: handleTokenExpired,
             activeSuppressedAlertIDs: activeSuppressedAlertIDs,
-            setNeedsFolderAccess: { _ in },
+            setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
             setCollectorOutcomes: setCollectorOutcomes
         )
     }
@@ -2532,7 +2532,7 @@ private extension DataRefreshManager.LocalRefreshRuntime {
                 )
             },
             scanCostUsage: { CostUsageScanResult(entries: []) },
-            needsFolderAccessNudge: { _ in false },
+            logProvidersWithoutAccess: { [] },
             syncLegacyQuotas: { _, _ in
                 if let syncGate { await syncGate.wait() }
                 if let writeOrderRecorder {
