@@ -668,7 +668,7 @@ final class QARenderSnapshotTests: XCTestCase {
     func testEveryWindowTheAppDeclaresIsDrawnOrKnowinglyLeftOut() {
         let catalog = QARenderSnapshot.catalog
         for surface: QARenderSurface in [.about, .subscription, .usageDashboardPanel, .firstRunWelcome,
-                                         .codexResetCreditsStates] {
+                                         .codexResetCreditsStates, .setupStates] {
             XCTAssertTrue(catalog.contains(surface), "\(surface.id) is not rendered")
         }
         for kind in QARenderSnapshot.providerEditorKinds {
@@ -746,6 +746,8 @@ final class QARenderSnapshotTests: XCTestCase {
             (.usageDashboardPanelCostUnknown, "panel-usage-dashboard-cost-unknown", .panel),
             (.demoSessionsWithLogs, "demo-sessions-with-logs", .popover),
             (.cardSourceLines, "card-source-lines", .window),
+            (.setupStates, "card-finish-setup", .window),
+            (.setupOverview, "overview-finish-setup", .popover),
             (.collectorReasons, "card-collector-reasons", .window),
             (.folderAccessScanOff, "card-folder-access-scan-off", .window),
         ]
@@ -839,7 +841,7 @@ final class QARenderSnapshotTests: XCTestCase {
         for (index, surface) in catalog.enumerated() {
             switch surface {
             case .firstLaunch, .legacyOnboarding, .onboarding, .onboardingFinished,
-                 .localScanConsent, .localScanConsentOlderLogs, .folderAccessScanOff,
+                 .localScanConsent, .setupOverview, .localScanConsentOlderLogs, .folderAccessScanOff,
                  .signedOut, .signedOutPasswordSignIn, .signedOutDeveloperIDSignIn:
                 XCTAssertLessThan(index, firstDemo, "\(surface.id) is drawn after Demo mode began")
             default:

@@ -604,6 +604,7 @@ public enum QARenderSnapshot {
             .map { .onboarding($0) }
         surfaces += QARenderFinishMode.allCases.map { .onboardingFinished($0) }
         surfaces.append(.localScanConsent)
+        surfaces.append(.setupOverview)
         surfaces.append(.localScanConsentOlderLogs)
         surfaces.append(.folderAccessScanOff)
         surfaces += signedOutTabs.map { .signedOut($0) }
@@ -621,6 +622,7 @@ public enum QARenderSnapshot {
         surfaces += providerPanelKinds.map { .providerUsagePanel($0) }
         surfaces += providerCardPanelKinds.map { .providerCardPanel($0) }
         surfaces += [.providerUsageCardHistory, .firstRunWelcome]
+        surfaces.append(.setupStates)
         surfaces.append(.codexResetCreditsStates)
         surfaces.append(.collectorReasons)
         surfaces.append(.webhookEventFilterStates)
@@ -1161,6 +1163,11 @@ public enum QARenderSurface: Hashable {
     case onboardingFinished(QARenderFinishMode)
     /// Local mode before the user has said whether the Mac may be scanned.
     case localScanConsent
+    /// 1.65 (A3): what the App Store build shows right after a yes: the
+    /// Overview with the folder row of "Finish setup" on top, and no local-mode
+    /// card while it is there. The QA build is not sandboxed, so the missing
+    /// grant is set for the picture.
+    case setupOverview
     /// v1.55: a v1 "yes" on file and no answer to disclosure v2 — the
     /// question about reading up to a year of older logs.
     case localScanConsentOlderLogs
@@ -1195,6 +1202,11 @@ public enum QARenderSurface: Hashable {
     /// drawn on the Mac at an iPhone card's width.
     case providerUsageCardHistory
     case firstRunWelcome
+    /// 1.65 (A3): "Finish setup" in each state it draws: the popover's card
+    /// (`MacSetupCard`) with every row, message and running step, and the
+    /// window (`MacSetupWindowBody`) in each phase. The QA build reads nothing
+    /// of the Mac and is not sandboxed, so it reaches none of them.
+    case setupStates
     /// v1.57: the Codex card's limit-reset-credits line in each state it
     /// draws (`CodexResetCreditsRow`), at the card's width. Demo mode shows
     /// only one of them, and the App Store build's folder-access state never
@@ -1304,7 +1316,7 @@ public enum QARenderSurface: Hashable {
     public var kind: Kind {
         switch self {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
-             .webhookEventFilterStates, .topProjectsStates, .collectorReasons, .folderAccessScanOff,
+             .webhookEventFilterStates, .topProjectsStates, .collectorReasons, .folderAccessScanOff, .setupStates,
              .signInWindowStates,
              .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines:
             return .window
@@ -1333,6 +1345,7 @@ public enum QARenderSurface: Hashable {
         case .onboarding(let step): return "setup-v2-\(Self.slug(step.rawValue))"
         case .onboardingFinished(let mode): return "setup-v2-finished-\(mode.rawValue)"
         case .localScanConsent: return "local-scan-consent"
+        case .setupOverview: return "overview-finish-setup"
         case .localScanConsentOlderLogs: return "local-scan-consent-older-logs"
         case .signedOut(let tab): return "signed-out-\(Self.slug(tab.rawValue))"
         case .signedOutPasswordSignIn: return "signed-out-settings-password"
@@ -1351,6 +1364,7 @@ public enum QARenderSurface: Hashable {
         case .providerCardPanel(let kind): return "panel-provider-card-\(Self.slug(kind.rawValue))"
         case .providerUsageCardHistory: return "component-provider-card-history"
         case .firstRunWelcome: return "window-first-run-welcome"
+        case .setupStates: return "card-finish-setup"
         case .codexResetCreditsStates: return "card-codex-reset-credits"
         case .webhookEventFilterStates: return "card-webhook-event-filter"
         case .collectorReasons: return "card-collector-reasons"

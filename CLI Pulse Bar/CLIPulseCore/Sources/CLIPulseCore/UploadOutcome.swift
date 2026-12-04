@@ -72,7 +72,7 @@ public enum UploadOutcome: Equatable, Sendable {
     /// No answer on file yet (local mode while signed out).
     case consentUnanswered
     /// The scan found nothing and a log folder has no access grant (App
-    /// Store build): the Overview banner asks for it.
+    /// Store build). "Finish setup" asks for it while no log folder has one.
     case folderAccessMissing
     /// The scan found nothing, with every folder accessible.
     case scanEmpty
@@ -331,6 +331,13 @@ final class UploadOutcomeTracker {
         self.log = log
         self.statusStore = statusStore
             ?? (defaults === UserDefaults.standard ? .shared : CloudUploadStatusStore(defaults: defaults))
+    }
+
+    /// 1.65 (A4): the refresh's quota upload reached the account. No outcome of
+    /// its own in the log: the daily usage decides that. Before `record`, with
+    /// the same generation.
+    func recordQuotaUpload(statusGeneration: Int) {
+        statusStore.recordQuotaUpload(at: now(), generation: statusGeneration)
     }
 
     /// `statusGeneration`: `statusStore.generation` as the refresh started

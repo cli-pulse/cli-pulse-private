@@ -340,13 +340,34 @@ public enum LocalCollectionPolicy {
     /// collected locally. v1.59 (59-15 F5): after "Not now" it still did, right
     /// above the card saying the local scan is off (`LocalScanDeclinedCard`),
     /// which is the one that tells the truth and offers the way back.
+    ///
+    /// 1.65: not while "Finish setup" has a row (`setupPending`) either. Without
+    /// the folder nothing is being collected, whatever the answer.
     public static func showsLocalModeGuide(
         isAuthenticated: Bool,
         isLocalMode: Bool,
+        consent: LocalScanConsent,
+        setupPending: Bool
+    ) -> Bool {
+        guard !isAuthenticated, isLocalMode, !setupPending else { return false }
+        return allowsCollection(isAuthenticated: isAuthenticated, consent: consent)
+    }
+
+    /// 1.65: do the Overview and Settings say that the local scan is off
+    /// (`LocalScanDeclinedCard`)?
+    ///
+    /// After "Not now", wherever this Mac would be read but for that answer:
+    /// local mode, and since 1.65 a signed-in Mac. There the answer holds as
+    /// well (`allowsCollection`), nothing said so, and on a Mac that is not
+    /// paired nothing else was drawn. Not over the bare sign-in form, where the
+    /// card's button would start nothing.
+    public static func showsDeclinedCard(
+        isAuthenticated: Bool,
+        isLocalMode: Bool,
+        isDemoMode: Bool,
         consent: LocalScanConsent
     ) -> Bool {
-        guard !isAuthenticated, isLocalMode else { return false }
-        return allowsCollection(isAuthenticated: isAuthenticated, consent: consent)
+        consent == .declined && !isDemoMode && (isAuthenticated || isLocalMode)
     }
 
     // MARK: - v1.55: disclosure v2

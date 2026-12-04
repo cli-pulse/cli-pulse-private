@@ -144,9 +144,12 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
             // 1.59 (59-15 F2). The user said no in macOS's keychain dialog.
             // "Not set up — Open Settings" was false (the provider is set up)
             // and, in local mode, pointed at a Settings › Providers that is not
-            // drawn there. What works everywhere is the next dialog. Only
-            // Claude reports this today, so the hint names Claude Code; a
-            // second producer needs its own text here, not this one.
+            // drawn there. What works everywhere is the next dialog, and since
+            // 1.64 only a click brings it: Connect Claude Code, under this text
+            // and in the "Finish setup" card (Refresh is held back for half an
+            // hour after a Deny). Only Claude reports this today, so the hint
+            // names Claude Code; a second producer needs its own text here, not
+            // this one.
             return .init(
                 label: L10n.collectorStatus.keychainDenied,
                 nextStep: L10n.collectorStatus.keychainDeniedHint,
@@ -156,9 +159,11 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
         case .notReady(.keychainApprovalNeeded):
             // 1.64 (SEN-1). macOS has to ask before CLI Pulse can read the
             // login, and only a refresh the user starts (or Connect) lets it
-            // ask. Nobody said no, so not "declined", and the fix is a click on
-            // Refresh. Only Claude reports this today, so the hint names
-            // Claude Code; a second producer needs its own text here.
+            // ask. Nobody said no, so not "declined". 1.65: the fix is Connect
+            // Claude Code, the button under this text, and not Refresh, which
+            // on the direct download can also bring up a browser's dialog. Only
+            // Claude reports this today, so the hint names Claude Code; a
+            // second producer needs its own text here.
             return .init(
                 label: L10n.collectorStatus.keychainApprovalNeeded,
                 nextStep: L10n.collectorStatus.keychainApprovalNeededHint,

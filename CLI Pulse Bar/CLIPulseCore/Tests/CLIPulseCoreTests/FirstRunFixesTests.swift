@@ -8,8 +8,9 @@ import XCTest
 /// - F1: a provider with log rows in the rolling week and no row of its own
 ///   gets one from the scan, so its usage and its collector's not-ready reason
 ///   have a card to appear on (`DataRefreshManager.localDisplayProviders`).
-/// - F3: the Providers tab's folder banner is the Overview's one-tap grant.
-/// - F4: no "No AI tools detected" beside log rows or under the folder banner
+/// - F3: every tab asks for the folder through the one setup card (1.65; a
+///   banner before).
+/// - F4: no "No AI tools detected" beside log rows or while a log folder may not be read
 ///   (`OverviewOptionalCardsTests` holds the producer's truth table).
 /// - F5: no "collecting locally" card after "Not now".
 ///
@@ -356,45 +357,66 @@ final class FirstRunFixesTests: XCTestCase {
     // MARK: - F5: the local-mode card
 
     /// The card says usage is being collected; it shows only while the
-    /// collection gate lets a signed-out local-mode refresh through.
+    /// collection gate lets a signed-out local-mode refresh through, and (1.65)
+    /// nothing is left to set up.
     func testTheLocalModeCardShowsOnlyWhileCollecting() {
-        func shows(_ consent: LocalScanConsent, authenticated: Bool = false, localMode: Bool = true) -> Bool {
+        func shows(
+            _ consent: LocalScanConsent, authenticated: Bool = false, localMode: Bool = true, setupPending: Bool = false
+        ) -> Bool {
             LocalCollectionPolicy.showsLocalModeGuide(
-                isAuthenticated: authenticated, isLocalMode: localMode, consent: consent)
+                isAuthenticated: authenticated, isLocalMode: localMode, consent: consent, setupPending: setupPending)
         }
         XCTAssertTrue(shows(.granted))
+        XCTAssertFalse(shows(.granted, setupPending: true), "without the folder nothing is collected")
         XCTAssertFalse(shows(.declined), "after \"Not now\" the card still says usage is being collected")
         XCTAssertFalse(shows(.undecided), "nothing is collected before the answer")
         XCTAssertFalse(shows(.granted, localMode: false))
         XCTAssertFalse(shows(.granted, authenticated: true), "a signed-in Mac is not in local mode")
     }
 
-    // MARK: - Wiring (F3, F5)
+    /// 1.65: "Local scan is off", after "Not now", wherever the scan would run
+    /// but for that answer: signed in too, where nothing said so.
+    func testTheDeclinedCardIsDrawnSignedInToo() {
+        func shows(_ consent: LocalScanConsent, authenticated: Bool, localMode: Bool, demo: Bool = false) -> Bool {
+            LocalCollectionPolicy.showsDeclinedCard(
+                isAuthenticated: authenticated, isLocalMode: localMode, isDemoMode: demo, consent: consent)
+        }
+        XCTAssertTrue(shows(.declined, authenticated: false, localMode: true))
+        XCTAssertTrue(shows(.declined, authenticated: true, localMode: false))
+        XCTAssertTrue(shows(.declined, authenticated: true, localMode: true))
+        XCTAssertFalse(shows(.declined, authenticated: true, localMode: false, demo: true), "Demo reads nothing")
+        XCTAssertFalse(shows(.declined, authenticated: false, localMode: false), "over the bare sign-in form")
+        for consent in [LocalScanConsent.granted, .undecided] {
+            XCTAssertFalse(shows(consent, authenticated: true, localMode: true), "\(consent)")
+        }
+    }
 
-    /// Source-level, because the views are out of this package's reach.
-    /// Both tabs that read `needsScannerFolderAccess` draw the one banner with
-    /// the one-tap grant, and the Overview draws the local-mode card only
-    /// under its rule.
-    func testTheTabsDrawTheOneTapBannerAndTheCardUnderItsRule() throws {
-        for path in ["CLI Pulse Bar/OverviewTab.swift", "CLI Pulse Bar/ProvidersTab.swift"] {
-            let lines = Self.codeOnly(try String(
-                contentsOf: Self.appSourceRoot.appendingPathComponent(path), encoding: .utf8))
-                .components(separatedBy: "\n")
-            let gates = lines.indices.filter {
-                lines[$0].trimmingCharacters(in: .whitespaces) == "if state.needsScannerFolderAccess {"
-            }
-            XCTAssertEqual(gates.count, 1, "\(path): the folder-access banner's gate was not found once")
-            for gate in gates {
-                let next = lines[min(gate + 1, lines.count - 1)].trimmingCharacters(in: .whitespaces)
-                XCTAssertEqual(next, "ScannerFolderAccessBanner()", """
-                    \(path) draws `\(next)` for the missing folder grant, not the banner with the one-tap grant
-                    """)
+    // MARK: - Wiring (F3, F5; 1.65 A3)
+
+    /// Source-level, because the views are out of this package's reach. Each
+    /// tab that can be the first one a person sees draws the setup card once,
+    /// under its own surface and above what it is about.
+    func testTheSetupCardHasItsPlaceOnThreeTabs() throws {
+        for (file, surface, below) in [
+            ("OverviewTab", ".overview", ["LocalModeGuideCard()", "LocalScanDeclinedCard()", "metricsGrid(dash)"]),
+            ("ProvidersTab", ".providers", ["costSummaryBar", "EmptyStateView("]),
+            ("SettingsTab", ".settings", ["LocalScanDeclinedCard()", "if authState.isAuthenticated {"]),
+        ] {
+            let code = try Self.appCode("CLI Pulse Bar/\(file).swift")
+            XCTAssertEqual(code.components(separatedBy: "MacSetupSection(").count - 1, 1, file)
+            let section = try XCTUnwrap(code.range(of: "MacSetupSection(surface: \(surface))"), file)
+            for view in below {
+                let first = try XCTUnwrap(code.range(of: view), "\(file): \(view)")
+                XCTAssertLessThan(section.lowerBound, first.lowerBound, "\(file): \(view) is above the setup card")
             }
         }
+    }
 
-        let overview = Self.codeOnly(try String(
-            contentsOf: Self.appSourceRoot.appendingPathComponent("CLI Pulse Bar/OverviewTab.swift"), encoding: .utf8))
-            .components(separatedBy: "\n")
+    /// The local-mode card is drawn only under its rule, which waits for the
+    /// setup card; the declined card under its own, on the Overview and in
+    /// Settings; and signed in it reopens the question.
+    func testTheTwoCardsOfTheAnswerAreDrawnUnderTheirRules() throws {
+        let overview = try Self.appCode("CLI Pulse Bar/OverviewTab.swift").components(separatedBy: "\n")
         let cards = overview.indices.filter { overview[$0].contains("LocalModeGuideCard()") }
         XCTAssertEqual(cards.count, 1, "the Overview's local-mode card was not found once")
         for line in cards {
@@ -403,7 +425,65 @@ final class FirstRunFixesTests: XCTestCase {
                 the Overview draws the local-mode card without LocalCollectionPolicy.showsLocalModeGuide just \
                 above it, so it is back after "Not now"
                 """)
+            XCTAssertTrue(above.contains { $0.contains("setupPending: !state.setupRows(on: .overview") },
+                          "the card says usage is being collected while the folder is still asked for")
         }
+
+        for file in ["OverviewTab", "SettingsTab"] {
+            let lines = try Self.appCode("CLI Pulse Bar/\(file).swift").components(separatedBy: "\n")
+            let declined = lines.indices.filter { lines[$0].contains("LocalScanDeclinedCard()") }
+            XCTAssertEqual(declined.count, 1, file)
+            XCTAssertTrue(declined.allSatisfy {
+                lines[$0 - 1].trimmingCharacters(in: .whitespaces) == "if state.showsLocalScanDeclined {"
+            }, "\(file): the declined card is not under its rule")
+        }
+        let consent = Self.squeezed(try Self.appCode("CLI Pulse Bar/LocalScanConsentView.swift"))
+        XCTAssertTrue(consent.contains(
+            "if authState.isAuthenticated { Button(L10n.localScanConsent.chooseAgain) { state.chooseLocalScanAgain() }"))
+        XCTAssertTrue(consent.contains("} else { Button(L10n.localScanConsent.start) { state.localScanConsent = .granted"))
+    }
+
+    /// The first ask says that the folder comes next, where it will.
+    func testTheFirstAskSaysTheFolderComesNext() throws {
+        let consent = Self.squeezed(try Self.appCode("CLI Pulse Bar/LocalScanConsentView.swift"))
+        XCTAssertTrue(consent.contains("next: folderComesNext ? L10n.localScanConsent.filesFolderNext : nil"))
+        XCTAssertTrue(consent.contains("""
+            mode == .firstAsk && (asksForFolderNext \
+            ?? CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))
+            """), "not only on the first ask, or not from this Mac's grants")
+    }
+
+    /// One folder panel, as a sheet on the setup window, and what came of it is
+    /// said. Up to 1.64 there were three, each run from the popover they close.
+    func testEveryFolderIsAskedForThroughTheSetupWindow() throws {
+        var panels: [String] = []
+        for folder in ["CLIPulseCore/Sources", "CLI Pulse Bar", "CLIPulseHelper"] {
+            let root = Self.appSourceRoot.appendingPathComponent(folder)
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                let code = Self.codeOnly(try String(contentsOf: file, encoding: .utf8))
+                XCTAssertFalse(code.contains("ScannerFolderAccessBanner"), file.lastPathComponent)
+                guard code.contains("NSOpenPanel()") else { continue }
+                panels.append(file.lastPathComponent)
+                XCTAssertFalse(code.contains("panel.runModal()"), "\(file.lastPathComponent): it stops the main queue")
+            }
+        }
+        // The other is the terminal's working folder, which uses `begin`.
+        XCTAssertEqual(panels.sorted(), ["BookmarkManager.swift", "CLIPulseBarApp.swift"])
+
+        let settings = Self.squeezed(Self.codeOnly(try String(
+            contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/FolderAccessView.swift"),
+            encoding: .utf8)))
+        XCTAssertTrue(settings.contains("Button(L10n.folderAccess.grant) { choose(.directory(item.directory)) }"))
+        XCTAssertTrue(settings.contains("Button { choose(.home) } label:"))
+        XCTAssertEqual(settings.components(separatedBy: ".disabled(!mayAsk)").count - 1, 2,
+                       "a button that does nothing after \"Not now\"")
+        XCTAssertTrue(settings.contains("setup.chooseFolder(request, state.setupActions())"))
+        XCTAssertTrue(try Self.appCode("CLI Pulse Bar/ProvidersTab.swift").contains(
+            "MacSetupController.shared.chooseFolder(.directory(CodexResetCreditsFolder.directory), state.setupActions())"))
+        XCTAssertTrue(try Self.appCode("CLI Pulse Bar/ProvidersTab.swift").contains(
+            "CodexResetCreditsFolder.hasAccess || !state.setupInputs().mayReadThisMac"),
+                      "the Codex card's link does nothing after \"Not now\"")
     }
 
     // MARK: - Source helpers
@@ -419,6 +499,15 @@ final class FirstRunFixesTests: XCTestCase {
     /// `CLI Pulse Bar/`, which holds the app targets and `CLIPulseCore`.
     private static var appSourceRoot: URL {
         coreRoot.deletingLastPathComponent()
+    }
+
+    private static func appCode(_ path: String) throws -> String {
+        codeOnly(try String(contentsOf: appSourceRoot.appendingPathComponent(path), encoding: .utf8))
+    }
+
+    /// One space for every run of white space.
+    private static func squeezed(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Whole-line comments dropped: comments name the symbols these scans

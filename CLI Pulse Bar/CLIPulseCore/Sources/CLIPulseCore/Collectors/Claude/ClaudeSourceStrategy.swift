@@ -336,7 +336,7 @@ public enum ClaudeCredentials {
     /// user on every launch, we cache the credentials in the app's own
     /// keychain after the first successful read.
     /// - Parameter bypassCooldown: pass `true` for USER-initiated reads
-    ///   (the Settings "Connect Claude Code" button) so a cooldown armed by a
+    ///   (the "Connect Claude Code" buttons) so a cooldown armed by a
     ///   background 401 never blocks an explicit reconnect/re-auth. Background
     ///   refreshers leave it `false`. Since 1.64 (SEN-1) it is also the one
     ///   read outside a refresh that may show macOS's dialog.
@@ -394,9 +394,13 @@ public enum ClaudeCredentials {
         if let cached = loadCopy(),
            let data = cached.data(using: .utf8),
            let creds = parseCredentialsJSON(data) {
-            // The Connect button's read (`bypassCooldown`) only needs to know
-            // this Mac has a Claude Code login; any copy says so, as before.
-            if bypassCooldown { return creds }
+            // The provider editor's Connect (`cacheResult: false`) only needs
+            // to know this Mac has a Claude Code login; any copy says so, as
+            // before. 1.65: the setup card's (`connectKeepingLogin`) keeps what
+            // it reads, so a copy that has expired, or that the item has moved
+            // on from, must not stand in for asking: the click would show no
+            // dialog and change nothing.
+            if bypassCooldown, !cacheResult { return creds }
             switch copyStanding(of: creds, itemModified: itemModified) {
             case .current:
                 return creds
@@ -589,8 +593,9 @@ public enum ClaudeCredentials {
         clearKeychainReadCooldown()
         // A background read never hands out a token past its expiry: OAuth
         // would refuse it, and the refusal arms the cooldown. The Connect
-        // button (`bypassCooldown`) still gets it: there it only shows that
-        // this Mac has a Claude Code login.
+        // buttons (`bypassCooldown`) still get it: the provider editor's only
+        // shows that this Mac has a Claude Code login, and
+        // `connectKeepingLogin` says that it has expired.
         if expired, !bypassCooldown {
             ClaudeKeychainReadLog.note(.expiredLogin)
             if !quietOnly {
@@ -794,9 +799,10 @@ public enum ClaudeCredentials {
     /// macOS's dialog, through `KeychainDialogGate`.
     ///
     /// Callers: the OAuth token resolver and the rate-limit tier lookups of the
-    /// OAuth and CLI strategies. The only direct caller of
-    /// `readKeychainCredentials` is the Settings "Connect Claude Code" button,
-    /// because the user just asked for exactly that read.
+    /// OAuth and CLI strategies. The only direct callers of
+    /// `readKeychainCredentials` are the "Connect Claude Code" buttons (the
+    /// provider editor's, and `connectKeepingLogin`), because the user just
+    /// asked for exactly that read.
     /// `ClaudeKeychainGateReferenceTests` fails on any other direct caller, and
     /// `HelperPrivacyInputsTests` checks that `reader` is never called under a
     /// switch.
@@ -809,6 +815,59 @@ public enum ClaudeCredentials {
     ) -> Creds? {
         guard !privacy.skipsClaudeKeychainOnItsOwn else { return nil }
         return reader()
+    }
+
+    /// 1.65 (A3): what a click on "Connect Claude Code" outside the provider
+    /// editor came to.
+    public enum LoginAnswer: Equatable, Sendable {
+        /// Read, and the app keeps its copy.
+        case allowed
+        /// Deny or Cancel. The cooldown is armed, as after any other.
+        case declined
+        /// Nobody answered in time, or another dialog of the app is open. An
+        /// answer that comes later is still kept.
+        case waiting
+        /// There is a login, and it is past its date.
+        case expired
+        case notFound
+    }
+
+    /// How long Connect goes on trying while a quiet read has the item. That
+    /// takes milliseconds, and "macOS still has a dialog open" would be false.
+    /// Shorter than `KeychainDialogGate.connectWait`, so that a dialog nobody
+    /// answered in time is not followed by a second one. Tests set it.
+    static var connectRetryWindow: TimeInterval = 2
+
+    /// 1.65 (A3): one dialog at most, through the gate, and the login is kept,
+    /// so the background refresh after it reads without asking. Asks no
+    /// Settings › Privacy switch: `MacSetupController.connectClaude` does, and
+    /// is its only caller (`ClaudeKeychainGateReferenceTests`). Waits for the
+    /// person's answer: never on the main thread.
+    static func connectKeepingLogin() -> LoginAnswer {
+        let gate = keychainDialogGate
+        let triesUntil = DispatchTime.now().uptimeNanoseconds + UInt64(connectRetryWindow * 1_000_000_000)
+        while true {
+            let log = ClaudeKeychainReadLog()
+            let creds = ClaudeKeychainReadLog.$current.withValue(log) {
+                readKeychainCredentials(bypassCooldown: true)
+            }
+            if let creds { return creds.isExpired(now: nowProvider()) ? .expired : .allowed }
+            switch log.miss {
+            case .needsApproval?:
+                // A look at the gate says whether to try again, nothing more:
+                // the next try takes its own hold.
+                guard !gate.isBusy, !KeychainInteraction.shared.isDialogUp,
+                      DispatchTime.now().uptimeNanoseconds < triesUntil
+                else { return .waiting }
+                Thread.sleep(forTimeInterval: 0.05)
+            case .expiredLogin?:
+                return .expired
+            case .status(let status)? where ClaudeKeychainMiss.isDeclined(status):
+                return .declined
+            default:
+                return .notFound
+            }
+        }
     }
 
     /// `readKeychainCredentialsIfAllowed`, but the item is read only without

@@ -8,7 +8,7 @@ import os
 /// so they persist across launches.
 ///
 /// Usage:
-///   1. Main app calls `requestAccess(directory:)` via NSOpenPanel
+///   1. Main app calls `requestAccess(_:sheetOn:)`, which shows an NSOpenPanel
 ///   2. Bookmark data stored in app group
 ///   3. `resolveBookmark(for:)` restores access on subsequent launches
 ///   4. `SandboxFileAccess.read(path:)` uses this to read files
@@ -78,7 +78,7 @@ public final class BookmarkManager {
     private var unopenableHere: Set<String> = []
 
     /// Known directories that collectors need access to
-    public struct KnownDirectory: Identifiable, Sendable {
+    public struct KnownDirectory: Identifiable, Equatable, Sendable {
         public let id: String
         public let path: String           // e.g. "~/.codex/"
         public let displayName: String    // English source title, e.g. "Codex CLI" — show `localizedDisplayName`
@@ -261,10 +261,12 @@ public final class BookmarkManager {
             if keys.contains(dir + "/") { return true }
             dir = (dir as NSString).deletingLastPathComponent
         }
-        return false
+        // 1.65: "Macintosh HD" can be chosen in the panel too.
+        return keys.contains("/")
     }
 
-    /// Store a bookmark after user grants access via NSOpenPanel
+    /// Writes back a bookmark that macOS called stale. A new grant goes through
+    /// `requestAccess(_:sheetOn:)`.
     public func storeBookmark(for url: URL) {
         do {
             let bookmarkData = try system.make(url)
@@ -292,7 +294,7 @@ public final class BookmarkManager {
         guard role == .owner else { return nil }
         let bookmarks = loadBookmarks()
         var dir = Self.canonicalKey(forPath: directoryPath)
-        while dir.count > 1 {
+        while true {
             // Already active (check both canonical + raw for back-compat)?
             if let active = activeResources[dir] { return active }
             if let active = activeResources[dir + "/"] { return active }
@@ -303,9 +305,9 @@ public final class BookmarkManager {
                 }
                 // Resolved-but-failed: don't remove; try ancestor instead.
             }
+            guard dir.count > 1 else { return nil }
             dir = (dir as NSString).deletingLastPathComponent
         }
-        return nil
     }
 
     /// Resolve a single bookmark blob. Returns the active URL on success, or
@@ -358,7 +360,7 @@ public final class BookmarkManager {
 
     /// Remove a single unresolvable bookmark from persistent storage (both the
     /// canonical and trailing-slash keys) so its directory reverts to
-    /// "not granted" and the grant prompt / scanner-access banner can re-surface.
+    /// "not granted" and the folder is asked for again ("Finish setup", Settings).
     private func pruneBookmark(key: String) {
         var bookmarks = loadBookmarks()
         let removed = bookmarks.removeValue(forKey: key) != nil
@@ -412,63 +414,81 @@ public final class BookmarkManager {
         }
     }
 
-    /// Present NSOpenPanel for user to grant access to a directory
-    public func requestAccessViaPanel(directory: KnownDirectory) -> Bool {
+    // MARK: - Asking for a folder (1.65)
+
+    /// The folder panel, as a sheet on `window`, and what came of it. Never
+    /// `runModal()`: run from a task, it stops the main queue until the panel
+    /// closes, and everything that waits for the main actor with it.
+    public func requestAccess(_ request: FolderRequest, sheetOn window: NSWindow) async -> FolderRequestAnswer {
         let panel = NSOpenPanel()
-        panel.message = L10n.folderAccess.panelMessageDirectory(directory.localizedDisplayName)
-        panel.prompt = L10n.folderAccess.panelPrompt
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: directory.expandedPath)
-
-        let response = panel.runModal()
-        guard response == .OK, let url = panel.url else {
-            return false
-        }
-
-        storeBookmark(for: url)
-        // Activate immediately: storeBookmark only PERSISTS the bookmark, but
-        // the cost scan reads via FileManager and needs an ACTIVE
-        // security-scoped resource. Without resolving here, a same-session
-        // grant doesn't take effect until the next launch's
-        // resolveAllBookmarks — the "authorized + re-scanned but still 0 usage
-        // until I relaunch" user reports.
-        resolveBookmark(for: url.path)
-        return true
-    }
-
-    /// Present an NSOpenPanel rooted at the real home directory and store an
-    /// app-scope bookmark for whatever the user picks. A bookmark on the home
-    /// directory transitively grants read access to every CLI-tool log dir
-    /// under it (~/.claude, ~/.codex, ~/.config/claude, ~/.gemini), so a single
-    /// grant unblocks the whole usage scanner. Used by the signed-in Overview
-    /// "can't read local usage" banner for a one-tap fix.
-    public func requestHomeAccessViaPanel() -> Bool {
-        let panel = NSOpenPanel()
-        panel.message = L10n.folderAccess.panelMessageHome
         panel.prompt = L10n.folderAccess.panelPrompt
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.directoryURL = URL(fileURLWithPath: realUserHome())
+        switch request {
+        case .home:
+            panel.message = L10n.folderAccess.panelMessageHome(L10n.folderAccess.panelPrompt)
+        case .toolFolders:
+            panel.message = L10n.finishSetup.folderPanelTools(L10n.folderAccess.panelPrompt)
+            panel.showsHiddenFiles = true
+            panel.allowsMultipleSelection = true
+        case .directory(let directory):
+            panel.message = L10n.folderAccess.panelMessageDirectory(directory.localizedDisplayName)
+            panel.showsHiddenFiles = true
+            panel.directoryURL = URL(fileURLWithPath: directory.expandedPath)
+        }
+        let response = await withCheckedContinuation { (answered: CheckedContinuation<NSApplication.ModalResponse, Never>) in
+            panel.beginSheetModal(for: window) { answered.resume(returning: $0) }
+        }
+        guard response == .OK else { return .cancelled }
+        return accept(panel.urls, for: request, roots: .thisMac)
+    }
 
-        let response = panel.runModal()
-        guard response == .OK, let url = panel.url else {
+    /// Keeps what `FolderPick` says to keep of the chosen folders, and opens
+    /// it. Apart from the panel, for tests (`SystemAccess`).
+    func accept(_ picked: [URL], for request: FolderRequest, roots: FolderPick.Roots) -> FolderRequestAnswer {
+        guard role == .owner else { return .failed }
+        let pick = FolderPick.evaluate(picked.map(\.path), for: request, roots: roots)
+        guard !pick.keep.isEmpty else { return pick.answer }
+        let opened = picked.filter { pick.keep.contains($0.path) && keepIfItOpens($0) }
+        guard !opened.isEmpty else { return .failed }
+        return FolderPick.evaluate(opened.map(\.path), for: request, roots: roots).answer
+    }
+
+    /// Makes a bookmark, opens it, and only then puts it in the store. An
+    /// earlier grant of the same folder stays as it is until the new one is
+    /// known to work, in the store and open: asked for again and refused, the
+    /// home folder would otherwise be lost, and all usage with it.
+    private func keepIfItOpens(_ url: URL) -> Bool {
+        let key = Self.canonicalKey(forPath: url.path)
+        do {
+            let bookmark = try system.make(url)
+            let opened = try system.resolve(bookmark).url
+            guard system.start(opened) else {
+                logger.error("A new bookmark did not open: \(key, privacy: .public)")
+                return false
+            }
+            var bookmarks = loadBookmarks()
+            bookmarks[key] = bookmark
+            saveBookmarks(bookmarks)
+            guard loadBookmarks()[key] == bookmark else {
+                opened.stopAccessingSecurityScopedResource()
+                logger.error("A new bookmark was not saved: \(key, privacy: .public)")
+                return false
+            }
+            // Open at once: the scan reads through FileManager and needs an
+            // active resource, not a stored bookmark. An earlier one for this
+            // folder is left open rather than closed under a running scan.
+            activeResources[key] = opened
+            unopenableHere.remove(key)
+            logger.info("Stored and opened bookmark for: \(key, privacy: .public)")
+            return true
+        } catch {
+            logger.error("Failed to make a bookmark for \(key, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
         }
-
-        storeBookmark(for: url)
-        // Activate immediately: storeBookmark only PERSISTS the bookmark, but
-        // the cost scan reads via FileManager and needs an ACTIVE
-        // security-scoped resource. Without resolving here, a same-session
-        // grant doesn't take effect until the next launch's
-        // resolveAllBookmarks — the "authorized + re-scanned but still 0 usage
-        // until I relaunch" user reports.
-        resolveBookmark(for: url.path)
-        return true
     }
 }
 

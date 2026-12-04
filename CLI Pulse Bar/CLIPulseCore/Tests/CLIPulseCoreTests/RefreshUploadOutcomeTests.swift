@@ -83,6 +83,50 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         }
     }
 
+    // MARK: - 1.65 (A4): a quota that arrived
+
+    /// The daily usage and the quotas are two uploads, and an account can live
+    /// on the second alone. On both routes it counts as synced, and "Nothing to
+    /// upload" is not said of a refresh that has just sent one.
+    func testAQuotaThatArrivedIsKeptForTheBadge() async {
+        for isPaired in [true, false] {
+            for quotas in [QuotaAnswers(legacy: true), QuotaAnswers(accounts: true)] {
+                Self.answerCloudReads()
+                let harness = await Harness(quotas: quotas)
+                await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                XCTAssertEqual(harness.reasons, [.scanEmpty], "isPaired=\(isPaired): control: no days to send")
+                XCTAssertTrue(harness.statusStore.status.hasUploaded, "isPaired=\(isPaired)")
+                XCTAssertNotNil(harness.statusStore.status.lastQuotaSuccess)
+                XCTAssertNil(harness.statusStore.status.idleText, "isPaired=\(isPaired): a quota was uploaded")
+
+                // The next one sends nothing at all.
+                quotas.legacy = false
+                quotas.accounts = false
+                await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                XCTAssertEqual(harness.statusStore.status.lastIdle, .scanEmpty)
+                XCTAssertTrue(harness.statusStore.status.hasUploaded, "what arrived has arrived")
+            }
+            Self.answerCloudReads()
+            let neither = await Harness()
+            await neither.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+            XCTAssertFalse(neither.statusStore.status.hasUploaded, "isPaired=\(isPaired)")
+            XCTAssertEqual(neither.statusStore.status.lastIdle, .scanEmpty)
+        }
+    }
+
+    /// Signed out, or in to another account, while the quotas are out: they were
+    /// the other account's.
+    func testAQuotaOfTheAccountBeforeIsNotThisOnes() async {
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            let quotas = QuotaAnswers(legacy: true, accounts: true)
+            let harness = await Harness(quotas: quotas)
+            quotas.whileOut = { harness.statusStore.reset() }
+            await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+            XCTAssertEqual(harness.statusStore.status, CloudUploadStatus(), "isPaired=\(isPaired)")
+        }
+    }
+
     // MARK: - 1.65 (A3): the folder question does not wait
 
     /// Whether a folder must be granted is known from the grants alone. Both
@@ -433,6 +477,8 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         private(set) var publishedScans: [CostUsageScanResult] = []
         private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
         var onScanPublished: () -> Void = {}
+        /// 1.65 (A4): what Settings reads of these refreshes.
+        let statusStore: CloudUploadStatusStore
         private let box: LineBox
 
         /// - Parameters:
@@ -441,6 +487,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         ///   - passProbe: 1.64 (SEN-1): what the pass sees, and how it ends.
         ///   - scanGate: 1.64 (SEN-1): holds the cost scan, which every refresh
         ///     that reads this Mac reaches after its pass.
+        ///   - quotas: 1.65 (A4): what the two quota uploads answer.
         init(
             costEntries: [CostUsageScanResult.DailyEntry] = [],
             unreadableLogs: Set<String> = [],
@@ -449,7 +496,8 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             uptime: (() -> TimeInterval)? = nil,
             collectorPassDeadline: TimeInterval? = nil,
             passProbe: PassProbe? = nil,
-            scanGate: RefreshOutcomeGate? = nil
+            scanGate: RefreshOutcomeGate? = nil,
+            quotas: QuotaAnswers = QuotaAnswers()
         ) async {
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UploadOutcomeStubProtocol.self]
@@ -468,6 +516,12 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             let uploadLog = UploadCallLog()
             self.box = box
             self.uploadLog = uploadLog
+            let tracker = UploadOutcomeTracker(
+                reporter: RecordingUploadReporter(),
+                defaults: UploadOutcomeTests.freshDefaults(),
+                log: { box.lines.append($0) }
+            )
+            statusStore = tracker.statusStore
             manager = DataRefreshManager(
                 api: api,
                 localRuntime: .outcomeTest(
@@ -477,14 +531,11 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                     uploadLog: uploadLog,
                     collectorGate: collectorGate,
                     passProbe: passProbe,
-                    scanGate: scanGate
+                    scanGate: scanGate,
+                    quotas: quotas
                 ),
                 hostIdentity: HostIdentity(provider: { "test-mac" }),
-                uploadOutcomes: UploadOutcomeTracker(
-                    reporter: RecordingUploadReporter(),
-                    defaults: UploadOutcomeTests.freshDefaults(),
-                    log: { box.lines.append($0) }
-                ),
+                uploadOutcomes: tracker,
                 uptime: uptime ?? { DataRefreshManager.systemUptime() },
                 collectorPassDeadline: collectorPassDeadline ?? DataRefreshManager.defaultCollectorPassDeadline
             )
@@ -573,6 +624,19 @@ final class RefreshUploadOutcomeTests: XCTestCase {
     }
 }
 
+/// 1.65 (A4): whether each of a refresh's two quota uploads arrived, and what
+/// happens while they are out.
+final class QuotaAnswers: @unchecked Sendable {
+    var legacy: Bool
+    var accounts: Bool
+    var whileOut: @MainActor () -> Void = {}
+
+    init(legacy: Bool = false, accounts: Bool = false) {
+        self.legacy = legacy
+        self.accounts = accounts
+    }
+}
+
 final class LineBox: @unchecked Sendable {
     var lines: [String] = []
 }
@@ -643,7 +707,8 @@ extension DataRefreshManager.LocalRefreshRuntime {
         uploadLog: UploadCallLog = UploadCallLog(),
         collectorGate: RefreshOutcomeGate? = nil,
         passProbe: PassProbe? = nil,
-        scanGate: RefreshOutcomeGate? = nil
+        scanGate: RefreshOutcomeGate? = nil,
+        quotas: QuotaAnswers = QuotaAnswers()
     ) -> Self {
         Self(
             prepareCredentials: {},
@@ -662,12 +727,15 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 return CostUsageScanResult(entries: costEntries)
             },
             logProvidersWithoutAccess: { unreadableLogs },
-            syncLegacyQuotas: { _, _ in },
+            syncLegacyQuotas: { _, _ in
+                await quotas.whileOut()
+                return quotas.legacy
+            },
             syncDailyUsage: { _, _ in
                 uploadLog.append("syncDailyUsage")
                 return upload
             },
-            syncAccountQuotas: { _, _ in },
+            syncAccountQuotas: { _, _ in quotas.accounts },
             recordLocalHistory: { _, _, _ in }
         )
     }

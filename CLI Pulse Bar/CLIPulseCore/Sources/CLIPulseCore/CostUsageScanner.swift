@@ -408,7 +408,7 @@ public enum CostUsageScanner {
     /// ID build, which reads the folders directly and never stores a
     /// bookmark.
     ///
-    /// Unlike the folder-access banner (`needsScannerFolderAccess`, only
+    /// Unlike the folder row of "Finish setup" (`needsScannerFolderAccess`, only
     /// while neither provider's folders may be read: `lacksEveryLogFolder`),
     /// this names one provider while the other's folder is allowed. The two
     /// checks are injected for tests: `BookmarkManager` reads the shared app

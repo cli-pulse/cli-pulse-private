@@ -33,8 +33,9 @@ It describes CLI Pulse 1.64.
 
 * **The Mac app**, which comes in two builds:
     * the **App Store build**, which runs in Apple's App Sandbox: outside its
-      own container it reads files only through the folder access you grant it
-      in Settings › Advanced › CLI Tool Access;
+      own container it reads files only through the folder access you grant
+      it: with the buttons under “Finish setup” (from 1.65, shown while a folder
+      it needs is missing) or in Settings › Advanced › CLI Tool Access;
     * the **direct-download build** (from our website or GitHub, and the one
       Homebrew installs), which is not sandboxed and reads the files named in
       this document directly.
@@ -608,7 +609,8 @@ with CLI Pulse 1.55, and later releases follow them:
 - **App Sandbox** is enabled in the App Store build
   (`com.apple.security.app-sandbox`), for the app and its background helper;
   there, file access outside the app container requires security-scoped
-  bookmarks you grant explicitly in Settings → Advanced → CLI Tool Access. The
+  bookmarks you grant explicitly, by choosing a folder in macOS's own panel
+  (from Settings → Advanced → CLI Tool Access or, from 1.65, “Finish setup”). The
   direct-download build, its background helper and built-in agent, and the
   Companion CLI are not sandboxed: they read the files named in this document
   directly.
@@ -787,10 +789,12 @@ with CLI Pulse 1.55, and later releases follow them:
 ## Your controls
 
 - **Folder access (App Store build):** Settings → Advanced → CLI Tool Access
-  grants it. The app has no button to take back a single grant: turning the
-  local scan off, or signing out, stops every read, and the grants are kept in
-  CLI Pulse's app-group folder (`~/Library/Group Containers/group.yyh.CLI-Pulse`)
-  until that folder is deleted.
+  and, from 1.65, “Finish setup” grant it. You can choose your home folder, or
+  only `.claude` and `.codex`. The app has no button to take back a single
+  grant: turning the local scan off, or signing out, stops every read, and the
+  grants are kept in CLI Pulse's app-group folder
+  (`~/Library/Group Containers/group.yyh.CLI-Pulse`) until that folder is
+  deleted.
 - **Disable Yield Score / git tracking:** Settings → Advanced → "Track git
   activity (Yield Score)" toggle (Mac). Off by default. Only the Companion CLI
   collects git activity, and it checks the toggle every cycle, so turning it off

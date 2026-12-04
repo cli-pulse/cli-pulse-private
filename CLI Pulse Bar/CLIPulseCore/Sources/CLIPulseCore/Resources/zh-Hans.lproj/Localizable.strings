@@ -22,7 +22,6 @@
 "local_mode_guide.title" = "本地模式";
 "local_mode_guide.body" = "正在本地采集这台 Mac 的使用情况。在「设置」里登录即可在多设备间同步。";
 "local_mode_guide.bullet1" = "在这台 Mac 上使用 Claude Code、Codex、Ollama 或其他 AI 工具";
-"local_mode_guide.bullet2" = "如果看不到 token 数据，请在「设置」里授予文件夹访问权限";
 "local_mode_guide.bullet3" = "稍后登录即可把用量同步到 iPhone 等设备";
 "local_mode_guide.sign_in_cta" = "登录以同步";
 
@@ -60,7 +59,7 @@
 "providers.tracked" = "追踪中";
 "providers.no_providers" = "无服务商";
 "providers.no_data" = "无服务商数据";
-"providers.empty_hint" = "在这台 Mac 上使用 Claude Code、Codex 或其他 CLI，用量就会显示在这里。已经用过了？请检查 CLI Pulse 是否已获得文件夹访问权限。";
+"providers.empty_hint" = "在这台 Mac 上使用 Claude Code、Codex 或其他 CLI，用量就会显示在这里。";
 "providers.all_hidden" = "所有服务商已隐藏";
 "providers.show_all_hint" = "点按「显示全部」查看已禁用的服务商";
 "providers.search_placeholder" = "搜索服务商";
@@ -131,6 +130,9 @@
 "settings.last_upload_never" = "尚未上传";
 "settings.last_upload_failed" = "最近一次尝试失败（%@）";
 "settings.last_upload_failed_http" = "最近一次尝试失败（HTTP %1$d，%2$@）";
+"settings.upload_waiting_access" = "没有可上传的内容：CLI Pulse 还需要访问这台 Mac 上的 AI 工具日志。";
+"settings.upload_nothing_found" = "没有可上传的内容：这台 Mac 最近 30 天没有 Claude Code 或 Codex 用量。";
+"settings.unpaired_sync_hint" = "CLI Pulse 打开时会同步这台 Mac 的用量。设置云同步后，还会在后台同步，并包含会话和告警。";
 "settings.disconnected" = "未连接";
 "settings.paired" = "已同步";
 "settings.not_paired" = "未同步";
@@ -680,7 +682,7 @@
 "menu_bar.quit" = "退出 CLI Pulse";
 
 /* ── 配对 ── */
-"pairing.helper_intro" = "后台 helper 会将用量数据同步到云端，方便你在 iPhone、Apple Watch 和 Android 上查看。";
+"pairing.helper_intro" = "后台 helper 会将用量数据同步到云端，方便你在其他设备上查看。";
 "pairing.set_up_helper" = "设置后台 Helper";
 "pairing.manual_setup" = "手动设置（终端）";
 "pairing.your_code" = "你的配对码：";
@@ -827,10 +829,34 @@
 "folder_access.rescan_detail" = "如果总数看起来不对，从头开始重建";
 "folder_access.force_rescan" = "强制重扫";
 "folder_access.scan_off" = "本地扫描已关闭，CLI Pulse 没有扫描这些文件夹。可在「设置 › 隐私」中开启。";
-"folder_access.panel_message" = "选择你的个人文件夹，以授予 CLI Pulse 访问所有 CLI 工具凭据的权限";
 "folder_access.panel_prompt" = "授予访问";
-"folder_access.banner_title" = "CLI Pulse 无法读取本地用量";
-"folder_access.banner_body" = "由于 macOS 阻止访问你的 AI 工具日志，真实的 token 用量和费用无法显示。请授予文件夹访问权限以查看。";
+"folder_access.wrong_directory" = "该文件夹不包含 %@。请选择它，或选择包含它的文件夹。";
+
+/* ── 完成设置（Mac 的卡片和窗口） ── */
+"finish_setup.title" = "完成设置";
+"finish_setup.folder_title" = "让 CLI Pulse 读取你的 AI 工具日志";
+"finish_setup.folder_body" = "在你选择个人文件夹之前，macOS 不允许 App Store 版应用读取它。Claude Code、Codex 和 Gemini 的日志与登录信息都在那里。日志只留在这台 Mac 上。";
+"finish_setup.folder_choose_home" = "选择个人文件夹…";
+"finish_setup.folder_choose_tools" = "只选 .claude 和 .codex…";
+"finish_setup.folder_panel_tools" = "选中 .claude 或 .codex，也可以两个都选（按住 ⌘），然后点按「%@」。";
+"finish_setup.folder_reading" = "正在读取日志…";
+"finish_setup.folder_done" = "CLI Pulse 现在可以读取该文件夹了。";
+"finish_setup.folder_done_empty" = "CLI Pulse 现在可以读取该文件夹了，但没有找到最近 30 天的 Claude Code 或 Codex 用量。";
+"finish_setup.folder_cancelled" = "没有选择文件夹，一切保持不变。";
+"finish_setup.folder_wrong" = "该文件夹里没有你的 Claude Code 或 Codex 日志。请选择你的个人文件夹，也就是以你的用户名命名的那个。";
+"finish_setup.folder_failed" = "macOS 没有保存对该文件夹的访问权限。请再试一次。";
+"finish_setup.claude_title" = "在这台 Mac 上找到了 Claude Code 登录信息";
+"finish_setup.claude_waiting" = "正在等待你回应 macOS 的对话框…";
+"finish_setup.claude_unanswered" = "macOS 的对话框还开着。请先在那里回应，然后点按「刷新」。";
+"finish_setup.claude_allowed" = "CLI Pulse 现在可以读取你的 Claude Code 登录信息了。";
+"finish_setup.claude_expired" = "你的 Claude Code 登录已过期。请在「终端」中运行一次 claude，然后点按「刷新」。";
+"finish_setup.tools_title" = "%@：尚未连接";
+"finish_setup.tools_signed_out" = "请在「终端」中用该工具自己的命令登录，然后点按「重新检查」。不需要 API 密钥。";
+"finish_setup.tools_no_access" = "macOS 还没有允许 CLI Pulse 打开该工具的文件夹。选择你的个人文件夹即可包含它。";
+"finish_setup.check_again" = "重新检查";
+"finish_setup.tools_still" = "刚刚检查过，仍未登录。";
+"finish_setup.checking" = "正在检查你的工具…";
+"finish_setup.not_checked" = "刚才没能检查你的工具。请点按「刷新」重试。";
 
 /* ── 订阅计费切换 ── */
 "subscription.billing" = "计费";
@@ -1147,10 +1173,10 @@
 "collector_status.strict_privacy_mode_keychain_hint" = "严格隐私模式下，CLI Pulse 不会读取 %@ 的钥匙串项目。如需让 CLI Pulse 读取，请在「设置 › 隐私」中关闭严格隐私模式。";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "已拒绝钥匙串访问";
-"collector_status.keychain_denied_hint" = "macOS 稍后会再次询问。请点按「始终允许」，让 CLI Pulse 读取你的 Claude Code 登录信息。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
+"collector_status.keychain_denied_hint" = "你拒绝了 macOS 的请求。只有点按「连接 Claude Code」，macOS 才会再次询问。请点按「始终允许」，让 CLI Pulse 读取你的 Claude Code 登录信息。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "钥匙串访问需要授权";
-"collector_status.keychain_approval_needed_hint" = "请点按「刷新」（⌘R），然后点按「始终允许」，让 CLI Pulse 读取你的 Claude Code 登录信息。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
+"collector_status.keychain_approval_needed_hint" = "点按「连接 Claude Code」，输入这台 Mac 的登录密码，再点按「始终允许」，CLI Pulse 就能读取你的 Claude Code 登录信息并显示配额。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
 "collector_status.not_set_up" = "未配置";
 "collector_status.not_set_up_hint" = "打开设置来连接这个服务商。";
 "collector_status.no_data" = "没有返回数据";
@@ -1191,12 +1217,13 @@
 "local_scan_consent.subtitle" = "在你同意之前，CLI Pulse 不会扫描这台 Mac。开始扫描后，将启用以下各项。";
 "local_scan_consent.files_title" = "会话日志：最近 30 天，经你允许还可读取最多一年";
 "local_scan_consent.files_detail" = "~/.codex/sessions/、~/.codex/archived_sessions/、~/.claude/projects/ 和 ~/.config/claude/projects/。每次刷新都会读取最近 30 天的日志。只有在你允许时，CLI Pulse 才会额外读取最多一年的旧日志，用来补全用量历史：先读取一次；之后每当 CLI Pulse 的更新改变 Codex 用量的计算方式，或你登录的账户里有这台 Mac 以前同步、需要更正的 Codex 数字时，会再读取一次 Codex 的日志。它会解析其中的用量记录，并把结果缓存在这台 Mac 上。";
+"local_scan_consent.files_folder_next" = "开始后，CLI Pulse 会请你选择个人文件夹。在你选择之前，macOS 不允许 App Store 版应用读取这些文件夹。";
 "local_scan_consent.derived_title" = "会提取哪些信息，以及哪些程序正在运行";
 "local_scan_consent.derived_detail" = "token 数、费用预估、模型名称和日期，以及每次会话的文件路径、项目文件夹和会话 ID；Codex 会话还有其仓库地址的单向哈希（从不保留地址本身）。「会话」列表靠这些来命名你的会话，「项目」靠它们按项目文件夹汇总用量（Codex 的 worktree 或临时 clone 计入它所来自的那份仓库副本），「用量历史」中的「会话」列表靠它们按会话汇总最近 30 天。它还会查看正在运行的程序，以发现 AI CLI 会话；登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。";
 "local_scan_consent.network_title" = "用这台 Mac 上已有的凭据访问服务商";
 "local_scan_consent.network_detail" = "为显示实时配额，CLI Pulse 会用各 CLI 存在本机的令牌访问对应服务商；令牌过期时，续期会改写该 CLI 的凭据文件。";
 "local_scan_consent.keychain_title" = "钥匙串里 Claude Code 的令牌等";
-"local_scan_consent.keychain_detail" = "macOS 会就以下每一项先询问你一次：Claude Code 的令牌；Zed 的令牌（仅限直接下载版，且你使用 Zed 时）；以及浏览器的 Cookie 密钥——用于 Cursor（它的 Cookie 来源默认为「自动」，除非你更改）和你设为「自动」的其他服务商。拒绝其中一项，只是看不到对应服务商的配额，其他功能不受影响。";
+"local_scan_consent.keychain_detail" = "在 CLI Pulse 读取以下各项之前，macOS 会就每一项先询问你一次。Claude Code 的令牌：只在你点按「连接 Claude Code」或「刷新」之后询问。另外两项只有直接下载版会读取：浏览器的 Cookie 密钥，只在你点按「刷新」之后询问，用于 Cursor（它的 Cookie 来源默认为「自动」，除非你更改）和你设为「自动」的其他服务商；以及 Zed 的令牌，前提是你使用 Zed。拒绝其中一项，只是看不到对应服务商的配额，其他功能不受影响。";
 "local_scan_consent.telemetry_title" = "匿名统计是另一回事";
 "local_scan_consent.telemetry_detail" = "它不受这个选择影响，也不含文件路径或服务商名称；可以在「设置 › 隐私」里关掉。";
 "local_scan_consent.start" = "开始本地扫描";
@@ -1660,7 +1687,7 @@
 "app_updater.verify_build_mismatch" = "构建号不匹配（清单 %1$@，App %2$@）";
 "app_updater.verify_not_upgrade" = "并非更高版本（已安装 %1$@，待安装 %2$@）";
 "folder_access.panel_message_directory" = "授予 CLI Pulse 读取 %@ 凭据的权限";
-"folder_access.panel_message_home" = "授予 CLI Pulse 读取你个人文件夹的权限，以便读取本地 AI 用量日志（~/.claude、~/.codex、~/.gemini）。";
+"folder_access.panel_message_home" = "这就是你的个人文件夹。点按「%@」，即可让 CLI Pulse 读取其中的 AI 工具日志（.claude、.codex、.gemini）。";
 "alerts.snooze_short" = "%d 分钟";
 "machine.fan_max_fmt" = "最高 %d";
 "remote.listener_failed" = "远程控制监听出错：%@";

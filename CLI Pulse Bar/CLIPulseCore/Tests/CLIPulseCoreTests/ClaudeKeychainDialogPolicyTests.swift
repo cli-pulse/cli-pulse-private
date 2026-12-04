@@ -74,6 +74,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         ClaudeCredentials.keychainDialogGate = .shared
         KeychainDialogGate.refreshWait = 60
         KeychainDialogGate.connectWait = 120
+        ClaudeCredentials.connectRetryWindow = 2
         ClaudeCredentials.clearCachedKeychainCredentials()
         ClaudeCredentials.copyKeychainItem = originalCopyKeychainItem
         ClaudeCredentials.keychainItemModified = originalItemModified
@@ -147,7 +148,12 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         private var asked = 0
         private var armed = false
         private let barrier = DispatchSemaphore(value: 0)
-        let date: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
+        private var modified: Date? = Date(timeIntervalSinceReferenceDate: 2_990_000)
+        /// Set it to say that Claude Code has rewritten the item.
+        var date: Date? {
+            get { lock.withLock { modified } }
+            set { lock.withLock { modified = newValue } }
+        }
         /// Signalled when a read reaches the barrier.
         let entered = DispatchSemaphore(value: 0)
 
@@ -446,6 +452,102 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
         XCTAssertEqual(token(userRead()), "sk-ant-oat01-a")
         XCTAssertEqual(stub.askCalls, 1)
+    }
+
+    // MARK: - "Connect Claude Code" in "Finish setup" (1.65)
+
+    /// The setup card's read, as its worker makes it: nothing bound.
+    private func connectKeepingLogin() -> ClaudeCredentials.LoginAnswer? {
+        onWorker("Connect in Finish setup") { ClaudeCredentials.connectKeepingLogin() }
+    }
+
+    func test_setupConnect_asksOnce_andTheRefreshAfterItAsksNothing() {
+        stub.askAnswer = item("sk-ant-oat01-a")
+
+        XCTAssertEqual(connectKeepingLogin(), .allowed)
+        XCTAssertEqual(stub.reads, [ItemStub.Read(quiet: false, onGateQueue: true)])
+
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a", "the login was not kept")
+        XCTAssertEqual(connectKeepingLogin(), .allowed)
+        XCTAssertEqual(stub.reads.count, 1, "a copy that is still Claude Code's login was read again")
+    }
+
+    /// The person clicks because the quota is gone: their login was renewed
+    /// since the copy was taken. Handing out the old copy would show no dialog
+    /// and change nothing.
+    func test_setupConnect_doesNotTakeAnExpiredCopyForAnAnswer() {
+        stub.askAnswer = item("sk-ant-oat01-old", expiresIn: 60)
+        XCTAssertEqual(connectKeepingLogin(), .allowed)
+
+        now = now.addingTimeInterval(3600)
+        dates.date = Date(timeIntervalSinceReferenceDate: 2_999_000)
+        stub.askAnswer = item("sk-ant-oat01-new")
+        XCTAssertEqual(miss(backgroundRead()), .needsApproval, "control: a background read cannot have it")
+
+        XCTAssertEqual(connectKeepingLogin(), .allowed)
+        XCTAssertEqual(stub.askCalls, 2, "the click showed no dialog")
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-new")
+    }
+
+    /// After a Deny nothing asks on its own for 30 minutes, Refresh included.
+    /// This button does, once for each click.
+    func test_setupConnect_afterADeny_onlyAnotherClickAsks() {
+        stub.askAnswer = (errSecAuthFailed, nil)
+        XCTAssertEqual(connectKeepingLogin(), .declined)
+        XCTAssertEqual(ClaudeCredentials.activeKeychainReadCooldown(), .declined)
+
+        XCTAssertEqual(miss(userRead()), .onCooldown(.declined))
+        XCTAssertEqual(stub.askCalls, 1, "Refresh asked again after a Deny")
+
+        stub.askAnswer = item("sk-ant-oat01-a")
+        XCTAssertEqual(connectKeepingLogin(), .allowed)
+        XCTAssertEqual(stub.askCalls, 2)
+        XCTAssertNil(ClaudeCredentials.activeKeychainReadCooldown())
+    }
+
+    func test_setupConnect_thatNobodyAnswers_isNotShownTwice_andKeepsTheLateAnswer() {
+        stub.holdsAsks = true
+        stub.askAnswer = item("sk-ant-oat01-a")
+
+        XCTAssertEqual(connectKeepingLogin(), .waiting)
+        XCTAssertEqual(connectKeepingLogin(), .waiting)
+        XCTAssertEqual(stub.askCalls, 1, "a second dialog over the first")
+
+        stub.releaseAsks()
+        XCTAssertTrue(KeychainDialogGateTests.waitUntilFree(gate))
+        XCTAssertEqual(token(backgroundRead()), "sk-ant-oat01-a", "the late Allow was lost")
+        XCTAssertEqual(stub.askCalls, 1)
+    }
+
+    /// A refresh that reads the item quietly has it for a moment. No dialog is
+    /// up, so "answer it there" would be false: the click waits and asks.
+    func test_setupConnect_waitsForAQuietRead_insteadOfSayingADialogIsOpen() throws {
+        stub.askAnswer = item("sk-ant-oat01-a")
+        let hold = try XCTUnwrap(gate.admit(item: "Claude Code-credentials"))
+        let connect = spawn("Connect while a quiet read has the item") { ClaudeCredentials.connectKeepingLogin() }
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(stub.askCalls, 0, "a dialog for an item another read had")
+        hold.release()
+        wait(for: [connect.done], timeout: 3)
+        XCTAssertEqual(connect.result.value, .allowed)
+        XCTAssertEqual(stub.askCalls, 1)
+    }
+
+    func test_setupConnect_givesUpOnAReadThatNeverEnds() throws {
+        ClaudeCredentials.connectRetryWindow = 0.2
+        let hold = try XCTUnwrap(gate.admit(item: "Claude Code-credentials"))
+        defer { hold.release() }
+        XCTAssertEqual(connectKeepingLogin(), .waiting)
+        XCTAssertEqual(stub.askCalls, 0)
+    }
+
+    func test_setupConnect_saysWhatIsWrongWithTheLogin() {
+        stub.askAnswer = (errSecItemNotFound, nil)
+        XCTAssertEqual(connectKeepingLogin(), .notFound)
+        stub.askAnswer = (errSecSuccess, Data("{}".utf8) as CFData)
+        XCTAssertEqual(connectKeepingLogin(), .notFound)
+        stub.askAnswer = item("sk-ant-oat01-a", expiresIn: -60)
+        XCTAssertEqual(connectKeepingLogin(), .expired)
     }
 
     // MARK: - Through the refresh entry point

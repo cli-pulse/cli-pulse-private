@@ -8,6 +8,7 @@ import CLIPulseCore
 struct AccountCardView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var authState: AuthState
+    @ObservedObject private var uploads = CloudUploadStatusStore.shared
 
     var body: some View {
         HStack(spacing: 10) {
@@ -28,16 +29,29 @@ struct AccountCardView: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                // `isPaired` is the account's flag; this Mac may not be
-                // paired itself (`ThisMacPairing`).
-                StatusBadge(
-                    text: authState.isThisMacSyncing ? L10n.settings.paired : L10n.settings.notPaired,
-                    color: authState.isThisMacSyncing ? .green : .orange
-                )
+                AccountSyncBadgeView(badge: AccountSyncBadge.of(
+                    isThisMacSyncing: authState.isThisMacSyncing,
+                    // Demo is drawn as an account that is in use.
+                    hasUploaded: state.isDemoMode || uploads.status.hasUploaded
+                ))
             }
         }
         .padding(8)
         .background(PulseTheme.cardBackground.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The badge in the iPhone's colours. Grey for "Connected": nothing has arrived
+/// yet, and nothing is wrong.
+struct AccountSyncBadgeView: View {
+    let badge: AccountSyncBadge
+
+    var body: some View {
+        switch badge {
+        case .synced: StatusBadge(text: badge.text, color: .green)
+        case .connected: StatusBadge(text: badge.text, color: .secondary)
+        case .notSynced: StatusBadge(text: badge.text, color: .orange)
+        }
     }
 }

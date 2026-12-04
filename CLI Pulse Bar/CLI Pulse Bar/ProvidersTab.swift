@@ -80,19 +80,10 @@ struct ProvidersTab: View {
                 .background(Color.secondary.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
-                // v1.9.4: first-run nudge when the cost scanner came back
-                // empty because the App Sandbox hasn't been granted access to
-                // `~/.codex/sessions/` / `~/.claude/projects/`.
-                //
-                // v1.59 (59-15 F3): the Overview's banner, with its one-tap
-                // home-folder grant and rescan. This tab's own banner sent the
-                // user to Settings instead, where the folders are eleven rows
-                // near the bottom of the Advanced section: a longer path to
-                // the same grant, from the tab where it matters most.
-                if state.needsScannerFolderAccess {
-                    ScannerFolderAccessBanner()
-                        .environmentObject(state)
-                }
+                // 1.65 (A3): what still stands between this Mac and its first
+                // numbers, with a button for each. Claude's login is left to the
+                // Claude card while there is one (`ClaudeOutcomeRow`).
+                MacSetupSection(surface: .providers)
 
                 // Cost summary bar
                 if state.showCost {
@@ -462,7 +453,9 @@ private struct CodexResetCreditsCardRow: View {
             snapshot: store.snapshot(forAnyOf: accountIDs),
             latestOutcome: state.collectorOutcomes[.codex],
             isSandboxed: MASSandboxGate.isSandboxed,
-            hasCodexFolderAccess: { CodexResetCreditsFolder.hasAccess },
+            // Nothing is asked for after "Not now" (`MacSetupController`): the
+            // link would do nothing.
+            hasCodexFolderAccess: { CodexResetCreditsFolder.hasAccess || !state.setupInputs().mayReadThisMac },
             isDemoMode: state.isDemoMode,
             now: Date()
         )
@@ -476,9 +469,9 @@ private struct CodexResetCreditsCardRow: View {
         }
     }
 
+    /// 1.65: through the setup window, like every folder CLI Pulse asks for.
     private func allowCodexFolder() {
-        guard CodexResetCreditsFolder.requestAccess() else { return }
-        Task { await state.refreshAll() }
+        MacSetupController.shared.chooseFolder(.directory(CodexResetCreditsFolder.directory), state.setupActions())
     }
 }
 
@@ -488,6 +481,9 @@ private struct CodexResetCreditsCardRow: View {
 struct CollectorOutcomeRow: View {
     let outcome: CollectorOutcome
     let providerName: String
+    /// 1.65 (A3): "Connect Claude Code" under the text, where that is the next
+    /// step (`ClaudeOutcomeRow`). nil: no button.
+    var onConnectClaude: (() -> Void)?
 
     var body: some View {
         let presentation = CollectorOutcomePresentation.of(outcome, providerName: providerName)
@@ -504,6 +500,12 @@ struct CollectorOutcomeRow: View {
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let onConnectClaude {
+                    Button(L10n.providerConfig.connectClaudeCode) { onConnectClaude() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .padding(.top, 3)
                 }
             }
             Spacer(minLength: 0)
@@ -528,6 +530,30 @@ struct CollectorOutcomeRow: View {
         case .attention: return "exclamationmark.triangle"
         case .problem: return "xmark.octagon"
         }
+    }
+}
+
+/// 1.65 (A3): the Claude card's reason line. While macOS has to ask before
+/// CLI Pulse can read Claude Code's login, it has the button of the "Finish
+/// setup" card, under that card's own rule: not after "Not now", and not while
+/// a switch in Settings › Privacy keeps the app away from the login. The
+/// outcome itself says "approval needed" until the next pass. Its own view, so
+/// that the other cards do not follow the switches and the running step.
+private struct ClaudeOutcomeRow: View {
+    let outcome: CollectorOutcome
+
+    @EnvironmentObject private var state: AppState
+    @ObservedObject private var setup = MacSetupController.shared
+    @ObservedObject private var privacy = PrivacySettings.shared
+
+    var body: some View {
+        let inputs = state.setupInputs(privacy: privacy, settled: setup.settled)
+        CollectorOutcomeRow(
+            outcome: outcome,
+            providerName: ProviderKind.claude.rawValue,
+            onConnectClaude: MacSetupChecklist.claudeLoginDeclined(inputs) == nil ? nil : {
+                setup.connectClaude(state.setupActions(privacy: privacy))
+            })
     }
 }
 
@@ -972,7 +998,11 @@ struct EnhancedProviderCard: View {
            let outcome = state.collectorOutcomes[kind],
            outcome != .producedData,
            outcome != .disabled {
-            CollectorOutcomeRow(outcome: outcome, providerName: provider.provider)
+            if kind == .claude {
+                ClaudeOutcomeRow(outcome: outcome)
+            } else {
+                CollectorOutcomeRow(outcome: outcome, providerName: provider.provider)
+            }
         }
     }
 

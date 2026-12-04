@@ -594,6 +594,17 @@ public final class AgentSetupStateStore {
         }
     }
 
+    /// 1.65: signing in ends the first-run wizard of `LegacyOnboardingWizardView`,
+    /// as its last page and its close button do. Not recorded, the wizard came
+    /// back after a sign-out, in place of the sign-in form. Only that wizard:
+    /// recorded while setup v2 is open, it would end v2 in the middle, before
+    /// the chosen accounts are applied.
+    public func finishFirstRunWizardAtSignIn() {
+        let state = AgentSetupState(storedState: load(), featureFlags: .load(from: defaults))
+        guard state.route == .legacyOnboarding else { return }
+        defaults.set(true, forKey: Self.legacyCompletedKey)
+    }
+
     /// Reset only v2 setup progress. Existing ProviderConfig data, account
     /// UUIDs, Keychain secrets, and the v1-completed compatibility flag are
     /// outside this method's key set and therefore remain untouched.

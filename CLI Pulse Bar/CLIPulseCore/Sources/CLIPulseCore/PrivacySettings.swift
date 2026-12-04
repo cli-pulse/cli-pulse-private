@@ -10,7 +10,8 @@ import Combine
 ///   .readKeychainCredentialsIfAllowed()`, which asks
 ///   `skipsClaudeKeychainOnItsOwn`). User-initiated reads from the
 ///   Provider Config "Connect Claude Code" button are intentionally
-///   NOT guarded — explicit user action overrides this preference.
+///   NOT guarded — explicit user action overrides this preference. The
+///   button of the same name in "Finish setup" (1.65) follows it.
 ///
 /// - `localOnlyMode` — master toggle ("Strict privacy mode"). When on,
 ///   forces `skipClaudeKeychain` to true, and (v1.55) CLI Pulse reads no
@@ -222,10 +223,12 @@ public final class PrivacySettings: ObservableObject {
     /// Asked by every background read of Claude Code's keychain item, all of
     /// which go through `ClaudeCredentials.readKeychainCredentialsIfAllowed`:
     /// the OAuth token resolver, and the rate-limit tier lookups of the OAuth
-    /// and CLI strategies. Only the Settings "Connect Claude Code" button reads
-    /// the item without asking, because the user just asked for exactly that
-    /// read. `ClaudeKeychainGateReferenceTests` fails when anything else calls
-    /// the raw read.
+    /// and CLI strategies. Only the two "Connect Claude Code" buttons use the
+    /// raw read, because the user just asked for exactly that read: the provider
+    /// editor's whatever the switches say, the one in "Finish setup" after
+    /// asking them (`MacSetupController.connectClaude`).
+    /// `ClaudeKeychainGateReferenceTests` fails when anything else calls the raw
+    /// read.
     public var skipsClaudeKeychainOnItsOwn: Bool {
         claudeKeychainAccess.skips
     }

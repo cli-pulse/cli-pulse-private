@@ -4,8 +4,13 @@ import AppKit
 
 /// Settings section for managing folder access permissions.
 /// Users grant access to CLI tool credential directories via NSOpenPanel.
+///
+/// 1.65 (A3): through `MacSetupController`, like the "Finish setup" card. The
+/// panel takes the focus, macOS closes the popover, and up to 1.64 a folder
+/// that was not kept looked the same as one that was.
 public struct FolderAccessView: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var setup = MacSetupController.shared
     @State private var statuses: [(directory: BookmarkManager.KnownDirectory, hasAccess: Bool, isInstalled: Bool)] = []
     @State private var isRescanning = false
 
@@ -24,8 +29,9 @@ public struct FolderAccessView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            // 1.65: after "Not now" a grant below is kept and nothing is read
-            // (`AppState.rescanLogs`). Said here, or the buttons look broken.
+            // 1.65: after "Not now" the buttons below are off, because nothing
+            // would be read (`AppState.rescanLogs`). Said here, or they look
+            // broken.
             if !state.mayScanThisMac && !state.isDemoMode {
                 Label(L10n.folderAccess.scanOff, systemImage: "hand.raised")
                     .font(.caption)
@@ -79,19 +85,10 @@ public struct FolderAccessView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     case .grantable:
-                        Button(L10n.folderAccess.grant) {
-                            let success = BookmarkManager.shared.requestAccessViaPanel(
-                                directory: item.directory
-                            )
-                            if success {
-                                refreshStatuses()
-                                // Auto re-scan so usage appears immediately
-                                // (forceRescanTokenCache re-activates bookmarks).
-                                Task { await state.forceRescanTokenCache() }
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        Button(L10n.folderAccess.grant) { choose(.directory(item.directory)) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(!mayAsk)
                     }
                 }
                 .padding(.vertical, 2)
@@ -99,8 +96,10 @@ public struct FolderAccessView: View {
 
             if visibleRows.filter({ rowState(for: $0) == .grantable }).count > 1 {
                 Divider()
+                // The home folder. Every reader accepts a grant of a folder
+                // above the one it reads, so one is enough.
                 Button {
-                    grantAll()
+                    choose(.home)
                 } label: {
                     HStack {
                         Image(systemName: "folder.badge.plus")
@@ -109,6 +108,12 @@ public struct FolderAccessView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .disabled(!mayAsk)
+            }
+
+            // What came of the last one, also in the setup window.
+            if let message = setup.message, MacSetupCard.belongs(message, to: .folderAccess) {
+                MacSetupMessageLine(message: message, size: 10)
             }
 
             // v1.9.4: force a full rescan of JSONL logs. Wipes the on-disk
@@ -149,6 +154,16 @@ public struct FolderAccessView: View {
             }
         }
         .onAppear { refreshStatuses() }
+        // A grant is kept before its step goes on to read the logs.
+        .onChange(of: setup.step) { _ in refreshStatuses() }
+    }
+
+    /// Nothing is read after "Not now", in Demo or signed out, so no folder is
+    /// asked for (`MacSetupController.Actions.allowed`).
+    private var mayAsk: Bool { state.setupInputs().mayReadThisMac }
+
+    private func choose(_ request: FolderRequest) {
+        setup.chooseFolder(request, state.setupActions())
     }
 
     /// v1.50 W0: one place that turns a raw status tuple into the three-state
@@ -181,55 +196,6 @@ public struct FolderAccessView: View {
             return
         }
         statuses = BookmarkManager.shared.accessStatus()
-    }
-
-    private func grantAll() {
-        guard state.runtimeEnvironment.capabilities.allowsLiveCollection else {
-            return
-        }
-        // Open panel at home directory — grants access to all subdirectories
-        let panel = NSOpenPanel()
-        panel.message = L10n.folderAccess.panelMessage
-        panel.prompt = L10n.folderAccess.panelPrompt
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: realUserHome())
-
-        if panel.runModal() == .OK, let url = panel.url {
-            BookmarkManager.shared.storeBookmark(for: url)
-            // After we hold a bookmark to the root, `FileManager.fileExists`
-            // reports truthfully for subdirs. Only store bookmarks for dirs
-            // that ACTUALLY exist — `storeBookmark` on a nonexistent path
-            // logs "scoped bookmarks can only be created for existing files"
-            // and clutters the log even though it's harmless.
-            // (`alwaysShow` governs UI visibility, not bookmark creation.)
-            let rootURL = url
-            let rootStarted = rootURL.startAccessingSecurityScopedResource()
-            defer { if rootStarted { rootURL.stopAccessingSecurityScopedResource() } }
-
-            // v1.50 W0: iterate every known directory, not the `isInstalled ||
-            // alwaysShow` subset. `isInstalled` was computed BEFORE the root
-            // bookmark existed, so under the sandbox it was false for every
-            // directory including the ones sitting right there — and Grant All
-            // silently skipped them. The `fileExists` guard on the next line is
-            // the correct filter and, unlike the old one, it runs while the root
-            // bookmark is held, which is exactly when the answer is truthful.
-            for status in statuses {
-                let subURL = URL(fileURLWithPath: status.directory.expandedPath)
-                guard FileManager.default.fileExists(atPath: subURL.path) else {
-                    continue
-                }
-                BookmarkManager.shared.storeBookmark(for: subURL)
-            }
-            refreshStatuses()
-            // Auto re-scan so usage appears right after a "grant all" (the
-            // rescan re-activates the just-stored bookmarks via
-            // resolveAllBookmarks), instead of needing a separate manual
-            // "Force re-scan" tap.
-            Task { await state.forceRescanTokenCache() }
-        }
     }
 }
 #endif
