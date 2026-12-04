@@ -75,7 +75,9 @@ class LoginViewModel internal constructor(
     private fun restoredCode(): SentCode? {
         val email = handle.get<String>(KEY_CODE_EMAIL) ?: return null
         val code = SentCode(email, handle.get<Long>(KEY_CODE_SENT_AT) ?: 0L)
-        if (code.isUsable(nowMillis())) return code
+        // With a session in the store the sign-in finished after this state was saved (the app
+        // was in the background, and Android dropped it): the code is spent.
+        if (tokenStore.sessionId == null && code.isUsable(nowMillis())) return code
         clearSavedCode()
         return null
     }

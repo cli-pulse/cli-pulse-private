@@ -250,7 +250,7 @@
     <string name="error_offline_cached_session">Sin conexión: se usa tu sesión guardada.</string>
     <string name="error_invalid_credentials">El correo o la contraseña no son correctos.</string>
     <string name="error_code_invalid">El código no es válido o ha caducado. Solicita uno nuevo.</string>
-    <string name="error_code_already_sent">Ya enviamos un código a esta dirección. Introduce el más reciente, o espera un minuto y reenvíalo.</string>
+    <string name="error_code_already_sent">Ya enviamos un código a esta dirección. Introduce el más reciente, o espera un minuto y pide otro.</string>
     <string name="error_rate_limited">Demasiados intentos. Espera un minuto y vuelve a intentarlo.</string>
     <string name="error_server">El servidor devolvió un error (HTTP %1$d). Vuelve a intentarlo.</string>
     <string name="error_something_went_wrong">Algo salió mal. Vuelve a intentarlo.</string>

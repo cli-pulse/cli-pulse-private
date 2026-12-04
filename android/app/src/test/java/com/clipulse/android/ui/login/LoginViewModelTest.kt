@@ -40,7 +40,7 @@ class LoginViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val supabase = mockk<SupabaseClient>(relaxed = true)
-    private val tokenStore = mockk<TokenStore>(relaxed = true)
+    private val tokenStore = mockk<TokenStore>(relaxed = true) { every { sessionId } returns null }
     private val lifecycle = mockk<SessionLifecycle>(relaxed = true)
 
     /** The saved state, which outlives a view model when Android drops the process. */
@@ -379,6 +379,22 @@ class LoginViewModelTest {
         before.viewModelScope.cancel()
         assertEquals(savedCodeKeys, savedKeys())
         now += minutes(61)
+
+        val after = vm()
+
+        assertEquals(LoginUiState(), after.state.value)
+        assertEquals(emptyList<String>(), savedKeys())
+        after.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code whose sign-in finished after the state was saved is forgotten`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val before = vm()
+        before.sendOTP("user-2@example.test")
+        before.viewModelScope.cancel()
+        assertEquals(savedCodeKeys, savedKeys())
+        every { tokenStore.sessionId } returns "session-O"
 
         val after = vm()
 

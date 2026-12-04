@@ -246,7 +246,7 @@
     <string name="error_offline_cached_session">目前離線，正在使用已儲存的登入狀態。</string>
     <string name="error_invalid_credentials">電子郵件或密碼不正確。</string>
     <string name="error_code_invalid">驗證碼無效或已過期，請重新取得。</string>
-    <string name="error_code_already_sent">已向該電子郵件傳送過驗證碼。請輸入最新的一個，或稍候一分鐘再重新傳送。</string>
+    <string name="error_code_already_sent">已向該電子郵件地址傳送過驗證碼。請輸入最新的一個，或稍候一分鐘再重新傳送。</string>
     <string name="error_rate_limited">嘗試次數過多，請稍候一分鐘再試一次。</string>
     <string name="error_server">伺服器傳回錯誤（HTTP %1$d），請再試一次。</string>
     <string name="error_something_went_wrong">發生問題，請再試一次。</string>
