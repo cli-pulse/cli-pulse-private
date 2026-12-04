@@ -166,6 +166,44 @@ class DashboardRepositoryAccountSetupTest {
     }
 
     @Test
+    fun `a check that waits for the devices while a newer one sees usage has no card`() = runTest {
+        signIn("a")
+        server()
+        val devices = CompletableDeferred<List<DeviceRecord>>()
+        coEvery { supabase.devices(any()) } coAnswers { devices.await() }
+        val older = async { repository.accountSetup() }
+        runCurrent()
+
+        server(providers = listOf(claude))
+        assertNull(repository.accountSetup())
+        devices.complete(listOf(mac))
+
+        assertNull("the card over the figures", older.await())
+    }
+
+    @Test
+    fun `nor when a newer refresh has put the figures in memory, which is remembered`() = runTest {
+        signIn("a")
+        server()
+        val devices = CompletableDeferred<List<DeviceRecord>>()
+        coEvery { supabase.devices(any()) } coAnswers { devices.await() }
+        val older = async { repository.accountSetup() }
+        runCurrent()
+
+        coEvery { supabase.dailyUsage(30, any()) } returns listOf(day)
+        repository.refreshDailyUsage(30)
+        devices.complete(emptyList())
+        assertNull("the card over the figures", older.await())
+
+        // A month later the days in memory are none. The account still has data.
+        coEvery { supabase.dailyUsage(30, any()) } returns emptyList()
+        repository.refreshDailyUsage(30)
+        requests.clear()
+        assertNull(repository.accountSetup())
+        assertEquals(emptyList<String>(), requests)
+    }
+
+    @Test
     fun `the next account is asked about afresh`() = runTest {
         val a = signIn("a")
         server(providers = listOf(claude))

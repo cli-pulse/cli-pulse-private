@@ -50,6 +50,15 @@ class OverviewViewModel @Inject constructor(
     // Iter2 (Change 9): lifecycle-aware polling — Composable toggles via setPolling.
     private val _isPolling = MutableStateFlow(true)
 
+    /**
+     * Two loads can be out at once: "Check again" while the automatic check runs. Each takes the
+     * next number as it starts, and once a newer one has ended on screen, with figures or with an
+     * error, an older one changes nothing there ([mayShow]). Main thread only, and declared above
+     * `init`, which starts the first one.
+     */
+    private var loadsStarted = 0
+    private var newestShown = 0
+
     init {
         refresh()
         startAutoRefresh()
@@ -57,10 +66,17 @@ class OverviewViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
-    private suspend fun load() {
+    private fun mayShow(load: Int): Boolean {
+        if (load < newestShown) return false
+        newestShown = load
+        return true
+    }
+
+    private suspend fun load(number: Int) {
         repository.refreshDashboard()
         repository.refreshDailyUsage(30)
         val setup = repository.accountSetup()
+        if (!mayShow(number)) return
         _state.value = _state.value.copy(
             loaded = true,
             dashboard = repository.dashboard.value,
@@ -72,12 +88,15 @@ class OverviewViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
+            val number = ++loadsStarted
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
-                load()
+                load(number)
                 _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, loaded = false)
+                _state.value = _state.value.copy(isLoading = false)
+                if (!mayShow(number)) return@launch
+                _state.value = _state.value.copy(loaded = false)
                 reportError(UiError.from(e))
             }
         }
@@ -136,7 +155,7 @@ class OverviewViewModel @Inject constructor(
                     // While the account looks empty, or has not loaded, look at all of it: the
                     // card says that usage appears by itself.
                     if (!_state.value.loaded || _state.value.setup != null) {
-                        load()
+                        load(++loadsStarted)
                     } else {
                         repository.refreshDashboard()
                         _state.value = _state.value.copy(dashboard = repository.dashboard.value, error = null)

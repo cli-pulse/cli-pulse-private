@@ -113,6 +113,14 @@ class DashboardRepository(
      */
     private var somethingSynced = false
 
+    /** [somethingSynced], after a look at what is in memory now. Inside [SessionLifecycle.write] only. */
+    private fun knowsOfUsage(): Boolean {
+        if (!AccountSetupRule.nothingSynced(dashboard = _dashboard.value, dailyUsage = _dailyUsage.value)) {
+            somethingSynced = true
+        }
+        return somethingSynced
+    }
+
     /**
      * What the account still needs before it shows usage, or null: something has synced, or this
      * is demo mode, which is not an account. An account with usage is asked about once per
@@ -124,19 +132,16 @@ class DashboardRepository(
     suspend fun accountSetup(): AccountSetup? {
         val ctx = currentSession()
         if (ctx.isDemo) return null
-        val known = lifecycle.write(ctx) {
-            if (!AccountSetupRule.nothingSynced(dashboard = _dashboard.value, dailyUsage = _dailyUsage.value)) {
-                somethingSynced = true
-            }
-            somethingSynced
-        }
-        if (known) return null
+        if (lifecycle.write(ctx) { knowsOfUsage() }) return null
         if (hasSynced(ctx)) {
             lifecycle.write(ctx) { somethingSynced = true }
             return null
         }
         val devices = supabase.devices(ctx)
-        return lifecycle.write(ctx) { AccountSetupRule.setupFor(devices, tokenStore.userEmail) }
+        return lifecycle.write(ctx) {
+            // Asked again: a newer refresh may have brought usage while this one waited.
+            if (knowsOfUsage()) null else AccountSetupRule.setupFor(devices, tokenStore.userEmail)
+        }
     }
 
     private suspend fun hasSynced(ctx: SessionContext): Boolean {

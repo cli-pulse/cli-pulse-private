@@ -264,6 +264,44 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `an automatic check that ends after Check again does not put the card over the figures`() = runTest {
+        emptyAccount()
+        val vm = OverviewViewModel(repository)
+        val late = CompletableDeferred<AccountSetup?>()
+        coEvery { repository.accountSetup() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        coEvery { repository.accountSetup() } returns null
+        vm.refresh()
+        assertNull("control: Check again saw usage", vm.state.value.setup)
+        late.complete(noMac)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertNull("the older answer is shown over the newer one", vm.state.value.setup)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a load that fails after a newer one worked takes nothing away`() = runTest {
+        val late = CompletableDeferred<Unit>()
+        coEvery { repository.refreshDashboard() } coAnswers { late.await() }
+        val vm = OverviewViewModel(repository)
+
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        vm.refresh()
+        assertTrue("control: the newer one worked", vm.state.value.loaded)
+        late.completeExceptionally(IOException("offline"))
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a failed export does not take the card away`() = runTest {
         emptyAccount()
         coEvery { repository.exportRows(any()) } throws IOException("offline")
