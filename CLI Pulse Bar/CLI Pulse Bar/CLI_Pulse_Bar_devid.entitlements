@@ -28,6 +28,10 @@
     com.apple.security.app-sandbox
     com.apple.security.files.bookmarks.app-scope
     com.apple.security.files.user-selected.read-write
+  DROPPED (Apple does not offer it to Developer ID; AMFI kills an app that
+  carries it without a profile that grants it. The sign-in form has no Apple
+  button there: MacSignInMethod.offersApple):
+    com.apple.developer.applesignin
 -->
 <plist version="1.0">
 <dict>

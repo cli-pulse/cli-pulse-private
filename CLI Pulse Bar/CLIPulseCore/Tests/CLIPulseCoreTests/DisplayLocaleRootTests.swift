@@ -70,7 +70,8 @@ final class DisplayLocaleRootTests: XCTestCase {
                     let site = "\(file.lastPathComponent): \(opener.text)"
                     found.append(site)
                     guard let arguments = source.parenthesized(endingOpenerAt: opener.upperBound),
-                          arguments.contains(".displayLocaleRoot()") else {
+                          arguments.contains(".displayLocaleRoot()")
+                            || Self.rootTypeAppliesIt(arguments, in: source) else {
                         missing.append(site)
                         continue
                     }
@@ -80,6 +81,15 @@ final class DisplayLocaleRootTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(found.count, 3, "found only \(found) — the scan is not reading the sources")
         XCTAssertEqual(missing, [], "a hosting root without .displayLocaleRoot() formats dates in the system language")
+    }
+
+    /// A root whose own body applies it (`rootView: Root(…)`, with `struct Root:
+    /// View` in the same file). A window that replaces its root's values later
+    /// needs a root of a type it can name, which the modifier's result is not.
+    private static func rootTypeAppliesIt(_ arguments: String, in source: SwiftSourceScan) -> Bool {
+        guard let name = arguments.firstMatch(of: #/^\s*rootView:\s*(\w+)\(/#)?.1,
+              let declaration = source.bodyOfFirstBlock(after: "struct \(name): View") else { return false }
+        return declaration.text.contains(".displayLocaleRoot()")
     }
 
     // MARK: - Views read what the root put there

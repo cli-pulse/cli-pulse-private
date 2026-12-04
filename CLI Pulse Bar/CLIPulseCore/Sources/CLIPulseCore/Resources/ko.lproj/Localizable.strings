@@ -424,6 +424,16 @@
 "auth.watch_email_fallback" = "이메일로 로그인";
 "auth.apple_no_token" = "Apple 인증에서 ID 토큰을 반환하지 않았습니다";
 "auth.apple_nonce_failed" = "보안 로그인 논스를 생성하지 못했습니다. 다시 시도해 주세요.";
+"mac_sign_in.same_account_hint" = "iPhone에서도 CLI Pulse를 사용하시나요? 여기에서도 같은 방법으로 로그인하세요.";
+"mac_sign_in.apple_elsewhere_hint" = "Apple로 가입하셨나요? Mac에서는 App Store 버전의 CLI Pulse에서만 Apple로 로그인할 수 있습니다. 이 버전을 사용하려면 iPhone의 설정 › 연결된 계정에서 Google 또는 GitHub을 연결한 다음 여기에서 그 계정으로 로그인하세요.";
+"mac_sign_in.window_title" = "CLI Pulse 로그인";
+"mac_sign_in.waiting_browser" = "브라우저에서 %@ 계정으로 로그인하세요. 완료되면 이 창이 자동으로 바뀝니다.";
+"mac_sign_in.waiting_apple" = "Apple 계정으로 로그인을 확인하세요.";
+"mac_sign_in.finishing" = "로그인 중…";
+"mac_sign_in.done_title" = "로그인되었습니다";
+"mac_sign_in.done_account" = "계정: %@";
+"mac_sign_in.done_body" = "계속하려면 메뉴 막대에서 CLI Pulse 아이콘을 클릭하세요.";
+"mac_sign_in.failed_title" = "로그인할 수 없습니다";
 "account.linked_accounts" = "연결된 계정";
 "account.linked_accounts_footer" = "Apple, Google 또는 GitHub을 연결하면 어느 것으로든 동일한 CLI Pulse 계정에 로그인할 수 있습니다.";
 "account.unlink_confirm_title" = "이 계정의 연결을 해제할까요?";
@@ -922,7 +932,7 @@
 "onboarding_wizard.privacy_title" = "내 데이터는 내가 관리합니다";
 "onboarding_wizard.privacy_body" = "Mac에 남는 데이터와 계정에 동기화되는 데이터를 안내해 드립니다. 전체 목록은 개인정보 처리방침에 나와 있습니다.";
 "onboarding_wizard.sign_in_title" = "로그인";
-"onboarding_wizard.sign_in_subtitle" = "로그인하여 데이터를 동기화하세요. 처음이라면 이메일을 인증할 때 계정이 만들어집니다.";
+"onboarding_wizard.sign_in_subtitle" = "로그인하여 데이터를 동기화하세요. 계정은 처음 로그인할 때 만들어집니다.";
 "onboarding_wizard.skip" = "지금은 건너뛰기";
 "onboarding_wizard.code_sent_to" = "코드가 %@(으)로 전송되었습니다";
 "onboarding_wizard.verify" = "인증";

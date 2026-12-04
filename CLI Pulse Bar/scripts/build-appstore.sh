@@ -189,6 +189,8 @@ build_macos() {
     echo "[2/4] Verifying MAS archive excludes Swift LaunchAgent helper..."
     verify_mas_archive_has_no_launchagent "$ARCHIVE"
     echo "  ✓ MAS archive contains no unsandboxed LaunchAgent helper"
+    verify_mas_sign_in_with_apple "$ARCHIVE"
+    echo "  ✓ MAS archive is signed for Sign in with Apple"
 
     if [[ "$UPLOAD" == true ]]; then
         echo "[3/4] Skipping local export (upload path exports with ASC API key)"
@@ -242,6 +244,24 @@ EOF
         echo "[4/4] Skipping upload (use --upload to enable)"
     fi
     echo ""
+}
+
+# 1.65: the App Store build offers Sign in with Apple beside Google and GitHub
+# (guideline 4.8). Without the entitlement, and a profile that grants it, the
+# button is there and every click fails.
+verify_mas_sign_in_with_apple() {
+    local APP_PATH="$1/Products/Applications/CLI Pulse Bar.app"
+    local ENT PROFILE
+    ENT="$(codesign -d --entitlements :- "$APP_PATH" 2>/dev/null || true)"
+    if ! grep -qF "com.apple.developer.applesignin" <<< "$ENT"; then
+        echo "  ERROR: the archived app has no com.apple.developer.applesignin entitlement" >&2
+        return 1
+    fi
+    PROFILE="$(security cms -D -i "$APP_PATH/Contents/embedded.provisionprofile" 2>/dev/null || true)"
+    if ! grep -qF "com.apple.developer.applesignin" <<< "$PROFILE"; then
+        echo "  ERROR: the archive's provisioning profile does not grant Sign in with Apple" >&2
+        return 1
+    fi
 }
 
 verify_mas_archive_has_no_launchagent() {
@@ -502,6 +522,7 @@ upload_to_appstore() {
 
     if [[ "$PLATFORM" == "macos" ]]; then
         verify_mas_archive_has_no_launchagent "$ARCHIVE_PATH"
+        verify_mas_sign_in_with_apple "$ARCHIVE_PATH"
     fi
 
     local EXPORT_PLIST="$BUILD_DIR/ExportOptions-${PLATFORM}-upload.plist"

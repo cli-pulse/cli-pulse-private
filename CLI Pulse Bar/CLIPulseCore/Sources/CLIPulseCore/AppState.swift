@@ -1124,6 +1124,12 @@ public final class AppState: ObservableObject {
 
     public let api: APIClient
     let authManager: AuthManager
+    #if os(macOS)
+    /// 1.65: signing in with Apple, Google or GitHub. Kept here because it
+    /// outlives the popover, which closes when the browser opens. Settable for
+    /// tests.
+    public internal(set) lazy var macSignIn = MacSignInFlow(state: self, seams: .live)
+    #endif
     /// 1.60: the next try of a cold-launch restore that could not reach the
     /// server (`applyDeferredSessionRestore`), and how many have been made.
     var deferredSessionRestoreTask: Task<Void, Never>?

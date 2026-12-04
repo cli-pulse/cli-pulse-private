@@ -229,6 +229,9 @@ jobs:
           if grep -qF "com.apple.security.app-sandbox" <<< "$ENT"; then
             echo "::error::DEVID app is SANDBOXED — the in-app terminal would be hidden"; exit 1
           fi
+          if grep -qF "com.apple.developer.applesignin" <<< "$ENT"; then
+            echo "::error::DEVID app carries Sign in with Apple, which its profile cannot grant: macOS would kill it at launch"; exit 1
+          fi
           if ! grep -qF "KHMK6Q3L3K.group.yyh.CLI-Pulse" <<< "$ENT"; then
             echo "::error::keychain-access-group missing/unexpanded (want KHMK6Q3L3K.group.yyh.CLI-Pulse)"; exit 1
           fi

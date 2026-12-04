@@ -263,10 +263,11 @@ extension AppState {
     }
 
     public func verifyOTP(code: String) async {
+        guard !isBrowserSignInFinishing else { return }
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.verifyOTP(email: otpEmail, code: code)
+            let session = try await emailSignIn { try await authManager.verifyOTP(email: otpEmail, code: code) }
             otpSent = false
             otpEmail = ""
             await completeAuthenticatedSignIn(session)
@@ -277,15 +278,38 @@ extension AppState {
     }
 
     public func signInWithPassword(email: String, password: String) async {
+        guard !isBrowserSignInFinishing else { return }
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.signInWithPassword(email: email, password: password)
+            let session = try await emailSignIn { try await authManager.signInWithPassword(email: email, password: password) }
             await completeAuthenticatedSignIn(session)
         } catch {
             lastError = error.localizedDescription
         }
         isLoading = false
+    }
+
+    /// 1.65: an email code or a password on its way to the server. On the Mac
+    /// a browser or Apple sign-in that is open meanwhile is taken back first,
+    /// so that only one of them can sign in (`MacSignInFlow.emailSignInBegan`).
+    private func emailSignIn(_ request: () async throws -> AuthSessionState) async throws -> AuthSessionState {
+        #if os(macOS)
+        macSignIn.emailSignInBegan()
+        defer { macSignIn.emailSignInEnded() }
+        #endif
+        return try await request()
+    }
+
+    /// Our server is already answering a browser or Apple sign-in, which cannot
+    /// be taken back: an email code or a password is not sent beside it. The
+    /// sign-in window says "Signing in…" meanwhile.
+    private var isBrowserSignInFinishing: Bool {
+        #if os(macOS)
+        return macSignIn.isFinishing
+        #else
+        return false
+        #endif
     }
 
     public func resetOTP() {

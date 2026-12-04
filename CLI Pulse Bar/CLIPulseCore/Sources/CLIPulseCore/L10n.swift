@@ -1481,6 +1481,24 @@ public enum L10n {
         public static var errorKeychainDialogOpen: String { tr("auth.error_keychain_dialog_open") }
     }
 
+    // MARK: - Signing in on the Mac
+
+    /// `MacSignInFlow`'s window and the form beside it.
+    public enum macSignIn {
+        public static var sameAccountHint: String { tr("mac_sign_in.same_account_hint") }
+        /// Developer ID only: Apple offers it no Sign in with Apple. Names the
+        /// iPhone's Settings › Linked Accounts (`account.linkedAccounts`).
+        public static var appleElsewhereHint: String { tr("mac_sign_in.apple_elsewhere_hint") }
+        public static var windowTitle: String { tr("mac_sign_in.window_title") }
+        public static func waitingBrowser(_ brand: String) -> String { tr("mac_sign_in.waiting_browser", brand) }
+        public static var waitingApple: String { tr("mac_sign_in.waiting_apple") }
+        public static var finishing: String { tr("mac_sign_in.finishing") }
+        public static var doneTitle: String { tr("mac_sign_in.done_title") }
+        public static func doneAccount(_ email: String) -> String { tr("mac_sign_in.done_account", email) }
+        public static var doneBody: String { tr("mac_sign_in.done_body") }
+        public static var failedTitle: String { tr("mac_sign_in.failed_title") }
+    }
+
     // MARK: - Server errors
 
     /// `ServerErrorReason`: what a failed Supabase response means, instead of the

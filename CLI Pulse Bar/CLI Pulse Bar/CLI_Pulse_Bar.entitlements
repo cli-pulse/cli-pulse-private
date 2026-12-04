@@ -28,6 +28,17 @@
 	<array>
 		<string>$(AppIdentifierPrefix)group.yyh.CLI-Pulse</string>
 	</array>
+	<!--
+	  Sign in with Apple (1.65): the App Store build only. Restricted: macOS
+	  kills an app that carries it without a provisioning profile that grants
+	  it. The App ID has the capability (the iPhone app uses it) and Xcode's
+	  Mac profiles carry it. Apple does not offer it to Developer ID, so
+	  CLI_Pulse_Bar_devid.entitlements must never get this key.
+	-->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.security.files.bookmarks.app-scope</key>

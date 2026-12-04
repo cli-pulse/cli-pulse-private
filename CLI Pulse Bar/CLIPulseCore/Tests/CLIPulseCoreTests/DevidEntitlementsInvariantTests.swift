@@ -18,6 +18,7 @@ final class DevidEntitlementsInvariantTests: XCTestCase {
     private let appGroupsKey = "com.apple.security.application-groups"
     private let keychainKey = "keychain-access-groups"
     private let bookmarksKey = "com.apple.security.files.bookmarks.app-scope"
+    private let appleSignInKey = "com.apple.developer.applesignin"
     private let groupSuffix = "group.yyh.CLI-Pulse"
 
     /// Repo root, walked up from this test file:
@@ -70,6 +71,25 @@ final class DevidEntitlementsInvariantTests: XCTestCase {
                       "DEVID app MUST keep the app-group (helper UDS/token)")
         XCTAssertTrue(hasGroup(devid, keychainKey, suffix: groupSuffix),
                       "DEVID app MUST keep the keychain group (secrets shared with the helper)")
+    }
+
+    /// 1.65. The App Store build offers Sign in with Apple and every click fails
+    /// without the entitlement. Nothing else may carry it: Apple grants it to no
+    /// Developer ID profile, so notarization would pass and macOS would kill the
+    /// app at launch on every user's Mac. Neither LoginItem's profile has it.
+    func test_signInWithApple_isInTheMasAppOnly() throws {
+        let mas = try loadEntitlements("CLI Pulse Bar/CLI Pulse Bar/CLI_Pulse_Bar.entitlements")
+        XCTAssertEqual(mas[appleSignInKey] as? [String], ["Default"])
+        for path in [
+            "CLI Pulse Bar/CLI Pulse Bar/CLI_Pulse_Bar_devid.entitlements",
+            "CLI Pulse Bar/CLIPulseHelper/CLIPulseHelper.entitlements",
+            "CLI Pulse Bar/CLIPulseHelper/CLIPulseHelper_devid.entitlements",
+            "HelperSwift/cli_pulse_helper.entitlements",
+            "HelperSwift/cli_pulse_helper_devid.entitlements",
+        ] {
+            let other = try loadEntitlements(path)
+            XCTAssertNil(other[appleSignInKey], "\(path) MUST NOT carry Sign in with Apple")
+        }
     }
 
     // MARK: - LoginItem entitlements
