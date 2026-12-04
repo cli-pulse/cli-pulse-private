@@ -284,6 +284,29 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `figures that arrive after a newer load failed are shown`() = runTest {
+        emptyAccount()
+        val vm = OverviewViewModel(repository)
+        val late = CompletableDeferred<AccountSetup?>()
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        coEvery { repository.accountSetup() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { repository.refreshDashboard() } throws IOException("offline")
+        vm.refresh()
+        assertEquals("control: Check again failed", UiError.Offline, vm.state.value.error)
+        assertFalse(vm.state.value.loaded)
+        late.complete(null)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertTrue("neither the card nor the figures until the next poll", vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a load that fails after a newer one worked takes nothing away`() = runTest {
         val late = CompletableDeferred<Unit>()
         coEvery { repository.refreshDashboard() } coAnswers { late.await() }

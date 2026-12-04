@@ -52,9 +52,10 @@ class OverviewViewModel @Inject constructor(
 
     /**
      * Two loads can be out at once: "Check again" while the automatic check runs. Each takes the
-     * next number as it starts, and once a newer one has ended on screen, with figures or with an
-     * error, an older one changes nothing there ([mayShow]). Main thread only, and declared above
-     * `init`, which starts the first one.
+     * next number as it starts, and once a newer one has worked and is shown, an older one changes
+     * nothing: neither its figures nor its error. A newer one that failed has shown nothing that an
+     * older one's figures could cover, so they are still shown. Main thread only, and declared
+     * above `init`, which starts the first one.
      */
     private var loadsStarted = 0
     private var newestShown = 0
@@ -66,17 +67,12 @@ class OverviewViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
-    private fun mayShow(load: Int): Boolean {
-        if (load < newestShown) return false
-        newestShown = load
-        return true
-    }
-
     private suspend fun load(number: Int) {
         repository.refreshDashboard()
         repository.refreshDailyUsage(30)
         val setup = repository.accountSetup()
-        if (!mayShow(number)) return
+        if (number < newestShown) return
+        newestShown = number
         _state.value = _state.value.copy(
             loaded = true,
             dashboard = repository.dashboard.value,
@@ -95,7 +91,7 @@ class OverviewViewModel @Inject constructor(
                 _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
-                if (!mayShow(number)) return@launch
+                if (number < newestShown) return@launch
                 _state.value = _state.value.copy(loaded = false)
                 reportError(UiError.from(e))
             }
