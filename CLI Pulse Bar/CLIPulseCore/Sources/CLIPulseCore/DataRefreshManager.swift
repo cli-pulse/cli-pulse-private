@@ -3030,32 +3030,25 @@ extension AppState {
             locallySupplementedProviders.formUnion(added.map(\.provider))
         }
         let dash = dashboard ?? Self.emptyLocalDashboard
-        dashboard = DashboardSummary(
-            total_usage_today: dash.total_usage_today,
-            total_estimated_cost_today: dash.total_estimated_cost_today,
-            cost_status: dash.cost_status,
-            total_requests_today: dash.total_requests_today,
-            active_sessions: dash.active_sessions,
-            online_devices: dash.online_devices,
-            unresolved_alerts: dash.unresolved_alerts,
+        dashboard = Self.rebuilt(
+            dash,
+            usageToday: dash.total_usage_today,
+            costToday: dash.total_estimated_cost_today,
+            costStatus: dash.cost_status,
             // Empty is left empty: `applyCostSummaryToDashboard` then builds it
             // from every row, and takes today's totals from the Cost Summary.
-            provider_breakdown: dash.provider_breakdown.isEmpty ? [] : dash.provider_breakdown + added.map {
+            breakdown: dash.provider_breakdown.isEmpty ? [] : dash.provider_breakdown + added.map {
                 ProviderBreakdown(provider: $0.provider, usage: $0.today_usage,
                                   estimated_cost: $0.estimated_cost_today,
                                   cost_status: $0.cost_status_today, remaining: $0.remaining)
             },
-            top_projects: dash.top_projects,
-            trend: dash.trend,
-            recent_activity: dash.recent_activity,
             // Asked again: "No AI tools detected" beside logs that were just
             // read is false.
-            risk_signals: DashboardRiskSignals.local(
+            riskSignals: DashboardRiskSignals.local(
                 foundSessions: !sessions.isEmpty,
                 foundProviderData: !providers.isEmpty,
                 foundScanRows: true,
-                needsFolderAccess: false),
-            alert_summary: dash.alert_summary
+                needsFolderAccess: false)
         )
     }
 
@@ -3944,23 +3937,41 @@ extension AppState {
             }()
             let breakdownChanged = rebuiltBreakdown.count != dash.provider_breakdown.count
             if summaryTodayCost > 0 || summaryTodayTokens > 0 || breakdownChanged {
-                dashboard = DashboardSummary(
-                    total_usage_today: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
-                    total_estimated_cost_today: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
-                    cost_status: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
-                    total_requests_today: dash.total_requests_today,
-                    active_sessions: dash.active_sessions,
-                    online_devices: dash.online_devices,
-                    unresolved_alerts: dash.unresolved_alerts,
-                    provider_breakdown: rebuiltBreakdown,
-                    top_projects: dash.top_projects,
-                    trend: dash.trend,
-                    recent_activity: dash.recent_activity,
-                    risk_signals: dash.risk_signals,
-                    alert_summary: dash.alert_summary
+                dashboard = Self.rebuilt(
+                    dash,
+                    usageToday: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
+                    costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
+                    costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
+                    breakdown: rebuiltBreakdown,
+                    riskSignals: dash.risk_signals
                 )
             }
         }
+    }
+
+    /// `dash` with today's totals, the breakdown and the signals replaced, and
+    /// the rest as it was. The one place that copies a dashboard's frozen
+    /// counts (`DashboardCountsSourceScanTests`); it shows nothing.
+    private static func rebuilt(
+        _ dash: DashboardSummary,
+        usageToday: Int, costToday: Double, costStatus: String,
+        breakdown: [ProviderBreakdown], riskSignals: [String]
+    ) -> DashboardSummary {
+        DashboardSummary(
+            total_usage_today: usageToday,
+            total_estimated_cost_today: costToday,
+            cost_status: costStatus,
+            total_requests_today: dash.total_requests_today,
+            active_sessions: dash.active_sessions,
+            online_devices: dash.online_devices,
+            unresolved_alerts: dash.unresolved_alerts,
+            provider_breakdown: breakdown,
+            top_projects: dash.top_projects,
+            trend: dash.trend,
+            recent_activity: dash.recent_activity,
+            risk_signals: riskSignals,
+            alert_summary: dash.alert_summary
+        )
     }
 
     /// How many days of the account's daily rows a refresh fetches: the
