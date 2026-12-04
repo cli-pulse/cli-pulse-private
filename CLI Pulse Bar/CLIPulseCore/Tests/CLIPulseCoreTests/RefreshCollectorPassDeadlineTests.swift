@@ -39,9 +39,20 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
     private static let uploaded = UploadOutcome.uploaded(rows: 1, status: 200, afterTokenRefresh: false)
 
     /// A signed-in Mac's local route (`isPaired: false`), or its cloud route.
-    private func context(cloud: Bool = false, isLoading: Bool = false) -> DataRefreshManager.Context {
-        RefreshUploadOutcomeTests.context(isAuthenticated: true, isPaired: cloud, isLoading: isLoading)
+    /// `providers`: what is on screen. With nothing there the log scan runs
+    /// beside the pass (1.65), not after it.
+    private func context(
+        cloud: Bool = false, isLoading: Bool = false, providers: [ProviderUsage] = []
+    ) -> DataRefreshManager.Context {
+        RefreshUploadOutcomeTests.context(
+            isAuthenticated: true, isPaired: cloud, isLoading: isLoading, providers: providers)
     }
+
+    private static let onScreen = DataRefreshManager.scanBackedProviders(
+        scan: CostUsageScanResult(entries: [
+            .init(date: DateRange.ymd(Date()), provider: "Codex", model: "gpt-5.5",
+                  inputTokens: 10, cachedTokens: 0, outputTokens: 1, costUSD: 0.01),
+        ]), excluding: [], enabledKinds: [.codex], now: Date())
 
     /// Runs `body` and fails, instead of hanging, when it has not returned
     /// within `timeout` seconds.
@@ -160,6 +171,46 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         XCTAssertTrue(sawCancellation)
     }
 
+    /// 1.65: a refresh cancelled in its pass leaves its early log scan behind.
+    /// The next one waits for that scan instead of reading the same logs beside
+    /// it; once it has returned, a refresh reads them again.
+    func testTheEarlyScanOfACancelledRefreshIsNotReadASecondTime() async {
+        for cloud in [false, true] {
+            if cloud { RefreshUploadOutcomeTests.answerCloudReads() }
+            let route = cloud ? "cloud" : "local"
+            let scanGate = RefreshOutcomeGate()
+            let probe = PassProbe(hold: .sleep(30))
+            let harness = await RefreshUploadOutcomeTests.Harness(
+                costEntries: Self.rows, passProbe: probe, scanGate: scanGate)
+
+            let first = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            await bounded("\(route): the first scan and pass") {
+                await scanGate.waitUntilEntered()
+                await probe.waitUntilEntered()
+            }
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the cancelled refresh") { await first.value }
+            XCTAssertEqual(harness.publishedScans.count, 0, "\(route): control: the scan is still reading")
+
+            let second = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            await bounded("\(route): the second pass") {
+                while await probe.calls < 2 { try? await Task.sleep(nanoseconds: 10_000_000) }
+            }
+            await scanGate.open()
+            let shown = await waitUntil { harness.publishedScans.count == 2 }
+            XCTAssertTrue(shown, "\(route): a refresh did not show the scan it waited for")
+            XCTAssertEqual(harness.uploadLog.scans, 1, "\(route): two refreshes read the same logs side by side")
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the second refresh") { await second.value }
+
+            let third = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            let readAgain = await waitUntil { harness.uploadLog.scans == 2 }
+            XCTAssertTrue(readAgain, "\(route): a scan that had returned was shown again as a new one")
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the third refresh") { await third.value }
+        }
+    }
+
     /// As today: a refresh a newer request cancels holds `isLoading` while its
     /// pass winds down, so the next tick is skipped rather than run with no pass.
     /// Now that wait has an end. A deadline of 1 s leaves the check at 100 ms
@@ -195,8 +246,9 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         let harness = await RefreshUploadOutcomeTests.Harness(
             costEntries: Self.rows, collectorGate: passGate, collectorPassDeadline: 0.5, scanGate: scanGate)
 
+        XCTAssertFalse(Self.onScreen.isEmpty, "control: the scan must come after the pass here")
         // A: its pass never returns.
-        let old = harness.manager.requestRefresh { await harness.refresh(self.context()) }
+        let old = harness.manager.requestRefresh { await harness.refresh(self.context(providers: Self.onScreen)) }
         await bounded("A's pass started") { await passGate.waitUntilEntered() }
 
         // The sign-out.
@@ -205,7 +257,7 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
 
         // B: signed in again. A's pass is still running, so B runs without
         // one, and is held in its scan.
-        let new = Task { @MainActor in await harness.refresh(self.context(isLoading: harness.isLoading)) }
+        let new = Task { @MainActor in await harness.refresh(self.context(isLoading: harness.isLoading, providers: Self.onScreen)) }
         await bounded("B reached its scan") { await scanGate.waitUntilEntered() }
         XCTAssertTrue(harness.isLoading, "control: B holds the flag")
 
@@ -215,7 +267,7 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
 
         // A tick now is skipped behind B, not run beside it. Bounded: run
         // beside it, it would wait at the scan gate.
-        await bounded("a tick behind B") { await harness.refresh(self.context(isLoading: harness.isLoading)) }
+        await bounded("a tick behind B") { await harness.refresh(self.context(isLoading: harness.isLoading, providers: Self.onScreen)) }
 
         await scanGate.open()
         await bounded("the new refresh") { await new.value }

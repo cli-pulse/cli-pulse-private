@@ -745,6 +745,7 @@ final class QARenderSnapshotTests: XCTestCase {
             (.usageDashboardPanelCostUnknown, "panel-usage-dashboard-cost-unknown", .panel),
             (.demoSessionsWithLogs, "demo-sessions-with-logs", .popover),
             (.cardSourceLines, "card-source-lines", .window),
+            (.collectorReasons, "card-collector-reasons", .window),
         ]
         for (surface, id, kind) in expected {
             XCTAssertTrue(catalog.contains(surface), "\(id) is not rendered")

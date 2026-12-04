@@ -137,8 +137,9 @@ enum ClaudeNotReadyDiagnosis {
     ///   - absence: what the resolver noted, or nil when it noted nothing
     ///     (it was not asked).
     ///   - isSandboxed: the App Store build cannot see `~/.claude` without a
-    ///     grant, so it never says "Not installed" (the rule
-    ///     `CollectorReadinessProbe.fromConfigDirectory` documents).
+    ///     grant, so it never says "Not installed" here.
+    ///     (`CollectorReadinessProbe.fromConfigDirectory` may say it behind an
+    ///     open grant; Claude does not ask for one.)
     ///   - claudeConfigDirectoryExists: whether `~/.claude` is there. Asked
     ///     only outside the sandbox, where the answer is real.
     ///

@@ -69,9 +69,9 @@ final class DashboardCountsSourceScanTests: XCTestCase {
         Allowed(file: core + "Models.swift", code: "self.online_devices = online_devices"):
             "DashboardSummary's initializer.",
         Allowed(file: core + "DataRefreshManager.swift", code: "active_sessions: dash.active_sessions,"):
-            "Copies the dashboard when the cost summary rebuilds it; shows nothing.",
+            "Copies the dashboard when the cost summary or an early log scan rebuilds it; shows nothing.",
         Allowed(file: core + "DataRefreshManager.swift", code: "online_devices: dash.online_devices,"):
-            "Copies the dashboard when the cost summary rebuilds it; shows nothing.",
+            "Copies the dashboard when the cost summary or an early log scan rebuilds it; shows nothing.",
         Allowed(file: core + "WatchScreenshotLaunch.swift", code: "active_sessions: d.active_sessions,"):
             "Puts Demo's dashboard through the cloud mapping for the Watch capture; shows nothing.",
         Allowed(file: core + "WatchScreenshotLaunch.swift", code: "online_devices: d.online_devices,"):

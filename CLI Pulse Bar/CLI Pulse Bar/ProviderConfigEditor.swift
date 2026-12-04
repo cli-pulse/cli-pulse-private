@@ -64,12 +64,13 @@ struct ProviderConfigEditor: View {
 
     /// G1: `.automatic` browser auto-import is macOS-only (no browser cookie
     /// stores on iOS/watchOS). On other platforms it is hidden so a synced
-    /// `.automatic` config simply falls back to manual.
+    /// `.automatic` config simply falls back to manual. 1.65: hidden in the
+    /// App Store build too, where the sandbox hides every browser's cookies.
     private var availableCookieSources: [CookieSource] {
         #if os(macOS)
-        return CookieSource.allCases
+        return CookieSource.offered(readsBrowserStores: !isAppSandboxed)
         #else
-        return CookieSource.allCases.filter { $0 != .automatic }
+        return CookieSource.offered(readsBrowserStores: false)
         #endif
     }
 
@@ -418,10 +419,11 @@ struct ProviderConfigEditor: View {
         // that as an explicit `.automatic` selection when the user has never
         // chosen a source, so the picker, the auto-import note, and Test
         // Connection all reflect the real (default-ON) behavior. The user can
-        // still pick Manual/Safari/etc. to turn auto-import off.
-        if kind == .cursor, config.cookieSource == nil {
-            cookieSource = .automatic
-        }
+        // still pick Manual/Safari/etc. to turn auto-import off. 1.65: the App
+        // Store build imports nothing, so there it and a saved `.automatic`
+        // are Manual, with its paste field.
+        cookieSource = CookieSource.editorSelection(
+            saved: config.cookieSource, kind: kind, readsBrowserStores: !isAppSandboxed)
         if kind == .gemini && allowsLiveProviderActions {
             geminiCredentialDraft = GeminiCredentialDraft(
                 isConnected:
@@ -765,14 +767,14 @@ struct ProviderConfigEditor: View {
                         .lineLimit(2)
                 }
             case .failure(let msg):
-                HStack(spacing: 3) {
+                HStack(alignment: .top, spacing: 3) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.red)
                         .font(.system(size: 10))
                     Text(msg)
                         .font(.system(size: 9))
                         .foregroundStyle(.red)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()

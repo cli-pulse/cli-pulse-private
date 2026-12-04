@@ -91,6 +91,26 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .attention
             )
 
+        case .notReady(.needsCookie):
+            // 1.65. Not "sign in to its own app": no browser is read here, so
+            // a pasted cookie is the only thing that helps.
+            return .init(
+                label: L10n.collectorStatus.needsCookie,
+                nextStep: L10n.collectorStatus.needsCookieHint(providerName),
+                severity: .attention
+            )
+
+        case .notReady(.noBrowserSession):
+            // 1.65. Nothing was sent, so "Authentication failed … its saved
+            // credential was rejected" was false. Not "not signed in" either:
+            // a session can be there that macOS has to ask about first, and
+            // only a refresh the user starts lets it. The hint names both.
+            return .init(
+                label: L10n.collectorStatus.noBrowserSession,
+                nextStep: L10n.collectorStatus.noBrowserSessionHint(providerName),
+                severity: .attention
+            )
+
         case .notReady(.sharedCredentialTaken):
             // The provider IS connected; this entry just is not the one
             // allowed to read the machine-wide login. "Open Settings to
@@ -195,8 +215,11 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .attention
             )
 
-        case .failed(.permission):
+        case .failed(.permission), .notReady(.folderAccess):
             // One tap away — the folder-access grant. Must not be buried.
+            // `.folderAccess` (1.65): the App Store build knows before it runs
+            // that nobody granted the tool's folder. It used to read "Not set
+            // up".
             return .init(
                 label: L10n.collectorStatus.accessBlocked,
                 nextStep: L10n.collectorStatus.accessBlockedHint,

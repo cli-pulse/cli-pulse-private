@@ -67,13 +67,142 @@ final class RefreshUploadOutcomeTests: XCTestCase {
     }
 
     func testAnEmptyScanSaysWhetherAFolderGrantIsMissing() async {
-        let missing = await Harness(needsFolderAccess: true)
-        await missing.refresh(Self.context(isAuthenticated: true, isPaired: false))
-        XCTAssertEqual(missing.reasons, [.folderAccessMissing])
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            // 1.65: one unreadable log provider is enough for "missing": the
+            // usage may be that one's. Only with both readable is an empty
+            // scan a Mac without usage.
+            for unreadable: Set<String> in [["Claude", "Codex"], ["Codex"]] {
+                let missing = await Harness(unreadableLogs: unreadable)
+                await missing.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                XCTAssertEqual(missing.reasons, [.folderAccessMissing], "isPaired=\(isPaired) \(unreadable)")
+            }
+            let empty = await Harness()
+            await empty.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+            XCTAssertEqual(empty.reasons, [.scanEmpty], "isPaired=\(isPaired)")
+        }
+    }
 
-        let empty = await Harness(needsFolderAccess: false)
-        await empty.refresh(Self.context(isAuthenticated: true, isPaired: false))
-        XCTAssertEqual(empty.reasons, [.scanEmpty])
+    // MARK: - 1.65 (A3): the folder question does not wait
+
+    /// Whether a folder must be granted is known from the grants alone. Both
+    /// routes used to say it after the collector pass, up to 240 s later.
+    func testTheFolderFlagIsSetBeforeTheCollectorPassReturns() async {
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            for unreadable: Set<String> in [["Claude", "Codex"], ["Claude"], []] {
+                let gate = RefreshOutcomeGate()
+                let harness = await Harness(unreadableLogs: unreadable, collectorGate: gate)
+                let refresh = Task { @MainActor in
+                    await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                }
+                await gate.waitUntilEntered()
+                // One readable provider is enough for a first number.
+                XCTAssertEqual(harness.folderFlags, [unreadable.count == 2], "isPaired=\(isPaired) \(unreadable)")
+                await gate.open()
+                await refresh.value
+                XCTAssertEqual(harness.folderFlags, Array(repeating: unreadable.count == 2, count: 2),
+                               "asked again after the scan, which can remove a grant that no longer opens")
+            }
+        }
+    }
+
+    /// A Mac that is offline, or whose cloud read fails, still asks.
+    func testTheFolderFlagIsSetWhenTheServerCannotBeReached() async {
+        UploadOutcomeStubProtocol.respond { _ in .fail(URLError(.notConnectedToInternet)) }
+        let harness = await Harness(unreadableLogs: ["Claude", "Codex"])
+        await harness.refresh(Self.context(isAuthenticated: true, isPaired: true))
+        XCTAssertEqual(harness.reasons, [.offline], "control: the refresh stopped at the health check")
+        XCTAssertEqual(harness.folderFlags, [true])
+    }
+
+    func testNotNowIsNeverAskedForAFolder() async {
+        Self.answerCloudReads()
+        let harness = await Harness(unreadableLogs: ["Claude", "Codex"])
+        await harness.refresh(Self.context(isAuthenticated: true, isPaired: true, consent: .declined))
+        await harness.refresh(Self.context(isAuthenticated: false, consent: .declined))
+        XCTAssertFalse(harness.folderFlags.contains(true))
+    }
+
+    // MARK: - 1.65 (A3): log figures before the quota pass
+
+    private static let today = DateRange.ymd(Date())
+    private static let todaysClaude: [CostUsageScanResult.DailyEntry] = [
+        .init(date: today, provider: "Claude", model: "claude-opus-5",
+              inputTokens: 1_000, cachedTokens: 0, outputTokens: 200, costUSD: 1.5),
+    ]
+
+    /// With nothing on screen the scan is handed out while the collectors are
+    /// still out, uploads nothing by itself, and is not run a second time.
+    func testTheLogScanIsPublishedWhileTheCollectorPassStillWaits() async {
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            let gate = RefreshOutcomeGate()
+            let harness = await Harness(costEntries: Self.todaysClaude, collectorGate: gate)
+            let published = expectation(description: "isPaired=\(isPaired): the scan was shown")
+            harness.onScanPublished = { published.fulfill() }
+            let refresh = Task { @MainActor in
+                await harness.refresh(Self.context(
+                    isAuthenticated: true, isPaired: isPaired, configs: [ProviderConfig(kind: .claude)]))
+            }
+            await gate.waitUntilEntered()
+            await fulfillment(of: [published], timeout: 5)
+
+            XCTAssertEqual(harness.publishedScans.map { $0.entries.map(\.provider) }, [["Claude"]])
+            XCTAssertEqual(harness.payloads.count, 0, "isPaired=\(isPaired): control: the pass still waits")
+            XCTAssertEqual(harness.uploads, [], "isPaired=\(isPaired): showing the scan uploaded something")
+            XCTAssertTrue(harness.isLoading)
+
+            await gate.open()
+            await refresh.value
+            XCTAssertEqual(harness.payloads.map { $0.providers.map(\.provider) }, [["Claude"]], "isPaired=\(isPaired)")
+            XCTAssertEqual(harness.uploads, ["syncDailyUsage"])
+            XCTAssertEqual(harness.uploadLog.scans, 1, "isPaired=\(isPaired): the logs were read twice")
+            XCTAssertEqual(harness.publishedScans.count, 1)
+        }
+    }
+
+    /// A refresh with something on screen scans after its pass, as before, and
+    /// an empty scan is never shown ahead of the payload.
+    func testTheScanComesFirstOnlyWhenNothingIsOnScreen() async throws {
+        for isPaired in [true, false] {
+            Self.answerCloudReads()
+            let shown = await Harness(costEntries: Self.todaysClaude)
+            let row = try XCTUnwrap(DataRefreshManager.scanBackedProviders(
+                scan: CostUsageScanResult(entries: Self.todaysClaude), excluding: [],
+                enabledKinds: [.claude], now: Date()).first)
+            await shown.refresh(Self.context(
+                isAuthenticated: true, isPaired: isPaired, providers: [row], configs: [ProviderConfig(kind: .claude)]))
+            XCTAssertEqual(shown.publishedScans.count, 0)
+            XCTAssertEqual(shown.uploadLog.scans, 1)
+
+            let empty = await Harness()
+            await empty.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+            XCTAssertEqual(empty.publishedScans.count, 0)
+            XCTAssertEqual(empty.payloads.count, 1)
+        }
+    }
+
+    /// 1.65: a paired Mac whose logs were read and whose quotas were not has a
+    /// card too. Until 1.64 only the local route gave it one.
+    func testTheCloudRouteShowsAProviderOnlyTheLogsHave() async throws {
+        Self.answerCloudReads()
+        let harness = await Harness(costEntries: Self.todaysClaude)
+        await harness.refresh(Self.context(
+            isAuthenticated: true, isPaired: true, configs: [ProviderConfig(kind: .claude), ProviderConfig(kind: .codex)]))
+        let payload = try XCTUnwrap(harness.payloads.first)
+        XCTAssertEqual(harness.routes, ["cloud"])
+        XCTAssertEqual(payload.providers.map(\.provider), ["Claude"])
+        XCTAssertEqual(payload.providers.first?.today_usage, 1_200)
+        XCTAssertEqual(payload.providers.first?.estimated_cost_today ?? 0, 1.5, accuracy: 1e-9)
+        XCTAssertNil(payload.providers.first?.quota)
+        XCTAssertEqual(payload.locallySupplementedProviders, ["Claude"], "the card would say its figures are the API's")
+
+        // Switched off: no card, as on the local route.
+        let off = await Harness(costEntries: Self.todaysClaude)
+        await off.refresh(Self.context(
+            isAuthenticated: true, isPaired: true, configs: [ProviderConfig(kind: .claude, isEnabled: false)]))
+        XCTAssertEqual(off.payloads.first?.providers.count, 0)
     }
 
     // MARK: - Cloud route
@@ -94,7 +223,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         XCTAssertEqual(declined.reasons, [.consentDeclined])
         XCTAssertEqual(declined.uploads.count, 0)
 
-        let empty = await Harness(needsFolderAccess: true)
+        let empty = await Harness(unreadableLogs: ["Claude", "Codex"])
         await empty.refresh(Self.context(isAuthenticated: true, isPaired: true))
         XCTAssertEqual(empty.reasons, [.folderAccessMissing])
     }
@@ -220,7 +349,9 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         isPaired: Bool = false,
         isLoading: Bool = false,
         isLocalMode: Bool = true,
-        consent: LocalScanConsent = .granted
+        consent: LocalScanConsent = .granted,
+        providers: [ProviderUsage] = [],
+        configs: [ProviderConfig] = []
     ) -> DataRefreshManager.Context {
         DataRefreshManager.Context(
             isAuthenticated: isAuthenticated,
@@ -230,8 +361,8 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             notificationsEnabled: false,
             sessionQuotaNotificationsEnabled: true,
             authenticatedUserID: isAuthenticated ? "user-a" : "",
-            providerConfigs: [],
-            providers: [],
+            providerConfigs: configs,
+            providers: providers,
             maxProviders: 100,
             currentTierName: "Pro",
             tierResolutionState: .resolvedConfirmed,
@@ -268,6 +399,12 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         private(set) var isLoading = false
         /// 1.64 (SEN-1): how many times a refresh published collector outcomes.
         private(set) var outcomePublications = 0
+        /// 1.65 (A3): every "is a folder needed", every scan shown ahead of
+        /// its payload, and every payload, in order.
+        private(set) var folderFlags: [Bool] = []
+        private(set) var publishedScans: [CostUsageScanResult] = []
+        private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
+        var onScanPublished: () -> Void = {}
         private let box: LineBox
 
         /// - Parameters:
@@ -278,7 +415,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         ///     that reads this Mac reaches after its pass.
         init(
             costEntries: [CostUsageScanResult.DailyEntry] = [],
-            needsFolderAccess: Bool = false,
+            unreadableLogs: Set<String> = [],
             upload: UploadOutcome = .uploaded(rows: 1, status: 200, afterTokenRefresh: false),
             collectorGate: RefreshOutcomeGate? = nil,
             uptime: (() -> TimeInterval)? = nil,
@@ -307,7 +444,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                 api: api,
                 localRuntime: .outcomeTest(
                     costEntries: costEntries,
-                    needsFolderAccess: needsFolderAccess,
+                    unreadableLogs: unreadableLogs,
                     upload: upload,
                     uploadLog: uploadLog,
                     collectorGate: collectorGate,
@@ -340,12 +477,16 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                 },
                 setLastError: { _ in },
                 setServerOnline: { _ in },
-                applyPayload: { _ in },
+                applyPayload: { [weak self] in self?.payloads.append($0) },
                 sendNotification: { _ in },
                 afterRefresh: {},
                 handleTokenExpired: { [weak self] _ in self?.signOuts += 1 },
                 activeSuppressedAlertIDs: { [] },
-                setNeedsFolderAccess: { _ in },
+                setNeedsFolderAccess: { @MainActor [weak self] in self?.folderFlags.append($0) },
+                publishScanFirst: { [weak self] in
+                    self?.publishedScans.append($0)
+                    self?.onScanPublished()
+                },
                 setCollectorOutcomes: { [weak self] _ in self?.outcomePublications += 1 }
             )
         }
@@ -413,10 +554,14 @@ final class AwakeClock: @unchecked Sendable {
     func advance(_ seconds: TimeInterval) { lock.lock(); current += seconds; lock.unlock() }
 }
 
-/// Which uploads the runtime was asked for.
+/// Which uploads the runtime was asked for, and how often it read the logs.
 final class UploadCallLog: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [String] = []
+    private var scanCount = 0
+
+    func noteScan() { lock.lock(); scanCount += 1; lock.unlock() }
+    var scans: Int { lock.lock(); defer { lock.unlock() }; return scanCount }
 
     func append(_ name: String) {
         lock.lock(); defer { lock.unlock() }
@@ -458,10 +603,10 @@ actor RefreshOutcomeGate {
 
 extension DataRefreshManager.LocalRefreshRuntime {
     /// Touches nothing on this Mac: the scan returns `costEntries`, the folder
-    /// check answers `needsFolderAccess`, the upload answers `upload`.
+    /// check answers `unreadableLogs`, the upload answers `upload`.
     static func outcomeTest(
         costEntries: [CostUsageScanResult.DailyEntry] = [],
-        needsFolderAccess: Bool = false,
+        unreadableLogs: Set<String> = [],
         upload: UploadOutcome = .uploaded(rows: 1, status: 200, afterTokenRefresh: false),
         uploadLog: UploadCallLog = UploadCallLog(),
         collectorGate: RefreshOutcomeGate? = nil,
@@ -480,10 +625,11 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 LocalScanResult(sessions: [], providers: [], totalUsage: 0, totalCost: 0, activeSessionCount: 0)
             },
             scanCostUsage: {
+                uploadLog.noteScan()
                 if let scanGate { await scanGate.wait() }
                 return CostUsageScanResult(entries: costEntries)
             },
-            needsFolderAccessNudge: { scanIsEmpty in scanIsEmpty && needsFolderAccess },
+            logProvidersWithoutAccess: { unreadableLogs },
             syncLegacyQuotas: { _, _ in },
             syncDailyUsage: { _, _ in
                 uploadLog.append("syncDailyUsage")

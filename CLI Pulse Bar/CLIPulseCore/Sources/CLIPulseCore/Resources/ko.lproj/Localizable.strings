@@ -1087,6 +1087,10 @@
 "collector_status.not_running_hint" = "%@을(를) 실행하면 사용량이 여기에 표시됩니다.";
 "collector_status.needs_key" = "API 키 필요";
 "collector_status.needs_key_hint" = "설정에서 %@ API 토큰을 입력하세요. 이 서비스는 읽을 수 있는 로그인 상태가 없습니다.";
+"collector_status.needs_cookie" = "쿠키 필요";
+"collector_status.needs_cookie_hint" = "설정에서 %@의 쿠키 소스를 '수동'으로 바꾸고 쿠키를 붙여 넣으세요.";
+"collector_status.no_browser_session" = "브라우저에서 로그인 정보를 찾을 수 없음";
+"collector_status.no_browser_session_hint" = "브라우저에서 %@에 로그인한 다음 '새로고침'(⌘R)을 클릭하세요. 또는 쿠키 소스를 '수동'으로 바꾸고 쿠키를 붙여 넣으세요.";
 "collector_status.auth_failed" = "인증 실패";
 "collector_status.auth_failed_hint" = "%@을(를) 다시 연결하세요. 저장된 자격 증명이 거부되었습니다.";
 "collector_status.failed_other_hint" = "저희 문제입니다. 검사를 완료하지 못했습니다. 업데이트로 해결됩니다.";

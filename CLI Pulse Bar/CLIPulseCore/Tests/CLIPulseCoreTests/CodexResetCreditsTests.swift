@@ -517,7 +517,9 @@ final class CodexResetCreditsTests: XCTestCase {
     /// The App Store build without the Codex CLI folder grant cannot read the
     /// sign-in the request needs, so it says what to grant.
     func testTheSandboxedBuildWithoutTheCodexFolderGrantAsksForIt() {
-        for declined: CollectorOutcome in [.notReady(.unknown), .notReady(.missingCredentials), .failed(.permission)] {
+        for declined: CollectorOutcome in [
+            .notReady(.folderAccess), .notReady(.unknown), .notReady(.missingCredentials), .failed(.permission),
+        ] {
             XCTAssertEqual(resolve(nil, outcome: declined, sandboxed: true, hasAccess: false),
                            .needsCodexFolderAccess, "\(declined)")
             // With the grant there is nothing to ask for: no credits is no row.

@@ -61,27 +61,27 @@ final class CursorCollectorTests: XCTestCase {
     // without first flipping a settings toggle. `nil` (never configured) is
     // now available; an explicit non-automatic source disables auto-import.
     func testAvailability_defaultOn_whenSourceNil() {
-        let c = CursorCollector()
+        let c = CursorCollector(isSandboxed: false)
         XCTAssertTrue(
             c.isAvailable(config: ProviderConfig(kind: .cursor)),
             "Cursor must be available by default (nil cookieSource) so a browser-logged-in user is detected without opting in")
     }
 
     func testAvailability_true_whenAutomatic() {
-        let c = CursorCollector()
+        let c = CursorCollector(isSandboxed: false)
         XCTAssertTrue(c.isAvailable(config: ProviderConfig(kind: .cursor, cookieSource: .automatic)))
     }
 
     // The user can still turn auto-import OFF by explicitly picking a
     // non-automatic source (and providing no manual cookie).
     func testAvailability_false_whenExplicitManualSourceAndNoCookie() {
-        let c = CursorCollector()
+        let c = CursorCollector(isSandboxed: false)
         XCTAssertFalse(c.isAvailable(config: ProviderConfig(kind: .cursor, cookieSource: .manual)))
         XCTAssertFalse(c.isAvailable(config: ProviderConfig(kind: .cursor, cookieSource: .safari)))
     }
 
     func testAvailability_true_withManualCookieRegardlessOfSource() {
-        let c = CursorCollector()
+        let c = CursorCollector(isSandboxed: false)
         XCTAssertTrue(c.isAvailable(config: ProviderConfig(kind: .cursor, cookieSource: .safari, manualCookieHeader: "session=x")))
     }
 

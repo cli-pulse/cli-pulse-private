@@ -186,7 +186,7 @@ final class RefreshHostNameThreadTests: XCTestCase {
             afterRefresh: {},
             handleTokenExpired: { _ in },
             activeSuppressedAlertIDs: { [] },
-            setNeedsFolderAccess: { _ in },
+            setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
             setCollectorOutcomes: { _ in }
         )
     }

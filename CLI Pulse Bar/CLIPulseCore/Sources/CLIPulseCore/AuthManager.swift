@@ -1342,6 +1342,11 @@ extension AppState {
         // on a Settings screen that is already open; say at once whether this
         // Mac is paired too, rather than after the first refresh.
         refreshThisMacPairing()
+        #if os(macOS)
+        // 1.65 (A3): and whether a folder must be granted before it can show
+        // anything. Signing in lets the scan run (`LocalCollectionPolicy`).
+        updateScannerFolderAccess()
+        #endif
 
         // Notify iOS companion to forward auth to watch. 1.64 (SEN-1): not on
         // the Mac, where nothing listens, and where this read the Keychain

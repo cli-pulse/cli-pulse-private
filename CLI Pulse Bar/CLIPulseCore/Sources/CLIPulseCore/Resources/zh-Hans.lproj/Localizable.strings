@@ -1158,6 +1158,10 @@
 "collector_status.not_running_hint" = "启动 %@ 后，用量就会出现在这里。";
 "collector_status.needs_key" = "需要 API 密钥";
 "collector_status.needs_key_hint" = "在设置里填入 %@ 的 API 令牌——这家没有我们能读取的登录态。";
+"collector_status.needs_cookie" = "需要 Cookie";
+"collector_status.needs_cookie_hint" = "请在设置中将 %@ 的「Cookie 来源」设为「手动」，然后粘贴你的 Cookie。";
+"collector_status.no_browser_session" = "浏览器中未找到登录信息";
+"collector_status.no_browser_session_hint" = "请在浏览器中登录 %@，然后点按「刷新」（⌘R）。也可以将它的「Cookie 来源」设为「手动」，再粘贴你的 Cookie。";
 "collector_status.auth_failed" = "认证失败";
 "collector_status.auth_failed_hint" = "重新连接 %@——保存的凭据被拒绝了。";
 "collector_status.failed_other_hint" = "这是我们的问题——这次检查没能完成，后续更新会修复。";

@@ -188,6 +188,28 @@ final class FirstRunFixesTests: XCTestCase {
         XCTAssertEqual(Set(allOn.map(\.provider)), ["Claude", "Codex"])
     }
 
+    /// 1.65: the cloud route's rows. What the cloud or a collector has wins,
+    /// is not doubled and keeps its order; the logs add what is missing.
+    func testTheCloudRowsGainOnlyWhatIsMissing() throws {
+        let scan = CostUsageScanResult(entries: [
+            Self.entry(Self.day(0), "Codex", input: 3_000, output: 300, cost: 2.25),
+            Self.entry(Self.day(0), "Claude", input: 1_000, output: 100, cost: 1.00),
+            Self.entry(Self.day(-9), "Gemini", input: 1_000, output: 100, cost: 1.00),
+        ])
+        let cloud = [Self.collectorRow(.codex)]
+        let rows = DataRefreshManager.withScanBackedRows(
+            cloud, scan: scan, enabledKinds: Self.allKinds, now: Self.now)
+        XCTAssertEqual(rows.map(\.provider), ["Claude", "Codex"], "sorted by today's usage, as the cloud's are")
+        XCTAssertEqual(rows.last?.quota, 100)
+        XCTAssertEqual(rows.last?.today_usage, 40)
+
+        let both = [Self.collectorRow(.gemini), Self.collectorRow(.codex), Self.collectorRow(.claude)]
+        XCTAssertEqual(
+            DataRefreshManager.withScanBackedRows(both, scan: scan, enabledKinds: Self.allKinds, now: Self.now)
+                .map(\.provider),
+            ["Gemini", "Codex", "Claude"], "nothing to add, and the rows were touched")
+    }
+
     /// No scan, no rows: nothing is invented.
     func testNoScanAddsNothing() {
         XCTAssertTrue(DataRefreshManager.localDisplayProviders(
@@ -266,7 +288,7 @@ final class FirstRunFixesTests: XCTestCase {
                 setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
                 applyPayload: { box.payload = $0 },
                 sendNotification: { _ in }, afterRefresh: {}, handleTokenExpired: { _ in },
-                activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in },
+                activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
                 setCollectorOutcomes: { _ in }))
         return try XCTUnwrap(box.payload, "the local refresh published no payload")
     }
@@ -277,6 +299,35 @@ final class FirstRunFixesTests: XCTestCase {
     #endif
 
     // MARK: - F1: display only
+
+    /// 1.65: the cloud route shows the scan-backed rows too, and uploads none
+    /// of them either.
+    func testTheCloudRefreshUploadsNothingFromTheDisplayList() throws {
+        let code = Self.codeOnly(try String(
+            contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/DataRefreshManager.swift"),
+            encoding: .utf8))
+        let start = try XCTUnwrap(code.range(of: "private func refreshCloud(context: Context, callbacks: Callbacks) async"))
+        let end = try XCTUnwrap(code.range(of: "func startRefreshLoop(", range: start.upperBound..<code.endIndex))
+        let body = String(code[start.upperBound..<end.lowerBound])
+        XCTAssertTrue(body.contains("let shownProviders = Self.withScanBackedRows("))
+        XCTAssertEqual(try Self.uploadArguments(in: body, receiver: "localRuntime"), [
+            "syncDailyUsage": "scanResult",
+            "syncLegacyQuotas": "cloudOwnedLocalResults",
+            "syncAccountQuotas": "cloudOwnedLocalProviderAccounts",
+        ], "a cloud refresh's upload now reads something else; the scan-backed rows must stay display-only")
+    }
+
+    /// The first argument of each upload in `body`.
+    private static func uploadArguments(in body: String, receiver: String) throws -> [String: String] {
+        let write = try NSRegularExpression(pattern: receiver + #"\.(sync\w+)\(\s*(\w+)"#)
+        var firstArguments: [String: String] = [:]
+        for match in write.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            guard let name = Range(match.range(at: 1), in: body),
+                  let argument = Range(match.range(at: 2), in: body) else { continue }
+            firstArguments[String(body[name])] = String(body[argument])
+        }
+        return firstArguments
+    }
 
     /// The scan-backed rows never reach an upload: inside `refreshLocal`, the
     /// three writes take the scan, the collector results and the provider
@@ -295,14 +346,7 @@ final class FirstRunFixesTests: XCTestCase {
 
         XCTAssertTrue(body.contains("let providers = Self.localDisplayProviders("),
                       "refreshLocal no longer builds its display list with localDisplayProviders")
-        let write = try NSRegularExpression(pattern: #"runtime\.(sync\w+)\(\s*(\w+)"#)
-        var firstArguments: [String: String] = [:]
-        for match in write.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
-            guard let name = Range(match.range(at: 1), in: body),
-                  let argument = Range(match.range(at: 2), in: body) else { continue }
-            firstArguments[String(body[name])] = String(body[argument])
-        }
-        XCTAssertEqual(firstArguments, [
+        XCTAssertEqual(try Self.uploadArguments(in: body, receiver: "runtime"), [
             "syncDailyUsage": "costScanResult",
             "syncLegacyQuotas": "cloudOwnedCollectorResults",
             "syncAccountQuotas": "cloudOwnedProviderAccounts",

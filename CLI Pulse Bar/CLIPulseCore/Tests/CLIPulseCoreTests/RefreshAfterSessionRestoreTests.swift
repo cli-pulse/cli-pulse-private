@@ -166,6 +166,41 @@ final class RefreshAfterSessionRestoreTests: XCTestCase {
         XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 1)
     }
 
+    #if os(macOS)
+    // MARK: - 1.65 (A3): a refresh after the one in flight
+
+    /// What a folder grant needs: whatever holds the flag ends first, then one
+    /// refresh runs. `requestRefresh()` would cancel the running one and be
+    /// skipped behind it.
+    func test_refresh_after_current_waits_for_the_flag_then_runs_once() async {
+        let state = Self.signedInState()
+
+        state.isLoading = true
+        let after = Task { @MainActor in await state.refreshAfterCurrent() }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 0, "it ran beside the one in flight")
+
+        state.isLoading = false
+        await after.value
+        await Self.settle()
+        XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 1)
+        XCTAssertNil(state.dataRefreshManager.refreshTask, "it was not skipped, so nothing is owed")
+    }
+
+    func test_refresh_after_current_cancelled_while_waiting_runs_nothing() async {
+        let state = Self.signedInState()
+
+        state.isLoading = true
+        let after = Task { @MainActor in await state.refreshAfterCurrent() }
+        await Self.settle()
+        after.cancel()
+        await after.value                        // returns, though the flag is still held
+        state.isLoading = false
+        await Self.settle()
+        XCTAssertEqual(SessionRestoreStub.count(Self.healthPath), 0)
+    }
+    #endif
+
     // MARK: - Nothing to refresh
 
     /// A restore that ends signed out (or in Demo) has nothing to refresh,

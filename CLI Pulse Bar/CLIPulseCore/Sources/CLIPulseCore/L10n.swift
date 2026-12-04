@@ -724,6 +724,20 @@ public enum L10n {
         public static func needsKeyHint(_ provider: String) -> String {
             tr("collector_status.needs_key_hint", provider)
         }
+        /// 1.65: read with a browser cookie, and this build, or the source
+        /// chosen, imports none (`CollectorNotReadyReason.needsCookie`).
+        public static var needsCookie: String { tr("collector_status.needs_cookie") }
+        /// Names Cookie source and Manual as the provider editor does.
+        public static func needsCookieHint(_ provider: String) -> String {
+            tr("collector_status.needs_cookie_hint", provider)
+        }
+        /// 1.65: looked in this Mac's browsers and got no session
+        /// (`CollectorNotReadyReason.noBrowserSession`).
+        public static var noBrowserSession: String { tr("collector_status.no_browser_session") }
+        /// Names Refresh (⌘R), Cookie source and Manual.
+        public static func noBrowserSessionHint(_ provider: String) -> String {
+            tr("collector_status.no_browser_session_hint", provider)
+        }
         public static var authFailed: String { tr("collector_status.auth_failed") }
         public static func authFailedHint(_ provider: String) -> String {
             tr("collector_status.auth_failed_hint", provider)
