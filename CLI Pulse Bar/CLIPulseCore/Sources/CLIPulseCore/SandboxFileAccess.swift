@@ -31,6 +31,23 @@ public enum SandboxFileAccess {
         }
     }
 
+    /// 1.65: what this process may say about `directory`
+    /// (`CollectorReadinessProbe.FolderGrant`). Opens the grant when there is
+    /// one, as `read` and `fileExists` do.
+    public static func grant(for directory: String) -> CollectorReadinessProbe.FolderGrant {
+        grant(opened: resolveBookmark(for: directory) != nil) {
+            BookmarkManager.hasGrant(covering: directory)
+        }
+    }
+
+    /// The rule, apart from the two lookups. Opening comes first: in the app,
+    /// a bookmark that will never open again is removed by the failed attempt,
+    /// and the question after it then says nobody granted the folder.
+    static func grant(opened: Bool, isOnFile: () -> Bool) -> CollectorReadinessProbe.FolderGrant {
+        if opened { return .open }
+        return isOnFile() ? .unusable : .notGranted
+    }
+
     /// Read a file, resolving the parent directory's bookmark if needed.
     /// Returns nil if no bookmark access is available.
     public static func read(path: String) -> Data? {

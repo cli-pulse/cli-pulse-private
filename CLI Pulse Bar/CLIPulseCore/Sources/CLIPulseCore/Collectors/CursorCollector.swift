@@ -11,6 +11,30 @@ import Foundation
 public struct CursorCollector: ProviderCollector, Sendable {
     public let kind = ProviderKind.cursor
 
+    /// 1.65: the App Store build, which looks in no browser (`isAvailable`).
+    private let isSandboxed: Bool
+    private let resolveCookie: @Sendable (ProviderConfig) async -> CookieResolutionResult
+
+    public init() {
+        self.init(isSandboxed: MASSandboxGate.isSandboxed)
+    }
+
+    /// Tests say which build they are, and give the cookie (or none).
+    init(
+        isSandboxed: Bool,
+        resolveCookie: @escaping @Sendable (ProviderConfig) async -> CookieResolutionResult = { config in
+            await CookieResolver.resolve(
+                config: config,
+                envVarNames: CursorCollector.envVars,
+                domains: CursorCollector.cookieDomains,
+                knownSessionCookieNames: CursorCollector.knownSessionNames
+            )
+        }
+    ) {
+        self.isSandboxed = isSandboxed
+        self.resolveCookie = resolveCookie
+    }
+
     private static let envVars = ["CURSOR_COOKIE"]
     // `.contains` domain matching (BrowserCookieQuery) means "cursor.sh" also
     // covers ".cursor.sh" and "authenticator.cursor.sh" — where Cursor's
@@ -25,7 +49,8 @@ public struct CursorCollector: ProviderCollector, Sendable {
         "authjs.session-token", "__Secure-authjs.session-token"
     ]
 
-    /// Cursor auto-imports its browser session cookie by DEFAULT. A user who
+    /// Outside the App Sandbox, Cursor auto-imports its browser session cookie
+    /// by DEFAULT. A user who
     /// is logged into cursor.com in any browser is detected without first
     /// digging into settings to flip a toggle. `nil` (never configured) and an
     /// explicit `.automatic` both opt in; an explicit *other* source
@@ -37,16 +62,20 @@ public struct CursorCollector: ProviderCollector, Sendable {
         source == nil || source == .automatic
     }
 
+    /// A pasted or environment cookie, or (outside the App Sandbox) the
+    /// default browser import. The sandbox hides every browser's cookie store,
+    /// and a folder grant given for AI tool logs is not used to look for
+    /// browser cookies: there, only a pasted cookie counts (1.65).
     public func isAvailable(config: ProviderConfig) -> Bool {
-        if hasManualOrEnv(config: config) { return true }
-        return Self.autoImportEligible(config.cookieSource)
+        hasManualOrEnv(config: config) || (!isSandboxed && Self.autoImportEligible(config.cookieSource))
     }
 
-    /// v1.44 W3: both arms of `isAvailable` are credential questions (a manual
-    /// cookie / env var, or eligibility to import one from the browser), so a
-    /// false is always "we have no session for you", never "Cursor is absent".
+    /// v1.44 W3: both arms of `isAvailable` are cookie questions, so a false is
+    /// never "Cursor is absent". 1.65: nor "not signed in": signing in to
+    /// Cursor helps only where a browser is read, so what is missing is the
+    /// cookie.
     public func readiness(config: ProviderConfig) -> CollectorReadiness {
-        isAvailable(config: config) ? .ready : .notReady(.missingCredentials)
+        isAvailable(config: config) ? .ready : .notReady(.needsCookie)
     }
 
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
@@ -61,14 +90,15 @@ public struct CursorCollector: ProviderCollector, Sendable {
            config.manualCookieHeader?.isEmpty ?? true {
             resolveConfig.cookieSource = .automatic
         }
-        let resolution = await CookieResolver.resolve(
-            config: resolveConfig,
-            envVarNames: Self.envVars,
-            domains: Self.cookieDomains,
-            knownSessionCookieNames: Self.knownSessionNames
-        )
+        let resolution = await resolveCookie(resolveConfig)
         guard let cookie = resolution.headerValue else {
-            throw CollectorError.missingCredentials(CredentialProblem("Cursor", .noSessionCookieImportable))
+            // 1.65: nothing was sent, so nothing was rejected. `failed_auth`
+            // is for the 401/403 in `fetchUsageSummary`.
+            throw CollectorNotReadyFailure(
+                reason: .noBrowserSession,
+                providerName: "Cursor",
+                underlying: CollectorError.missingCredentials(CredentialProblem("Cursor", .noSessionCookieImportable))
+            )
         }
         let data = try await fetchUsageSummary(cookie: cookie)
         let parsed = try CursorCollector.parseResponse(data)

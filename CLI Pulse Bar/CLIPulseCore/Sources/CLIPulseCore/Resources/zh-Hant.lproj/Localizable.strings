@@ -1158,6 +1158,10 @@
 "collector_status.not_running_hint" = "啟動 %@ 後，用量就會出現在這裡。";
 "collector_status.needs_key" = "需要 API 金鑰";
 "collector_status.needs_key_hint" = "在設定中填入 %@ 的 API token——這家沒有我們能讀取的登入狀態。";
+"collector_status.needs_cookie" = "需要 Cookie";
+"collector_status.needs_cookie_hint" = "請在設定中將 %@ 的「Cookie 來源」設為「手動」，然後貼上你的 Cookie。";
+"collector_status.no_browser_session" = "瀏覽器中找不到登入資訊";
+"collector_status.no_browser_session_hint" = "請在瀏覽器中登入 %@，然後點「重新整理」（⌘R）。也可以將它的「Cookie 來源」設為「手動」，再貼上你的 Cookie。";
 "collector_status.auth_failed" = "驗證失敗";
 "collector_status.auth_failed_hint" = "重新連接 %@——已儲存的憑證遭到拒絕。";
 "collector_status.failed_other_hint" = "這是我們的問題——這次檢查沒能完成，後續更新會修正。";

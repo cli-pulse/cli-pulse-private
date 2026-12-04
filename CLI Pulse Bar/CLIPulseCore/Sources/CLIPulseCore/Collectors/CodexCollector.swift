@@ -51,7 +51,9 @@ public struct CodexCollector: ProviderCollector, Sendable {
     /// v1.44 W3: `isAvailable` above is false both when Codex was never
     /// installed and when it is installed but signed out — two problems with
     /// completely different fixes ("install Codex" vs "run `codex login`").
-    /// The presence of `~/.codex` (or `$CODEX_HOME`) separates them.
+    /// The presence of `~/.codex` (or `$CODEX_HOME`) separates them. 1.65: the
+    /// App Store build cannot see either before the folder is granted, and
+    /// then says that (`folderAccess`).
     public func readiness(config: ProviderConfig) -> CollectorReadiness {
         if isAvailable(config: config) { return .ready }
         return CollectorReadinessProbe.fromConfigDirectory(path: codexHomePath())

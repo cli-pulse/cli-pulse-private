@@ -482,6 +482,55 @@ private struct CodexResetCreditsCardRow: View {
     }
 }
 
+/// What one collector outcome says: its label and one next step. Its own view
+/// (1.65) so that several outcomes can be drawn in one picture; the card
+/// decides whether to draw it.
+struct CollectorOutcomeRow: View {
+    let outcome: CollectorOutcome
+    let providerName: String
+
+    var body: some View {
+        let presentation = CollectorOutcomePresentation.of(outcome, providerName: providerName)
+        HStack(alignment: .top, spacing: 5) {
+            Image(systemName: outcomeIcon(presentation.severity))
+                .font(.system(size: 9))
+                .foregroundStyle(outcomeTint(presentation.severity))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(presentation.label)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(outcomeTint(presentation.severity))
+                if let step = presentation.nextStep {
+                    Text(step)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(outcomeTint(presentation.severity).opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func outcomeTint(_ severity: CollectorOutcomePresentation.Severity) -> Color {
+        switch severity {
+        case .normal: return .secondary
+        case .attention: return .orange
+        case .problem: return .red
+        }
+    }
+
+    private func outcomeIcon(_ severity: CollectorOutcomePresentation.Severity) -> String {
+        switch severity {
+        case .normal: return "info.circle"
+        case .attention: return "exclamationmark.triangle"
+        case .problem: return "xmark.octagon"
+        }
+    }
+}
+
 struct EnhancedProviderCard: View {
     let detail: ProviderDetail
     let showCost: Bool
@@ -923,44 +972,7 @@ struct EnhancedProviderCard: View {
            let outcome = state.collectorOutcomes[kind],
            outcome != .producedData,
            outcome != .disabled {
-            let presentation = CollectorOutcomePresentation.of(outcome, providerName: provider.provider)
-            HStack(alignment: .top, spacing: 5) {
-                Image(systemName: outcomeIcon(presentation.severity))
-                    .font(.system(size: 9))
-                    .foregroundStyle(outcomeTint(presentation.severity))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(presentation.label)
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(outcomeTint(presentation.severity))
-                    if let step = presentation.nextStep {
-                        Text(step)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(outcomeTint(presentation.severity).opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-    }
-
-    private func outcomeTint(_ severity: CollectorOutcomePresentation.Severity) -> Color {
-        switch severity {
-        case .normal: return .secondary
-        case .attention: return .orange
-        case .problem: return .red
-        }
-    }
-
-    private func outcomeIcon(_ severity: CollectorOutcomePresentation.Severity) -> String {
-        switch severity {
-        case .normal: return "info.circle"
-        case .attention: return "exclamationmark.triangle"
-        case .problem: return "xmark.octagon"
+            CollectorOutcomeRow(outcome: outcome, providerName: provider.provider)
         }
     }
 

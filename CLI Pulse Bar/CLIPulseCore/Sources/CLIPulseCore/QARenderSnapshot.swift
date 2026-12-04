@@ -621,6 +621,7 @@ public enum QARenderSnapshot {
         surfaces += providerCardPanelKinds.map { .providerCardPanel($0) }
         surfaces += [.providerUsageCardHistory, .firstRunWelcome]
         surfaces.append(.codexResetCreditsStates)
+        surfaces.append(.collectorReasons)
         surfaces.append(.webhookEventFilterStates)
         surfaces += [.costUnknownDays, .claudeCardThisMacMessages]
         surfaces += [
@@ -1200,6 +1201,10 @@ public enum QARenderSurface: Hashable {
     /// a saved filter, and a saved filter that holds the retired "Long
     /// session" type.
     case webhookEventFilterStates
+    /// 1.65: the provider card's reason line for the reasons 1.65 tells
+    /// apart (no folder access, not installed, needs a cookie, no browser
+    /// sign-in). The QA build runs no collector, so no Demo card has one.
+    case collectorReasons
     /// v1.58: the Usage Dashboard panel with its Trends chart in Cost, the
     /// choice the panel remembers (`UsageChartMetric.defaultsKey`).
     case usageDashboardPanelCost
@@ -1287,7 +1292,7 @@ public enum QARenderSurface: Hashable {
     public var kind: Kind {
         switch self {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
-             .webhookEventFilterStates, .topProjectsStates,
+             .webhookEventFilterStates, .topProjectsStates, .collectorReasons,
              .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines:
             return .window
         case .usageDashboardPanel, .usageDashboardPanelCost, .providerUsagePanel, .providerCardPanel,
@@ -1334,6 +1339,7 @@ public enum QARenderSurface: Hashable {
         case .firstRunWelcome: return "window-first-run-welcome"
         case .codexResetCreditsStates: return "card-codex-reset-credits"
         case .webhookEventFilterStates: return "card-webhook-event-filter"
+        case .collectorReasons: return "card-collector-reasons"
         case .usageDashboardPanelCost: return "panel-usage-dashboard-cost"
         case .costUnknownDays: return "chart-cost-unknown-days"
         case .claudeCardThisMacMessages: return "card-claude-this-mac-messages"

@@ -178,9 +178,11 @@ public final class BookmarkManager {
     // MARK: - Bookmark Storage
 
     /// All stored bookmark data, keyed by directory path
-    private func loadBookmarks() -> [String: Data] {
-        guard let defaults = store(),
-              let data = defaults.data(forKey: Self.bookmarksKey),
+    private func loadBookmarks() -> [String: Data] { Self.storedBookmarks(in: store()) }
+
+    nonisolated private static func storedBookmarks(in defaults: UserDefaults?) -> [String: Data] {
+        guard let defaults,
+              let data = defaults.data(forKey: bookmarksKey),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
             return [:]
         }
@@ -217,7 +219,7 @@ public final class BookmarkManager {
     /// may return the resolved form while a scanner may construct the raw
     /// form (or vice versa). Without this normalization, lookups miss.
     /// Also strips a trailing slash for consistency.
-    public static func canonicalKey(forPath path: String) -> String {
+    nonisolated public static func canonicalKey(forPath path: String) -> String {
         let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
         var p = url.path
         if p.count > 1, p.hasSuffix("/") { p.removeLast() }
@@ -229,12 +231,29 @@ public final class BookmarkManager {
     /// v1.9.4: walking up matches the read flow in `SandboxFileAccess.read`,
     /// so the UI shouldn't claim "no access" when a parent grant covers it.
     public func hasAccess(to directoryPath: String) -> Bool {
-        let bookmarks = loadBookmarks()
-        var dir = Self.canonicalKey(forPath: directoryPath)
+        Self.covers(directoryPath, keys: Set(loadBookmarks().keys))
+    }
+
+    /// 1.65: `hasAccess(to:)` for the collectors, which run off the main
+    /// actor. Nothing it reads is the main actor's: the grants are in the app
+    /// group's defaults, which any thread may read, and looking one up opens
+    /// none. Whether this process can use the grant is `resolveBookmark`'s
+    /// question.
+    nonisolated static func hasGrant(
+        covering directoryPath: String,
+        in defaults: UserDefaults? = UserDefaults(suiteName: BookmarkManager.suiteName)
+    ) -> Bool {
+        covers(directoryPath, keys: Set(storedBookmarks(in: defaults).keys))
+    }
+
+    /// Whether a grant on one of `keys` covers the folder: the folder itself
+    /// or any ancestor of it.
+    nonisolated static func covers(_ directoryPath: String, keys: Set<String>) -> Bool {
+        var dir = canonicalKey(forPath: directoryPath)
         while dir.count > 1 {
-            if bookmarks[dir] != nil { return true }
+            if keys.contains(dir) { return true }
             // Also try unnormalized form for back-compat with v1.9.3 entries.
-            if bookmarks[dir + "/"] != nil { return true }
+            if keys.contains(dir + "/") { return true }
             dir = (dir as NSString).deletingLastPathComponent
         }
         return false

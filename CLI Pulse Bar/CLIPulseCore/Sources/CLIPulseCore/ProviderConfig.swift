@@ -322,6 +322,23 @@ public enum CookieSource: String, Codable, CaseIterable, Sendable {
         case .manual: return L10n.providerConfig.cookieSourceManual
         }
     }
+
+    /// 1.65: the sources the provider editor offers. Automatic reads the
+    /// browsers' cookie stores, which an iPhone does not have and the App
+    /// Sandbox hides.
+    public static func offered(readsBrowserStores: Bool) -> [CookieSource] {
+        readsBrowserStores ? allCases : allCases.filter { $0 != .automatic }
+    }
+
+    /// 1.65: what the Mac's editor shows selected for a saved choice. Cursor
+    /// imports by default, so "never set" is Automatic there; where nothing
+    /// can be imported, both are Manual, with its paste field.
+    public static func editorSelection(
+        saved: CookieSource?, kind: ProviderKind, readsBrowserStores: Bool
+    ) -> CookieSource? {
+        let effective = saved ?? (kind == .cursor ? .automatic : nil)
+        return effective == .automatic && !readsBrowserStores ? .manual : effective
+    }
 }
 
 // MARK: - Usage Tier (e.g., Pro/Flash/Flash Lite for Gemini)

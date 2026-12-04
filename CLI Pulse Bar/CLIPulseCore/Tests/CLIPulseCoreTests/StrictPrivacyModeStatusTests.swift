@@ -114,7 +114,45 @@ final class StrictPrivacyModeStatusTests: XCTestCase {
         XCTAssertNil(CollectorRunner.strictPrivacySkip(causing: URLError(.timedOut), strictPrivacySkips: [.browserCookies]))
     }
 
+    /// 1.65: an import that Strict privacy mode stopped looks to Cursor like
+    /// one that found nothing, and Cursor then throws "no browser session".
+    func test_aMissingBrowserSessionAfterAStrictSkip_isReportedAsTheSkip() {
+        func failure(_ reason: CollectorNotReadyReason) -> CollectorNotReadyFailure {
+            CollectorNotReadyFailure(
+                reason: reason, providerName: "Cursor",
+                underlying: CollectorError.missingCredentials(CredentialProblem("Cursor", .noSessionCookieImportable)))
+        }
+        XCTAssertEqual(
+            CollectorRunner.failureOutcome(failure(.noBrowserSession), strictPrivacySkips: [.browserCookies]),
+            .notReady(.strictPrivacyModeCookies))
+        XCTAssertEqual(CollectorRunner.failureOutcome(failure(.noBrowserSession), strictPrivacySkips: []),
+                       .notReady(.noBrowserSession))
+        XCTAssertEqual(
+            CollectorRunner.failureOutcome(failure(.noBrowserSession), strictPrivacySkips: [.keychainItem]),
+            .notReady(.noBrowserSession), "a keychain item is not where a browser session would have been")
+        // Claude's not-ready failures say what Claude Code's login needs; a
+        // skipped cookie in the same run did not cause them.
+        XCTAssertEqual(
+            CollectorRunner.failureOutcome(failure(.missingCredentials), strictPrivacySkips: [.browserCookies]),
+            .notReady(.missingCredentials))
+    }
+
     // MARK: - through the drivers
+
+    /// The real Cursor collector in the direct download, through the runner.
+    func test_cursorUnderStrictPrivacyMode_saysSo() async {
+        func cursor(importAllowed: Bool) -> CursorCollector {
+            CursorCollector(isSandboxed: false) { config in
+                await CookieResolver.resolve(
+                    config: config, envVarNames: [], domains: ["cursor.com"], knownSessionCookieNames: [],
+                    importer: NullCookieImporter(), browserImportAllowed: importAllowed)
+            }
+        }
+        let strict = await runOnce(cursor(importAllowed: false), config: ProviderConfig(kind: .cursor))
+        XCTAssertEqual(strict, .notReady(.strictPrivacyModeCookies))
+        let allowed = await runOnce(cursor(importAllowed: true), config: ProviderConfig(kind: .cursor))
+        XCTAssertEqual(allowed, .notReady(.noBrowserSession))
+    }
 
     func test_theRunner_reportsACookieProviderUnderStrictPrivacyMode() async {
         let outcome = await runOnce(CookieOnlyCollector(browserImportAllowed: false, importedCookie: "a=1"),

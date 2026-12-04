@@ -161,6 +161,19 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// and CLI Pulse lets it ask only on a refresh the user starts (or Connect). Nobody said
     /// no, so not `keychainDenied`. Only Claude reports this today.
     case keychainApprovalNeeded = "kc_approval"
+    /// 1.65: this build runs in the App Sandbox and nobody has granted the
+    /// tool's folder, so whether the tool is installed or signed in cannot be
+    /// known. The fix is the grant. Never `notInstalled`: not visible is not
+    /// the same as not there.
+    case folderAccess = "folder_access"
+    /// 1.65: the provider is read with a browser cookie, and this build, or
+    /// the cookie source chosen, imports none. Pasting one is the fix.
+    case needsCookie = "needs_cookie"
+    /// 1.65: CLI Pulse looked in this Mac's browsers for the provider's
+    /// session and got none: signed out there, or macOS would have had to ask
+    /// for the browser's cookie key, which only a refresh the user starts lets
+    /// it do. Nothing was sent, so nothing was rejected: not `failed_auth`.
+    case noBrowserSession = "no_session"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }
@@ -467,6 +480,13 @@ public enum CollectorRunner {
         if let skipped = error as? StrictPrivacyModeSkipped {
             return skipped.skip
         }
+        // 1.65: an import Strict privacy mode stopped looks, from inside the
+        // collector, like one that found nothing. Only that reason: Claude's
+        // not-ready failures keep their own.
+        if let notReady = error as? CollectorNotReadyFailure {
+            guard notReady.reason == .noBrowserSession else { return nil }
+            return strictPrivacySkips.first { $0 == .browserCookies }
+        }
         if CollectorFailureCategory.categorize(error) == .auth {
             return strictPrivacySkips.first
         }
@@ -565,30 +585,23 @@ public enum CollectorReadiness: Sendable, Equatable {
 
 public enum CollectorReadinessProbe {
 
-    /// Distinguish "the tool was never installed" from "it is installed and we
-    /// have no credentials", by asking whether its config directory exists.
+    /// What this process may say about a folder in the App Sandbox.
     ///
-    /// The sandbox case is the trap. Under MAS with no security-scoped
-    /// bookmark, `fileExists` at `~/.codex` returns false whether or not the
-    /// directory is there — so the naive version of this reports
-    /// `notInstalled` to every App Store user who has not yet granted folder
-    /// access. That is precisely the class of confident-and-wrong label W3
-    /// exists to eliminate, and it would send a user who simply needs to tap
-    /// "Grant access" off to reinstall a CLI they already have. When we cannot
-    /// see, we say `unknown` and let the folder-access banner do its job.
-    ///
-    /// The rule: **never claim `notInstalled` while sandboxed.** A negative
-    /// existence check there is genuinely ambiguous — absent directory and
-    /// unreadable directory are the same answer — so the sandboxed branch
-    /// degrades to `unknown` rather than picking one. Only an unsandboxed
-    /// build, which can actually see the filesystem, is allowed to say the
-    /// tool is missing.
-    ///
-    /// Pure apart from the two injected probes, so every branch — including
-    /// the sandboxed-and-blind one — is testable without a sandbox.
-    /// `SandboxFileAccess.fileExists` is the default because it is
-    /// nonisolated (this runs off the main actor, inside the collector
-    /// fan-out) and already resolves a bookmark when one exists.
+    /// Three answers, because a stored grant is not a usable one. With a Bool
+    /// from "is a grant on file", the LoginItem helper would report every tool
+    /// as not installed on every Mac that granted its folders.
+    public enum FolderGrant: Sendable, Equatable {
+        /// It holds a grant that covers the folder, open: a missing folder is
+        /// missing.
+        case open
+        /// A grant is on file, and this process cannot open it: the LoginItem
+        /// helper never can (`BookmarkManager.Role`), and macOS can refuse the
+        /// app.
+        case unusable
+        /// Nobody granted it.
+        case notGranted
+    }
+
     /// `.notReady(.sharedCredentialTaken)` when this Mac's one machine-wide
     /// login for `kind` is assigned to a DIFFERENT account entry, or nil when
     /// that is not what is wrong.
@@ -608,15 +621,43 @@ public enum CollectorReadinessProbe {
         return .notReady(.sharedCredentialTaken)
     }
 
+    /// Distinguish "the tool was never installed" from "it is installed and we
+    /// have no credentials", by asking whether its config directory exists.
+    ///
+    /// The sandbox case is the trap. Under MAS with no security-scoped
+    /// bookmark, `fileExists` at `~/.codex` returns false whether or not the
+    /// directory is there, so the naive version of this reports `notInstalled`
+    /// to every App Store user who has not yet granted folder access, and
+    /// sends them off to reinstall a CLI they already have.
+    ///
+    /// The rule: **never claim `notInstalled` in the sandbox without an open
+    /// grant.** With one, a missing folder is missing. Nobody granted it: the
+    /// grant is what is missing, and the reason says so (`folderAccess`, 1.65;
+    /// it was `unknown`). On file but this process cannot open it: `unknown`,
+    /// because asking for a grant that was given would be as false.
+    ///
+    /// `grant` is asked before `directoryExists`: it opens the grant the
+    /// second question needs. `SandboxFileAccess.fileExists` opens the one for
+    /// the parent folder, so with a grant on `~/.codex` itself that is not
+    /// open yet it answers no.
+    ///
+    /// Pure apart from the injected probes, so every branch is testable
+    /// without a sandbox. The live ones are nonisolated, because this runs off
+    /// the main actor, inside the collector fan-out.
     public static func fromConfigDirectory(
         path: String,
         isSandboxed: Bool = MASSandboxGate.isSandboxed,
+        grant: (String) -> FolderGrant = { SandboxFileAccess.grant(for: $0) },
         directoryExists: (String) -> Bool = { SandboxFileAccess.fileExists(at: $0) }
     ) -> CollectorReadiness {
-        if directoryExists(path) {
-            return .notReady(.missingCredentials)
+        if isSandboxed {
+            switch grant(path) {
+            case .open: break
+            case .unusable: return .notReady(.unknown)
+            case .notGranted: return .notReady(.folderAccess)
+            }
         }
-        return .notReady(isSandboxed ? .unknown : .notInstalled)
+        return .notReady(directoryExists(path) ? .missingCredentials : .notInstalled)
     }
 }
 

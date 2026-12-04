@@ -102,12 +102,45 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     /// `ProviderSharedCredentialOwner`, so an entry that does not hold this
     /// Mac's Gemini login reads no credentials at all — and would otherwise be
     /// reported as "Not set up" while the user is signed in.
+    ///
+    /// 1.65: after that, the folder tells "not installed", "not signed in" and
+    /// "no folder access" apart (`notReadyReason`). `~/.gemini` holds the
+    /// Gemini CLI's login and Antigravity's.
     public func readiness(config: ProviderConfig) -> CollectorReadiness {
         if isAvailable(config: config) { return .ready }
         if let conflict = CollectorReadinessProbe.sharedCredentialConflict(
             kind: .gemini, accountID: config.accountID
         ) { return conflict }
-        return .notReady(.unknown)
+        return .notReady(Self.notReadyReason(
+            disconnected: config.sharedCredentialFallbackDisabled == true,
+            ownTokensNotLookedAt: KeychainInteraction.shared.isDialogUp
+                && Self.ownTokenLooks.last(Self.ownTokenLookKey(config)) == nil,
+            folder: { CollectorReadinessProbe.fromConfigDirectory(path: geminiHomePath()) },
+            loginFileFound: {
+                readFileCredentials()?.accessToken != nil || readAntigravityCredentials()?.accessToken != nil
+            }
+        ))
+    }
+
+    /// 1.65: why Gemini is not ready, once another entry holding this Mac's
+    /// login is ruled out. The first that applies:
+    /// - the user disconnected this entry, so its folder is not asked about;
+    /// - a keychain dialog is up and this account's own tokens were never
+    ///   looked at: nobody looked, so nothing is claimed;
+    /// - the folder's answer, except that "not signed in" would be false while
+    ///   a login file there holds a token (the record of which entry uses it
+    ///   could not be read or written).
+    static func notReadyReason(
+        disconnected: Bool,
+        ownTokensNotLookedAt: Bool,
+        folder: () -> CollectorReadiness,
+        loginFileFound: () -> Bool
+    ) -> CollectorNotReadyReason {
+        if disconnected { return .notConnected }
+        if ownTokensNotLookedAt { return .unknown }
+        guard case .notReady(let reason) = folder() else { return .unknown }
+        if reason == .missingCredentials, loginFileFound() { return .unknown }
+        return reason
     }
 
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
@@ -260,8 +293,12 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         }
     }
 
+    private func geminiHomePath() -> String {
+        (realUserHome() as NSString).appendingPathComponent(".gemini")
+    }
+
     private func credsPath() -> String {
-        (realUserHome() as NSString).appendingPathComponent(".gemini/oauth_creds.json")
+        (geminiHomePath() as NSString).appendingPathComponent("oauth_creds.json")
     }
 
     /// 1.64 (SEN-1): what the last look for an account's own tokens found, for
@@ -291,12 +328,16 @@ public struct GeminiCollector: ProviderCollector, Sendable {
 
     private static let ownTokenLooks = OwnTokenLooks()
 
-    func readCredentials(config: ProviderConfig) -> GeminiCreds? {
-        // Priority 1: Keychain tokens (CLI Pulse's own OAuth flow)
-        let look = OwnTokenLooks.Key(
+    private static func ownTokenLookKey(_ config: ProviderConfig) -> OwnTokenLooks.Key {
+        OwnTokenLooks.Key(
             accountID: config.accountID,
             allowLegacyFallback: config.sharedCredentialFallbackDisabled != true
         )
+    }
+
+    func readCredentials(config: ProviderConfig) -> GeminiCreds? {
+        // Priority 1: Keychain tokens (CLI Pulse's own OAuth flow)
+        let look = Self.ownTokenLookKey(config)
         let own: GeminiStoredTokens?
         if KeychainInteraction.shared.isDialogUp {
             // Not known whether this account has tokens of its own: the login

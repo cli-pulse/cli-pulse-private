@@ -1100,6 +1100,10 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_status.not_running_hint" = "Inicia %@ y su uso aparecerá aquí.";
 "collector_status.needs_key" = "Necesita una clave API";
 "collector_status.needs_key_hint" = "Añade un token de API de %@ en Ajustes: este no tiene un inicio de sesión que podamos leer.";
+"collector_status.needs_cookie" = "Necesita una cookie";
+"collector_status.needs_cookie_hint" = "En Ajustes, cambia la «Fuente de cookies» de %@ a «Manual» y pega tu cookie.";
+"collector_status.no_browser_session" = "Sin inicio de sesión en el navegador";
+"collector_status.no_browser_session_hint" = "Inicia sesión en %@ desde tu navegador y haz clic en «Actualizar» (⌘R). También puedes cambiar su «Fuente de cookies» a «Manual» y pegar tu cookie.";
 "collector_status.auth_failed" = "Error de autenticación";
 "collector_status.auth_failed_hint" = "Vuelve a conectar %@: su credencial guardada fue rechazada.";
 "collector_status.failed_other_hint" = "Esto es cosa nuestra: la comprobación no pudo completarse. Una actualización lo arreglará.";

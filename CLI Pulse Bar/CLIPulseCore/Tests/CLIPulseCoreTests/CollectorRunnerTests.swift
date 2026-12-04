@@ -263,39 +263,50 @@ final class CollectorRunnerTests: XCTestCase {
 
     // MARK: - readiness probe
 
-    func testConfigDirectoryPresentMeansSignedOutNotMissing() {
-        XCTAssertEqual(
-            CollectorReadinessProbe.fromConfigDirectory(
-                path: "/x/.codex", isSandboxed: false, directoryExists: { _ in true }
-            ),
-            .notReady(.missingCredentials),
-            "the tool is here — the fix is `codex login`, not a reinstall"
-        )
+    private typealias Grant = CollectorReadinessProbe.FolderGrant
+
+    /// What the probe says for a folder, over everything it asks.
+    private func probe(sandboxed: Bool, grant: Grant, exists: Bool) -> CollectorReadiness {
+        CollectorReadinessProbe.fromConfigDirectory(
+            path: "/x/.codex", isSandboxed: sandboxed, grant: { _ in grant }, directoryExists: { _ in exists })
     }
 
-    func testUnsandboxedBuildMayReportTheToolMissing() {
-        XCTAssertEqual(
-            CollectorReadinessProbe.fromConfigDirectory(
-                path: "/x/.codex", isSandboxed: false, directoryExists: { _ in false }
-            ),
-            .notReady(.notInstalled)
-        )
+    /// The direct download sees the folder: a tool is signed out or missing.
+    /// The App Store build may say either only behind an open grant. Without
+    /// one it says what is true: nobody granted the folder, or (a grant is on
+    /// file that this process cannot open) it does not know.
+    func testTheFolderAnswerOverSandboxGrantAndFolder() {
+        for grant in [Grant.open, .unusable, .notGranted] {
+            XCTAssertEqual(probe(sandboxed: false, grant: grant, exists: true), .notReady(.missingCredentials),
+                           "the tool is here: the fix is `codex login`, not a reinstall")
+            XCTAssertEqual(probe(sandboxed: false, grant: grant, exists: false), .notReady(.notInstalled))
+        }
+        XCTAssertEqual(probe(sandboxed: true, grant: .open, exists: true), .notReady(.missingCredentials))
+        XCTAssertEqual(probe(sandboxed: true, grant: .open, exists: false), .notReady(.notInstalled))
+        for exists in [true, false] {
+            XCTAssertEqual(probe(sandboxed: true, grant: .unusable, exists: exists), .notReady(.unknown),
+                           "asking for a grant that was given is as false as \"not installed\"")
+            XCTAssertEqual(probe(sandboxed: true, grant: .notGranted, exists: exists), .notReady(.folderAccess))
+        }
     }
 
-    /// The trap this probe exists to avoid. Under MAS with no folder access, a
-    /// negative existence check is ambiguous — absent and unreadable are the
-    /// same answer — so claiming `notInstalled` would tell every App Store user
-    /// who hasn't granted access yet to go reinstall a CLI they already have.
-    /// Sandboxed builds are not allowed to make that claim.
-    func testSandboxedBuildNeverClaimsTheToolIsMissing() {
-        let readiness = CollectorReadinessProbe.fromConfigDirectory(
-            path: "/x/.codex", isSandboxed: true, directoryExists: { _ in false }
-        )
-        XCTAssertEqual(readiness, .notReady(.unknown))
-        XCTAssertNotEqual(
-            readiness, .notReady(.notInstalled),
-            "a blind sandboxed probe must not be dressed up as a definite answer"
-        )
+    /// `grant` opens the grant the folder question needs, so it comes first;
+    /// and the direct download, which has no grants, is not asked for one.
+    func testTheSandboxedProbeOpensTheGrantBeforeItLooksAtTheFolder() {
+        var asked: [String] = []
+        let answer = CollectorReadinessProbe.fromConfigDirectory(
+            path: "/x/.codex", isSandboxed: true,
+            grant: { asked.append("grant \($0)"); return .open },
+            directoryExists: { asked.append("exists \($0)"); return asked.count == 2 })
+        XCTAssertEqual(answer, .notReady(.missingCredentials))
+        XCTAssertEqual(asked, ["grant /x/.codex", "exists /x/.codex"])
+
+        asked = []
+        _ = CollectorReadinessProbe.fromConfigDirectory(
+            path: "/x/.codex", isSandboxed: false,
+            grant: { _ in asked.append("grant"); return .open },
+            directoryExists: { _ in asked.append("exists"); return true })
+        XCTAssertEqual(asked, ["exists"])
     }
 
     // MARK: - actionability & telemetry

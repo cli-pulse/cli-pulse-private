@@ -1171,6 +1171,15 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " each resets (Demo's Weekly bar has no reset time)."
             )
 
+        case .collectorReasons:
+            await captureWindow(
+                QACollectorReasons(), surface: surface, index: index,
+                note: "The provider card's reason line (1.65), each on a strip as wide as the card"
+                    + " (356 points): Codex in the App Store build before its folder is granted;"
+                    + " Gemini not installed; Cursor where no browser is read; Cursor when the"
+                    + " browsers held no session. The long hints must wrap, not be cut."
+            )
+
         case .webhookEventFilterStates:
             await captureWindow(
                 QAWebhookEventFilterStates(), surface: surface, index: index,
@@ -2967,7 +2976,7 @@ private struct QAResetCreditsStates: View {
             snapshot: snapshot,
             // Without the grant the Codex collector cannot read the sign-in
             // and declines to run; with it, the pass produced data.
-            latestOutcome: sandboxedWithoutGrant ? .notReady(.unknown) : .producedData,
+            latestOutcome: sandboxedWithoutGrant ? .notReady(.folderAccess) : .producedData,
             isSandboxed: sandboxedWithoutGrant,
             hasCodexFolderAccess: { !sandboxedWithoutGrant },
             isDemoMode: demo,
@@ -2993,6 +3002,35 @@ private struct QAResetCreditsStates: View {
             availableCount: expiries.count,
             updatedAt: now
         )
+    }
+}
+
+/// The reason lines `QARenderSurface.collectorReasons` draws: the card's own
+/// row (`CollectorOutcomeRow`) for the reasons 1.65 tells apart.
+struct QACollectorReasons: View {
+    static let rows: [(kind: ProviderKind, reason: CollectorNotReadyReason)] = [
+        (.codex, .folderAccess),
+        (.gemini, .notInstalled),
+        (.cursor, .needsCookie),
+        (.cursor, .noBrowserSession),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Self.rows.indices, id: \.self) { index in
+                let row = Self.rows[index]
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(row.kind.rawValue)
+                        .font(.system(size: 12, weight: .semibold))
+                    CollectorOutcomeRow(outcome: .notReady(row.reason), providerName: row.kind.rawValue)
+                }
+                .padding(10)
+                .frame(width: 356, alignment: .leading)
+                .background(PulseTheme.cardBackground.opacity(0.5))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .padding(12)
     }
 }
 

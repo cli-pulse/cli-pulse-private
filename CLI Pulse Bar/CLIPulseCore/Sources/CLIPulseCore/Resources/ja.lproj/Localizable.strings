@@ -1171,6 +1171,10 @@
 "collector_status.not_running_hint" = "%@ を起動すると、使用量がここに表示されます。";
 "collector_status.needs_key" = "API キーが必要";
 "collector_status.needs_key_hint" = "設定で %@ の API トークンを入力してください。このサービスには読み取れるサインイン状態がありません。";
+"collector_status.needs_cookie" = "Cookie が必要";
+"collector_status.needs_cookie_hint" = "設定で %@ の「Cookie ソース」を「手動」にして、Cookie を貼り付けてください。";
+"collector_status.no_browser_session" = "ブラウザにサインイン情報がありません";
+"collector_status.no_browser_session_hint" = "ブラウザで %@ にサインインしてから、「更新」（⌘R）をクリックしてください。「Cookie ソース」を「手動」にして Cookie を貼り付けることもできます。";
 "collector_status.auth_failed" = "認証に失敗";
 "collector_status.auth_failed_hint" = "%@ を再接続してください。保存された認証情報が拒否されました。";
 "collector_status.failed_other_hint" = "これは私たちの問題です。チェックを完了できませんでした。アップデートで修正します。";
