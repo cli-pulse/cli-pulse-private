@@ -293,10 +293,11 @@ extension AppState {
         isLoading = false
     }
 
-    /// 1.65: the request of every sign-in the person asks for, on every
-    /// platform. It goes before a session restore: while it is out, the kept
-    /// session is neither asked about nor signed in to (`isSignInOut`). The
-    /// caller applies what it returns at once, with no wait in between.
+    /// 1.65: the request of every sign-in the person asks for on the iPhone and
+    /// the Mac (the Watch has `WatchAppState`). It goes before a session
+    /// restore: while it is out, the kept session is neither asked about nor
+    /// signed in to (`isSignInOut`). The caller applies what it returns at
+    /// once, with no wait in between.
     private func requestSignIn(_ request: () async throws -> AuthSessionState) async throws -> AuthSessionState {
         signInsOut += 1
         defer { signInsOut -= 1 }
