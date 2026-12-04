@@ -529,7 +529,7 @@
             "evidence": [
               {
                 "file": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/HelperIPC.swift",
-                "match": "UserDefaults\\(suiteName: suiteName\\)"
+                "match": "UserDefaults\\(suiteName: BookmarkManager\\.suiteName\\)"
               },
               {
                 "file": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/BookmarkManager.swift",
