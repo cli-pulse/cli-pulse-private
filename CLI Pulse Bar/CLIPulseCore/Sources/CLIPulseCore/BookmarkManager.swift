@@ -58,6 +58,11 @@ public final class BookmarkManager {
     }
 
     private let role: Role
+    /// 1.65: whether this process runs in the App Sandbox, so whether the
+    /// stored bookmarks are its own. The direct-download app has the App Store
+    /// app's bundle id and app group, and it reads folders without a bookmark,
+    /// so it has nothing to gain from changing what the other copy saved.
+    private let isSandboxed: Bool
     private let system: SystemAccess
     private let store: () -> UserDefaults?
     private let logger = Logger(subsystem: "yyh.CLI-Pulse", category: "BookmarkManager")
@@ -145,10 +150,12 @@ public final class BookmarkManager {
 
     init(
         role: Role,
+        isSandboxed: Bool = MASSandboxGate.isSandboxed,
         system: SystemAccess = SystemAccess(),
         store: @escaping () -> UserDefaults? = { UserDefaults(suiteName: BookmarkManager.suiteName) }
     ) {
         self.role = role
+        self.isSandboxed = isSandboxed
         self.system = system
         self.store = store
         NotificationCenter.default.addObserver(
@@ -286,7 +293,8 @@ public final class BookmarkManager {
         do {
             let (url, isStale) = try system.resolve(bookmarkData)
 
-            if isStale {
+            // 1.65: only the sandboxed app writes one back (`isSandboxed`).
+            if isStale, isSandboxed {
                 logger.warning("Bookmark stale for: \(key, privacy: .public), re-storing")
                 storeBookmark(for: url)
             }
@@ -317,7 +325,12 @@ public final class BookmarkManager {
     /// Remove a single unresolvable bookmark from persistent storage (both the
     /// canonical and trailing-slash keys) so its directory reverts to
     /// "not granted" and the grant prompt / scanner-access banner can re-surface.
+    ///
+    /// 1.65: the sandboxed app only (`isSandboxed`). A bookmark that a
+    /// differently signed copy cannot open may be a good one of the App Store
+    /// copy's: starting the direct-download app once could remove every grant.
     private func pruneBookmark(key: String) {
+        guard isSandboxed else { return }
         var bookmarks = loadBookmarks()
         let removed = bookmarks.removeValue(forKey: key) != nil
         let removedSlash = bookmarks.removeValue(forKey: key + "/") != nil
