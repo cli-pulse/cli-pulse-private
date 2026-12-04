@@ -158,10 +158,10 @@ expect_fail "Android in the Spanish description" "names 'Android'"
 build_fixture; mutate "en-US/promotional_text.txt" '"Also on Google Play. " + s[:120]'
 expect_fail "Google Play in the promotional text" "names 'Google Play'"
 
-build_fixture; mutate "zh-Hans/description.txt" 's.replace("可在 Mac、iPhone", "可在 Mac、安卓、iPhone", 1)'
+build_fixture; mutate "zh-Hans/description.txt" 's.replace("在你的 Mac 上运行", "在你的 Mac 和安卓上运行", 1)'
 expect_fail "安卓 in the Chinese description" "names '安卓'"
 
-build_fixture; mutate "ko/description.txt" 's.replace("Mac뿐 아니라", "Mac과 윈도우뿐 아니라", 1)'
+build_fixture; mutate "ko/description.txt" 's.replace("Mac에서 실행되며", "Mac과 윈도우에서 실행되며", 1)'
 expect_fail "윈도우 in the Korean description" "names '윈도우'"
 
 build_fixture; mutate "en-US/description.txt" 's.replace("an activity heatmap", "an activity heatmap across quota windows", 1)'

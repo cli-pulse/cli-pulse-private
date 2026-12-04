@@ -1,1 +1,1 @@
-See how much of your Claude, Codex and Gemini quota is left, when it resets and what your AI coding costs, on your Mac and on iPhone, iPad and Apple Watch.
+Set up CLI Pulse on your Mac and see there, and on iPhone, iPad and Apple Watch, how much Claude, Codex and Gemini quota is left, when it resets and what it costs.

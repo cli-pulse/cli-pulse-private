@@ -1,4 +1,4 @@
-CLI Pulse keeps track of your AI coding tools: how much of each quota you have used, when it resets and what your usage is costing you. It works with Claude, Codex, Gemini, Cursor, Copilot, OpenRouter, Ollama and dozens of other providers, on your Mac and on your iPhone, iPad and Apple Watch.
+CLI Pulse runs on your Mac and keeps track of your AI coding tools: how much of each quota you have used, when it resets and what your usage is costing you. The iPhone, iPad and Apple Watch apps show what it collects there, so set it up on your Mac first. It works with Claude, Codex, Gemini, Cursor, Copilot, OpenRouter, Ollama and dozens of other providers.
 
 On your Mac
 - Your providers' quotas and reset times, one click away in the menu bar
@@ -17,7 +17,7 @@ On iPhone, iPad and Apple Watch
 - Siri and Shortcuts: ask for today's status or for one provider's remaining quota
 - Apple Watch: quota rings, alerts and sessions on your wrist
 
-The iPhone, iPad and Apple Watch apps show what CLI Pulse collects on your Mac. Install it on your Mac and sign in with the same account on each device. Try Demo shows the app with sample data before you connect a Mac.
+Install CLI Pulse on your Mac and sign in with the same account on each device. Try Demo shows the app with sample data before you connect a Mac.
 
 Privacy
 - Your provider API keys and the contents of your session logs never leave your Mac
