@@ -2625,8 +2625,7 @@ public enum L10n {
 
         /// "Claude, 45% used", or "No data" when the widget snapshot has no
         /// provider. The widgets that show the top provider's share (the Lock
-        /// Screen gauge, the small overview ring) still draw 0 then, and "0% used"
-        /// would state a fact the widget does not have.
+        /// Screen gauge, the small overview ring) draw the app's symbol then.
         public static func percentUsedOrNoData(_ provider: String?, _ percent: Int) -> String {
             guard let provider else { return widget.noData }
             return percentUsed(provider, percent)
@@ -2636,10 +2635,8 @@ public enum L10n {
         /// shows "Claude 45% • 3 sessions", which says neither that the share is
         /// used (the circular and rectangular families of the same widget now do)
         /// nor gets "1 sessions" right; this is what VoiceOver reads instead.
-        /// With no provider (`nil`) it is "No data, 0 active sessions", as the
-        /// gauge beside it says, not a 0% the widget never measured.
-        public static func usageAndSessions(_ provider: String?, percentUsed percent: Int, activeSessions: Int) -> String {
-            clauses([percentUsedOrNoData(provider, percent), intents.activeSessions(activeSessions)])
+        public static func usageAndSessions(_ provider: String, percentUsed percent: Int, activeSessions: Int) -> String {
+            clauses([percentUsed(provider, percent), intents.activeSessions(activeSessions)])
         }
 
         /// "Usage Today, 1.2M". The overview widgets draw today's totals as bare

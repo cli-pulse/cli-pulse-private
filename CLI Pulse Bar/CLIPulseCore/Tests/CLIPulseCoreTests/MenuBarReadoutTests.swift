@@ -155,14 +155,13 @@ final class MenuBarReadoutTests: XCTestCase {
         XCTAssertEqual(L10n.a11y.percentUsed(nil, 0), "已使用 0%")
     }
 
-    /// With no provider in the snapshot the Lock Screen gauge and the small
-    /// overview ring still draw 0; they must say there is no data, not "0% used".
+    /// With no provider in the snapshot the round Lock Screen widget and the
+    /// small overview ring draw the app's symbol; they must say there is no
+    /// data, not "0% used".
     func test_gaugeWithNoProvider_saysNoData_notZeroUsed() {
         LocaleOverrideStore.shared.set("zh-Hans")
         XCTAssertEqual(L10n.a11y.percentUsedOrNoData(nil, 0), "暂无数据")
         XCTAssertEqual(L10n.a11y.percentUsedOrNoData("Claude", 45), "Claude，已使用 45%")
-        XCTAssertEqual(L10n.a11y.usageAndSessions(nil, percentUsed: 0, activeSessions: 0),
-                       "暂无数据，0 个活跃会话")
     }
 
     /// The Lock Screen inline widget shows "Claude 45% • 3 sessions"; what it

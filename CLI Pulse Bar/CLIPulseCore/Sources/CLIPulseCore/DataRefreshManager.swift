@@ -3430,6 +3430,10 @@ extension AppState {
         guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
             return
         }
+        // 1.65: nothing for a signed-out app. A read that was out at the
+        // sign-out (`refreshCostForecast`) ends here after `clearWidgetData`,
+        // and Siri would read its zeros out as today's figures.
+        guard isAuthenticated || isLocalMode else { return }
         let data = widgetPayload()
 
         // Skip redundant publishes: when only `lastUpdated` differs nothing
@@ -3447,6 +3451,26 @@ extension AppState {
         // reload was the APPLE-MACOS-9 main-thread block.
         Self.widgetWriteQueue.async {
             UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.set(encoded, forKey: "widgetData")
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
+        }
+    }
+
+    /// 1.65: takes back what `publishWidgetData` wrote. Up to 1.64 the widgets
+    /// and Siri kept the last account's figures after a sign-out, and Demo's
+    /// after leaving it, until somebody signed in again.
+    func clearWidgetData() {
+        // Also where nothing is published: the next account's first payload may
+        // equal this one's, and the dedupe would then leave the widgets empty.
+        lastPublishedWidgetData = nil
+        guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
+            return
+        }
+        // On the writes' own serial queue: a publish submitted before this
+        // cannot land after it.
+        Self.widgetWriteQueue.async {
+            UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.removeObject(forKey: "widgetData")
             #if canImport(WidgetKit)
             WidgetCenter.shared.reloadAllTimelines()
             #endif

@@ -77,4 +77,26 @@ struct WidgetProLockedView: View {
         .padding(8)
     }
 }
+
+/// The single-provider widget with no provider to show: nothing synced yet,
+/// signed out, or Demo left.
+struct WidgetNoDataView: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "waveform.path.ecg")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(WidgetTheme.accent)
+                .accessibilityHidden(true)
+            Text(L10n.auth.title)
+                .font(.caption.weight(.bold))
+            Text(L10n.widget.noData)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(8)
+        .accessibilityElement(children: .combine)
+    }
+}
 #endif

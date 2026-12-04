@@ -46,53 +46,60 @@ struct UsageOverviewWidgetView: View {
     // MARK: - Small: Total usage ring
 
     private var smallView: some View {
-        VStack(spacing: 6) {
+        let topProvider = entry.data.providers.first
+        // The quota alert's rule: "93" for a window its alert calls 93%.
+        let usedPercent = topProvider.map { QuotaPercent.usedAndLeft(usedFraction: $0.usagePercent).used }
+
+        return VStack(spacing: 6) {
             ZStack {
                 Circle()
                     .stroke(Color.gray.opacity(0.2), lineWidth: 6)
                     .frame(width: 60, height: 60)
 
-                let topProvider = entry.data.providers.first
-                let percent = topProvider?.usagePercent ?? 0
-                // The quota alert's rule: "93" for a window its alert calls 93%.
-                let usedPercent = QuotaPercent.usedAndLeft(usedFraction: percent).used
+                if let topProvider, let usedPercent {
+                    Circle()
+                        .trim(from: 0, to: min(topProvider.usagePercent, 1.0))
+                        .stroke(
+                            WidgetTheme.providerGradient(topProvider.name),
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                        )
+                        .frame(width: 60, height: 60)
+                        .rotationEffect(.degrees(-90))
 
-                Circle()
-                    .trim(from: 0, to: min(percent, 1.0))
-                    .stroke(
-                        WidgetTheme.providerGradient(topProvider?.name ?? ""),
-                        style: StrokeStyle(lineWidth: 6, lineCap: .round)
-                    )
-                    .frame(width: 60, height: 60)
-                    .rotationEffect(.degrees(-90))
-
-                VStack(spacing: 0) {
-                    Text("\(usedPercent)")
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text("%")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        Text("\(usedPercent)")
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                        Text("%")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(WidgetTheme.accent)
                 }
-                // One element that says whose share this is and that it is
-                // USED — the number and its "%" are separate Texts, and the
-                // medium widget's bars count the other way (what is left).
-                // With no provider the ring draws 0 but says "No data".
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L10n.a11y.percentUsedOrNoData(topProvider?.name, usedPercent))
             }
+            // One element that says whose share this is and that it is
+            // USED — the number and its "%" are separate Texts, and the
+            // medium widget's bars count the other way (what is left).
+            // With no provider it says "No data".
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.a11y.percentUsedOrNoData(topProvider?.name, usedPercent ?? 0))
 
-            Text(entry.data.providers.first?.name ?? L10n.widget.noData)
+            Text(topProvider?.name ?? L10n.widget.noData)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)
                 // The ring's label already names the provider, or says "No
                 // data"; reading this too would say it twice.
                 .accessibilityHidden(true)
 
-            Text(formatUsage(entry.data.totalUsageToday))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                // A bare "1.2M" on screen; say what it counts.
-                .accessibilityLabel(L10n.a11y.usageToday(formatUsage(entry.data.totalUsageToday)))
+            if topProvider != nil {
+                Text(formatUsage(entry.data.totalUsageToday))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    // A bare "1.2M" on screen; say what it counts.
+                    .accessibilityLabel(L10n.a11y.usageToday(formatUsage(entry.data.totalUsageToday)))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
