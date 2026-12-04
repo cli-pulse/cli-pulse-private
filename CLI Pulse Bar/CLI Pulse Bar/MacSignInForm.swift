@@ -44,9 +44,6 @@ struct MacSignInForm: View {
     /// hand it the same inputs, and SwiftUI would keep its old body. Apple's
     /// button draws its own text, in the language the app was launched in.
     @ObservedObject private var language = LocaleOverrideStore.shared
-    /// A code or a password is on its way. `MacSignInFlow` starts nothing
-    /// beside it, so the buttons must not look as if it would.
-    @State private var emailSignInIsOut = false
 
     var body: some View {
         VStack(alignment: size.alignment, spacing: 10) {
@@ -73,7 +70,7 @@ struct MacSignInForm: View {
                     providerButton(method)
                 }
             }
-            .disabled(emailSignInIsOut)
+            .disabled(flow.emailSignInIsOut)
         case .waiting(let method):
             HStack(spacing: 8) {
                 progress(method == .apple ? L10n.macSignIn.waitingApple : L10n.macSignIn.waitingBrowser(method.brand))
@@ -244,20 +241,12 @@ struct MacSignInForm: View {
 
     private func verifyCode() {
         guard canVerifyCode else { return }
-        emailSignInIsOut = true
-        Task {
-            await state.verifyOTP(code: typedCode)
-            emailSignInIsOut = false
-        }
+        Task { await state.verifyOTP(code: typedCode) }
     }
 
     private func signInWithPassword() {
         guard canSignInWithPassword else { return }
-        emailSignInIsOut = true
-        Task {
-            await state.signInWithPassword(email: draft.email, password: draft.password)
-            emailSignInIsOut = false
-        }
+        Task { await state.signInWithPassword(email: draft.email, password: draft.password) }
     }
 
     // MARK: - Pieces

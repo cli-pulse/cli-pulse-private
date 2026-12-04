@@ -113,6 +113,12 @@ final class MacSignInSourceTests: XCTestCase {
         XCTAssertTrue(form.contains("ForEach(MacSignInMethod.offered(apple: offersApple), id: \\.self)"))
         XCTAssertTrue(form.contains("var offersApple = MacSignInMethod.offersApple"))
         XCTAssertEqual(count("flow.start(", in: form), 2, "Apple's button, and the one Google and GitHub share")
+        XCTAssertTrue(
+            form.contains("if !offersApple { note(L10n.macSignIn.appleElsewhereHint) }"),
+            "the note is there exactly where Apple's button is not")
+        XCTAssertTrue(
+            form.contains(".disabled(flow.emailSignInIsOut)"),
+            "the flow starts nothing beside an email sign-in, also after the form was rebuilt")
         for other in ["ASAuthorizationController", "performRequests", "ASWebAuthenticationSession", "oauthURL"] {
             XCTAssertFalse(form.contains(other), other)
         }
