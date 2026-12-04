@@ -2,6 +2,7 @@ package com.clipulse.android.ui.overview
 
 import com.clipulse.android.ui.common.UiError
 import com.clipulse.android.MainDispatcherRule
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.AlertSummaryDTO
 import com.clipulse.android.data.model.DailyUsage
 import com.clipulse.android.data.model.DashboardSummary
@@ -58,6 +59,8 @@ class OverviewViewModelTest {
         every { repository.dashboard } returns dashboardFlow
         every { repository.dailyUsage } returns dailyUsageFlow
         coEvery { repository.refreshDailyUsage(any()) } returns Unit
+        // A relaxed mock would invent a card.
+        coEvery { repository.accountSetup() } returns null
     }
 
     @Test
@@ -180,6 +183,97 @@ class OverviewViewModelTest {
         mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(300_000)
         mainDispatcherRule.testDispatcher.scheduler.runCurrent()
         assertEquals("the poll stopped", 2, calls)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── the setup card ──────────────────────────────────────────────
+
+    private val noMac = AccountSetup.NoComputer("a@example.test")
+
+    private fun aPollLater() {
+        mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(60_001)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+    }
+
+    private fun emptyAccount() {
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = DashboardSummary() }
+        coEvery { repository.accountSetup() } returns noMac
+    }
+
+    @Test
+    fun `an account with nothing synced gets the card, until usage arrives by itself`() = runTest {
+        emptyAccount()
+        val vm = OverviewViewModel(repository)
+        assertTrue(vm.state.value.loaded)
+        assertEquals(noMac, vm.state.value.setup)
+
+        aPollLater()
+        assertEquals("still empty", noMac, vm.state.value.setup)
+
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        coEvery { repository.accountSetup() } returns null
+        aPollLater()
+
+        assertNull("usage arrived and the card stayed", vm.state.value.setup)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `with usage the poll asks for the dashboard only`() = runTest {
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        val vm = OverviewViewModel(repository)
+
+        aPollLater()
+
+        coVerify(exactly = 2) { repository.refreshDashboard() }
+        coVerify(exactly = 1) { repository.refreshDailyUsage(any()) }
+        coVerify(exactly = 1) { repository.accountSetup() }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failed load shows no card, and the next poll that works loads everything`() = runTest {
+        coEvery { repository.refreshDashboard() } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+        assertFalse(vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
+        assertEquals(UiError.Offline, vm.state.value.error)
+
+        emptyAccount()
+        aPollLater()
+        assertTrue(vm.state.value.loaded)
+        assertEquals(noMac, vm.state.value.setup)
+        assertNull(vm.state.value.error)
+
+        coEvery { repository.refreshDashboard() } throws IOException("offline")
+        vm.refresh()
+        assertFalse("the card says nothing after a failed load", vm.state.value.loaded)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a check that failed leaves no zeros behind`() = runTest {
+        emptyAccount()
+        coEvery { repository.accountSetup() } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+
+        assertFalse(vm.state.value.loaded)
+        assertNull("zero tiles for an account nobody has looked at", vm.state.value.dashboard)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a failed export does not take the card away`() = runTest {
+        emptyAccount()
+        coEvery { repository.exportRows(any()) } throws IOException("offline")
+        val vm = OverviewViewModel(repository)
+
+        vm.export(ExportKind.Alerts) { exportFile }
+
+        assertEquals(UiError.Offline, vm.state.value.error)
+        assertTrue(vm.state.value.loaded)
+        assertEquals(noMac, vm.state.value.setup)
         vm.viewModelScope.cancel()
     }
 

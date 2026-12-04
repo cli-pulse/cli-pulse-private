@@ -156,6 +156,17 @@ class ServerNullsTest {
         )
     }
 
+    /** A quota with it is a real provider's, not a made-up one (`isPlaceholderQuota`). */
+    @Test
+    fun `a provider's cost in 30 days`() = runBlocking<Unit> {
+        signIn()
+        answers["/rest/v1/rpc/provider_summary"] =
+            """[{"provider":"Codex","quota":100,"remaining":100,"estimated_cost_30_day":1.25},{"provider":"Cursor","quota":100,"remaining":100}]"""
+
+        assertEquals(listOf(1.25, 0.0), client.providers().map { it.estimatedCost30Day })
+        assertEquals(listOf(false, true), client.providers().map { it.isPlaceholderQuota })
+    }
+
     @Test
     fun `the word null an older version uploaded as a plan is no plan`() = runBlocking<Unit> {
         signIn()

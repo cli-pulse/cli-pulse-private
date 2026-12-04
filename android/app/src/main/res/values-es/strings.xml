@@ -27,7 +27,6 @@
     <string name="online_devices">Dispositivos en línea</string>
     <string name="unresolved_alerts">Alertas</string>
     <string name="overview_requests">Solicitudes</string>
-    <string name="overview_no_data">Sin datos aún. Empareja un dispositivo para comenzar.</string>
 
     <!-- Settings -->
     <string name="settings_account">Cuenta</string>
@@ -134,8 +133,20 @@
     <string name="providers_empty">Aún no hay datos de proveedores.</string>
     <string name="sessions_empty">Aún no hay sesiones.</string>
     <string name="alerts_empty">Sin alertas. ¡Todo en orden!</string>
-    <string name="devices_empty_title">Sin dispositivos registrados</string>
-    <string name="devices_empty_body">Vincula un dispositivo desde Ajustes en macOS para empezar a sincronizar datos.</string>
+    <string name="devices_empty_title">Aún no hay ningún Mac en la lista</string>
+    <string name="devices_empty_body">Un Mac aparece aquí después de vincularlo en los ajustes de CLI Pulse de ese Mac. Tu uso se sincroniza aunque no lo vincules.</string>
+
+    <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
+    <string name="setup_title">Configura CLI Pulse en tu Mac</string>
+    <string name="setup_body">La app de Mac recopila tu uso y esta app lo muestra. Necesitas las dos.</string>
+    <string name="setup_step_install">En tu Mac, abre %1$s e instala CLI Pulse.</string>
+    <string name="setup_step_sign_in">Abre CLI Pulse e inicia sesión con %1$s. Puedes usar un código enviado a esa dirección.</string>
+    <string name="setup_step_sign_in_same_account">Abre CLI Pulse e inicia sesión con la cuenta que usas aquí.</string>
+    <string name="setup_step_use">Si te pide acceso, permítelo. Luego usa Claude Code o Codex como siempre. Tu uso aparecerá aquí automáticamente.</string>
+    <string name="setup_waiting_title">%1$s aún no ha enviado datos de uso</string>
+    <string name="setup_waiting_step_open">Abre CLI Pulse en ese Mac y comprueba que la sesión sea de esta cuenta.</string>
+    <string name="setup_send_link">Enviar el enlace a tu Mac</string>
+    <string name="setup_check_again">Comprobar de nuevo</string>
 
     <!-- Acciones de alerta -->
     <string name="alert_action_ack">Confirmar</string>

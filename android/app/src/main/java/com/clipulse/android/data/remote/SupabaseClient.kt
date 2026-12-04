@@ -437,6 +437,7 @@ class SupabaseClient internal constructor(
                 todayUsage = p.optInt("today_usage"),
                 weekUsage = p.optInt("total_usage"),
                 estimatedCostWeek = p.optDouble("estimated_cost", 0.0),
+                estimatedCost30Day = p.optDouble("estimated_cost_30_day", 0.0),
                 quota = p.optIntOrNull("quota"),
                 remaining = p.optIntOrNull("remaining"),
                 // Before 1.64 the sync could upload "null" (Codex: "Null") for a plan it did not know.

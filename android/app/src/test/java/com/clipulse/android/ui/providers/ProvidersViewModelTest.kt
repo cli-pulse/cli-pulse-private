@@ -2,9 +2,11 @@ package com.clipulse.android.ui.providers
 
 import com.clipulse.android.ui.common.UiError
 import com.clipulse.android.MainDispatcherRule
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.ProviderUsage
 import com.clipulse.android.data.model.TierDTO
 import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.repository.DashboardRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -16,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProvidersViewModelTest {
@@ -24,6 +27,9 @@ class ProvidersViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val supabase = mockk<SupabaseClient>()
+    private val repository = mockk<DashboardRepository> {
+        coEvery { accountSetup() } returns null
+    }
 
     private val testProviders = listOf(
         ProviderUsage(
@@ -54,7 +60,7 @@ class ProvidersViewModelTest {
         // Without this hang, UnconfinedTestDispatcher runs `refresh()`
         // synchronously and flips the flag to `false` before the assertion.
         coEvery { supabase.providers() } coAnswers { awaitCancellation() }
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         assertTrue(vm.state.value.isLoading)
         vm.viewModelScope.cancel()
     }
@@ -62,7 +68,7 @@ class ProvidersViewModelTest {
     @Test
     fun `refresh success populates providers`() = runTest {
         coEvery { supabase.providers() } returns testProviders
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         val state = vm.state.value
@@ -78,7 +84,7 @@ class ProvidersViewModelTest {
     @Test
     fun `refresh failure sets error`() = runTest {
         coEvery { supabase.providers() } throws RuntimeException("timeout")
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         assertFalse(vm.state.value.isLoading)
@@ -90,7 +96,7 @@ class ProvidersViewModelTest {
     @Test
     fun `empty provider list is valid`() = runTest {
         coEvery { supabase.providers() } returns emptyList()
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         assertFalse(vm.state.value.isLoading)
@@ -102,7 +108,7 @@ class ProvidersViewModelTest {
     @Test
     fun `manual refresh reloads data`() = runTest {
         coEvery { supabase.providers() } returns testProviders
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         val updated = listOf(testProviders[0].copy(todayUsage = 200))
@@ -117,7 +123,7 @@ class ProvidersViewModelTest {
     @Test
     fun `provider with tiers is preserved`() = runTest {
         coEvery { supabase.providers() } returns testProviders
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         val tiers = vm.state.value.providers[0].tiers
@@ -131,13 +137,101 @@ class ProvidersViewModelTest {
     @Test
     fun `provider with null quota`() = runTest {
         coEvery { supabase.providers() } returns testProviders
-        val vm = ProvidersViewModel(supabase)
+        val vm = ProvidersViewModel(supabase, repository)
         
 
         val gemini = vm.state.value.providers[1]
         assertNull(gemini.quota)
         assertNull(gemini.remaining)
         assertEquals(0.0, gemini.usagePercent, 0.001)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── empty, or not known (the setup card) ────────────────────────
+
+    private val noMac = AccountSetup.NoComputer("a@example.test")
+
+    private fun aPollLater() {
+        mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(30_001)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+    }
+
+    @Test
+    fun `a failed load is not an empty list, also after one that worked`() = runTest {
+        coEvery { supabase.providers() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = ProvidersViewModel(supabase, repository)
+        assertTrue(vm.state.value.isEmpty)
+        assertEquals(noMac, vm.state.value.setup)
+
+        coEvery { supabase.providers() } throws IOException("offline")
+        vm.refresh()
+
+        assertFalse("offline is not empty", vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a check of the account that failed is a failed load`() = runTest {
+        coEvery { supabase.providers() } returns emptyList()
+        coEvery { repository.accountSetup() } throws IOException("offline")
+        val vm = ProvidersViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `with rows the account is not asked about`() = runTest {
+        coEvery { supabase.providers() } returns testProviders
+        val vm = ProvidersViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        coVerify(exactly = 0) { repository.accountSetup() }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the card goes by itself when usage arrives`() = runTest {
+        coEvery { supabase.providers() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = ProvidersViewModel(supabase, repository)
+
+        // The account has usage, and this list stays empty.
+        coEvery { repository.accountSetup() } returns null
+        aPollLater()
+        assertNull(vm.state.value.setup)
+        assertTrue(vm.state.value.isEmpty)
+
+        // Rows for this list.
+        coEvery { supabase.providers() } returns testProviders
+        aPollLater()
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(testProviders, vm.state.value.providers)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `made-up quotas give way to the card, and are listed beside usage`() = runTest {
+        val madeUp = ProviderUsage(provider = "Cursor", quota = 100, remaining = 100)
+        coEvery { supabase.providers() } returns listOf(madeUp)
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = ProvidersViewModel(supabase, repository)
+        assertTrue("the card is drawn where the rows would be", vm.state.value.isEmpty)
+        assertEquals(noMac, vm.state.value.setup)
+
+        // The account has something else: the row is listed, as before.
+        coEvery { repository.accountSetup() } returns null
+        vm.refresh()
+        assertFalse(vm.state.value.isEmpty)
+
+        coEvery { repository.accountSetup() } returns noMac
+        coEvery { supabase.providers() } returns listOf(madeUp) + testProviders
+        vm.refresh()
+        assertNull("a real row beside it is usage", vm.state.value.setup)
+        assertFalse(vm.state.value.isEmpty)
         vm.viewModelScope.cancel()
     }
 }

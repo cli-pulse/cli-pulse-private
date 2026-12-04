@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.clipulse.android.R
+import com.clipulse.android.ui.components.ErrorCard
 import com.clipulse.android.ui.navigation.LocalSnackbarHostState
 import com.clipulse.android.ui.theme.providerColor
 import com.clipulse.android.ui.common.text
@@ -87,12 +88,17 @@ fun CostAnalysisScreen(
                     CircularProgressIndicator()
                 }
             } else if (state.dailyUsage.isEmpty()) {
-                Text(
-                    stringResource(R.string.cost_no_data),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(32.dp),
-                )
+                val error = state.error
+                if (error != null) {
+                    ErrorCard(error)
+                } else {
+                    Text(
+                        stringResource(R.string.cost_no_data),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(32.dp),
+                    )
+                }
             } else {
                 // Cost by Provider
                 val costByProvider = viewModel.costByProvider().entries.sortedByDescending { it.value }

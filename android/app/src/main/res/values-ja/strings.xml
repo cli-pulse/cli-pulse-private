@@ -27,7 +27,6 @@
     <string name="online_devices">オンラインデバイス</string>
     <string name="unresolved_alerts">未解決アラート</string>
     <string name="overview_requests">リクエスト</string>
-    <string name="overview_no_data">データがまだありません。デバイスをペアリングして監視を開始しましょう。</string>
 
     <!-- Settings -->
     <string name="settings_account">アカウント</string>
@@ -134,8 +133,20 @@
     <string name="providers_empty">プロバイダーデータはまだありません。</string>
     <string name="sessions_empty">セッションはまだありません。</string>
     <string name="alerts_empty">アラートはありません。問題なし！</string>
-    <string name="devices_empty_title">登録済みのデバイスはありません</string>
-    <string name="devices_empty_body">macOS の設定からデバイスをペアリングして同期を開始してください。</string>
+    <string name="devices_empty_title">表示できる Mac はまだありません</string>
+    <string name="devices_empty_body">Mac の CLI Pulse の設定でペアリングすると、ここに表示されます。ペアリングしなくても使用量は同期されます。</string>
+
+    <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
+    <string name="setup_title">Mac で CLI Pulse をセットアップ</string>
+    <string name="setup_body">使用量は Mac アプリが収集し、このアプリに表示されます。両方が必要です。</string>
+    <string name="setup_step_install">Mac で %1$s を開き、CLI Pulse をインストールします。</string>
+    <string name="setup_step_sign_in">CLI Pulse を開き、%1$s でサインインします。このアドレスに届く認証コードも使えます。</string>
+    <string name="setup_step_sign_in_same_account">CLI Pulse を開き、ここと同じアカウントでサインインします。</string>
+    <string name="setup_step_use">アクセスを求められたら許可し、いつもどおり Claude Code や Codex を使います。使用量は自動的にここに表示されます。</string>
+    <string name="setup_waiting_title">%1$s からまだ使用量が届いていません</string>
+    <string name="setup_waiting_step_open">その Mac で CLI Pulse を開き、このアカウントでサインインしているか確認します。</string>
+    <string name="setup_send_link">リンクを Mac に送る</string>
+    <string name="setup_check_again">もう一度確認</string>
 
     <!-- アラートアクション -->
     <string name="alert_action_ack">確認</string>

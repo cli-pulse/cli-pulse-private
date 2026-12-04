@@ -35,6 +35,12 @@ data class DeviceRecord(
 ) {
     val deviceStatus: DeviceStatus? get() = DeviceStatus.fromString(status)
 
+    /**
+     * Not a phone: the Android app registers the phone it runs on as a device (SyncWorker). By
+     * exclusion, because Macs alone come under more than one name ("macOS", "Mac").
+     */
+    val isComputer: Boolean get() = !type.equals("Android", ignoreCase = true)
+
     /** True when this device reported any machine-health sensors — the phone
      *  shows the device-health section only for these. */
     val hasDeviceHealth: Boolean

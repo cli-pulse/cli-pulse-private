@@ -2,6 +2,7 @@ package com.clipulse.android.ui.alerts
 
 import com.clipulse.android.ui.common.UiError
 import com.clipulse.android.MainDispatcherRule
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.AlertRecord
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.repository.DashboardRepository
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlertsViewModelTest {
@@ -24,7 +26,10 @@ class AlertsViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val supabase = mockk<SupabaseClient>(relaxed = true)
-    private val repository = mockk<DashboardRepository>(relaxed = true)
+    // Relaxed, so its accountSetup() would otherwise be an invented card.
+    private val repository = mockk<DashboardRepository>(relaxed = true) {
+        coEvery { accountSetup() } returns null
+    }
 
     private val testAlerts = listOf(
         AlertRecord(
@@ -170,6 +175,72 @@ class AlertsViewModelTest {
 
         assertTrue(vm.state.value.alerts.isEmpty())
         assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── empty, or not known (the setup card) ────────────────────────
+
+    private val noMac = AccountSetup.NoComputer("a@example.test")
+
+    private fun aPollLater() {
+        mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(30_001)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+    }
+
+    @Test
+    fun `a failed load is not an empty list, also after one that worked`() = runTest {
+        coEvery { supabase.alerts() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = AlertsViewModel(supabase, repository)
+        assertTrue(vm.state.value.isEmpty)
+        assertEquals(noMac, vm.state.value.setup)
+
+        coEvery { supabase.alerts() } throws IOException("offline")
+        vm.refresh()
+
+        assertFalse("offline is not empty", vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a check of the account that failed is a failed load`() = runTest {
+        coEvery { supabase.alerts() } returns emptyList()
+        coEvery { repository.accountSetup() } throws IOException("offline")
+        val vm = AlertsViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `with rows the account is not asked about`() = runTest {
+        coEvery { supabase.alerts() } returns testAlerts
+        val vm = AlertsViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        coVerify(exactly = 0) { repository.accountSetup() }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the card goes by itself when usage arrives`() = runTest {
+        coEvery { supabase.alerts() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = AlertsViewModel(supabase, repository)
+
+        // The account has usage, and this list stays empty.
+        coEvery { repository.accountSetup() } returns null
+        aPollLater()
+        assertNull(vm.state.value.setup)
+        assertTrue(vm.state.value.isEmpty)
+
+        // Rows for this list.
+        coEvery { supabase.alerts() } returns testAlerts
+        aPollLater()
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(testAlerts, vm.state.value.alerts)
         vm.viewModelScope.cancel()
     }
 }

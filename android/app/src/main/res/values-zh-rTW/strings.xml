@@ -27,7 +27,6 @@
     <string name="online_devices">線上裝置</string>
     <string name="unresolved_alerts">未解決警示</string>
     <string name="overview_requests">請求數</string>
-    <string name="overview_no_data">尚無資料。配對裝置以開始監控。</string>
 
     <!-- Settings -->
     <string name="settings_account">帳號</string>
@@ -134,8 +133,20 @@
     <string name="providers_empty">尚無服務商資料。</string>
     <string name="sessions_empty">尚無工作階段。</string>
     <string name="alerts_empty">沒有警示，一切正常！</string>
-    <string name="devices_empty_title">尚未註冊裝置</string>
-    <string name="devices_empty_body">在 macOS 的設定中配對裝置即可開始同步資料。</string>
+    <string name="devices_empty_title">尚未列出 Mac</string>
+    <string name="devices_empty_body">在那台 Mac 的 CLI Pulse 設定中配對後，它會列在這裡。不配對也會同步用量。</string>
+
+    <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
+    <string name="setup_title">在 Mac 上設定 CLI Pulse</string>
+    <string name="setup_body">用量由 Mac App 收集，在這個 App 中顯示，兩邊都需要安裝。</string>
+    <string name="setup_step_install">在 Mac 上打開 %1$s，安裝 CLI Pulse。</string>
+    <string name="setup_step_sign_in">打開 CLI Pulse，用 %1$s 登入。可以使用傳送至該電子郵件地址的驗證碼。</string>
+    <string name="setup_step_sign_in_same_account">打開 CLI Pulse，用你在這裡使用的帳號登入。</string>
+    <string name="setup_step_use">如果它要求存取權限，請允許，然後照常使用 Claude Code 或 Codex。用量會自動顯示在這裡。</string>
+    <string name="setup_waiting_title">%1$s 還沒有傳送用量</string>
+    <string name="setup_waiting_step_open">在那台 Mac 上打開 CLI Pulse，確認登入的是這個帳號。</string>
+    <string name="setup_send_link">把連結傳送到 Mac</string>
+    <string name="setup_check_again">再次檢查</string>
 
     <!-- 警示操作 -->
     <string name="alert_action_ack">確認</string>

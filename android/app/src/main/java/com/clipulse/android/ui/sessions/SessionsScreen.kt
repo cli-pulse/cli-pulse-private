@@ -14,6 +14,7 @@ import com.clipulse.android.R
 import com.clipulse.android.data.model.SessionRecord
 import com.clipulse.android.data.model.SessionStatus
 import com.clipulse.android.ui.components.LifecyclePollingEffect
+import com.clipulse.android.ui.components.SetupCard
 import com.clipulse.android.ui.components.StatusBadge
 import com.clipulse.android.ui.components.formatCost
 import com.clipulse.android.ui.components.formatUsage
@@ -76,14 +77,19 @@ fun SessionsScreen(
                 SessionCard(session)
             }
 
-            if (state.sessions.isEmpty() && !state.isLoading && state.error == null) {
+            if (state.isEmpty) {
                 item(key = "sessions-history-empty") {
-                    Text(
-                        stringResource(R.string.sessions_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(32.dp),
-                    )
+                    val setup = state.setup
+                    if (setup != null) {
+                        SetupCard(setup, isChecking = state.isLoading, onCheckAgain = viewModel::refresh)
+                    } else {
+                        Text(
+                            stringResource(R.string.sessions_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(32.dp),
+                        )
+                    }
                 }
             }
         }

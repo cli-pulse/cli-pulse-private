@@ -2,9 +2,12 @@ package com.clipulse.android.ui.devices
 
 import com.clipulse.android.ui.common.UiError
 import com.clipulse.android.MainDispatcherRule
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.DeviceRecord
 import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.repository.DashboardRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -14,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DevicesViewModelTest {
@@ -22,6 +26,9 @@ class DevicesViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val supabase = mockk<SupabaseClient>()
+    private val repository = mockk<DashboardRepository> {
+        coEvery { accountSetup() } returns null
+    }
 
     private val testDevices = listOf(
         DeviceRecord(
@@ -45,7 +52,7 @@ class DevicesViewModelTest {
         // Without this hang, UnconfinedTestDispatcher runs `refresh()`
         // synchronously and flips the flag to `false` before the assertion.
         coEvery { supabase.devices() } coAnswers { awaitCancellation() }
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         assertTrue(vm.state.value.isLoading)
         vm.viewModelScope.cancel()
     }
@@ -53,7 +60,7 @@ class DevicesViewModelTest {
     @Test
     fun `refresh success populates devices`() = runTest {
         coEvery { supabase.devices() } returns testDevices
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         
 
         val state = vm.state.value
@@ -68,7 +75,7 @@ class DevicesViewModelTest {
     @Test
     fun `refresh failure sets error`() = runTest {
         coEvery { supabase.devices() } throws RuntimeException("DNS error")
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         
 
         assertEquals(UiError.Unknown("DNS error"), vm.state.value.error)
@@ -79,7 +86,7 @@ class DevicesViewModelTest {
     @Test
     fun `empty devices list is valid`() = runTest {
         coEvery { supabase.devices() } returns emptyList()
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         
 
         assertTrue(vm.state.value.devices.isEmpty())
@@ -90,7 +97,7 @@ class DevicesViewModelTest {
     @Test
     fun `manual refresh updates data`() = runTest {
         coEvery { supabase.devices() } returns testDevices
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         
 
         val updated = listOf(testDevices[0].copy(status = "Degraded"))
@@ -112,10 +119,91 @@ class DevicesViewModelTest {
             currentSessionCount = 0,
         )
         coEvery { supabase.devices() } returns listOf(device)
-        val vm = DevicesViewModel(supabase)
+        val vm = DevicesViewModel(supabase, repository)
         
 
         assertNull(vm.state.value.devices[0].lastSyncAt)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── empty, or not known (the setup card) ────────────────────────
+
+    private val noMac = AccountSetup.NoComputer("a@example.test")
+
+    private fun aPollLater() {
+        mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(30_001)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+    }
+
+    @Test
+    fun `a failed load is not an empty list, also after one that worked`() = runTest {
+        coEvery { supabase.devices() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = DevicesViewModel(supabase, repository)
+        assertTrue(vm.state.value.isEmpty)
+        assertEquals(noMac, vm.state.value.setup)
+
+        coEvery { supabase.devices() } throws IOException("offline")
+        vm.refresh()
+
+        assertFalse("offline is not empty", vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a check of the account that failed is a failed load`() = runTest {
+        coEvery { supabase.devices() } returns emptyList()
+        coEvery { repository.accountSetup() } throws IOException("offline")
+        val vm = DevicesViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(UiError.Offline, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `with rows the account is not asked about`() = runTest {
+        coEvery { supabase.devices() } returns testDevices
+        val vm = DevicesViewModel(supabase, repository)
+
+        assertFalse(vm.state.value.isEmpty)
+        coVerify(exactly = 0) { repository.accountSetup() }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the card goes by itself when usage arrives`() = runTest {
+        coEvery { supabase.devices() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = DevicesViewModel(supabase, repository)
+
+        // The account has usage, and this list stays empty.
+        coEvery { repository.accountSetup() } returns null
+        aPollLater()
+        assertNull(vm.state.value.setup)
+        assertTrue(vm.state.value.isEmpty)
+
+        // Rows for this list.
+        coEvery { supabase.devices() } returns testDevices
+        aPollLater()
+        assertFalse(vm.state.value.isEmpty)
+        assertEquals(testDevices, vm.state.value.devices)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the phone this app registers is not listed`() = runTest {
+        val phone = testDevices[0].copy(id = "d0", name = "Google Pixel 8", type = "Android")
+        coEvery { supabase.devices() } returns listOf(phone) + testDevices
+        val vm = DevicesViewModel(supabase, repository)
+        assertEquals(testDevices, vm.state.value.devices)
+
+        coEvery { supabase.devices() } returns listOf(phone)
+        coEvery { repository.accountSetup() } returns noMac
+        vm.refresh()
+        assertTrue("only a phone is an empty list", vm.state.value.isEmpty)
+        assertEquals(noMac, vm.state.value.setup)
         vm.viewModelScope.cancel()
     }
 }
