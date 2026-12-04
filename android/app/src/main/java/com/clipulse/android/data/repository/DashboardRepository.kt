@@ -115,10 +115,11 @@ class DashboardRepository(
 
     /**
      * What the account still needs before it shows usage, or null: something has synced, or this
-     * is demo mode, which is not an account. An account with usage costs one request at most,
-     * once per session; an empty one costs four each time. Throws like a refresh: a check that
-     * failed says nothing about the account, and the caller shows the error. The flows and Room
-     * are left as they are: this is a check, not a refresh.
+     * is demo mode, which is not an account. An account with usage is asked about once per
+     * session: one request at most if a provider has usage or a quota, three if only a session
+     * or an older day shows it. An empty account costs four each time. Throws like a refresh: a
+     * check that failed says nothing about the account, and the caller shows the error. The
+     * flows and Room are left as they are: this is a check, not a refresh.
      */
     suspend fun accountSetup(): AccountSetup? {
         val ctx = currentSession()

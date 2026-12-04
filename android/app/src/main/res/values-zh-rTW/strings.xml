@@ -135,7 +135,7 @@
     <string name="providers_empty">尚無服務商資料。</string>
     <string name="sessions_empty">尚無工作階段。</string>
     <string name="alerts_empty">沒有警示，一切正常！</string>
-    <string name="devices_empty_title">尚未列出 Mac</string>
+    <string name="devices_empty_title">清單中尚無 Mac</string>
     <string name="devices_empty_body">在那台 Mac 的 CLI Pulse 設定中配對後，它會列在這裡。不配對也會同步用量。</string>
 
     <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
@@ -163,7 +163,7 @@
     <string name="card_cpu_pct">CPU：%1$d%%</string>
     <string name="card_device_value">裝置：%1$s</string>
     <string name="card_helper_version">Helper v%1$s</string>
-    <string name="card_last_seen">最近一次：%1$s</string>
+    <string name="card_last_seen">上次上線：%1$s</string>
     <string name="card_memory_pct">記憶體：%1$d%%</string>
     <string name="card_overall_quota">整體配額</string>
     <string name="card_pct_left">剩餘 %1$d%%</string>

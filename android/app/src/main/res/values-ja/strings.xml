@@ -176,7 +176,7 @@
     <string name="card_plan">プラン: %1$s</string>
     <string name="card_resets">リセット: %1$s</string>
     <string name="card_helper_version">ヘルパー v%1$s</string>
-    <string name="card_last_seen">最終確認: %1$s</string>
+    <string name="card_last_seen">最終アクティビティ: %1$s</string>
     <string name="card_cpu_pct">CPU: %1$d%%</string>
     <string name="card_memory_pct">メモリ: %1$d%%</string>
     <string name="card_usage_value">使用量: %1$s</string>

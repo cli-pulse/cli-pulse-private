@@ -135,7 +135,7 @@
     <string name="providers_empty">暂无提供商数据。</string>
     <string name="sessions_empty">暂无会话。</string>
     <string name="alerts_empty">暂无告警，一切正常！</string>
-    <string name="devices_empty_title">还没有列出 Mac</string>
+    <string name="devices_empty_title">列表中暂无 Mac</string>
     <string name="devices_empty_body">在那台 Mac 的 CLI Pulse 设置中配对后，它会列在这里。不配对也会同步用量。</string>
 
     <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
@@ -176,7 +176,7 @@
     <string name="card_plan">套餐：%1$s</string>
     <string name="card_resets">重置：%1$s</string>
     <string name="card_helper_version">Helper v%1$s</string>
-    <string name="card_last_seen">最近上线：%1$s</string>
+    <string name="card_last_seen">上次在线：%1$s</string>
     <string name="card_cpu_pct">CPU：%1$d%%</string>
     <string name="card_memory_pct">内存：%1$d%%</string>
     <string name="card_usage_value">使用量：%1$s</string>

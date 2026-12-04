@@ -163,7 +163,7 @@
     <string name="card_cpu_pct">CPU: %1$d%%</string>
     <string name="card_device_value">Dispositivo: %1$s</string>
     <string name="card_helper_version">Helper v%1$s</string>
-    <string name="card_last_seen">Última vez: %1$s</string>
+    <string name="card_last_seen">Visto por última vez: %1$s</string>
     <string name="card_memory_pct">Memoria: %1$d%%</string>
     <string name="card_overall_quota">Cuota total</string>
     <string name="card_pct_left">%1$d%% restante</string>
