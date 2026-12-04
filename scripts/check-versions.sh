@@ -81,10 +81,19 @@ fi
 # v1.45 release, where it cost several minutes before `bash -x` found it.
 # A baseline we cannot fetch in 30s is a baseline we skip, which is exactly
 # what the comment above already promises.
+#
+# `--depth=1` only where the clone is already shallow (a CI checkout). In a full
+# clone it cuts the history off at main's newest commit, for every worktree that
+# shares the clone: `git merge-base` then finds nothing, and `git log main..branch`
+# lists the whole history.
+depth=""
+if [[ "$(git -C "$repo_root" rev-parse --is-shallow-repository 2>/dev/null || true)" == "true" ]]; then
+  depth="--depth=1"
+fi
 if command -v timeout >/dev/null 2>&1; then
-  timeout 30 git -C "$repo_root" fetch --quiet --depth=1 origin main 2>/dev/null || true
+  timeout 30 git -C "$repo_root" fetch --quiet ${depth:+"$depth"} origin main 2>/dev/null || true
 else
-  git -C "$repo_root" fetch --quiet --depth=1 origin main 2>/dev/null || true
+  git -C "$repo_root" fetch --quiet ${depth:+"$depth"} origin main 2>/dev/null || true
 fi
 base_gradle=$(git -C "$repo_root" show origin/main:android/app/build.gradle.kts 2>/dev/null || true)
 cur_code=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' "$gradle" | head -1 | grep -oE '[0-9]+' | head -1)
