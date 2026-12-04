@@ -4454,9 +4454,11 @@ extension AppState {
                 self.applyRefreshPayload(payload, startedAtScanGeneration: startedAtScan)
                 #if os(macOS)
                 // 1.65: figures from the logs are a first value too. The rows
-                // are the ones just put on screen; the scan is this refresh's,
-                // which is nil after "Not now".
-                if FirstValueLaunchAtLogin.showsScannedUsage(payload.costUsageScanResult, in: self.providers) {
+                // are the ones just put on screen; the scan is this refresh's.
+                // Not after "Not now" or in Demo, also when this refresh began
+                // before that answer.
+                if self.mayRescanLogs,
+                   FirstValueLaunchAtLogin.showsScannedUsage(payload.costUsageScanResult, in: self.providers) {
                     self.enableLaunchAtLoginAtFirstValueIfNeeded(producedValue: true)
                 }
                 #endif

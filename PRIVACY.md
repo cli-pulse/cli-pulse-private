@@ -297,10 +297,11 @@ including the one-time read of older logs if that had not yet run on the Mac;
 it read the credentials your AI CLIs keep and asked their providers for your
 quota; and it uploaded what it found, such as that quota and your daily usage,
 to your account. Without an account, and on a signed-in Mac that was not
-synced, the app honored "Not now". Since v1.55 it honors it on a synced Mac
-too, where it still shows what your account already holds. "Choose again…" is
-also new in v1.55; before, the only way to change the answer while signed in
-was to sign out.
+synced, the app honored "Not now", apart from two controls in Settings (see
+*Which parts follow your answer, and when*). Since v1.55 it honors it on a
+synced Mac too, with the same exception up to 1.64, and still shows there what
+your account already holds. "Choose again…" is also new in v1.55; before, the
+only way to change the answer while signed in was to sign out.
 
 Starting the scan turns on:
 
@@ -391,7 +392,9 @@ uploaded), and the Settings toggle turns it off.
   running when you answer finishes. Two controls did not follow it: from 1.50
   to 1.64, after "Not now", Force Rescan in Settings → Advanced → CLI Tool
   Access, or granting a folder there, read your session logs once. What they
-  read stayed on this Mac. From 1.65 they read nothing while the scan is off.
+  read stayed on this Mac, except in 1.50 to 1.54 on a Mac synced to your
+  account, which went on syncing after "Not now" (see above). From 1.65 they
+  read nothing while the scan is off.
 * **The background helper** (v1.55) asks before it reads anything, again after
   reading, and again before each upload; the app tells it about a new answer or
   a sign-in change at once. An answer that arrives while it is part-way through

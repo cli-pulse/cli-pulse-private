@@ -33,7 +33,8 @@ public enum StrictPrivacySkip: Sendable, Equatable {
 /// The reads Strict privacy mode stopped during one collector run.
 ///
 /// The collector drivers (`DataRefreshManager.runOneCollectorWithOutcome`,
-/// `CollectorRunner.run`, the provider editor's Test button) bind a fresh log
+/// `CollectorRunner.run`, the provider editor's Test button and, from 1.65, the
+/// LoginItem helper's `HelperDaemon.collectProviderQuotas`) bind a fresh log
 /// to the run's task (`$current`) and read it when the run fails;
 /// `CookieResolver` notes a skipped browser import in whichever log is bound.
 /// A task-local rather than a return value because the ~17 cookie collectors

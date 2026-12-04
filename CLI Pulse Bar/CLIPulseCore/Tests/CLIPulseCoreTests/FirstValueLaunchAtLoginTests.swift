@@ -194,9 +194,11 @@ final class FirstValueLaunchAtLoginTests: XCTestCase {
         let closure = source[start.upperBound..<end.lowerBound]
         let applied = try XCTUnwrap(closure.range(of: "self.applyRefreshPayload(payload,"))
         let asked = try XCTUnwrap(closure.range(
-            of: "if FirstValueLaunchAtLogin.showsScannedUsage(payload.costUsageScanResult, in: self.providers) {"),
+            of: "FirstValueLaunchAtLogin.showsScannedUsage(payload.costUsageScanResult, in: self.providers) {"),
             "figures from the logs no longer turn on starting at login")
         XCTAssertLessThan(applied.lowerBound, asked.lowerBound, "asked of the rows of the refresh before")
+        XCTAssertTrue(closure[..<asked.lowerBound].contains("if self.mayRescanLogs,"),
+                      "a refresh that began before \"Not now\" turns on starting at login after it")
         XCTAssertTrue(closure[asked.upperBound...].contains("self.enableLaunchAtLoginAtFirstValueIfNeeded(producedValue: true)"))
     }
 
