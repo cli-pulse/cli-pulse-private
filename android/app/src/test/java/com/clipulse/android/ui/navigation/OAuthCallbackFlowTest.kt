@@ -1,5 +1,6 @@
 package com.clipulse.android.ui.navigation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipulse.android.MainThreadRule
@@ -222,7 +223,7 @@ class OAuthCallbackFlowTest {
             OkHttpClient.Builder().retryOnConnectionFailure(false),
         )
         val callbacks = OAuthCallbackViewModel(store)
-        val login = LoginViewModel(client, store, lifecycle)
+        val login = LoginViewModel(SavedStateHandle(), client, store, lifecycle)
         lateinit var settings: SettingsViewModel
 
         /** The codes a screen was handed, in order. */
@@ -244,15 +245,17 @@ class OAuthCallbackFlowTest {
             settle()
         }
 
-        /** "Sign in with GitHub": the URL the browser opens. */
+        /** "Sign in with GitHub": the URL the browser opens. The user is back in the app then. */
         suspend fun startLogin(): String {
             var opened: String? = null
             login.startOAuthLogin("github") { opened = it }
+            login.screenResumed()
             return opened!!
         }
 
-        /** Linking [provider] in Settings: the URL the browser opens. */
-        suspend fun startLink(provider: String = "github"): String = settings.startLinkIdentity(provider)!!
+        /** Linking [provider] in Settings: the URL the browser opens. The user is back in the app then. */
+        suspend fun startLink(provider: String = "github"): String =
+            settings.startLinkIdentity(provider)!!.also { settings.screenResumed() }
 
         suspend fun receive(code: String) = receiveRedirect("code=$code")
 
@@ -452,7 +455,7 @@ class OAuthCallbackFlowTest {
         app.deliver(older)
         assertNull("the server refused it", app.store.snapshot())
         assertFalse("the form is back", app.login.state.value.isLoading)
-        assertNotNull("and says so", app.login.state.value.error)
+        assertEquals("and says so", UiError.BrowserSignInRefused, app.login.state.value.error)
 
         app.deliver(newer)
         app.assertSignedIn("user-new")
@@ -749,7 +752,7 @@ class OAuthCallbackFlowTest {
 
         app.deliver(loginCode)
 
-        assertNotNull(app.settings.state.value.linkIdentityError)
+        assertEquals(UiError.BrowserLinkRefused, app.settings.state.value.linkIdentityError)
         assertEquals(listOf("email"), app.shownLinked())
     }
 

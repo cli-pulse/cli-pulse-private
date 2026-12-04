@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
@@ -39,10 +40,30 @@ class LoginViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val supabase = mockk<SupabaseClient>(relaxed = true)
-    private val tokenStore = mockk<TokenStore>(relaxed = true)
+    private val tokenStore = mockk<TokenStore>(relaxed = true) { every { sessionId } returns null }
     private val lifecycle = mockk<SessionLifecycle>(relaxed = true)
 
-    private fun vm(store: TokenStore = tokenStore, lc: SessionLifecycle = lifecycle) = LoginViewModel(supabase, store, lc)
+    /** The saved state, which outlives a view model when Android drops the process. */
+    private val handle = SavedStateHandle()
+    private var now = 1_800_000_000_000L
+
+    private fun vm(store: TokenStore = tokenStore, lc: SessionLifecycle = lifecycle) =
+        LoginViewModel(handle, supabase, store, lc) { now }
+
+    private fun minutes(n: Int) = n * 60 * 1000L
+
+    /** Time passes for the view models' own timers. */
+    private fun passes(millis: Long) {
+        mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(millis)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+    }
+
+    private val tooSoon = ApiError.Http(429, """{"error_code":"over_email_send_rate_limit"}""")
+
+    private val savedCodeKeys =
+        listOf(LoginViewModel.KEY_CODE_EMAIL, LoginViewModel.KEY_CODE_SENT_AT, LoginViewModel.KEY_CODE_FORM)
+
+    private fun savedKeys() = savedCodeKeys.filter { it in handle }
 
     private fun auth(sessionId: String) = AuthResponse(
         access_token = "test-token",
@@ -156,6 +177,268 @@ class LoginViewModelTest {
 
         assertEquals("session-O2", vm.state.value.completedSessionId)
         coVerify(exactly = 0) { supabase.verifyOTP("user-2@exmaple.test", any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    // ── the way back to a code already sent ─────────────
+
+    @Test
+    fun `after Back the code in the mailbox can still be typed, without a new request`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP("user-2@example.test", "123456") } returns auth("session-O")
+        val vm = vm()
+        assertNull("nothing to go back to", vm.state.value.sentCodeEmail)
+
+        vm.sendOTP("user-2@example.test")
+        vm.resetOtp()
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals("the email form offers it", "user-2@example.test", vm.state.value.sentCodeEmail)
+        now += minutes(59)
+        vm.openSentCode()
+
+        assertTrue(vm.state.value.showOtpInput)
+        assertEquals("user-2@example.test", vm.state.value.otpEmail)
+        assertFalse("it is the code sent first", vm.state.value.otpResent)
+        assertNull(vm.state.value.error)
+        vm.verifyOTP("123456")
+        assertEquals("session-O", vm.state.value.completedSessionId)
+        coVerify(exactly = 1) { supabase.sendOTP(any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code asked for again too soon opens the form for the one already sent`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+        coEvery { supabase.sendOTP(any()) } throws tooSoon
+
+        for (typed in listOf("user-2@example.test", " User-2@Example.test ")) {
+            vm.resetOtp()
+            vm.sendOTP(typed)
+
+            assertTrue(typed, vm.state.value.showOtpInput)
+            assertEquals(typed, "user-2@example.test", vm.state.value.otpEmail)
+            assertEquals(typed, UiError.CodeAlreadySent, vm.state.value.error)
+            assertFalse(typed, vm.state.value.isLoading)
+        }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code refused for another address, or for another reason, leaves the email form`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+        vm.resetOtp()
+
+        val refusals = listOf(
+            Triple("user-3@example.test", tooSoon, UiError.RateLimited),
+            Triple("user-2@example.test", java.io.IOException("offline"), UiError.Offline),
+            Triple("user-2@example.test", ApiError.Http(500, ""), UiError.Server(500)),
+        )
+        for ((address, failure, shown) in refusals) {
+            coEvery { supabase.sendOTP(any()) } throws failure
+            vm.sendOTP(address)
+
+            assertFalse("$shown", vm.state.value.showOtpInput)
+            assertEquals(shown, vm.state.value.error)
+            assertEquals("the way back stays", "user-2@example.test", vm.state.value.sentCodeEmail)
+        }
+
+        now += minutes(60)
+        coEvery { supabase.sendOTP(any()) } throws tooSoon
+        vm.sendOTP("user-2@example.test")
+        assertFalse("the code is too old to type", vm.state.value.showOtpInput)
+        assertEquals(UiError.RateLimited, vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code sent to another address replaces the first one everywhere`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val vm = vm()
+
+        vm.sendOTP("user-2@exmaple.test")
+        vm.resetOtp()
+        vm.sendOTP(" user-2@example.test ")
+        assertFalse("the first code for this address", vm.state.value.otpResent)
+        vm.resetOtp()
+
+        assertEquals("user-2@example.test", vm.state.value.sentCodeEmail)
+        vm.openSentCode()
+        assertEquals("user-2@example.test", vm.state.value.otpEmail)
+        assertEquals("user-2@example.test", handle.get<String>(LoginViewModel.KEY_CODE_EMAIL))
+        coVerify(exactly = 1) { supabase.sendOTP("user-2@example.test") }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code over an hour old is not offered again`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+        vm.resetOtp()
+        now += minutes(60)
+
+        vm.openSentCode()
+
+        assertFalse(vm.state.value.showOtpInput)
+        assertEquals(UiError.CodeInvalidOrExpired, vm.state.value.error)
+        assertNull("the button is gone", vm.state.value.sentCodeEmail)
+        assertEquals(emptyList<String>(), savedKeys())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a resent code goes to the same address, and the form says the earlier one is void`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+        assertFalse(vm.state.value.otpResent)
+
+        now += minutes(50)
+        vm.resendOTP()
+        coVerify(exactly = 2) { supabase.sendOTP("user-2@example.test") }
+        assertTrue(vm.state.value.showOtpInput)
+        assertTrue(vm.state.value.otpResent)
+
+        // The new code has its own hour.
+        now += minutes(50)
+        vm.openSentCode()
+        assertNull(vm.state.value.error)
+        assertTrue(vm.state.value.showOtpInput)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a resend that fails keeps the code form, for the code already sent`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP("user-2@example.test", "123456") } returns auth("session-O")
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+
+        val failures = listOf(tooSoon to UiError.CodeAlreadySent, java.io.IOException("offline") to UiError.Offline)
+        for ((failure, shown) in failures) {
+            coEvery { supabase.sendOTP(any()) } throws failure
+            vm.resendOTP()
+            assertEquals(shown, vm.state.value.error)
+            assertTrue("$shown", vm.state.value.showOtpInput)
+            assertFalse("$shown: no new code was sent", vm.state.value.otpResent)
+            assertFalse("$shown", vm.state.value.isLoading)
+        }
+        vm.verifyOTP("123456")
+        assertEquals("session-O", vm.state.value.completedSessionId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the code form comes back after Android dropped the app`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP("user-2@example.test", "123456") } returns auth("session-O")
+        val before = vm()
+        before.sendOTP("user-2@example.test")
+        before.viewModelScope.cancel()
+        now += minutes(5)
+
+        val after = vm()
+
+        assertTrue(after.state.value.showOtpInput)
+        assertEquals("user-2@example.test", after.state.value.otpEmail)
+        assertFalse(after.state.value.isLoading)
+        after.verifyOTP("123456")
+        assertEquals("session-O", after.state.value.completedSessionId)
+        after.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `after Back it is the email form that comes back, with the way to the code`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val before = vm()
+        before.sendOTP("user-2@example.test")
+        before.resetOtp()
+        before.viewModelScope.cancel()
+
+        val after = vm()
+
+        assertFalse(after.state.value.showOtpInput)
+        assertEquals("", after.state.value.otpEmail)
+        assertEquals("user-2@example.test", after.state.value.sentCodeEmail)
+        after.openSentCode()
+        assertTrue(after.state.value.showOtpInput)
+        after.viewModelScope.cancel()
+
+        assertTrue("and once it is open again, so does that", vm().state.value.showOtpInput)
+    }
+
+    @Test
+    fun `a code saved over an hour ago is forgotten`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val before = vm()
+        before.sendOTP("user-2@example.test")
+        before.viewModelScope.cancel()
+        assertEquals(savedCodeKeys, savedKeys())
+        now += minutes(61)
+
+        val after = vm()
+
+        assertEquals(LoginUiState(), after.state.value)
+        assertEquals(emptyList<String>(), savedKeys())
+        after.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a code whose sign-in finished after the state was saved is forgotten`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        val before = vm()
+        before.sendOTP("user-2@example.test")
+        before.viewModelScope.cancel()
+        assertEquals(savedCodeKeys, savedKeys())
+        every { tokenStore.sessionId } returns "session-O"
+
+        val after = vm()
+
+        assertEquals(LoginUiState(), after.state.value)
+        assertEquals(emptyList<String>(), savedKeys())
+        after.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a session that starts takes the address out of the saved state`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP(any(), any()) } returns auth("session-O")
+        coEvery { supabase.signInWithGoogle(any(), any(), any()) } returns auth("session-G")
+        coEvery { lifecycle.enterDemoMode() } returns "demo-1"
+        val starts = mapOf<String, (LoginViewModel) -> Unit>(
+            "the code" to { it.verifyOTP("123456") },
+            "Google, after Back" to { it.resetOtp(); it.signInWithGoogle("id-token", null, null) },
+            "demo mode, after Back" to { it.resetOtp(); it.enterDemoMode() },
+        )
+        for ((what, start) in starts) {
+            val vm = vm()
+            vm.sendOTP("user-2@example.test")
+            assertEquals(what, savedCodeKeys, savedKeys())
+
+            start(vm)
+
+            assertNotNull(what, vm.state.value.completedSessionId)
+            assertEquals(what, emptyList<String>(), savedKeys())
+            assertNull(what, vm.state.value.sentCodeEmail)
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `a wrong code keeps the address`() = runTest {
+        coEvery { supabase.sendOTP(any()) } returns Unit
+        coEvery { supabase.verifyOTP(any(), any()) } throws ApiError.Http(403, """{"error_code":"otp_expired"}""")
+        val vm = vm()
+        vm.sendOTP("user-2@example.test")
+
+        vm.verifyOTP("000000")
+
+        assertEquals(savedCodeKeys, savedKeys())
+        assertEquals("user-2@example.test", vm.state.value.sentCodeEmail)
         vm.viewModelScope.cancel()
     }
 
@@ -443,6 +726,7 @@ class LoginViewModelTest {
         vm.startOAuthLogin("github") {}
         assertEquals("a wrong password, gone when GitHub opens", null to null, shown())
 
+        vm.screenResumed() // back from the browser
         vm.browserSignInEnded(OAuthDeepLinkNoticeReason.CANCELLED)
         vm.startOAuthLogin("github") {}
         assertEquals("an earlier cancel too", null to null, shown())
@@ -514,9 +798,78 @@ class LoginViewModelTest {
         assertEquals("one browser tab", 1, opened.size)
         coVerify(exactly = 1) { tokenStore.beginOAuthLogin(any()) }
 
-        // Once it has opened, a new tap starts a new flow.
+        // Once this screen is in front again, a new tap starts a new flow.
+        vm.screenResumed()
         vm.startOAuthLogin("github") { opened += it }
         assertEquals(2, opened.size)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a second tap before the browser covers the screen opens nothing`() = runTest {
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
+        val vm = vm()
+        var opened = 0
+        suspend fun tap() = vm.startOAuthLogin("github") { opened++ }
+
+        tap()
+        assertTrue("the button waits", vm.state.value.browserOpening)
+        passes(300)
+        tap()
+        assertEquals("one browser tab", 1, opened)
+        coVerify(exactly = 1) { tokenStore.beginOAuthLogin(any()) }
+
+        vm.screenResumed()
+        assertFalse(vm.state.value.browserOpening)
+        tap()
+        assertEquals("back from the browser", 2, opened)
+
+        // In split screen the form never pauses: two seconds are enough.
+        passes(1_999)
+        tap()
+        assertEquals(2, opened)
+        passes(1)
+        assertFalse(vm.state.value.browserOpening)
+        tap()
+        assertEquals(3, opened)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a phone without a browser says that something went wrong`() = runTest {
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
+        val vm = vm()
+
+        vm.startOAuthLogin("github") { throw IllegalStateException("No Activity found to handle Intent") }
+
+        assertEquals(UiError.Unknown("No Activity found to handle Intent"), vm.state.value.error)
+        assertFalse("the button works again", vm.state.value.browserOpening)
+        var opened = 0
+        vm.startOAuthLogin("github") { opened++ }
+        assertEquals(1, opened)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a browser sign-in that fails after a newer code request leaves that request alone`() = runTest {
+        every { supabase.oauthAuthorizeUrl("github") } returns ("https://example.test/authorize" to "verifier-1")
+        val saving = CompletableDeferred<Long>()
+        coEvery { tokenStore.beginOAuthLogin(any()) } coAnswers { saving.await() }
+        val answer = CompletableDeferred<Unit>()
+        coEvery { supabase.sendOTP(any()) } coAnswers { answer.await() }
+        val vm = vm()
+
+        val tap = launch { vm.startOAuthLogin("github") { throw IllegalStateException("no browser") } }
+        runCurrent()
+        vm.sendOTP("user-2@example.test") // newer, still out
+        saving.complete(1L)
+        tap.join()
+
+        assertTrue(vm.state.value.isLoading)
+        assertNull(vm.state.value.error)
+        answer.complete(Unit)
+        assertTrue(vm.state.value.showOtpInput)
         vm.viewModelScope.cancel()
     }
 }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
+import com.clipulse.android.ui.common.BrowserTrip
 import com.clipulse.android.ui.common.UiError
 
 data class SettingsUiState(
@@ -39,6 +40,8 @@ data class SettingsUiState(
     val isDemoMode: Boolean = false,
     val linkedIdentities: List<UserIdentity> = emptyList(),
     val isLinkingIdentity: Boolean = false,
+    /** A link has just opened the browser: the rows wait. */
+    val browserOpening: Boolean = false,
     val linkIdentityError: UiError? = null,
     /** How a link's browser trip ended that brought no code back; gone with the next link or unlink. */
     val linkNotice: OAuthDeepLinkNoticeReason? = null,
@@ -188,15 +191,22 @@ class SettingsViewModel @Inject constructor(
     /** A link between its tap and its URL (main thread only). */
     private var linkStarting = false
 
+    /** From the browser opening until this screen is in front again. */
+    private val trip = BrowserTrip(viewModelScope) { _state.value = _state.value.copy(browserOpening = it) }
+
+    /** Settings is in front: no browser covers it. */
+    fun screenResumed() = trip.ended()
+
     /**
      * Start a link-identity flow: fetch authorize URL, persist pending-flow record to survive
      * process death during the browser round-trip. Returns the URL to open, or null on error
      * or when the session ended meanwhile.
-     * A second tap while one is starting also gets null, as on the sign-in form
-     * (LoginViewModel.startOAuthLogin): the server would refuse the first tab's code.
+     * A second tap while one is starting, or before the browser covers this screen, also gets
+     * null, as on the sign-in form (LoginViewModel.startOAuthLogin): the server would refuse
+     * the first tab's code.
      */
     suspend fun startLinkIdentity(provider: String): String? {
-        if (linkStarting) return null
+        if (linkStarting || _state.value.browserOpening) return null
         linkStarting = true
         showLinkError(null)
         return try {
@@ -212,6 +222,7 @@ class SettingsViewModel @Inject constructor(
                     sessionId = session.sessionId,
                 )
             )
+            if (saved) trip.started()
             url.takeIf { saved }
         } catch (e: CancellationException) {
             throw e

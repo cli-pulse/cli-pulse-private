@@ -109,6 +109,9 @@
     <!-- Auth (extendido) -->
     <string name="auth_tagline">Monitorea el uso de tu API de IA</string>
     <string name="auth_otp_sent_to">Código enviado a %1$s</string>
+    <string name="auth_otp_resent_to">Nuevo código enviado a %1$s. Los códigos anteriores ya no sirven.</string>
+    <string name="auth_resend_code">Reenviar código</string>
+    <string name="auth_enter_sent_code">Introduce el código enviado a %1$s</string>
     <string name="auth_otp_code_label">Código de verificación</string>
     <string name="auth_email_label">Email</string>
     <string name="auth_password_label">Contraseña</string>
@@ -247,6 +250,7 @@
     <string name="error_offline_cached_session">Sin conexión: se usa tu sesión guardada.</string>
     <string name="error_invalid_credentials">El correo o la contraseña no son correctos.</string>
     <string name="error_code_invalid">El código no es válido o ha caducado. Solicita uno nuevo.</string>
+    <string name="error_code_already_sent">Ya enviamos un código a esta dirección. Introduce el más reciente, o espera un minuto y pide otro.</string>
     <string name="error_rate_limited">Demasiados intentos. Espera un minuto y vuelve a intentarlo.</string>
     <string name="error_server">El servidor devolvió un error (HTTP %1$d). Vuelve a intentarlo.</string>
     <string name="error_something_went_wrong">Algo salió mal. Vuelve a intentarlo.</string>

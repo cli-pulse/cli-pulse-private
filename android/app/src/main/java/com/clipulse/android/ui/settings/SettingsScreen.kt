@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.clipulse.android.MainActivity
 import com.clipulse.android.R
 import com.clipulse.android.data.model.UserIdentity
@@ -92,6 +93,12 @@ fun SettingsScreen(
         }
     }
 
+    // Back from the browser, or it never came: the linked accounts' buttons work again.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.screenResumed()
+        onPauseOrDispose { }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -151,11 +158,17 @@ fun SettingsScreen(
                             providerLabel = providerDisplayName(provider),
                             linkedIdentity = linked,
                             canUnlink = totalCount > 1,
-                            isBusy = state.isLinkingIdentity,
+                            isBusy = state.isLinkingIdentity || state.browserOpening,
                             onLink = {
                                 scope.launch {
                                     val url = viewModel.startLinkIdentity(provider) ?: return@launch
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    } catch (_: Exception) {
+                                        // No browser, or one that may not be opened: it used to crash the app.
+                                        viewModel.screenResumed()
+                                        viewModel.linkTripEnded(OAuthDeepLinkNoticeReason.FAILED)
+                                    }
                                 }
                             },
                             onUnlinkRequest = { pendingIdentityToUnlink = linked },

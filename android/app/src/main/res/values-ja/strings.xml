@@ -109,6 +109,9 @@
     <!-- 認証（拡張） -->
     <string name="auth_tagline">AI API の使用状況を監視</string>
     <string name="auth_otp_sent_to">認証コードを %1$s に送信しました</string>
+    <string name="auth_otp_resent_to">新しい認証コードを %1$s に送信しました。以前のコードは使えません。</string>
+    <string name="auth_resend_code">再送信</string>
+    <string name="auth_enter_sent_code">%1$s に送信した認証コードを入力</string>
     <string name="auth_otp_code_label">認証コード</string>
     <string name="auth_email_label">メール</string>
     <string name="auth_password_label">パスワード</string>
@@ -249,6 +252,7 @@
     <string name="error_offline_cached_session">オフラインです。保存済みのセッションを使用しています。</string>
     <string name="error_invalid_credentials">メールアドレスまたはパスワードが正しくありません。</string>
     <string name="error_code_invalid">コードが無効か、有効期限が切れています。新しいコードをリクエストしてください。</string>
+    <string name="error_code_already_sent">このアドレスにはすでに認証コードを送信しています。最新のコードを入力するか、1 分ほど待ってから再送信してください。</string>
     <string name="error_rate_limited">試行回数が多すぎます。1 分ほど待ってから、もう一度お試しください。</string>
     <string name="error_server">サーバーでエラーが発生しました（HTTP %1$d）。もう一度お試しください。</string>
     <string name="error_something_went_wrong">問題が発生しました。もう一度お試しください。</string>
