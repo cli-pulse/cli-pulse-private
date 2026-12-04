@@ -171,6 +171,46 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         XCTAssertTrue(sawCancellation)
     }
 
+    /// 1.65: a refresh cancelled in its pass leaves its early log scan behind.
+    /// The next one waits for that scan instead of reading the same logs beside
+    /// it; once it has returned, a refresh reads them again.
+    func testTheEarlyScanOfACancelledRefreshIsNotReadASecondTime() async {
+        for cloud in [false, true] {
+            if cloud { RefreshUploadOutcomeTests.answerCloudReads() }
+            let route = cloud ? "cloud" : "local"
+            let scanGate = RefreshOutcomeGate()
+            let probe = PassProbe(hold: .sleep(30))
+            let harness = await RefreshUploadOutcomeTests.Harness(
+                costEntries: Self.rows, passProbe: probe, scanGate: scanGate)
+
+            let first = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            await bounded("\(route): the first scan and pass") {
+                await scanGate.waitUntilEntered()
+                await probe.waitUntilEntered()
+            }
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the cancelled refresh") { await first.value }
+            XCTAssertEqual(harness.publishedScans.count, 0, "\(route): control: the scan is still reading")
+
+            let second = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            await bounded("\(route): the second pass") {
+                while await probe.calls < 2 { try? await Task.sleep(nanoseconds: 10_000_000) }
+            }
+            await scanGate.open()
+            let shown = await waitUntil { harness.publishedScans.count == 2 }
+            XCTAssertTrue(shown, "\(route): a refresh did not show the scan it waited for")
+            XCTAssertEqual(harness.uploadLog.scans, 1, "\(route): two refreshes read the same logs side by side")
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the second refresh") { await second.value }
+
+            let third = harness.manager.requestRefresh { await harness.refresh(self.context(cloud: cloud)) }
+            let readAgain = await waitUntil { harness.uploadLog.scans == 2 }
+            XCTAssertTrue(readAgain, "\(route): a scan that had returned was shown again as a new one")
+            harness.manager.cancelInFlightRefresh()
+            await bounded("\(route): the third refresh") { await third.value }
+        }
+    }
+
     /// As today: a refresh a newer request cancels holds `isLoading` while its
     /// pass winds down, so the next tick is skipped rather than run with no pass.
     /// Now that wait has an end. A deadline of 1 s leaves the check at 100 ms

@@ -358,6 +358,12 @@ internal final class DataRefreshManager {
     /// overlap (`isLoading`), so the only pass a refresh can find still running is one an
     /// earlier refresh stopped waiting for. Internal read for tests.
     private(set) var collectorPassInFlight = false
+    /// 1.65 (A3): the early log scan still reading (`startScanFirst`). A refresh
+    /// cancelled in its pass leaves it behind; the next one waits for it instead
+    /// of reading the same logs beside it.
+    private var scanFirstInFlight: (id: UInt64, read: Task<CostUsageScanResult, Never>)?
+    /// The last number drawn for `scanFirstInFlight`.
+    private var lastScanFirstID: UInt64 = 0
     #endif
     /// 1.61 (B2): a refresh was skipped behind an `isLoading` that no refresh
     /// of this manager set (`loadingSince == nil`): a sign-in, a session
@@ -561,13 +567,31 @@ internal final class DataRefreshManager {
     /// pass, as before.
     private func startScanFirst(context: Context, callbacks: Callbacks) -> Task<CostUsageScanResult, Never>? {
         guard context.providers.isEmpty else { return nil }
-        let runtime = localRuntime
+        let read = scanFirstInFlight?.read ?? startReadingLogsFirst()
         return Task {
-            let scan = await runtime.scanCostUsage()
+            let scan = await read.value
             if !scan.entries.isEmpty { callbacks.publishScanFirst(scan) }
             return scan
         }
     }
+
+    private func startReadingLogsFirst() -> Task<CostUsageScanResult, Never> {
+        lastScanFirstID &+= 1
+        let id = lastScanFirstID
+        let runtime = localRuntime
+        let read: Task<CostUsageScanResult, Never> = Task { [weak self] in
+            let scan = await runtime.scanCostUsage()
+            // Not one that started after `forgetScanFirst()`.
+            if self?.scanFirstInFlight?.id == id { self?.scanFirstInFlight = nil }
+            return scan
+        }
+        scanFirstInFlight = (id, read)
+        return read
+    }
+
+    /// 1.65 (A3): no later refresh takes the scan that is being read now. For a
+    /// rescan: that scan may have begun before the folder grant it follows.
+    func forgetScanFirst() { scanFirstInFlight = nil }
     #endif
 
     /// What a refresh that ran but had no scan to send reports: the reason
@@ -2926,6 +2950,7 @@ extension AppState {
         }
     ) async -> CostUsageScanResult? {
         guard mayRescanLogs else { return nil }
+        dataRefreshManager.forgetScanFirst()
         let fresh = await scan()
         // Asked again: the person may have signed out, answered "Not now" or
         // entered Demo meanwhile, and none of those may be shown this.

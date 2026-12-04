@@ -38,14 +38,16 @@ final class ForceRescanConsentTests: XCTestCase {
         session: SessionRestoreStub.session())
 
     private func state(
-        consent: LocalScanConsent, signedIn: Bool = false, demo: Bool = false, live: Bool = true
+        consent: LocalScanConsent, signedIn: Bool = false, demo: Bool = false, live: Bool = true,
+        manager: DataRefreshManager? = nil
     ) -> AppState {
         LocalScanConsentStore.save(consent)
         let state = AppState(
             runtimeEnvironment: live
                 ? RefreshAfterSessionRestoreTests.refreshOnlyRuntime
                 : .resolveForTesting(infoDictionary: [:], environment: [:]),
-            defaults: UploadOutcomeTests.freshDefaults(), api: api, performLaunchSetup: false)
+            defaults: UploadOutcomeTests.freshDefaults(), api: api,
+            dataRefreshManager: manager, performLaunchSetup: false)
         state.isAuthenticated = signedIn
         state.isLocalMode = !signedIn
         state.isDemoMode = demo
@@ -248,6 +250,39 @@ final class ForceRescanConsentTests: XCTestCase {
         // The next refresh started after it, and its own scan is the newest.
         await manager.refreshAll(context: state.refreshContext(), callbacks: state.refreshCallbacks())
         XCTAssertNil(state.costUsageScanResult, "a refresh can never replace a rescan")
+    }
+
+    /// An early scan that a cancelled refresh left running may have begun
+    /// before the folder grant. After a rescan no refresh waits for it.
+    func testARefreshAfterARescanDoesNotWaitForTheScanBeforeIt() async {
+        let scanGate = RefreshOutcomeGate()
+        let log = UploadCallLog()
+        let manager = DataRefreshManager(
+            api: api, localRuntime: .outcomeTest(
+                uploadLog: log, passProbe: PassProbe(hold: .sleep(30)), scanGate: scanGate),
+            hostIdentity: HostIdentity(provider: { "test-mac" }),
+            uploadOutcomes: UploadOutcomeTracker(
+                reporter: RecordingUploadReporter(), defaults: UploadOutcomeTests.freshDefaults(), log: { _ in }))
+        let state = self.state(consent: .granted, manager: manager)
+        let before = Task { @MainActor in
+            await manager.refreshAll(context: state.refreshContext(), callbacks: state.refreshCallbacks())
+        }
+        await scanGate.waitUntilEntered()
+        before.cancel()
+        await before.value
+        XCTAssertEqual(log.scans, 1, "control: the scan of the cancelled refresh is still reading")
+
+        // It finds nothing, so the next refresh has an empty screen too.
+        await state.rescanLogs { CostUsageScanResult(entries: []) }
+        let after = Task { @MainActor in
+            await manager.refreshAll(context: state.refreshContext(), callbacks: state.refreshCallbacks())
+        }
+        let end = Date().addingTimeInterval(5)
+        while log.scans < 2, Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(log.scans, 2, "the refresh after the grant was given the scan from before it")
+        after.cancel()
+        await after.value
+        await scanGate.open()
     }
 
     // MARK: - The refresh's own early scan, through the app

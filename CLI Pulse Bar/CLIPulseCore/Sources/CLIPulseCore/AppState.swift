@@ -1249,6 +1249,7 @@ public final class AppState: ObservableObject {
         api injectedAPI: APIClient? = nil,
         providerAccountDeletionOutbox injectedOutbox:
             ProviderAccountDeletionOutbox? = nil,
+        dataRefreshManager injectedRefreshManager: DataRefreshManager? = nil,
         performLaunchSetup: Bool = true
     ) {
         if runtime.isQA {
@@ -1284,7 +1285,7 @@ public final class AppState: ObservableObject {
             injectedAPI
             ?? APIClient(runtimeEnvironment: runtime)
         self.authManager = AuthManager(api: api, persistTokens: Self.persistAuthTokens)
-        self.dataRefreshManager = DataRefreshManager(api: api)
+        self.dataRefreshManager = injectedRefreshManager ?? DataRefreshManager(api: api)
         self.providerConfigDefaults = defaults
         self.helperDefaults = helperDefaults
         self.notifyHelper = notifyHelper
