@@ -12,13 +12,57 @@ import os
 ///   2. Bookmark data stored in app group
 ///   3. `resolveBookmark(for:)` restores access on subsequent launches
 ///   4. `SandboxFileAccess.read(path:)` uses this to read files
+///
+/// The LoginItem helper shares the app group but can open none of these
+/// bookmarks: see `Role`.
 @MainActor
 public final class BookmarkManager {
-    public static let shared = BookmarkManager()
+    public static let shared = BookmarkManager(role: .of(bundleIdentifier: Bundle.main.bundleIdentifier))
 
+    /// What this process may do with the stored bookmarks.
+    ///
+    /// An app-scoped bookmark opens only in the app that made it. The LoginItem
+    /// helper is another app, so resolving there always throws (measured on
+    /// macOS 27.2.1: `NSCocoaErrorDomain` 256), and up to 1.64 that throw pruned
+    /// the bookmark from the shared store. With background sync on, the folder
+    /// access the user had just granted was gone at the next launch. The helper
+    /// may therefore look the grants up and nothing else.
+    enum Role: Equatable {
+        case owner
+        case reader
+
+        static func of(bundleIdentifier: String?) -> Role {
+            switch bundleIdentifier {
+            case "yyh.CLI-Pulse.helper", "app.clipulse.qa.local.helper": return .reader
+            default: return .owner
+            }
+        }
+    }
+
+    /// The system calls, so that a test can make a bookmark that will not open.
+    struct SystemAccess {
+        var make: (URL) throws -> Data = {
+            try $0.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+        var resolve: (Data) throws -> (url: URL, isStale: Bool) = { data in
+            var isStale = false
+            let url = try URL(
+                resolvingBookmarkData: data,
+                options: .withSecurityScope,
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            return (url, isStale)
+        }
+        var start: (URL) -> Bool = { $0.startAccessingSecurityScopedResource() }
+    }
+
+    private let role: Role
+    private let system: SystemAccess
+    private let store: () -> UserDefaults?
     private let logger = Logger(subsystem: "yyh.CLI-Pulse", category: "BookmarkManager")
-    private let suiteName = "group.yyh.CLI-Pulse"
-    private let bookmarksKey = "security_scoped_bookmarks"
+    nonisolated private static let suiteName = "group.yyh.CLI-Pulse"
+    nonisolated static let bookmarksKey = "security_scoped_bookmarks"
 
     /// Currently active security-scoped resource URLs (need to be stopped when done)
     private var activeResources: [String: URL] = [:]
@@ -99,7 +143,14 @@ public final class BookmarkManager {
         KnownDirectory(id: "claude-config-projects",  path: "~/.config/claude/projects/",  displayName: "Claude (CONFIG_DIR)",   detectionFile: nil, alwaysShow: true),
     ]
 
-    private init() {
+    init(
+        role: Role,
+        system: SystemAccess = SystemAccess(),
+        store: @escaping () -> UserDefaults? = { UserDefaults(suiteName: BookmarkManager.suiteName) }
+    ) {
+        self.role = role
+        self.system = system
+        self.store = store
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appWillTerminate),
@@ -121,8 +172,8 @@ public final class BookmarkManager {
 
     /// All stored bookmark data, keyed by directory path
     private func loadBookmarks() -> [String: Data] {
-        guard let defaults = UserDefaults(suiteName: suiteName),
-              let data = defaults.data(forKey: bookmarksKey),
+        guard let defaults = store(),
+              let data = defaults.data(forKey: Self.bookmarksKey),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
             return [:]
         }
@@ -137,13 +188,14 @@ public final class BookmarkManager {
     }
 
     private func saveBookmarks(_ bookmarks: [String: Data]) {
+        guard role == .owner else { return }
         var dict: [String: String] = [:]
         for (key, data) in bookmarks {
             dict[key] = data.base64EncodedString()
         }
-        guard let defaults = UserDefaults(suiteName: suiteName),
+        guard let defaults = store(),
               let jsonData = try? JSONSerialization.data(withJSONObject: dict) else { return }
-        defaults.set(jsonData, forKey: bookmarksKey)
+        defaults.set(jsonData, forKey: Self.bookmarksKey)
         // No `defaults.synchronize()`: it's deprecated and forces a synchronous
         // cfprefsd XPC flush. saveBookmarks() is reachable on the launch/main
         // path (resolveAllBookmarks → stale re-store / prune), so the sync
@@ -184,11 +236,7 @@ public final class BookmarkManager {
     /// Store a bookmark after user grants access via NSOpenPanel
     public func storeBookmark(for url: URL) {
         do {
-            let bookmarkData = try url.bookmarkData(
-                options: .withSecurityScope,
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
+            let bookmarkData = try system.make(url)
             let key = Self.canonicalKey(forPath: url.path)
             var bookmarks = loadBookmarks()
             bookmarks[key] = bookmarkData
@@ -206,8 +254,10 @@ public final class BookmarkManager {
     /// rotation invalidated it) IS pruned so the row honestly flips back to
     /// "Grant" and the user can re-grant; a transient access refusal
     /// (`startAccessingSecurityScopedResource()==false`) is still kept.
+    /// Always nil in the LoginItem helper (`Role`).
     @discardableResult
     public func resolveBookmark(for directoryPath: String) -> URL? {
+        guard role == .owner else { return nil }
         let bookmarks = loadBookmarks()
         var dir = Self.canonicalKey(forPath: directoryPath)
         while dir.count > 1 {
@@ -234,20 +284,14 @@ public final class BookmarkManager {
     /// pruned so the directory reverts to un-granted.
     private func resolveBookmarkData(_ bookmarkData: Data, key: String, sourcePath: String) -> URL? {
         do {
-            var isStale = false
-            let url = try URL(
-                resolvingBookmarkData: bookmarkData,
-                options: .withSecurityScope,
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
+            let (url, isStale) = try system.resolve(bookmarkData)
 
             if isStale {
                 logger.warning("Bookmark stale for: \(key, privacy: .public), re-storing")
                 storeBookmark(for: url)
             }
 
-            if url.startAccessingSecurityScopedResource() {
+            if system.start(url) {
                 activeResources[key] = url
                 return url
             } else {

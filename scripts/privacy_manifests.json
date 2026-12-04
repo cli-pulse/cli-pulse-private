@@ -533,7 +533,7 @@
               },
               {
                 "file": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/BookmarkManager.swift",
-                "match": "UserDefaults\\(suiteName: suiteName\\)"
+                "match": "UserDefaults\\(suiteName: BookmarkManager\\.suiteName\\)"
               }
             ]
           }
