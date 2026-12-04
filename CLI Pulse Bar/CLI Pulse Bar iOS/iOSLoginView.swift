@@ -202,6 +202,9 @@ struct iOSLoginView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(.secondary)
+                    // Not while our server answers a sign-in: Demo's figures
+                    // would stay up under that account's name and address.
+                    .disabled(state.isLoading)
                     .padding(.horizontal)
                 }
             }

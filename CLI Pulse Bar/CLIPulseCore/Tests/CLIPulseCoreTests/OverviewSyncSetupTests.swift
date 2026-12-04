@@ -665,6 +665,15 @@ final class OverviewSyncSetupTests: XCTestCase {
         XCTAssertTrue(subtitle.lowerBound < sentence.lowerBound && sentence.lowerBound < firstButton.lowerBound)
     }
 
+    /// Every sign-in sets `isLoading` until it has ended. Demo chosen meanwhile
+    /// stayed on when the account came: its figures, under the account's name.
+    func testDemoCannotBeChosenWhileASignInIsOut() throws {
+        let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
+        let demo = try XCTUnwrap(login.range(of: "Button { state.enterDemoMode() } label: {"))
+        let button = login[demo.upperBound...].prefix(400)
+        XCTAssertTrue(button.contains(".buttonStyle(.bordered) .tint(.secondary) .disabled(state.isLoading)"), String(button))
+    }
+
     // MARK: - Source helpers
 
     /// The file's code on one line, so a check reads past its line breaks.
