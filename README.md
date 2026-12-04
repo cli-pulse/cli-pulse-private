@@ -64,8 +64,9 @@ project.
   OpenRouter, ...) are stored only in macOS Keychain and **never uploaded**.
   They go directly from your device to the provider's own API.
 - **Session log contents** under `~/.codex/sessions/` and `~/.claude/projects/`
-  are scanned **on-device** via security-scoped bookmarks you grant in
-  Settings. File contents never leave your Mac.
+  are scanned **on-device**: in the App Store build through folder access you
+  grant, in the direct-download build directly. File contents never leave your
+  Mac.
 - **Aggregated usage metrics** (token counts, cost estimates, model names,
   dates) are synced to your CLI Pulse account so iPhone and Apple Watch show
   the same history. Linked to your user ID; no third-party analytics SDKs.
