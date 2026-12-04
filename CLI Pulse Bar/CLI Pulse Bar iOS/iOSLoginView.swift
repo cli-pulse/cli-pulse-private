@@ -98,6 +98,8 @@ struct iOSLoginView: View {
                                let identityToken = String(data: identityTokenData, encoding: .utf8) {
                                 let fullName = AppleSignInName.fullName(from: appleIDCredential.fullName)
                                 Task {
+                                    // Again here: a restore that was already due runs first.
+                                    guard !state.isAuthenticated else { return }
                                     await state.signInWithApple(
                                         identityToken: identityToken,
                                         nonce: nonce,

@@ -277,7 +277,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        signInFunctionEnded()
     }
 
     public func signInWithPassword(email: String, password: String) async {
@@ -290,7 +290,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        signInFunctionEnded()
     }
 
     /// 1.65: the request of every sign-in the person asks for on the iPhone and
@@ -302,6 +302,13 @@ extension AppState {
         signInsOut += 1
         defer { signInsOut -= 1 }
         return try await request()
+    }
+
+    /// A sign-in function returns only after the first refresh of its account.
+    /// Signed out and signing in again by then, the flag is the next sign-in's,
+    /// and clearing it would enable the buttons under that one.
+    private func signInFunctionEnded() {
+        if signInsOut == 0 { isLoading = false }
     }
 
     /// 1.65: an email code or a password on its way to the server. On the Mac
@@ -359,7 +366,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        signInFunctionEnded()
     }
 
     /// Sign in with a Google ID token (from Google Sign-In SDK or Credential Manager).
@@ -374,7 +381,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        signInFunctionEnded()
     }
 
     /// Exchange an OAuth authorization code (from GitHub ASWebAuthenticationSession) for a session.
@@ -389,7 +396,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        signInFunctionEnded()
     }
 
     /// Single ordered post-authentication setup helper. All active

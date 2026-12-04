@@ -193,7 +193,8 @@ public struct RevocationSnapshot: Equatable, Sendable {
 /// client); `APIClient.revoke` finishes it. Opaque outside CLIPulseCore.
 /// 1.64 (A1b): `APIClient.beginLinkRevocation` makes one too, for the server
 /// session an identity link left, with no fence and nothing removed from the
-/// client.
+/// client. 1.65: and for the session of a sign-in whose profile could not be
+/// read (`signInProfile`).
 public struct RevocationHandle: Sendable {
     /// The access token of the session taken out of the client, as the client
     /// held it; nil when the client did not hold the session being left.
