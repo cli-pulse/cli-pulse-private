@@ -30,4 +30,16 @@ class SettingsScreenWiringTest {
         )
         assertEquals(1, Regex("forgetLinkNotice").findAll(source).count())
     }
+
+    @Test
+    fun `the rows wait while the browser opens, and a phone without one gets a message`() {
+        assertTrue(source.contains("isBusy = state.isLinkingIdentity || state.browserOpening,"))
+        assertTrue(source.contains("LifecycleResumeEffect(viewModel) { viewModel.screenResumed() onPauseOrDispose { } }"))
+        assertTrue(
+            source.contains(
+                "try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { " +
+                    "viewModel.screenResumed() viewModel.linkTripEnded(OAuthDeepLinkNoticeReason.FAILED) }",
+            ),
+        )
+    }
 }

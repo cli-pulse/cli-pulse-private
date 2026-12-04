@@ -37,6 +37,32 @@ class UiErrorTest {
     }
 
     @Test
+    fun `a switched-off one-time code`() {
+        assertEquals(UiError.CodeInvalidOrExpired, UiError.from(ApiError.Http(422, """{"error_code":"otp_disabled"}""")))
+    }
+
+    /** Nobody who signs in in the browser has seen a code: those words are the emailed code's. */
+    @Test
+    fun `a browser sign-in or link the server refuses says that, not that a code expired`() {
+        val refusals = mapOf("bad_code_verifier" to 400, "flow_state_expired" to 403, "flow_state_not_found" to 404)
+        for ((errorCode, status) in refusals) {
+            val refused = ApiError.Http(status, """{"code":$status,"error_code":"$errorCode","msg":"x"}""")
+            assertEquals(errorCode, UiError.BrowserSignInRefused, UiError.from(refused))
+            assertEquals(errorCode, UiError.BrowserLinkRefused, UiError.action(UiError.Action.Link, refused))
+            assertEquals(
+                errorCode,
+                UiError.ActionFailed(UiError.Action.Unlink, UiError.BrowserSignInRefused),
+                UiError.action(UiError.Action.Unlink, refused),
+            )
+        }
+        // Any other failure of a link still says why.
+        assertEquals(
+            UiError.ActionFailed(UiError.Action.Link, UiError.Offline),
+            UiError.action(UiError.Action.Link, IOException("reset")),
+        )
+    }
+
+    @Test
     fun `rate limits by code and by status`() {
         val body = """{"code":429,"error_code":"over_email_send_rate_limit","msg":"email rate limit exceeded"}"""
         assertEquals(UiError.RateLimited, UiError.from(ApiError.Http(429, body)))

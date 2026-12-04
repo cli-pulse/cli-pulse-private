@@ -109,6 +109,9 @@
     <!-- 인증 (확장) -->
     <string name="auth_tagline">AI API 사용량 모니터링</string>
     <string name="auth_otp_sent_to">%1$s(으)로 코드를 전송했습니다</string>
+    <string name="auth_otp_resent_to">%1$s(으)로 새 코드를 전송했습니다. 이전 코드는 더 이상 사용할 수 없습니다.</string>
+    <string name="auth_resend_code">재전송</string>
+    <string name="auth_enter_sent_code">%1$s(으)로 전송된 코드 입력</string>
     <string name="auth_otp_code_label">인증 코드</string>
     <string name="auth_email_label">이메일</string>
     <string name="auth_password_label">비밀번호</string>
@@ -243,6 +246,7 @@
     <string name="error_offline_cached_session">오프라인 상태입니다. 저장된 세션을 사용합니다.</string>
     <string name="error_invalid_credentials">이메일 또는 비밀번호가 올바르지 않습니다.</string>
     <string name="error_code_invalid">코드가 잘못되었거나 만료되었습니다. 새 코드를 요청하세요.</string>
+    <string name="error_code_already_sent">이 주소로 이미 코드를 전송했습니다. 가장 최근 코드를 입력하거나 1분 후에 다시 전송하세요.</string>
     <string name="error_rate_limited">시도 횟수가 너무 많습니다. 1분 후에 다시 시도하세요.</string>
     <string name="error_server">서버에서 오류가 발생했습니다(HTTP %1$d). 다시 시도하세요.</string>
     <string name="error_something_went_wrong">문제가 발생했습니다. 다시 시도하세요.</string>

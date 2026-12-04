@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.clipulse.android.MainActivity
@@ -73,10 +75,18 @@ fun LoginScreen(
         (context as? MainActivity)?.consumePendingNotice()
     }
 
-    var email by remember { mutableStateOf("") }
+    // Back from the browser, or it never came: the GitHub button works again.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.screenResumed()
+        onPauseOrDispose { }
+    }
+
+    // The address survives Android dropping the process while the user reads the mail, as the
+    // code form does (LoginViewModel). The password and the code stay out of the saved state.
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
-    var showPasswordLogin by remember { mutableStateOf(false) }
+    var showPasswordLogin by rememberSaveable { mutableStateOf(false) }
 
     // System Back on the code form returns to the email form, as the button there does. On
     // Android 12+ Back would otherwise only send the app to the background, form and all.
@@ -147,8 +157,12 @@ fun LoginScreen(
             if (state.showOtpInput) {
                 // OTP verification
                 Text(
-                    stringResource(R.string.auth_otp_sent_to, state.otpEmail),
+                    stringResource(
+                        if (state.otpResent) R.string.auth_otp_resent_to else R.string.auth_otp_sent_to,
+                        state.otpEmail,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
@@ -168,8 +182,14 @@ fun LoginScreen(
                     Text(stringResource(R.string.verify))
                 }
                 Spacer(Modifier.height(8.dp))
-                // A mistyped address or an expired code: back to the email form, which still
-                // holds the address as typed.
+                TextButton(onClick = {
+                    otpCode = ""
+                    viewModel.resendOTP()
+                }) {
+                    Text(stringResource(R.string.auth_resend_code))
+                }
+                // A mistyped address: back to the email form, which still holds the address as
+                // typed and the way back here.
                 TextButton(onClick = {
                     otpCode = ""
                     viewModel.resetOtp()
@@ -225,6 +245,12 @@ fun LoginScreen(
                 ) {
                     Text(stringResource(R.string.send_verification_code))
                 }
+                state.sentCodeEmail?.let { address ->
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = viewModel::openSentCode) {
+                        Text(stringResource(R.string.auth_enter_sent_code, address), textAlign = TextAlign.Center)
+                    }
+                }
                 Spacer(Modifier.height(24.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(24.dp))
@@ -274,13 +300,14 @@ fun LoginScreen(
                     onClick = {
                         scope.launch {
                             // The flow is saved (on an IO thread) before the browser opens; a
-                            // second tap meanwhile is ignored.
+                            // second tap before the browser covers this screen is ignored.
                             viewModel.startOAuthLogin("github") { url ->
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.browserOpening,
                 ) {
                     Text(stringResource(R.string.sign_in_github))
                 }

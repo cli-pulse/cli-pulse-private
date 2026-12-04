@@ -109,6 +109,9 @@
     <!-- Auth (extended) — P2 localization slice -->
     <string name="auth_tagline">Monitor your AI API usage</string>
     <string name="auth_otp_sent_to">Code sent to %1$s</string>
+    <string name="auth_otp_resent_to">New code sent to %1$s. Earlier codes no longer work.</string>
+    <string name="auth_resend_code">Resend code</string>
+    <string name="auth_enter_sent_code">Enter the code sent to %1$s</string>
     <string name="auth_otp_code_label">Verification Code</string>
     <string name="auth_email_label">Email</string>
     <string name="auth_password_label">Password</string>
@@ -252,6 +255,7 @@
     <string name="error_offline_cached_session">Offline — using your saved session.</string>
     <string name="error_invalid_credentials">Incorrect email or password.</string>
     <string name="error_code_invalid">That code is invalid or has expired. Request a new one.</string>
+    <string name="error_code_already_sent">We already sent a code to this address. Enter the newest one, or wait a minute and resend.</string>
     <string name="error_rate_limited">Too many attempts. Wait a minute, then try again.</string>
     <string name="error_server">The server returned an error (HTTP %1$d). Try again.</string>
     <string name="error_something_went_wrong">Something went wrong. Try again.</string>

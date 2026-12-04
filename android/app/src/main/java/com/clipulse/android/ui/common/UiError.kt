@@ -21,6 +21,12 @@ sealed class UiError {
     data object OfflineUsingCachedSession : UiError()
     data object InvalidCredentials : UiError()
     data object CodeInvalidOrExpired : UiError()
+    /** A code for this address was sent already, and can still be typed. */
+    data object CodeAlreadySent : UiError()
+    /** The server refused what the browser brought back: an older tab's, or one that took too long. */
+    data object BrowserSignInRefused : UiError()
+    /** The same for a link in Settings. */
+    data object BrowserLinkRefused : UiError()
     data object RateLimited : UiError()
     data class Server(val httpCode: Int) : UiError()
     data class Unknown(val detail: String?) : UiError()
@@ -32,7 +38,8 @@ sealed class UiError {
         // GoTrue `error_code` values (and the older `error` field) that have a
         // sentence of their own. Anything else is reported by HTTP status.
         private val INVALID_CREDENTIALS = setOf("invalid_credentials", "invalid_grant", "user_not_found")
-        private val CODE_INVALID = setOf("otp_expired", "otp_disabled", "bad_code_verifier", "flow_state_expired")
+        private val CODE_INVALID = setOf("otp_expired", "otp_disabled")
+        private val BROWSER_REFUSED = setOf("bad_code_verifier", "flow_state_expired", "flow_state_not_found")
         private val RATE_LIMITED = setOf(
             "over_email_send_rate_limit", "over_request_rate_limit", "over_sms_send_rate_limit",
         )
@@ -49,13 +56,17 @@ sealed class UiError {
             else -> Unknown(error.message)
         }
 
-        fun action(action: Action, error: Throwable): UiError? = from(error)?.let { ActionFailed(action, it) }
+        fun action(action: Action, error: Throwable): UiError? {
+            val cause = from(error) ?: return null
+            return if (action == Action.Link && cause == BrowserSignInRefused) BrowserLinkRefused else ActionFailed(action, cause)
+        }
 
         internal fun fromHttp(code: Int, body: String): UiError {
             val errorCode = errorCode(body)
             return when {
                 errorCode in INVALID_CREDENTIALS -> InvalidCredentials
                 errorCode in CODE_INVALID -> CodeInvalidOrExpired
+                errorCode in BROWSER_REFUSED -> BrowserSignInRefused
                 errorCode in RATE_LIMITED || code == 429 -> RateLimited
                 else -> Server(code)
             }

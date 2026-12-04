@@ -622,12 +622,61 @@ class SettingsViewModelTest {
         assertEquals("one browser tab", listOf(null, "https://example.test/authorize"), opened)
         coVerify(exactly = 1) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
 
-        // Once it has its URL, and after a failure, a new tap starts a new link.
+        // Once this screen is in front again, and after a failure, a new tap starts a new link.
+        vm.screenResumed()
         assertNotNull(vm.startLinkIdentity("github"))
+        vm.screenResumed()
         coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } throws IOException("offline")
         assertNull(vm.startLinkIdentity("github"))
         assertNull(vm.startLinkIdentity("github"))
         coVerify(exactly = 4) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a second tap before the browser covers Settings opens nothing`() = runTest {
+        installA()
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } returns ("https://example.test/authorize" to "verifier-1")
+        val vm = vm()
+        fun passes(millis: Long) {
+            mainDispatcherRule.testDispatcher.scheduler.advanceTimeBy(millis)
+            mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+        }
+
+        assertNotNull(vm.startLinkIdentity("github"))
+        assertTrue("the rows wait", vm.state.value.browserOpening)
+        passes(300)
+        assertNull("either row", vm.startLinkIdentity("google"))
+        coVerify(exactly = 1) { supabase.linkIdentityAuthorizeUrl(any(), any()) }
+
+        vm.screenResumed()
+        assertFalse(vm.state.value.browserOpening)
+        assertNotNull("back from the browser", vm.startLinkIdentity("google"))
+
+        passes(1_999)
+        assertNull(vm.startLinkIdentity("github"))
+        passes(1)
+        assertFalse("in split screen Settings never pauses", vm.state.value.browserOpening)
+        assertNotNull(vm.startLinkIdentity("github"))
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a link that opens no browser leaves the rows free`() = runTest {
+        installA()
+        val vm = vm()
+
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } throws IOException("offline")
+        assertNull(vm.startLinkIdentity("github"))
+        assertFalse(vm.state.value.browserOpening)
+
+        // The session ends while the URL is fetched: the flow is not saved, so nothing opens.
+        coEvery { supabase.linkIdentityAuthorizeUrl(any(), any()) } coAnswers {
+            store.endCurrent(EndReason.UserSignedOut)
+            "https://example.test/authorize" to "verifier-1"
+        }
+        assertNull(vm.startLinkIdentity("github"))
+        assertFalse(vm.state.value.browserOpening)
         vm.viewModelScope.cancel()
     }
 
@@ -694,7 +743,7 @@ class SettingsViewModelTest {
 
         coEvery { supabase.exchangeOAuthCodeForLink(any(), any(), any()) } throws refused
         vm.completeLinkIdentity("code-old", "verifier", a)
-        assertEquals(failed(UiError.Action.Link, UiError.CodeInvalidOrExpired), shown())
+        assertEquals("not a word about a code", UiError.BrowserLinkRefused to null, shown())
         vm.linkTripEnded(OAuthDeepLinkNoticeReason.CANCELLED)
         assertEquals("a cancel after a refused code", cancelled, shown())
 

@@ -109,6 +109,9 @@
     <!-- 認證（擴充） -->
     <string name="auth_tagline">監控你的 AI API 使用情況</string>
     <string name="auth_otp_sent_to">驗證碼已傳送至 %1$s</string>
+    <string name="auth_otp_resent_to">新驗證碼已傳送至 %1$s。先前的驗證碼已失效。</string>
+    <string name="auth_resend_code">重新傳送</string>
+    <string name="auth_enter_sent_code">輸入傳送至 %1$s 的驗證碼</string>
     <string name="auth_otp_code_label">驗證碼</string>
     <string name="auth_email_label">電子郵件</string>
     <string name="auth_password_label">密碼</string>
@@ -243,6 +246,7 @@
     <string name="error_offline_cached_session">目前離線，正在使用已儲存的登入狀態。</string>
     <string name="error_invalid_credentials">電子郵件或密碼不正確。</string>
     <string name="error_code_invalid">驗證碼無效或已過期，請重新取得。</string>
+    <string name="error_code_already_sent">已向該電子郵件傳送過驗證碼。請輸入最新的一個，或稍候一分鐘再重新傳送。</string>
     <string name="error_rate_limited">嘗試次數過多，請稍候一分鐘再試一次。</string>
     <string name="error_server">伺服器傳回錯誤（HTTP %1$d），請再試一次。</string>
     <string name="error_something_went_wrong">發生問題，請再試一次。</string>
