@@ -412,9 +412,15 @@ extension AppState {
             linkedIdentities = []
             return
         }
+        linkedIdentitiesRead += 1
+        let read = linkedIdentitiesRead
+        let owner = userId
         do {
-            linkedIdentities = try await api.userIdentities()
+            let identities = try await api.userIdentities()
+            guard isAuthenticated, userId == owner, read == linkedIdentitiesRead else { return }
+            linkedIdentities = identities
         } catch {
+            guard isAuthenticated, userId == owner, read == linkedIdentitiesRead else { return }
             // Non-fatal — just log; UI will show empty list
             linkIdentityError = error.localizedDescription
         }
@@ -432,12 +438,14 @@ extension AppState {
     public func loadLinkedIdentitiesIfNeeded() async {
         guard isAuthenticated, !isDemoMode, linkedIdentities.isEmpty else { return }
         let owner = userId
+        let read = linkedIdentitiesRead
         guard let lease = await api.authorizationLease(expectedUserID: owner) else { return }
         do {
             let identities = try await api.userIdentities()
             // Another account may have signed in meanwhile, or Settings have
-            // read a newer list.
-            guard isAuthenticated, userId == owner, linkedIdentities.isEmpty else { return }
+            // read a newer list, or asked for one.
+            guard isAuthenticated, userId == owner, linkedIdentities.isEmpty,
+                  read == linkedIdentitiesRead else { return }
             linkedIdentities = identities
         } catch let error as APIError where error == .tokenExpired {
             if isAuthenticated, await api.consumeTokenExpiry(for: lease) {

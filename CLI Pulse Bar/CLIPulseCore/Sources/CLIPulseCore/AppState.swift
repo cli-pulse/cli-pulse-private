@@ -813,6 +813,9 @@ public final class AppState: ObservableObject {
     // MARK: - Linked Identities
     /// OAuth identities (apple/google/github/email) linked to the current user.
     @Published public var linkedIdentities: [UserIdentity] = []
+    /// Counts the reads `refreshLinkedIdentities` started. Only the newest may
+    /// write the list: an older answer would bring back an unlinked method.
+    var linkedIdentitiesRead = 0
     @Published public var isLinkingIdentity = false
     @Published public var linkIdentityError: String?
 

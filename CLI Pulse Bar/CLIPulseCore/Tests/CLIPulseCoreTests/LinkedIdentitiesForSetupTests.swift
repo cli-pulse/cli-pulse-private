@@ -19,6 +19,10 @@ final class LinkedIdentitiesForSetupTests: XCTestCase {
         {"id":"00000000-0000-0000-0000-00000000000a","email":"a@example.test",
          "identities":[{"identity_id":"1","provider":"google","identity_data":{"email":"a@example.test"}}]}
         """
+    private static let userWithEmailOnly = """
+        {"id":"00000000-0000-0000-0000-00000000000a","email":"a@example.test",
+         "identities":[{"identity_id":"2","provider":"email","identity_data":{"email":"a@example.test"}}]}
+        """
     private static let profiles = #"[{"paired":false,"name":"Someone","email":"a@example.test"}]"#
 
     override func setUp() {
@@ -141,6 +145,30 @@ final class LinkedIdentitiesForSetupTests: XCTestCase {
         let newer = [UserIdentity(id: "2", provider: "github", email: nil, createdAt: nil)]
         try await whileTheAnswerIsOut(state) { state.linkedIdentities = newer }
         XCTAssertEqual(state.linkedIdentities, newer)
+    }
+
+    /// Settings' first read is slow; meanwhile a method is unlinked and the list
+    /// read again. The slow answer must not bring the method back: the card
+    /// would tell the person to sign in on the Mac with it.
+    func testASlowReadDoesNotBringBackAnUnlinkedMethod() async throws {
+        let state = try await signedInState()
+        let sent = expectation(description: "the first read is out")
+        let reads = LockedCounter()
+        SessionRestoreStub.respond { request in
+            guard request.url?.path == Self.userPath else { return .status(200, "{}") }
+            guard reads.next() == 1 else { return .status(200, Self.userWithEmailOnly) }
+            sent.fulfill()
+            return .held(200, Self.userWithGoogle)
+        }
+        let first = Task { await state.refreshLinkedIdentities() }
+        await fulfillment(of: [sent], timeout: 5)
+
+        await state.unlinkIdentity(UserIdentity(id: "1", provider: "google", email: nil, createdAt: nil))
+        XCTAssertEqual(state.linkedIdentities.map(\.provider), ["email"], "control: the list without Google")
+        SessionRestoreStub.releaseHeld(path: Self.userPath)
+        await first.value
+
+        XCTAssertEqual(state.linkedIdentities.map(\.provider), ["email"], "Google is back although it was unlinked")
     }
 
     /// The client still holds a session in both, so only the app's own state
