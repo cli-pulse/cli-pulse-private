@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">未找到可打开隐私政策的浏览器</string>
     <string name="delete_account">删除账户</string>
     <string name="try_demo">试用演示</string>
+    <string name="demo_banner">示例数据</string>
 
     <!-- Dashboard -->
     <string name="today_usage">今日用量</string>
@@ -27,7 +28,6 @@
     <string name="online_devices">在线设备</string>
     <string name="unresolved_alerts">未处理告警</string>
     <string name="overview_requests">请求数</string>
-    <string name="overview_no_data">暂无数据。配对设备以开始监控。</string>
 
     <!-- Settings -->
     <string name="settings_account">账户</string>
@@ -107,7 +107,8 @@
     <string name="oauth_link_malformed">关联失败：返回数据格式错误，请重试。</string>
 
     <!-- 认证（扩展） -->
-    <string name="auth_tagline">监控你的 AI API 使用情况</string>
+    <string name="auth_tagline">监控你的 AI 编程工具</string>
+    <string name="auth_needs_mac">显示 CLI Pulse 在你的 Mac 上采集的用量。</string>
     <string name="auth_otp_sent_to">验证码已发送至 %1$s</string>
     <string name="auth_otp_resent_to">新验证码已发送至 %1$s。之前的验证码已失效。</string>
     <string name="auth_resend_code">重新发送</string>
@@ -134,8 +135,20 @@
     <string name="providers_empty">暂无提供商数据。</string>
     <string name="sessions_empty">暂无会话。</string>
     <string name="alerts_empty">暂无告警，一切正常！</string>
-    <string name="devices_empty_title">尚未注册设备</string>
-    <string name="devices_empty_body">在 macOS 的设置中关联设备即可开始同步数据。</string>
+    <string name="devices_empty_title">列表中暂无 Mac</string>
+    <string name="devices_empty_body">在那台 Mac 的 CLI Pulse 设置中配对后，它会列在这里。不配对也会同步用量。</string>
+
+    <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
+    <string name="setup_title">在 Mac 上设置 CLI Pulse</string>
+    <string name="setup_body">用量由 Mac 应用采集，在此应用中显示，两边都需要安装。</string>
+    <string name="setup_step_install">在 Mac 上打开 %1$s，安装 CLI Pulse。</string>
+    <string name="setup_step_sign_in">打开 CLI Pulse，用 %1$s 登录。可以使用发送至该邮箱的验证码。</string>
+    <string name="setup_step_sign_in_same_account">打开 CLI Pulse，用你在这里使用的账户登录。</string>
+    <string name="setup_step_use">如果它请求访问权限，请允许，然后照常使用 Claude Code 或 Codex。用量会自动显示在这里。</string>
+    <string name="setup_waiting_title">%1$s 还没有发送用量</string>
+    <string name="setup_waiting_step_open">在那台 Mac 上打开 CLI Pulse，确认登录的是这个账户。</string>
+    <string name="setup_send_link">把链接发送到 Mac</string>
+    <string name="setup_check_again">再次检查</string>
 
     <!-- 告警操作 -->
     <string name="alert_action_ack">确认</string>
@@ -163,7 +176,7 @@
     <string name="card_plan">套餐：%1$s</string>
     <string name="card_resets">重置：%1$s</string>
     <string name="card_helper_version">Helper v%1$s</string>
-    <string name="card_last_seen">最近上线：%1$s</string>
+    <string name="card_last_seen">上次在线：%1$s</string>
     <string name="card_cpu_pct">CPU：%1$d%%</string>
     <string name="card_memory_pct">内存：%1$d%%</string>
     <string name="card_usage_value">使用量：%1$s</string>

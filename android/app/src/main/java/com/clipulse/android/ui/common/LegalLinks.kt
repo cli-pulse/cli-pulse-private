@@ -33,6 +33,29 @@ fun openPrivacyPolicy(context: Context) {
     }
 }
 
+/**
+ * Where a Mac gets CLI Pulse; the setup card sends people there. Compiled into shipped apps, so
+ * the page must stay. Not for the Apple apps: they link to the App Store.
+ */
+const val SETUP_URL = "https://cli-pulse.github.io/cli-pulse/"
+
+/** [SETUP_URL] as people type it; without the slash the host redirects to it. */
+val SETUP_ADDRESS: String = SETUP_URL.removePrefix("https://").removeSuffix("/")
+
+/**
+ * Android's share sheet with [SETUP_URL], so mail, a chat or Quick Share carries it to the Mac.
+ * The address alone is the text: an app that opens links then opens it.
+ */
+fun shareSetupLink(context: Context) {
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.setup_title))
+        .putExtra(Intent.EXTRA_TEXT, SETUP_URL)
+    val chooser = Intent.createChooser(send, null)
+    if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(chooser)
+}
+
 @Composable
 fun PrivacyPolicyLink(modifier: Modifier = Modifier) {
     val context = LocalContext.current

@@ -2,8 +2,10 @@ package com.clipulse.android.ui.providers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.ProviderUsage
 import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.repository.DashboardRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,11 +18,22 @@ data class ProvidersUiState(
     val isLoading: Boolean = true,
     val providers: List<ProviderUsage> = emptyList(),
     val error: UiError? = null,
-)
+    /** The last load worked. Only then does an empty list, or the setup card, say anything. */
+    val loaded: Boolean = false,
+    /** What the account still needs before it shows usage; null once something has synced. */
+    val setup: AccountSetup? = null,
+) {
+    /**
+     * Nothing to list, and that is known. Rows with a quota nobody measured are not listed while
+     * the account has nothing else: the card stands in their place.
+     */
+    val isEmpty: Boolean get() = loaded && (providers.isEmpty() || setup != null)
+}
 
 @HiltViewModel
 class ProvidersViewModel @Inject constructor(
     private val supabase: SupabaseClient,
+    private val repository: DashboardRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProvidersUiState())
@@ -36,14 +49,20 @@ class ProvidersViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
+    private suspend fun load() {
+        val providers = supabase.providers()
+        val setup = if (providers.all { it.isPlaceholderQuota }) repository.accountSetup() else null
+        _state.value = _state.value.copy(loaded = true, providers = providers, setup = setup, error = null)
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
-                val providers = supabase.providers()
-                _state.value = _state.value.copy(isLoading = false, providers = providers)
+                load()
+                _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                _state.value = _state.value.copy(isLoading = false, loaded = false, error = UiError.from(e))
             }
         }
     }
@@ -54,8 +73,7 @@ class ProvidersViewModel @Inject constructor(
                 delay(30_000) // 30 seconds
                 if (!_isPolling.value) continue
                 try {
-                    val providers = supabase.providers()
-                    _state.value = _state.value.copy(providers = providers, error = null)
+                    load()
                 } catch (_: Exception) { /* silent background refresh */ }
             }
         }

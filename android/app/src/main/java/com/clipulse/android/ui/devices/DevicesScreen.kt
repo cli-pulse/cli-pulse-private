@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.clipulse.android.R
 import com.clipulse.android.ui.components.LifecyclePollingEffect
+import com.clipulse.android.ui.components.SetupCard
 import com.clipulse.android.ui.navigation.LocalSnackbarHostState
 import com.clipulse.android.ui.theme.PulseSuccess
 import com.clipulse.android.ui.theme.PulseWarning
@@ -54,17 +55,20 @@ fun DevicesScreen(
             item {
                 Text(stringResource(R.string.screen_devices), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    // v1.21 E6: pluralStringResource handles "1 device" vs "N
-                    // devices" via the language's own plural rules.
-                    pluralStringResource(
-                        R.plurals.devices_registered_count,
-                        state.devices.size,
-                        state.devices.size,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Not "0 devices" when the list could not be loaded.
+                if (state.loaded || state.devices.isNotEmpty()) {
+                    Text(
+                        // v1.21 E6: pluralStringResource handles "1 device" vs "N
+                        // devices" via the language's own plural rules.
+                        pluralStringResource(
+                            R.plurals.devices_registered_count,
+                            state.devices.size,
+                            state.devices.size,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (state.error != null) {
@@ -84,23 +88,28 @@ fun DevicesScreen(
                 }
             }
 
-            if (state.devices.isEmpty() && !state.isLoading) {
+            if (state.isEmpty) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(24.dp).fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                stringResource(R.string.devices_empty_title),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                stringResource(R.string.devices_empty_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    val setup = state.setup
+                    if (setup != null) {
+                        SetupCard(setup, isChecking = state.isLoading, onCheckAgain = viewModel::refresh)
+                    } else {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    stringResource(R.string.devices_empty_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    stringResource(R.string.devices_empty_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

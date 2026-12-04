@@ -6,6 +6,7 @@ data class ProviderUsage(
     val weekUsage: Int = 0,
     val estimatedCostToday: Double = 0.0,
     val estimatedCostWeek: Double = 0.0,
+    val estimatedCost30Day: Double = 0.0,
     val costStatusToday: String = "Estimated",
     val costStatusWeek: String = "Estimated",
     val quota: Int? = null,
@@ -28,6 +29,21 @@ data class ProviderUsage(
             val used = q - (remaining ?: 0)
             return (used.toDouble() / q).coerceIn(0.0, 1.0)
         }
+
+    /**
+     * A quota nobody measured. Helpers up to 1.64 sent "100 of 100 left" for a tool that had
+     * reported a status and no numbers, and those rows are still stored. Nothing else comes
+     * with one: no window, no reset time, no usage. They are not data. Counted as data, one of
+     * them hides the setup card for good.
+     *
+     * The Apple apps' rule (`ProviderUsage.isPlaceholderQuota`) must stay the same: same name,
+     * same cases.
+     */
+    val isPlaceholderQuota: Boolean
+        get() = quota == 100 && remaining == 100 &&
+            tiers.isEmpty() && resetTime == null &&
+            todayUsage == 0 && weekUsage == 0 &&
+            estimatedCostToday == 0.0 && estimatedCostWeek == 0.0 && estimatedCost30Day == 0.0
 }
 
 data class TierDTO(

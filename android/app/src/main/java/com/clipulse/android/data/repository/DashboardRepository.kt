@@ -25,6 +25,9 @@ import org.json.JSONObject
 /** Days of daily usage an export covers (the Overview's range). */
 private const val EXPORT_DAYS = 30
 
+/** How far back a sign of use is looked for before an account is called empty (as on iPhone). */
+private const val SETUP_DAYS = 365
+
 /** What an Overview export holds. */
 enum class ExportKind { Sessions, Providers, Alerts, CostReport, PdfReport }
 
@@ -104,6 +107,48 @@ class DashboardRepository(
         runCatching { supabase.evaluateBudgetAlerts() }
     }
 
+    /**
+     * Something has synced to this session's account, which stays true until the session ends.
+     * Read and written inside [SessionLifecycle.write] (and [reset]) only.
+     */
+    private var somethingSynced = false
+
+    /**
+     * What the account still needs before it shows usage, or null: something has synced, or this
+     * is demo mode, which is not an account. An account with usage is asked about once per
+     * session: one request at most if a provider has usage or a quota, three if only a session
+     * or an older day shows it. An empty account costs four each time. Throws like a refresh: a
+     * check that failed says nothing about the account, and the caller shows the error. The
+     * flows and Room are left as they are: this is a check, not a refresh.
+     */
+    suspend fun accountSetup(): AccountSetup? {
+        val ctx = currentSession()
+        if (ctx.isDemo) return null
+        val known = lifecycle.write(ctx) {
+            if (!AccountSetupRule.nothingSynced(dashboard = _dashboard.value, dailyUsage = _dailyUsage.value)) {
+                somethingSynced = true
+            }
+            somethingSynced
+        }
+        if (known) return null
+        if (hasSynced(ctx)) {
+            lifecycle.write(ctx) { somethingSynced = true }
+            return null
+        }
+        val devices = supabase.devices(ctx)
+        return lifecycle.write(ctx) { AccountSetupRule.setupFor(devices, tokenStore.userEmail) }
+    }
+
+    private suspend fun hasSynced(ctx: SessionContext): Boolean {
+        // One row for each provider with usage in the last 30 days or a quota.
+        if (!AccountSetupRule.nothingSynced(providers = supabase.providers(ctx))) return true
+        return coroutineScope {
+            val sessions = async { supabase.sessions(ctx) }
+            val year = async { supabase.dailyUsage(SETUP_DAYS, ctx) }
+            !AccountSetupRule.nothingSynced(sessions = sessions.await(), dailyUsage = year.await())
+        }
+    }
+
     /** The session a refresh runs for, read once; none means there is nothing to fetch. */
     private fun currentSession(): SessionContext = tokenStore.snapshot() ?: throw ApiError.TokenExpired
 
@@ -160,6 +205,7 @@ class DashboardRepository(
      */
     override fun reset() {
         lastBudgetEvalAtMs = 0L
+        somethingSynced = false
         _dashboard.value = null
         _providers.value = emptyList()
         _sessions.value = emptyList()

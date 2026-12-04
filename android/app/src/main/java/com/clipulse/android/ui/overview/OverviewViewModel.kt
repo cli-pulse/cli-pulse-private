@@ -22,6 +22,13 @@ data class OverviewUiState(
     val dashboard: DashboardSummary? = null,
     val costForecast: CostForecast? = null,
     val error: UiError? = null,
+    /**
+     * The last load worked. Only then does the setup card say anything. Not read off [error]:
+     * a failed export sets that too, and must not take the card away.
+     */
+    val loaded: Boolean = false,
+    /** What the account still needs before it shows usage; null once something has synced. */
+    val setup: AccountSetup? = null,
     /** An export is fetching or writing; the export button waits. */
     val isExporting: Boolean = false,
     /**
@@ -50,20 +57,27 @@ class OverviewViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
+    private suspend fun load() {
+        repository.refreshDashboard()
+        repository.refreshDailyUsage(30)
+        val setup = repository.accountSetup()
+        _state.value = _state.value.copy(
+            loaded = true,
+            dashboard = repository.dashboard.value,
+            costForecast = CostForecastEngine.forecast(repository.dailyUsage.value),
+            setup = setup,
+            error = null,
+        )
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
-                repository.refreshDashboard()
-                repository.refreshDailyUsage(30)
-                val forecast = CostForecastEngine.forecast(repository.dailyUsage.value)
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    dashboard = repository.dashboard.value,
-                    costForecast = forecast,
-                )
-            } catch (e: Exception) {
+                load()
                 _state.value = _state.value.copy(isLoading = false)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isLoading = false, loaded = false)
                 reportError(UiError.from(e))
             }
         }
@@ -119,8 +133,14 @@ class OverviewViewModel @Inject constructor(
                 delay(60_000) // Match iOS 60s minimum
                 if (!_isPolling.value) continue
                 try {
-                    repository.refreshDashboard()
-                    _state.value = _state.value.copy(dashboard = repository.dashboard.value, error = null)
+                    // While the account looks empty, or has not loaded, look at all of it: the
+                    // card says that usage appears by itself.
+                    if (!_state.value.loaded || _state.value.setup != null) {
+                        load()
+                    } else {
+                        repository.refreshDashboard()
+                        _state.value = _state.value.copy(dashboard = repository.dashboard.value, error = null)
+                    }
                 } catch (e: ApiError.TokenExpired) {
                     reportError(UiError.SessionExpired)
                     break // Stop auto-refresh on auth failure

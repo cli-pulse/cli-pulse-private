@@ -28,6 +28,7 @@ import com.clipulse.android.MainActivity
 import com.clipulse.android.data.remote.OAuthDeepLinkCallback
 import com.clipulse.android.data.remote.OAuthDeepLinkNotice
 import com.clipulse.android.ui.alerts.AlertsScreen
+import com.clipulse.android.ui.components.DemoBanner
 import com.clipulse.android.ui.login.LoginScreen
 import com.clipulse.android.ui.overview.OverviewScreen
 import com.clipulse.android.ui.providers.ProviderDetailRoute
@@ -127,6 +128,8 @@ fun AppNavigation(
     CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
         key(epoch) {
             SignedInApp(
+                isDemo = gateState.isDemo,
+                onLeaveDemo = gate::leaveDemo,
                 linkCallback = linkCallback,
                 linkNotice = linkNotice,
                 restoreError = gateState.restoreError,
@@ -138,6 +141,8 @@ fun AppNavigation(
 
 @Composable
 private fun SignedInApp(
+    isDemo: Boolean,
+    onLeaveDemo: () -> Unit,
     linkCallback: OAuthDeepLinkCallback?,
     linkNotice: OAuthDeepLinkNotice?,
     restoreError: UiError?,
@@ -233,6 +238,7 @@ private fun SignedInApp(
         },
     ) {
         Scaffold(
+            topBar = { if (isDemo) DemoBanner(onSignIn = onLeaveDemo) },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->
         CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {

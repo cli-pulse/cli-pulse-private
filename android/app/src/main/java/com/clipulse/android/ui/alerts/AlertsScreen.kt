@@ -16,7 +16,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.clipulse.android.R
 import com.clipulse.android.data.model.AlertRecord
 import com.clipulse.android.data.model.AlertSeverity
+import com.clipulse.android.ui.components.ErrorCard
 import com.clipulse.android.ui.components.LifecyclePollingEffect
+import com.clipulse.android.ui.components.SetupCard
 import com.clipulse.android.ui.components.StatusBadge
 import com.clipulse.android.ui.navigation.LocalSnackbarHostState
 import com.clipulse.android.ui.theme.SeverityCritical
@@ -63,6 +65,10 @@ fun AlertsScreen(
                 Spacer(Modifier.height(8.dp))
             }
 
+            state.error?.let { error ->
+                item { ErrorCard(error) }
+            }
+
             items(state.alerts, key = { it.id }) { alert ->
                 AlertCard(
                     alert = alert,
@@ -72,14 +78,19 @@ fun AlertsScreen(
                 )
             }
 
-            if (state.alerts.isEmpty() && !state.isLoading) {
+            if (state.isEmpty) {
                 item {
-                    Text(
-                        stringResource(R.string.alerts_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(32.dp),
-                    )
+                    val setup = state.setup
+                    if (setup != null) {
+                        SetupCard(setup, isChecking = state.isLoading, onCheckAgain = viewModel::refresh)
+                    } else {
+                        Text(
+                            stringResource(R.string.alerts_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(32.dp),
+                        )
+                    }
                 }
             }
         }

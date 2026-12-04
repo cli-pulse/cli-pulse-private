@@ -84,6 +84,14 @@ class SessionNavigationWiringTest {
     }
 
     @Test
+    fun `the demo banner is drawn above every screen, in demo mode only`() {
+        val nav = stripComments(source("navigation/AppNavigation.kt")).replace(Regex("""\s+"""), " ")
+        assertTrue(nav.contains("SignedInApp( isDemo = gateState.isDemo, onLeaveDemo = gate::leaveDemo,"))
+        assertTrue(nav.contains("Scaffold( topBar = { if (isDemo) DemoBanner(onSignIn = onLeaveDemo) },"))
+        assertTrue("a second banner", nav.split("DemoBanner(").size == 2)
+    }
+
+    @Test
     fun `the tabs show the restore error once and tell the gate`() {
         val nav = source("navigation/AppNavigation.kt").replace(Regex("""\s+"""), " ")
         assertTrue(

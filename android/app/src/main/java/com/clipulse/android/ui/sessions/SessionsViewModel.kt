@@ -2,8 +2,10 @@ package com.clipulse.android.ui.sessions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.SessionRecord
 import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.repository.DashboardRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,11 +18,19 @@ data class SessionsUiState(
     val isLoading: Boolean = true,
     val sessions: List<SessionRecord> = emptyList(),
     val error: UiError? = null,
-)
+    /** The last load worked. Only then does an empty list, or the setup card, say anything. */
+    val loaded: Boolean = false,
+    /** What the account still needs before it shows usage; null once something has synced. */
+    val setup: AccountSetup? = null,
+) {
+    /** Nothing to list, and that is known. */
+    val isEmpty: Boolean get() = loaded && sessions.isEmpty()
+}
 
 @HiltViewModel
 class SessionsViewModel @Inject constructor(
     private val supabase: SupabaseClient,
+    private val repository: DashboardRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SessionsUiState())
@@ -41,8 +51,7 @@ class SessionsViewModel @Inject constructor(
                 delay(30_000)
                 if (!_isPolling.value) continue
                 try {
-                    val sessions = supabase.sessions()
-                    _state.value = _state.value.copy(sessions = sessions, error = null)
+                    load()
                 } catch (_: Exception) { }
             }
         }
@@ -50,14 +59,20 @@ class SessionsViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
+    private suspend fun load() {
+        val sessions = supabase.sessions()
+        val setup = if (sessions.isEmpty()) repository.accountSetup() else null
+        _state.value = _state.value.copy(loaded = true, sessions = sessions, setup = setup, error = null)
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
-                val sessions = supabase.sessions()
-                _state.value = _state.value.copy(isLoading = false, sessions = sessions)
+                load()
+                _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                _state.value = _state.value.copy(isLoading = false, loaded = false, error = UiError.from(e))
             }
         }
     }

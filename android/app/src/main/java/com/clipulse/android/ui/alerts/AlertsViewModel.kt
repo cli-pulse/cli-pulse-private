@@ -2,6 +2,7 @@ package com.clipulse.android.ui.alerts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.AlertRecord
 import com.clipulse.android.data.remote.SupabaseClient
 import com.clipulse.android.data.repository.DashboardRepository
@@ -18,7 +19,14 @@ data class AlertsUiState(
     val alerts: List<AlertRecord> = emptyList(),
     val error: UiError? = null,
     val mutationError: UiError? = null,
-)
+    /** The last load worked. Only then does an empty list, or the setup card, say anything. */
+    val loaded: Boolean = false,
+    /** What the account still needs before it shows usage; null once something has synced. */
+    val setup: AccountSetup? = null,
+) {
+    /** Nothing to list, and that is known. */
+    val isEmpty: Boolean get() = loaded && alerts.isEmpty()
+}
 
 @HiltViewModel
 class AlertsViewModel @Inject constructor(
@@ -46,8 +54,7 @@ class AlertsViewModel @Inject constructor(
                 if (!_isPolling.value) continue
                 repository.maybeEvaluateBudgetAlerts()
                 try {
-                    val alerts = supabase.alerts()
-                    _state.value = _state.value.copy(alerts = alerts, error = null)
+                    load()
                 } catch (_: Exception) { }
             }
         }
@@ -55,15 +62,21 @@ class AlertsViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
+    private suspend fun load() {
+        val alerts = supabase.alerts()
+        val setup = if (alerts.isEmpty()) repository.accountSetup() else null
+        _state.value = _state.value.copy(loaded = true, alerts = alerts, setup = setup, error = null)
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             repository.maybeEvaluateBudgetAlerts()
             try {
-                val alerts = supabase.alerts()
-                _state.value = _state.value.copy(isLoading = false, alerts = alerts)
+                load()
+                _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, error = UiError.from(e))
+                _state.value = _state.value.copy(isLoading = false, loaded = false, error = UiError.from(e))
             }
         }
     }

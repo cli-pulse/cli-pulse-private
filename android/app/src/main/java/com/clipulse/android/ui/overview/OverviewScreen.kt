@@ -21,6 +21,7 @@ import com.clipulse.android.data.model.CostForecastEngine
 import com.clipulse.android.data.repository.ExportKind
 import com.clipulse.android.ui.components.LifecyclePollingEffect
 import com.clipulse.android.ui.components.MetricCard
+import com.clipulse.android.ui.components.SetupCard
 import com.clipulse.android.ui.components.formatCost
 import com.clipulse.android.ui.components.formatUsage
 import com.clipulse.android.util.ExportUtil
@@ -161,7 +162,11 @@ fun OverviewScreen(
             }
 
             val d = state.dashboard
-            if (d != null) {
+            val setup = state.setup
+            if (setup != null) {
+                // Instead of the tiles: for an account with nothing synced they are all zeros.
+                if (state.loaded) SetupCard(setup, isChecking = state.isLoading, onCheckAgain = viewModel::refresh)
+            } else if (d != null) {
                 // Top metrics row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -237,17 +242,6 @@ fun OverviewScreen(
                 state.costForecast?.let { forecast ->
                     Spacer(Modifier.height(12.dp))
                     ForecastCard(forecast)
-                }
-            } else if (!state.isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(R.string.overview_no_data),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

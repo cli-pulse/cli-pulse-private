@@ -65,18 +65,26 @@ fun ProvidersScreen(
                 }
             }
 
-            items(state.providers, key = { it.provider }) { provider ->
-                ProviderCard(provider, onClick = { onProviderClick(provider.provider) })
+            // While the account has nothing synced, its rows are quotas nobody measured.
+            if (state.setup == null) {
+                items(state.providers, key = { it.provider }) { provider ->
+                    ProviderCard(provider, onClick = { onProviderClick(provider.provider) })
+                }
             }
 
-            if (state.providers.isEmpty() && !state.isLoading) {
+            if (state.isEmpty) {
                 item {
-                    Text(
-                        stringResource(R.string.providers_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(32.dp),
-                    )
+                    val setup = state.setup
+                    if (setup != null) {
+                        SetupCard(setup, isChecking = state.isLoading, onCheckAgain = viewModel::refresh)
+                    } else {
+                        Text(
+                            stringResource(R.string.providers_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(32.dp),
+                        )
+                    }
                 }
             }
         }

@@ -43,7 +43,10 @@ data class GateState(
     val notice: UiError? = null,
     /** What the last restore ran into while keeping the session (offline, a server error). */
     val restoreError: UiError? = null,
-)
+) {
+    /** The tabs show demo mode: its sessions have ids of their own kind. */
+    val isDemo: Boolean get() = activeSessionId?.startsWith(TokenStore.DEMO_ID_PREFIX) == true
+}
 
 /**
  * The one place that decides between the sign-in screen and the tabs, from the session
@@ -117,6 +120,18 @@ class SessionGateViewModel @Inject constructor(
             epoch++
         }
         update(GateState(GateScreen.Tabs, sessionId, epoch))
+    }
+
+    /**
+     * "Sign In" on the demo banner: ends that demo session, as Settings' Exit Demo Mode does.
+     * The sign-in form follows from the session's end, not from this call.
+     */
+    fun leaveDemo() {
+        val demo = _state.value.takeIf { it.isDemo }?.activeSessionId ?: return
+        supabase.clearDemoState()
+        viewModelScope.launch {
+            lifecycle.endIfCurrent(demo, EndReason.DemoExit)
+        }
     }
 
     private fun onSessionState(session: SessionState) {

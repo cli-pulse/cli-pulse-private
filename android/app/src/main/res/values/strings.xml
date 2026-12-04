@@ -19,6 +19,7 @@
     <string name="privacy_policy_unavailable">No browser found to open the privacy policy</string>
     <string name="delete_account">Delete Account</string>
     <string name="try_demo">Try Demo</string>
+    <string name="demo_banner">Sample data</string>
 
     <!-- Dashboard -->
     <string name="today_usage">Today\'s Usage</string>
@@ -27,7 +28,6 @@
     <string name="online_devices">Online Devices</string>
     <string name="unresolved_alerts">Alerts</string>
     <string name="overview_requests">Requests</string>
-    <string name="overview_no_data">No data yet. Pair a device to start monitoring.</string>
 
     <!-- Settings -->
     <string name="settings_account">Account</string>
@@ -107,7 +107,8 @@
     <string name="oauth_link_malformed">Linking failed: malformed response. Please try again.</string>
 
     <!-- Auth (extended) — P2 localization slice -->
-    <string name="auth_tagline">Monitor your AI API usage</string>
+    <string name="auth_tagline">Monitor your AI coding tools</string>
+    <string name="auth_needs_mac">Shows the usage CLI Pulse collects on your Mac.</string>
     <string name="auth_otp_sent_to">Code sent to %1$s</string>
     <string name="auth_otp_resent_to">New code sent to %1$s. Earlier codes no longer work.</string>
     <string name="auth_resend_code">Resend code</string>
@@ -124,8 +125,20 @@
     <string name="providers_empty">No provider data yet.</string>
     <string name="sessions_empty">No sessions yet.</string>
     <string name="alerts_empty">No alerts. All clear!</string>
-    <string name="devices_empty_title">No devices registered</string>
-    <string name="devices_empty_body">Pair a device from Settings on macOS to start syncing data.</string>
+    <string name="devices_empty_title">No Mac listed yet</string>
+    <string name="devices_empty_body">A Mac is listed here after you pair it in the CLI Pulse settings on that Mac. Your usage syncs without pairing.</string>
+
+    <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
+    <string name="setup_title">Set up CLI Pulse on your Mac</string>
+    <string name="setup_body">The Mac app collects your usage and this app shows it. You need both.</string>
+    <string name="setup_step_install">On your Mac, open %1$s and install CLI Pulse.</string>
+    <string name="setup_step_sign_in">Open it and sign in with %1$s. You can use a code sent to that address.</string>
+    <string name="setup_step_sign_in_same_account">Open it and sign in with the account you use here.</string>
+    <string name="setup_step_use">If it asks for access, allow it. Then use Claude Code or Codex as usual. Your usage appears here automatically.</string>
+    <string name="setup_waiting_title">%1$s hasn\'t sent any usage yet</string>
+    <string name="setup_waiting_step_open">Open CLI Pulse on that Mac and check that it is signed in to this account.</string>
+    <string name="setup_send_link">Send the link to your Mac</string>
+    <string name="setup_check_again">Check again</string>
 
     <!-- Alert actions -->
     <string name="alert_action_ack">Ack</string>
