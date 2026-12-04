@@ -342,23 +342,31 @@
 
 "onboarding.how_it_works" = "Cómo funciona CLI Pulse";
 "onboarding.cloud_sync_title" = "Sincronización en la nube";
-"onboarding.cloud_sync_desc" = "La app de Mac escanea localmente el uso de tus herramientas de IA y lo sube a tu cuenta. Cualquier dispositivo con la misma cuenta, incluido este iPhone, muestra los datos automáticamente.";
-"onboarding.not_bluetooth" = "Esto no es Bluetooth ni una vinculación directa entre dispositivos: la sincronización va ligada a la cuenta.";
 "onboarding.setup_steps_title" = "Primeros pasos";
-"onboarding.step1_mac" = "Inicia sesión en la app de Mac";
-"onboarding.step2_helper" = "Inicia sesión aquí con la misma cuenta";
-"onboarding.step3_phone" = "Los datos aparecerán aquí automáticamente";
 "onboarding.local_mode_title" = "Modo local";
 "onboarding.local_mode_desc" = "Detecta herramientas de IA ejecutándose en este Mac. Sin configuración en la nube.";
 "onboarding.cloud_mode_title" = "Sincronización en la nube (opcional)";
 "onboarding.cloud_mode_desc" = "El helper sincroniza los datos con la nube para que puedas verlos desde cualquier dispositivo, incluido el iPhone.";
-"onboarding.ios_waiting" = "Esperando datos";
-"onboarding.ios_waiting_desc" = "Abre la app de Mac e inicia sesión con la misma cuenta. Los datos de uso aparecerán aquí automáticamente, sin necesidad de vincular nada manualmente.";
 "onboarding.check_sync" = "Verificar estado de sincronización";
 "onboarding.set_up_sync" = "Configurar sincronización en la nube";
 "onboarding.synced_mode" = "Sincronización en la nube: los datos se sincronizan entre dispositivos";
 "onboarding.not_synced_hint" = "Inicia sesión para sincronizar tus datos de uso con tu cuenta. Cualquier otro dispositivo con la misma cuenta, incluido el iPhone, verá los datos automáticamente.";
 "onboarding.helper_not_connected_yet" = "El helper aún no se ha conectado. Ejecuta el comando anterior y vuelve a intentarlo.";
+"mac_setup.title" = "Configura CLI Pulse en tu Mac";
+"mac_setup.intro" = "La app de Mac recopila tu uso y esta app lo muestra. Necesitas las dos.";
+"mac_setup.send_link" = "Enviar el enlace a tu Mac";
+"mac_setup.share_message" = "Instala CLI Pulse en tu Mac e inicia sesión con la cuenta que usas en tu iPhone o iPad.";
+"mac_setup.step_install" = "Instala CLI Pulse desde Mac App Store";
+"mac_setup.step_sign_in" = "Ábrela e inicia sesión con esta cuenta";
+"mac_setup.step_use" = "Si te pide acceso, permítelo. Luego usa Claude Code o Codex como siempre";
+"mac_setup.same_apple_account" = "Usa la misma cuenta de Apple que en este dispositivo.";
+"mac_setup.other_apple_account" = "Si tu Mac usa otra, primero vincula Google o GitHub aquí, en Ajustes › %@.";
+"mac_setup.silent_title" = "Tu Mac aún no ha enviado datos de uso";
+"mac_setup.last_seen" = "Visto por última vez: %@";
+"mac_setup.step_open" = "Abre CLI Pulse en ese Mac y comprueba que la sesión sea de esta cuenta";
+"mac_setup.checked" = "Aún no hay datos. Última verificación: %@";
+"mac_setup.empty_hint" = "Aquí no aparecerá nada hasta que configures CLI Pulse en tu Mac.";
+"mac_setup.show_steps" = "Ver los pasos";
 
 /* ── Equipo ── */
 
@@ -378,6 +386,7 @@
 /* ── Auth (OAuth) ── */
 "auth.sign_in_google" = "Iniciar sesión con Google";
 "auth.sign_in_github" = "Iniciar sesión con GitHub";
+"auth.sign_in_apple" = "Iniciar sesión con Apple";
 "auth.sign_in_cancelled" = "Inicio de sesión cancelado";
 "auth.sign_in_failed_generic" = "Error al iniciar sesión. Inténtalo de nuevo.";
 "auth.sign_in_failed_state_mismatch" = "Error al iniciar sesión: la verificación de seguridad no coincidió. Inténtalo de nuevo.";

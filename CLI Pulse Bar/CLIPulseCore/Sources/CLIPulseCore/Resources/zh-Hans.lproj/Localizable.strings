@@ -334,23 +334,31 @@
 
 "onboarding.how_it_works" = "CLI Pulse 工作原理";
 "onboarding.cloud_sync_title" = "云同步";
-"onboarding.cloud_sync_desc" = "Mac 应用会在本地扫描 AI 工具使用情况并上传到你的账户。任何使用同一账户登录的设备（包括 iPhone）都会自动显示数据。";
-"onboarding.not_bluetooth" = "这不是蓝牙或直接设备配对——同步以账户为单位。";
 "onboarding.setup_steps_title" = "开始使用";
-"onboarding.step1_mac" = "在 Mac 应用上登录";
-"onboarding.step2_helper" = "在此设备上用同一账户登录";
-"onboarding.step3_phone" = "数据将自动显示在这里";
 "onboarding.local_mode_title" = "本地模式";
 "onboarding.local_mode_desc" = "检测在此 Mac 上运行的 AI 工具，无需云设置。";
 "onboarding.cloud_mode_title" = "云同步（可选）";
 "onboarding.cloud_mode_desc" = "helper 脚本将数据同步到云端，可在任何设备（包括 iPhone）上查看。";
-"onboarding.ios_waiting" = "等待数据";
-"onboarding.ios_waiting_desc" = "在 Mac 应用上用同一账户登录即可，使用数据会自动出现在这里——无需手动配对。";
 "onboarding.check_sync" = "检查同步状态";
 "onboarding.set_up_sync" = "设置云同步";
 "onboarding.synced_mode" = "云同步 — 数据在设备间同步";
 "onboarding.not_synced_hint" = "登录后即可将使用数据同步到你的账户。任何使用同一账户登录的设备（包括 iPhone）都会自动看到数据。";
 "onboarding.helper_not_connected_yet" = "helper 尚未连接。请运行上方命令后重试。";
+"mac_setup.title" = "在 Mac 上设置 CLI Pulse";
+"mac_setup.intro" = "用量由 Mac 应用采集，在此应用中显示，两边都需要安装。";
+"mac_setup.send_link" = "把链接发送到 Mac";
+"mac_setup.share_message" = "在 Mac 上安装 CLI Pulse，然后用你在 iPhone 或 iPad 上使用的账户登录。";
+"mac_setup.step_install" = "从 Mac App Store 安装 CLI Pulse";
+"mac_setup.step_sign_in" = "打开它，用这个账户登录";
+"mac_setup.step_use" = "如果它请求访问权限，请允许，然后照常使用 Claude Code 或 Codex";
+"mac_setup.same_apple_account" = "请使用与这台设备相同的 Apple 账户。";
+"mac_setup.other_apple_account" = "如果你的 Mac 使用的是另一个，请先在这里的「设置 › %@」中关联 Google 或 GitHub。";
+"mac_setup.silent_title" = "你的 Mac 还没有发送用量";
+"mac_setup.last_seen" = "上次在线：%@";
+"mac_setup.step_open" = "在那台 Mac 上打开 CLI Pulse，确认登录的是这个账户";
+"mac_setup.checked" = "还没有数据。上次检查：%@";
+"mac_setup.empty_hint" = "在 Mac 上设置好 CLI Pulse 之后，这里才会有内容。";
+"mac_setup.show_steps" = "查看步骤";
 
 /* ── 团队 ── */
 
@@ -370,6 +378,7 @@
 /* ── Auth (OAuth) ── */
 "auth.sign_in_google" = "使用 Google 登录";
 "auth.sign_in_github" = "使用 GitHub 登录";
+"auth.sign_in_apple" = "通过 Apple 登录";
 "auth.sign_in_cancelled" = "已取消登录";
 "auth.sign_in_failed_generic" = "登录失败，请重试。";
 "auth.sign_in_failed_state_mismatch" = "登录失败：安全校验不匹配，请重试。";

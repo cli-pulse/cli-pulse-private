@@ -49,10 +49,17 @@ struct iOSSettingsTab: View {
                                 }
                             }
                             Spacer()
-                            StatusBadge(
-                                text: authState.isPaired ? L10n.settings.paired : L10n.settings.notPaired,
-                                color: authState.isPaired ? .green : .orange
-                            )
+                            switch state.accountSyncStatus {
+                            case .synced?:
+                                StatusBadge(text: L10n.settings.paired, color: .green)
+                            case .connected?:
+                                StatusBadge(text: L10n.settings.connected, color: .secondary)
+                            case .notSynced?:
+                                StatusBadge(text: L10n.settings.notPaired, color: .orange)
+                            case nil:
+                                // No refresh has answered yet.
+                                EmptyView()
+                            }
                         }
                         .padding(.vertical, 4)
                     }
@@ -60,37 +67,12 @@ struct iOSSettingsTab: View {
                     // Linked OAuth identities (Apple / Google / GitHub)
                     LinkedAccountsSection()
 
-                    // Sync Setup Guide (shown when not synced)
-                    if !authState.isPaired {
+                    // What to do on the Mac, until anything has arrived
+                    // (`OverviewSyncSetup`), paired or not.
+                    if let step = state.macSetupStep {
                         Section {
-                            VStack(alignment: .leading, spacing: 12) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "cloud")
-                                        .font(.title3)
-                                        .foregroundStyle(PulseTheme.accent)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(L10n.onboarding.howItWorks)
-                                            .font(.headline)
-                                        Text(L10n.onboarding.cloudSyncDesc)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-
-                                Divider()
-
-                                Text(L10n.onboarding.setupStepsTitle)
-                                    .font(.subheadline.weight(.semibold))
-
-                                iOSSetupStepRow(number: 1, icon: "desktopcomputer", text: L10n.onboarding.step1Mac)
-                                iOSSetupStepRow(number: 2, icon: "terminal", text: L10n.onboarding.step2Helper)
-                                iOSSetupStepRow(number: 3, icon: "iphone", text: L10n.onboarding.step3Phone)
-
-                                Text(L10n.onboarding.notBluetooth)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 4)
+                            iOSMacSetupGuide(step: step)
+                                .padding(.vertical, 4)
                         } header: {
                             Text(L10n.settings.connection)
                         }
@@ -199,16 +181,24 @@ struct iOSSettingsTab: View {
                     // are connected and retained only by the Mac app.
                     Section {
                         if providerAccountGroups.isEmpty {
-                            Label(
-                                L10n.onboarding.iosWaitingDesc,
-                                systemImage: "desktopcomputer"
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(
-                                horizontal: false,
-                                vertical: true
-                            )
+                            // No account rows does not mean no data: their
+                            // read is off by default (`providerAccountSummary`).
+                            // What the Mac sent is in the provider rows.
+                            if state.macSetupStep != nil {
+                                noProvidersLabel(L10n.macSetup.emptyHint)
+                            } else if !providerState.providers.isEmpty {
+                                ForEach(providerState.providers) { provider in
+                                    HStack(spacing: 10) {
+                                        Image(systemName: provider.providerKind?.iconName ?? "cpu")
+                                            .foregroundStyle(PulseTheme.providerColor(provider.provider))
+                                            .frame(width: 28)
+                                        Text(provider.provider)
+                                    }
+                                }
+                            } else if state.noRows == .nothingToList {
+                                // Not before a refresh has answered.
+                                noProvidersLabel(L10n.providers.noData)
+                            }
                         } else {
                             ForEach(providerAccountGroups) { group in
                                 HStack(spacing: 10) {
@@ -575,6 +565,12 @@ struct iOSSettingsTab: View {
         }
     }
 
+    private func noProvidersLabel(_ text: String) -> some View {
+        Label(text, systemImage: "desktopcomputer")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }
 
 // MARK: - Provider Management View
@@ -593,7 +589,7 @@ struct ProviderManagementView: View {
             if groups.isEmpty {
                 Section {
                     Label(
-                        L10n.onboarding.iosWaitingDesc,
+                        L10n.providers.noData,
                         systemImage: "desktopcomputer"
                     )
                     .foregroundStyle(.secondary)

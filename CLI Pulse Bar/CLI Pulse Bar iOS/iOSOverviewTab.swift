@@ -8,6 +8,10 @@ struct iOSOverviewTab: View {
     /// project numbers: the iPhone has no scan).
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// Whether this iPhone has a paired Remote Control Mac. Read when the tab
+    /// appears, pairing included: the list is in the keychain, not for `body`.
+    @State private var hasPairedMacs = false
+    @State private var showsNearbyMacs = false
 
     private var isIPad: Bool { horizontalSizeClass == .regular }
     private var accountGroups: [ProviderAccountGroup] {
@@ -41,7 +45,9 @@ struct iOSOverviewTab: View {
                     // paired Mac that reports sensors. Independent of the cost
                     // dashboard so it shows even before/without dashboard data.
                     deviceHealthSection
-                    nearbyMacsSection
+                    if OverviewSyncSetup.nearbyMacsLead(macStep: state.macSetupStep, hasPairedMacs: hasPairedMacs) {
+                        nearbyMacsSection
+                    }
 
                     if !accountGroups.isEmpty {
                         providerAccountSummary
@@ -52,10 +58,12 @@ struct iOSOverviewTab: View {
                         // the cloud, so its dashboard arrives all the same.
                         // Above those zeros, say why they are zeros and what
                         // to do on the Mac (`OverviewSyncSetup`).
-                        if state.overviewAccountHasNothingSynced {
-                            iOSSyncOnboardingCard()
-                                .environmentObject(state)
+                        if let step = state.macSetupStep {
+                            iOSSyncOnboardingCard(step: step)
                                 .padding(.horizontal)
+                            if !OverviewSyncSetup.nearbyMacsLead(macStep: step, hasPairedMacs: hasPairedMacs) {
+                                nearbyMacsSection
+                            }
                         }
 
                         metricsGrid(dash)
@@ -98,10 +106,11 @@ struct iOSOverviewTab: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 60)
                     } else if accountGroups.isEmpty {
-                        iOSSyncOnboardingCard()
-                            .environmentObject(state)
-                            .padding(.horizontal)
-                            .padding(.vertical, 20)
+                        // No refresh has answered, so nothing is known about
+                        // the account: loading, or why it failed. Up to 1.64
+                        // the setup card stood here, also for someone whose Mac
+                        // has synced for months.
+                        iOSNoRowsView(title: L10n.dashboard.title, systemImage: "gauge.with.dots.needle.33percent")
                     } else {
                         // Account snapshots can arrive before the broader
                         // dashboard aggregation. The summary above is valid
@@ -113,6 +122,15 @@ struct iOSOverviewTab: View {
                 #if DEBUG
                 .modifier(ScreenshotLaunch.ScrollToTarget())
                 #endif
+            }
+            .onAppear(perform: readPairedMacs)
+            // Here and not in the section's button: the section changes place
+            // when the first data arrives, and a link that goes away can take
+            // the screen it opened with it.
+            .navigationDestination(isPresented: $showsNearbyMacs) {
+                if RemoteControlFeature.isAvailable() {
+                    LANNearbyMacsView()
+                }
             }
             .navigationTitle(L10n.dashboard.title)
             .toolbar {
@@ -338,7 +356,7 @@ struct iOSOverviewTab: View {
 
     // MARK: - Nearby Macs (remote-control M0)
 
-    /// Entry to the LAN remote-control list. A NavigationLink, not an
+    /// Entry to the LAN remote-control list. A button that opens it, not an
     /// auto-started browser: Bonjour starts when the destination appears,
     /// which is when the local-network prompt is allowed to fire.
     @ViewBuilder
@@ -347,8 +365,8 @@ struct iOSOverviewTab: View {
         if RemoteControlFeature.isAvailable() {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L10n.remote.nearbyMacs, icon: "desktopcomputer")
-                NavigationLink {
-                    LANNearbyMacsView()
+                Button {
+                    showsNearbyMacs = true
                 } label: {
                     HStack {
                         Image(systemName: "iphone.and.arrow.forward")
@@ -364,6 +382,12 @@ struct iOSOverviewTab: View {
             }
             .padding(.horizontal)
         }
+    }
+
+    /// For `OverviewSyncSetup.nearbyMacsLead`. No keychain read in a build
+    /// that does not offer the feature.
+    private func readPairedMacs() {
+        hasPairedMacs = RemoteControlFeature.isAvailable() && !LANPairingStore.peers().isEmpty
     }
 
     // MARK: - Cost Section
@@ -854,74 +878,253 @@ struct iOSOverviewTab: View {
 
 // MARK: - Sync Onboarding Card
 
+/// The setup card: `iOSMacSetupGuide` on a card of its own, for the Overview
+/// and the Providers tab. Settings draws the guide in a form row.
 struct iOSSyncOnboardingCard: View {
+    let step: OverviewSyncSetup.MacStep
+
+    var body: some View {
+        iOSMacSetupGuide(step: step)
+            .padding()
+            .background(PulseTheme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(PulseTheme.accent.opacity(0.2), lineWidth: 1)
+            )
+    }
+}
+
+/// What to do on the Mac while the account has nothing synced
+/// (`OverviewSyncSetup.MacStep`): install CLI Pulse there and sign in with this
+/// account, or look at the Mac that is paired and has sent nothing.
+struct iOSMacSetupGuide: View {
+    let step: OverviewSyncSetup.MacStep
+
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var authState: AuthState
+    @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Header
-            HStack(spacing: 10) {
-                Image(systemName: "cloud")
-                    .font(.title2)
-                    .foregroundStyle(PulseTheme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.onboarding.iosWaiting)
-                        .font(.headline)
-                    Text(L10n.onboarding.iosWaitingDesc)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            switch step {
+            case .noMac:
+                header(title: L10n.macSetup.title) { caption(L10n.macSetup.intro) }
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    iOSSetupStepRow(number: 1, icon: "arrow.down.app", text: L10n.macSetup.stepInstall)
+                    iOSSetupStepRow(number: 2, icon: "person.crop.circle", text: L10n.macSetup.stepSignIn)
+                    signInWays
+                    iOSSetupStepRow(number: 3, icon: "terminal", text: L10n.macSetup.stepUse)
                 }
-            }
-
-            Divider()
-
-            // How it works explanation
-            Text(L10n.onboarding.howItWorks)
-                .font(.subheadline.weight(.semibold))
-
-            Text(L10n.onboarding.cloudSyncDesc)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            // Steps
-            VStack(alignment: .leading, spacing: 10) {
-                iOSSetupStepRow(number: 1, icon: "desktopcomputer", text: L10n.onboarding.step1Mac)
-                iOSSetupStepRow(number: 2, icon: "terminal", text: L10n.onboarding.step2Helper)
-                iOSSetupStepRow(number: 3, icon: "iphone", text: L10n.onboarding.step3Phone)
-            }
-
-            Text(L10n.onboarding.notBluetooth)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .italic()
-
-            // Refresh button
-            Button {
-                state.requestRefresh()
-            } label: {
-                HStack {
-                    if state.isLoading {
-                        ProgressView()
-                            .tint(.white)
+                shareButton
+                checkButton.buttonStyle(.bordered)
+            case .nothingSent(let mac):
+                header(title: L10n.macSetup.silentTitle) {
+                    if let name = PersonalInfoMask.deviceName(
+                        mac.name, id: mac.id, numbers: state.deviceNameNumbers,
+                        hidePersonalInfo: hidePersonalInfo) {
+                        caption(name)
                     }
-                    Image(systemName: "arrow.clockwise")
-                    Text(L10n.onboarding.checkSync)
-                        .font(.subheadline.weight(.semibold))
+                    if let lastSeen = mac.lastSeenText(now: Date()) {
+                        caption(lastSeen)
+                    }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    iOSSetupStepRow(number: 1, icon: "desktopcomputer", text: L10n.macSetup.stepOpen)
+                    iOSSetupStepRow(number: 2, icon: "terminal", text: L10n.macSetup.stepUse)
+                }
+                checkButton.buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(PulseTheme.accent)
-            .disabled(state.isLoading)
+            lastCheck
         }
-        .padding()
-        .background(PulseTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(PulseTheme.accent.opacity(0.2), lineWidth: 1)
-        )
+        .tint(PulseTheme.accent)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Which sign-in methods the account has, for the lines under step 2.
+        // Keyed by the step too: the Mac may be removed while this is open.
+        // And by the last refresh: a read that failed is tried again after it,
+        // one that worked is not (`loadLinkedIdentitiesIfNeeded`).
+        .task(id: step == .noMac ? "\(authState.userId) \(state.lastRefresh?.timeIntervalSince1970 ?? 0)" : "") {
+            if step == .noMac { await state.loadLinkedIdentitiesIfNeeded() }
+        }
+    }
+
+    private func header<Details: View>(title: String, @ViewBuilder details: () -> Details) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "desktopcomputer")
+                .font(.title2)
+                .foregroundStyle(PulseTheme.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                details()
+            }
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Signing in to this account on the Mac
+
+    @ViewBuilder
+    private var signInWays: some View {
+        let ways = MacSignInGuide.ways(
+            identities: state.linkedIdentities, accountEmail: authState.userEmail,
+            hidePersonalInfo: hidePersonalInfo)
+        if !ways.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(ways) { way in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: icon(way.method))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title(way.method))
+                                .font(.subheadline.weight(.medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if way.method == .apple {
+                                caption(L10n.macSetup.sameAppleAccount)
+                            } else if let address = way.address {
+                                // A long press copies it, for the Mac.
+                                caption(address).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if MacSignInGuide.onlyApple(ways, identities: state.linkedIdentities) {
+                    caption(L10n.macSetup.otherAppleAccount(L10n.account.linkedAccounts))
+                        .padding(.leading, 30)
+                }
+            }
+            // Under the step's icon: its number and the gap. The method's name
+            // then lines up with the step's text.
+            .padding(.leading, 32)
+        }
+    }
+
+    private func title(_ method: MacSignInGuide.Method) -> String {
+        switch method {
+        case .apple: return L10n.auth.signInApple
+        case .google: return L10n.auth.signInGoogle
+        case .github: return L10n.auth.signInGithub
+        case .email: return L10n.settings.email
+        }
+    }
+
+    /// As in Settings › Linked Accounts.
+    private func icon(_ method: MacSignInGuide.Method) -> String {
+        switch method {
+        case .apple: return "apple.logo"
+        case .google: return "globe"
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .email: return "envelope"
+        }
+    }
+
+    // MARK: Buttons
+
+    // Each has a button style of its own: in Settings' form, a button without
+    // one takes the taps of the whole row.
+
+    private var shareButton: some View {
+        ShareLink(item: AppStoreListing.url, subject: Text(L10n.auth.title),
+                  message: Text(L10n.macSetup.shareMessage)) {
+            Label(L10n.macSetup.sendLink, systemImage: "square.and.arrow.up")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+
+    private var checkButton: some View {
+        Button {
+            state.requestRefresh()
+        } label: {
+            HStack {
+                if state.isLoading {
+                    ProgressView()
+                }
+                Label(L10n.onboarding.checkSync, systemImage: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
+        .disabled(state.isLoading)
+    }
+
+    /// What the last check said. Without it the button appears to do nothing.
+    @ViewBuilder
+    private var lastCheck: some View {
+        if let error = state.lastError {
+            Text(error)
+                .font(.caption)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let lastRefresh = state.lastRefresh {
+            caption(L10n.macSetup.checked(RelativeTime.format(min(lastRefresh, Date()), now: Date())))
+        }
+    }
+}
+
+// MARK: - No Rows
+
+/// What a tab with no rows says before its own empty text
+/// (`OverviewSyncSetup.NoRows`): still loading, could not load, or nothing
+/// synced yet. Nothing for an account with data: the tab has its own words.
+struct iOSNoRowsView: View {
+    /// What the tab has none of, while nothing is synced.
+    let title: String
+    let systemImage: String
+
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        switch state.noRows {
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 60)
+        case .failed(let message):
+            ContentUnavailableView {
+                Label(L10n.watch.couldntLoadData, systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button(L10n.common.retry) {
+                    state.requestRefresh()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.isLoading)
+            }
+            .padding(.vertical, 40)
+        case .needsMac:
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } description: {
+                Text(L10n.macSetup.emptyHint)
+            } actions: {
+                Button(L10n.macSetup.showSteps) {
+                    state.selectedTab = .overview
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.vertical, 40)
+        case .nothingToList:
+            EmptyView()
+        }
     }
 }
 

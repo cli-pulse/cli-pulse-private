@@ -334,23 +334,31 @@
 
 "onboarding.how_it_works" = "CLI Pulse の仕組み";
 "onboarding.cloud_sync_title" = "クラウド同期";
-"onboarding.cloud_sync_desc" = "Mac アプリが AI ツールの使用状況をローカルでスキャンし、アカウントにアップロードします。同じアカウントでサインインしているデバイス（この iPhone を含む）に自動的に反映されます。";
-"onboarding.not_bluetooth" = "Bluetooth やデバイスの直接ペアリングではありません — 同期はアカウント単位です。";
 "onboarding.setup_steps_title" = "はじめに";
-"onboarding.step1_mac" = "Mac アプリでサインイン";
-"onboarding.step2_helper" = "このデバイスでも同じアカウントでサインイン";
-"onboarding.step3_phone" = "データが自動的にここに表示されます";
 "onboarding.local_mode_title" = "ローカルモード";
 "onboarding.local_mode_desc" = "この Mac で実行中の AI ツールを検出します。クラウド設定は不要です。";
 "onboarding.cloud_mode_title" = "クラウド同期（オプション）";
 "onboarding.cloud_mode_desc" = "ヘルパースクリプトがデータをクラウドに同期し、iPhone を含むすべてのデバイスで閲覧できます。";
-"onboarding.ios_waiting" = "データ待機中";
-"onboarding.ios_waiting_desc" = "Mac アプリで同じアカウントにサインインすれば、使用データが自動的にここに表示されます。手動でのペアリングは不要です。";
 "onboarding.check_sync" = "同期ステータスを確認";
 "onboarding.set_up_sync" = "クラウド同期をセットアップ";
 "onboarding.synced_mode" = "クラウド同期 — デバイス間でデータ同期中";
 "onboarding.not_synced_hint" = "サインインすると、使用データがアカウントに同期されます。同じアカウントでサインインしているデバイス（iPhone を含む）にも自動で表示されます。";
 "onboarding.helper_not_connected_yet" = "ヘルパーがまだ接続されていません。上記のコマンドを実行してから、もう一度お試しください。";
+"mac_setup.title" = "Mac で CLI Pulse をセットアップ";
+"mac_setup.intro" = "使用状況は Mac アプリが収集し、このアプリに表示されます。両方が必要です。";
+"mac_setup.send_link" = "リンクを Mac に送る";
+"mac_setup.share_message" = "Mac に CLI Pulse をインストールし、iPhone や iPad と同じアカウントでサインインしてください。";
+"mac_setup.step_install" = "Mac App Store から CLI Pulse をインストール";
+"mac_setup.step_sign_in" = "開いて、このアカウントでサインイン";
+"mac_setup.step_use" = "アクセスを求められたら許可し、いつもどおり Claude Code や Codex を使う";
+"mac_setup.same_apple_account" = "このデバイスと同じ Apple Account を使ってください。";
+"mac_setup.other_apple_account" = "Mac で別の Apple Account を使っている場合は、先にこのアプリの「設定 › %@」で Google か GitHub を連携してください。";
+"mac_setup.silent_title" = "Mac からまだ使用状況が届いていません";
+"mac_setup.last_seen" = "最終アクティビティ: %@";
+"mac_setup.step_open" = "その Mac で CLI Pulse を開き、このアカウントでサインインしているか確認";
+"mac_setup.checked" = "まだデータはありません。最終チェック: %@";
+"mac_setup.empty_hint" = "Mac で CLI Pulse のセットアップが済むと、ここに表示されるようになります。";
+"mac_setup.show_steps" = "手順を見る";
 
 /* ── チーム ── */
 
@@ -370,6 +378,7 @@
 /* ── Auth (OAuth) ── */
 "auth.sign_in_google" = "Google でサインイン";
 "auth.sign_in_github" = "GitHub でサインイン";
+"auth.sign_in_apple" = "Apple でサインイン";
 "auth.sign_in_cancelled" = "サインインをキャンセルしました";
 "auth.sign_in_failed_generic" = "サインインに失敗しました。もう一度お試しください。";
 "auth.sign_in_failed_state_mismatch" = "サインインに失敗しました: セキュリティ確認が一致しません。もう一度お試しください。";

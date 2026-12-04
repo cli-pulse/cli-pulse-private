@@ -334,23 +334,31 @@
 
 "onboarding.how_it_works" = "CLI Pulse 的運作方式";
 "onboarding.cloud_sync_title" = "雲端同步";
-"onboarding.cloud_sync_desc" = "Mac App 會在本機掃描 AI 工具使用情況並上傳到你的帳號。任何使用同一帳號登入的裝置（包括這台 iPhone）都會自動顯示資料。";
-"onboarding.not_bluetooth" = "這不是藍牙或直接裝置配對——同步以帳號為單位。";
 "onboarding.setup_steps_title" = "開始使用";
-"onboarding.step1_mac" = "在 Mac App 中登入";
-"onboarding.step2_helper" = "在此裝置上用同一帳號登入";
-"onboarding.step3_phone" = "資料將自動顯示在這裡";
 "onboarding.local_mode_title" = "本機模式";
 "onboarding.local_mode_desc" = "偵測在此 Mac 上執行的 AI 工具，無需雲端設定。";
 "onboarding.cloud_mode_title" = "雲端同步（選用）";
 "onboarding.cloud_mode_desc" = "helper 指令碼會將資料同步到雲端，讓你在任何裝置（包括 iPhone）上檢視。";
-"onboarding.ios_waiting" = "等待資料";
-"onboarding.ios_waiting_desc" = "開啟 Mac App 並用同一個帳號登入，用量資料就會自動顯示在這裡，無需手動配對。";
 "onboarding.check_sync" = "檢查同步狀態";
 "onboarding.set_up_sync" = "設定雲端同步";
 "onboarding.synced_mode" = "雲端同步 — 資料在裝置間同步";
 "onboarding.not_synced_hint" = "登入後即可將用量資料同步到你的帳號。任何使用同一帳號登入的裝置（包括 iPhone）都會自動看到資料。";
 "onboarding.helper_not_connected_yet" = "helper 尚未連線。請執行上方指令後重試。";
+"mac_setup.title" = "在 Mac 上設定 CLI Pulse";
+"mac_setup.intro" = "用量由 Mac App 收集，在這個 App 中顯示，兩邊都需要安裝。";
+"mac_setup.send_link" = "把連結傳送到 Mac";
+"mac_setup.share_message" = "在 Mac 上安裝 CLI Pulse，然後用你在 iPhone 或 iPad 上使用的帳號登入。";
+"mac_setup.step_install" = "從 Mac App Store 安裝 CLI Pulse";
+"mac_setup.step_sign_in" = "打開它，用這個帳號登入";
+"mac_setup.step_use" = "如果它要求存取權限，請允許，然後照常使用 Claude Code 或 Codex";
+"mac_setup.same_apple_account" = "請使用與這台裝置相同的 Apple 帳號。";
+"mac_setup.other_apple_account" = "如果你的 Mac 使用的是另一個，請先在這裡的「設定 › %@」中連結 Google 或 GitHub。";
+"mac_setup.silent_title" = "你的 Mac 還沒有傳送用量";
+"mac_setup.last_seen" = "上次上線：%@";
+"mac_setup.step_open" = "在那台 Mac 上打開 CLI Pulse，確認登入的是這個帳號";
+"mac_setup.checked" = "還沒有資料。上次檢查：%@";
+"mac_setup.empty_hint" = "在 Mac 上設定好 CLI Pulse 之後，這裡才會有內容。";
+"mac_setup.show_steps" = "查看步驟";
 
 /* ── 團隊 ── */
 
@@ -370,6 +378,7 @@
 /* ── Auth (OAuth) ── */
 "auth.sign_in_google" = "使用 Google 登入";
 "auth.sign_in_github" = "使用 GitHub 登入";
+"auth.sign_in_apple" = "使用 Apple 登入";
 "auth.sign_in_cancelled" = "已取消登入";
 "auth.sign_in_failed_generic" = "登入失敗，請重試。";
 "auth.sign_in_failed_state_mismatch" = "登入失敗：安全性檢查不符，請重試。";
