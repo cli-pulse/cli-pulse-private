@@ -60,7 +60,11 @@ public enum MacSignInGuide {
     }
 
     /// Apple is the only way in, so a Mac with another Apple Account has none.
-    public static func onlyApple(_ ways: [Way]) -> Bool { ways.map(\.method) == [.apple] }
+    /// Only from a list that was read: without one, the Apple line is a guess
+    /// from the hidden address, and Google may well be linked already.
+    public static func onlyApple(_ ways: [Way], identities: [UserIdentity]) -> Bool {
+        !identities.isEmpty && ways.map(\.method) == [.apple]
+    }
 
     /// Apple's forwarding address. Never shown, and never offered for a code:
     /// that a code arrives there has not been shown.

@@ -352,7 +352,7 @@
 "mac_setup.step_sign_in" = "開いて、このアカウントでサインイン";
 "mac_setup.step_use" = "アクセスを求められたら許可し、いつもどおり Claude Code や Codex を使う";
 "mac_setup.same_apple_account" = "このデバイスと同じ Apple Account を使ってください。";
-"mac_setup.other_apple_account" = "Mac で別のアカウントを使っている場合は、先にこのアプリの「設定 › %@」で Google か GitHub を連携してください。";
+"mac_setup.other_apple_account" = "Mac で別の Apple Account を使っている場合は、先にこのアプリの「設定 › %@」で Google か GitHub を連携してください。";
 "mac_setup.silent_title" = "Mac からまだ使用状況が届いていません";
 "mac_setup.last_seen" = "最終アクティビティ: %@";
 "mac_setup.step_open" = "その Mac で CLI Pulse を開き、このアカウントでサインインしているか確認";

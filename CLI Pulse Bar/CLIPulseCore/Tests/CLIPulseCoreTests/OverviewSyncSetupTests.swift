@@ -220,7 +220,7 @@ final class OverviewSyncSetupTests: XCTestCase {
 
     // MARK: - A quota nobody measured (1.65)
 
-    /// The table Android's twin has too. Only the exact row an older helper
+    /// Android's twin takes the same table. Only the exact row an older helper
     /// made up is not data; one figure more and it is.
     func testOnlyTheMadeUpRowIsAPlaceholder() {
         let tier = TierDTO(name: "Weekly", quota: 100, remaining: 100)
@@ -489,6 +489,18 @@ final class OverviewSyncSetupTests: XCTestCase {
             "if !OverviewSyncSetup.nearbyMacsLead(macStep: step, hasPairedMacs: hasPairedMacs) {",
         ])
         XCTAssertTrue(overview.contains(".onAppear(perform: readPairedMacs)"), "nothing reads the paired Macs")
+
+        // The section moves when the first data arrives, so the screen it opens
+        // must not hang on it. And no button without the feature.
+        let squeezed = overview.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(squeezed.contains("""
+            .navigationDestination(isPresented: $showsNearbyMacs) { \
+            if RemoteControlFeature.isAvailable() { LANNearbyMacsView() } }
+            """), "Nearby Macs is opened from inside the section that moves")
+        XCTAssertTrue(squeezed.contains(
+            "private var nearbyMacsSection: some View { if RemoteControlFeature.isAvailable() {"),
+            "a build without the feature shows a button that opens nothing")
+        XCTAssertTrue(squeezed.contains("Button { showsNearbyMacs = true }"), "nothing opens Nearby Macs")
     }
 
     /// The link is the shared one, the Mac's name goes through the mask, and
@@ -505,6 +517,9 @@ final class OverviewSyncSetupTests: XCTestCase {
             "message: Text(L10n.macSetup.shareMessage))",
             "MacSignInGuide.ways( identities: state.linkedIdentities, accountEmail: authState.userEmail, hidePersonalInfo: hidePersonalInfo)",
             "if step == .noMac { await state.loadLinkedIdentitiesIfNeeded() }",
+            // A failed read is tried again after the next refresh.
+            #".task(id: step == .noMac ? "\(authState.userId) \(state.lastRefresh?.timeIntervalSince1970 ?? 0)" : "")"#,
+            "MacSignInGuide.onlyApple(ways, identities: state.linkedIdentities)",
             "PersonalInfoMask.deviceName( mac.name, id: mac.id,",
         ] {
             XCTAssertTrue(squeezed.contains(needed), "the setup card lost: \(needed)")
@@ -525,6 +540,25 @@ final class OverviewSyncSetupTests: XCTestCase {
         XCTAssertTrue(squeezed.contains(
             "case .connected?: StatusBadge(text: L10n.settings.connected, color: .secondary)"),
             "Connected has the Mac's colour: grey, not a warning")
+    }
+
+    /// Settings › Providers. The account rows come from a read that is off by
+    /// default, so an empty list of them says nothing: "No provider data" would
+    /// stand there for an account with synced providers. The provider rows are
+    /// asked first, and no text stands there before a refresh has answered.
+    func testSettingsAsksTheProviderRowsBeforeItSaysNoData() throws {
+        let settings = try Self.code("CLI Pulse Bar iOS/iOSSettingsTab.swift")
+        let squeezed = settings.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let start = try XCTUnwrap(squeezed.range(of: "Section { if providerAccountGroups.isEmpty { "))
+        let end = try XCTUnwrap(squeezed.range(of: "} else { ForEach(providerAccountGroups)"))
+        let empty = String(squeezed[start.upperBound..<end.lowerBound])
+        let order = try [
+            "if state.macSetupStep != nil { noProvidersLabel(L10n.macSetup.emptyHint) }",
+            "else if !providerState.providers.isEmpty { ForEach(providerState.providers)",
+            "else if state.noRows == .nothingToList { noProvidersLabel(L10n.providers.noData) }",
+        ].map { try XCTUnwrap(empty.range(of: $0), "Settings › Providers lost: \($0)").lowerBound }
+        XCTAssertEqual(order, order.sorted())
+        XCTAssertEqual(empty.components(separatedBy: "L10n.providers.noData").count - 1, 1)
     }
 
     /// The Providers tab asks for the setup step before it looks at its rows: a

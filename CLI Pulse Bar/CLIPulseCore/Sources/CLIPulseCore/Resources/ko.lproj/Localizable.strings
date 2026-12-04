@@ -360,7 +360,7 @@
 "mac_setup.step_sign_in" = "앱을 열고 이 계정으로 로그인";
 "mac_setup.step_use" = "접근 권한을 요청하면 허용한 다음 평소처럼 Claude Code나 Codex 사용";
 "mac_setup.same_apple_account" = "이 기기와 같은 Apple 계정을 사용하세요.";
-"mac_setup.other_apple_account" = "Mac에서 다른 계정을 쓴다면 먼저 이 앱의 설정 › %@에서 Google이나 GitHub을 연결하세요.";
+"mac_setup.other_apple_account" = "Mac에서 다른 Apple 계정을 쓴다면 먼저 이 앱의 설정 › %@에서 Google이나 GitHub을 연결하세요.";
 "mac_setup.silent_title" = "Mac에서 아직 사용량을 보내지 않았습니다";
 "mac_setup.last_seen" = "마지막 활동: %@";
 "mac_setup.step_open" = "해당 Mac에서 CLI Pulse를 열고 이 계정으로 로그인되어 있는지 확인";

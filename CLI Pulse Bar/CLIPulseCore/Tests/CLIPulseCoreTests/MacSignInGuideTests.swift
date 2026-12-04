@@ -79,12 +79,20 @@ final class MacSignInGuideTests: XCTestCase {
         }
     }
 
-    /// The line about linking another method first is for an account that has
-    /// only Apple.
+    /// The line about linking another method first is for an account that is
+    /// known to have only Apple.
     func testOnlyAppleMeansNothingElse() {
-        XCTAssertTrue(MacSignInGuide.onlyApple([Way(method: .apple, address: nil)]))
-        XCTAssertFalse(MacSignInGuide.onlyApple([]))
-        XCTAssertFalse(MacSignInGuide.onlyApple([Way(method: .google, address: nil)]))
-        XCTAssertFalse(MacSignInGuide.onlyApple([Way(method: .apple, address: nil), Way(method: .github, address: nil)]))
+        let apple = identity("apple", Self.relay)
+        let cases: [(String, [UserIdentity], Bool)] = [
+            ("only Apple", [apple], true),
+            ("the list is not read, and the hidden address says Apple", [], false),
+            ("Apple and Google", [apple, identity("google", Self.own)], false),
+            ("only Google", [identity("google", Self.own)], false),
+        ]
+        for (what, identities, expected) in cases {
+            let ways = MacSignInGuide.ways(identities: identities, accountEmail: Self.relay, hidePersonalInfo: false)
+            XCTAssertFalse(ways.isEmpty, "control: \(what)")
+            XCTAssertEqual(MacSignInGuide.onlyApple(ways, identities: identities), expected, what)
+        }
     }
 }

@@ -90,6 +90,11 @@ final class LinkedIdentitiesForSetupTests: XCTestCase {
             XCTAssertNil(state.linkIdentityError)
             XCTAssertTrue(state.isAuthenticated, "no answer is not a refusal")
         }
+        // The card asks again after the next refresh.
+        SessionRestoreStub.reset()
+        SessionRestoreStub.respond { _ in .status(200, Self.userWithGoogle) }
+        await state.loadLinkedIdentitiesIfNeeded()
+        XCTAssertEqual(state.linkedIdentities.map(\.provider), ["google"], "one failure and the list is never read")
     }
 
     /// A session ended elsewhere, found by the card's read. The client drops

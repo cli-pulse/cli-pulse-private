@@ -155,7 +155,7 @@ public extension ProviderUsage {
     /// They are not data. Counted as data, one of them hides the setup card
     /// and calls the account synced for good.
     ///
-    /// Android has the same rule under the same name, with the same cases.
+    /// The Android app's rule must stay the same: same name, same cases.
     var isPlaceholderQuota: Bool {
         quota == 100 && remaining == 100
             && tiers.isEmpty && reset_time == nil

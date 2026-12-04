@@ -181,18 +181,24 @@ struct iOSSettingsTab: View {
                     // are connected and retained only by the Mac app.
                     Section {
                         if providerAccountGroups.isEmpty {
-                            Label(
-                                state.macSetupStep == nil
-                                    ? L10n.providers.noData
-                                    : L10n.macSetup.emptyHint,
-                                systemImage: "desktopcomputer"
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(
-                                horizontal: false,
-                                vertical: true
-                            )
+                            // No account rows does not mean no data: their
+                            // read is off by default (`providerAccountSummary`).
+                            // What the Mac sent is in the provider rows.
+                            if state.macSetupStep != nil {
+                                noProvidersLabel(L10n.macSetup.emptyHint)
+                            } else if !providerState.providers.isEmpty {
+                                ForEach(providerState.providers) { provider in
+                                    HStack(spacing: 10) {
+                                        Image(systemName: provider.providerKind?.iconName ?? "cpu")
+                                            .foregroundStyle(PulseTheme.providerColor(provider.provider))
+                                            .frame(width: 28)
+                                        Text(provider.provider)
+                                    }
+                                }
+                            } else if state.noRows == .nothingToList {
+                                // Not before a refresh has answered.
+                                noProvidersLabel(L10n.providers.noData)
+                            }
                         } else {
                             ForEach(providerAccountGroups) { group in
                                 HStack(spacing: 10) {
@@ -559,6 +565,12 @@ struct iOSSettingsTab: View {
         }
     }
 
+    private func noProvidersLabel(_ text: String) -> some View {
+        Label(text, systemImage: "desktopcomputer")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }
 
 // MARK: - Provider Management View

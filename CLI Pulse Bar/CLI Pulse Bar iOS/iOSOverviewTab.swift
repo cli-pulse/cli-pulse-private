@@ -11,6 +11,7 @@ struct iOSOverviewTab: View {
     /// Whether this iPhone has a paired Remote Control Mac. Read when the tab
     /// appears, pairing included: the list is in the keychain, not for `body`.
     @State private var hasPairedMacs = false
+    @State private var showsNearbyMacs = false
 
     private var isIPad: Bool { horizontalSizeClass == .regular }
     private var accountGroups: [ProviderAccountGroup] {
@@ -123,6 +124,14 @@ struct iOSOverviewTab: View {
                 #endif
             }
             .onAppear(perform: readPairedMacs)
+            // Here and not in the section's button: the section changes place
+            // when the first data arrives, and a link that goes away can take
+            // the screen it opened with it.
+            .navigationDestination(isPresented: $showsNearbyMacs) {
+                if RemoteControlFeature.isAvailable() {
+                    LANNearbyMacsView()
+                }
+            }
             .navigationTitle(L10n.dashboard.title)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -347,7 +356,7 @@ struct iOSOverviewTab: View {
 
     // MARK: - Nearby Macs (remote-control M0)
 
-    /// Entry to the LAN remote-control list. A NavigationLink, not an
+    /// Entry to the LAN remote-control list. A button that opens it, not an
     /// auto-started browser: Bonjour starts when the destination appears,
     /// which is when the local-network prompt is allowed to fire.
     @ViewBuilder
@@ -356,8 +365,8 @@ struct iOSOverviewTab: View {
         if RemoteControlFeature.isAvailable() {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L10n.remote.nearbyMacs, icon: "desktopcomputer")
-                NavigationLink {
-                    LANNearbyMacsView()
+                Button {
+                    showsNearbyMacs = true
                 } label: {
                     HStack {
                         Image(systemName: "iphone.and.arrow.forward")
@@ -934,7 +943,9 @@ struct iOSMacSetupGuide: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Which sign-in methods the account has, for the lines under step 2.
         // Keyed by the step too: the Mac may be removed while this is open.
-        .task(id: step == .noMac ? authState.userId : "") {
+        // And by the last refresh: a read that failed is tried again after it,
+        // one that worked is not (`loadLinkedIdentitiesIfNeeded`).
+        .task(id: step == .noMac ? "\(authState.userId) \(state.lastRefresh?.timeIntervalSince1970 ?? 0)" : "") {
             if step == .noMac { await state.loadLinkedIdentitiesIfNeeded() }
         }
     }
@@ -991,12 +1002,13 @@ struct iOSMacSetupGuide: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if MacSignInGuide.onlyApple(ways) {
+                if MacSignInGuide.onlyApple(ways, identities: state.linkedIdentities) {
                     caption(L10n.macSetup.otherAppleAccount(L10n.account.linkedAccounts))
                         .padding(.leading, 30)
                 }
             }
-            // Under the step's text: its number and icon, and their gaps.
+            // Under the step's icon: its number and the gap. The method's name
+            // then lines up with the step's text.
             .padding(.leading, 32)
         }
     }
