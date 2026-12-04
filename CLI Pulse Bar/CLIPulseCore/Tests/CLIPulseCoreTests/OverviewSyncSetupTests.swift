@@ -402,6 +402,7 @@ final class OverviewSyncSetupTests: XCTestCase {
             ("mac_setup.empty_hint", { L10n.macSetup.emptyHint }),
             ("mac_setup.show_steps", { L10n.macSetup.showSteps }),
             ("auth.sign_in_apple", { L10n.auth.signInApple }),
+            ("auth.demo_hint", { L10n.auth.demoHint }),
             ("onboarding.check_sync", { L10n.onboarding.checkSync }),
         ]
         let chinese = lines.map { ($0.0, $0.1()) }
@@ -573,7 +574,97 @@ final class OverviewSyncSetupTests: XCTestCase {
                       "a failed first refresh says nothing on Providers")
     }
 
+    /// "All Clear" and "Sessions appear here while…" are answers for an account
+    /// with data. The Alerts tab asks why it is empty first, of the whole list
+    /// and not of the filtered one, and both devices' Sessions lists do.
+    func testEmptyTabsAskWhyBeforeSayingAllClear() throws {
+        let alerts = try Self.squeezed("CLI Pulse Bar iOS/iOSAlertsTab.swift")
+        XCTAssertTrue(alerts.contains("""
+            if alertState.alerts.isEmpty, state.noRows != .nothingToList { \
+            iOSNoRowsView(title: L10n.alerts.noAlerts, systemImage: "bell.slash") } \
+            else if filteredAlerts.isEmpty {
+            """), "Alerts says All Clear to an account nothing watches")
+        XCTAssertEqual(alerts.components(separatedBy: "L10n.alerts.allClear").count - 1, 1)
+
+        let sessions = try Self.squeezed("CLI Pulse Bar iOS/iOSSessionsTab.swift")
+        XCTAssertTrue(sessions.contains("""
+            private var noSessionsView: some View { if state.noRows == .nothingToList { ContentUnavailableView {
+            """), "Sessions does not ask why it is empty")
+        XCTAssertTrue(sessions.contains(
+            #"} else { iOSNoRowsView(title: L10n.sessions.noSessions, systemImage: "terminal") }"#))
+        XCTAssertEqual(sessions.components(separatedBy: "L10n.sessions.emptyHint").count - 1, 1,
+                       "an empty Sessions list that does not ask why")
+        // The iPhone with no session at all, the iPhone with none to show, and
+        // the iPad's list, which was blank.
+        XCTAssertTrue(sessions.contains("if state.sessions.isEmpty { noSessionsView }"))
+        XCTAssertEqual(sessions.components(
+            separatedBy: "if buckets.active.isEmpty && buckets.recent.isEmpty { noSessionsView }").count - 1, 2)
+        let list = try XCTUnwrap(sessions.range(of: "private var sessionList: some View {"))
+        let row = try XCTUnwrap(sessions.range(of: "private func iPadSessionSection("))
+        XCTAssertTrue(sessions[list.upperBound..<row.lowerBound].contains(
+            ".overlay { if buckets.active.isEmpty && buckets.recent.isEmpty { noSessionsView } }"),
+            "the iPad's empty Sessions list is blank")
+    }
+
+    /// The Watch's four pages: the next step while nothing is synced, and what
+    /// they said before for an account with data.
+    func testTheWatchSaysSetUpNotAllClear() throws {
+        let state = try Self.squeezed("CLI Pulse Bar Watch/WatchAppState.swift")
+        XCTAssertTrue(state.contains("""
+            var nothingSynced: Bool { guard providerDataLoaded, let dashboard else { return false } \
+            return OverviewSyncSetup.accountHasNothingSynced( \
+            isDemoMode: isDemoMode || currentUserID == "demo", dashboard: dashboard, \
+            providers: providers, providerAccounts: providerAccounts, \
+            dailyUsage: [], archive: DailyUsageArchive(), sessions: sessions )
+            """), "the Watch has a rule of its own, or answers before its data arrived")
+        // A quota nobody measured is not drawn as "100% left" beside "No
+        // provider data".
+        XCTAssertTrue(state.contains("var visibleProviders: [ProviderUsage] { guard !nothingSynced else { return [] }"))
+
+        for (file, page) in [
+            ("PulseHomeView", "Text(L10n.providers.noData) .font(.caption.weight(.semibold))"),
+            ("QuotaRingsView", "Text(L10n.providers.noData) .font(.caption) .foregroundStyle(.secondary)"),
+            ("WatchSessionsView", "Text(L10n.sessions.noSessions) .font(.caption) .foregroundStyle(.secondary)"),
+        ] {
+            let source = try Self.squeezed("CLI Pulse Bar Watch/\(file).swift")
+            XCTAssertTrue(source.contains(page + " if state.nothingSynced { Text(L10n.macSetup.title)"),
+                          "\(file): an empty page does not say what to do, or says it to an account with data")
+            XCTAssertEqual(source.components(separatedBy: "L10n.macSetup.title").count - 1, 1, file)
+        }
+        for file in ["PulseHomeView", "QuotaRingsView"] {
+            let source = try Self.squeezed("CLI Pulse Bar Watch/\(file).swift")
+            XCTAssertTrue(source.contains("private var visibleProviders: [ProviderUsage] { state.visibleProviders }"), file)
+            XCTAssertFalse(source.contains("state.providers"), "\(file) draws rows past the rule")
+        }
+
+        let alerts = try Self.squeezed("CLI Pulse Bar Watch/WatchAlertsView.swift")
+        let start = try XCTUnwrap(alerts.range(of: "private var allClearState: some View { VStack(spacing: 8) { if state.nothingSynced {"),
+                                  "the Watch says All Clear to an account nothing watches")
+        let end = try XCTUnwrap(alerts.range(of: "private func fireCriticalHapticIfNeeded()"))
+        let halves = String(alerts[start.upperBound..<end.lowerBound]).components(separatedBy: "} else {")
+        XCTAssertEqual(halves.count, 2)
+        XCTAssertTrue(halves[0].contains("Text(L10n.macSetup.title)"))
+        XCTAssertFalse(halves[0].contains("L10n.alerts."))
+        XCTAssertTrue(halves[1].contains("Text(L10n.alerts.allClear)"))
+        XCTAssertEqual(alerts.components(separatedBy: "L10n.alerts.allClear").count - 1, 1)
+    }
+
+    /// Before an account is made: the card's own sentence, above every way in.
+    func testTheSignInScreenSaysAMacIsNeeded() throws {
+        let login = try Self.code("CLI Pulse Bar iOS/iOSLoginView.swift")
+        let subtitle = try XCTUnwrap(login.range(of: "Text(L10n.auth.subtitle)"))
+        let sentence = try XCTUnwrap(login.range(of: "Text(L10n.macSetup.intro)"),
+                                     "the sign-in screen does not say that a Mac is needed")
+        let firstButton = try XCTUnwrap(login.range(of: "SignInWithAppleButton("))
+        XCTAssertTrue(subtitle.lowerBound < sentence.lowerBound && sentence.lowerBound < firstButton.lowerBound)
+    }
+
     // MARK: - Source helpers
+
+    /// The file's code on one line, so a check reads past its line breaks.
+    private static func squeezed(_ path: String) throws -> String {
+        try code(path).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
 
     /// `CLI Pulse Bar/`, which holds the app targets and `CLIPulseCore`.
     private static var appSourceRoot: URL {

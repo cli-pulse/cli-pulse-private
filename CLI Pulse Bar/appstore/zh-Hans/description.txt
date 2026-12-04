@@ -1,4 +1,4 @@
-CLI Pulse 帮你盯住 AI 编程工具：每项配额用了多少、什么时候重置、你的用量花了多少钱。支持 Claude、Codex、Gemini、Cursor、Copilot、OpenRouter、Ollama 等数十家服务商，可在 Mac、iPhone、iPad 和 Apple Watch 上使用。
+CLI Pulse 在你的 Mac 上运行，帮你盯住 AI 编程工具：每项配额用了多少、什么时候重置、你的用量花了多少钱。iPhone、iPad 和 Apple Watch 上显示的是它在 Mac 上收集到的数据，请先在 Mac 上设置好。支持 Claude、Codex、Gemini、Cursor、Copilot、OpenRouter、Ollama 等数十家服务商。
 
 在 Mac 上
 · 各服务商的配额和重置时间，在菜单栏一点即看
@@ -17,7 +17,7 @@ CLI Pulse 帮你盯住 AI 编程工具：每项配额用了多少、什么时候
 · Siri 与快捷指令：查询今天的状态，或某家服务商的剩余配额
 · Apple Watch：在手腕上查看配额圆环、告警和会话
 
-iPhone、iPad 和 Apple Watch 上显示的是 Mac 上的 CLI Pulse 收集到的数据。请在 Mac 上安装 CLI Pulse，并在每台设备上登录同一个账户。连接 Mac 之前，可以先点按「试用演示」，用示例数据体验 App。
+请在 Mac 上安装 CLI Pulse，并在每台设备上登录同一个账户。连接 Mac 之前，可以先点按「试用演示」，用示例数据体验 App。
 
 隐私
 · 服务商的 API 密钥和会话日志的内容永远不会离开你的 Mac

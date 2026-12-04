@@ -62,6 +62,15 @@ struct iOSLoginView: View {
                         Text(L10n.auth.subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+
+                        // 1.65: before an account is made, and before Demo,
+                        // that this app shows nothing without the Mac's.
+                        Text(L10n.macSetup.intro)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal)
                     }
                     .padding(.top, 40)
 

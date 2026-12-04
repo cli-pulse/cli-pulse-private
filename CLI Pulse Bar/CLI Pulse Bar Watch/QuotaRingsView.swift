@@ -13,9 +13,7 @@ import CLIPulseCore
 struct QuotaRingsView: View {
     @EnvironmentObject var state: WatchAppState
 
-    private var visibleProviders: [ProviderUsage] {
-        state.providers.filter { state.enabledProviderNames.contains($0.provider) }
-    }
+    private var visibleProviders: [ProviderUsage] { state.visibleProviders }
 
     /// Per-provider cards, least Weekly headroom first — matching the
     /// Weekly-window numbers the rings + card headers display, so the order
@@ -147,8 +145,8 @@ struct QuotaRingsView: View {
             Text(L10n.providers.noData)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if state.providerDataLoaded {
-                Text(L10n.watch.connectAgentsOnMac)
+            if state.nothingSynced {
+                Text(L10n.macSetup.title)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)

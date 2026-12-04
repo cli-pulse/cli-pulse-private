@@ -96,12 +96,7 @@ struct iOSSessionsTab: View {
         // says it, and the Active and Recent headers lead the list.
         VStack(alignment: .leading, spacing: 8) {
             if state.sessions.isEmpty {
-                ContentUnavailableView {
-                    Label(L10n.sessions.noSessions, systemImage: "terminal")
-                } description: {
-                    Text(L10n.sessions.emptyHint)
-                }
-                .padding(.vertical, 20)
+                noSessionsView
             } else {
                 let now = state.sessionsClock()
                 let buckets = SessionFreshnessTierClassifier.partition(
@@ -122,12 +117,7 @@ struct iOSSessionsTab: View {
                     )
                 }
                 if buckets.active.isEmpty && buckets.recent.isEmpty {
-                    ContentUnavailableView {
-                        Label(L10n.sessions.noSessions, systemImage: "terminal")
-                    } description: {
-                        Text(L10n.sessions.emptyHint)
-                    }
-                    .padding(.vertical, 20)
+                    noSessionsView
                 }
                 // v1.58: one line for each badge a row shows; since 1.57
                 // every synced row reads "Running".
@@ -138,6 +128,22 @@ struct iOSSessionsTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    /// No session to list, on either device. The hint is for an account with
+    /// data; before that, what is missing is the Mac (`iOSNoRowsView`).
+    @ViewBuilder
+    private var noSessionsView: some View {
+        if state.noRows == .nothingToList {
+            ContentUnavailableView {
+                Label(L10n.sessions.noSessions, systemImage: "terminal")
+            } description: {
+                Text(L10n.sessions.emptyHint)
+            }
+            .padding(.vertical, 20)
+        } else {
+            iOSNoRowsView(title: L10n.sessions.noSessions, systemImage: "terminal")
         }
     }
 
@@ -192,6 +198,12 @@ struct iOSSessionsTab: View {
             if !buckets.recent.isEmpty {
                 iPadSessionSection(header: L10n.sessions.sectionRecent, sessions: buckets.recent, now: now,
                                    legend: legend)
+            }
+        }
+        // Up to 1.64 this list was blank with nothing in it.
+        .overlay {
+            if buckets.active.isEmpty && buckets.recent.isEmpty {
+                noSessionsView
             }
         }
         // Wide enough for a session's name and project beside its badge; at

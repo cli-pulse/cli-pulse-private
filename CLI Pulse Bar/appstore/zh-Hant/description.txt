@@ -1,4 +1,4 @@
-CLI Pulse 幫你掌握 AI 程式設計工具的狀況：每項配額用了多少、什麼時候重置，以及你的用量花了多少錢。支援 Claude、Codex、Gemini、Cursor、Copilot、OpenRouter、Ollama 等數十家服務商，並可在 Mac、iPhone、iPad 與 Apple Watch 上使用。
+CLI Pulse 在你的 Mac 上執行，幫你掌握 AI 程式設計工具的狀況：每項配額用了多少、什麼時候重置，以及你的用量花了多少錢。iPhone、iPad 與 Apple Watch 上顯示的是它在 Mac 上收集的資料，請先在 Mac 上完成設定。支援 Claude、Codex、Gemini、Cursor、Copilot、OpenRouter、Ollama 等數十家服務商。
 
 在 Mac 上
 • 各服務商的配額與重置時間，在選單列點一下就能看到
@@ -17,7 +17,7 @@ CLI Pulse 幫你掌握 AI 程式設計工具的狀況：每項配額用了多少
 • Siri 與捷徑：查詢今天的狀態，或某家服務商的剩餘配額
 • Apple Watch：在手腕上查看配額圓環、警示與工作階段
 
-iPhone、iPad 與 Apple Watch 上顯示的是 Mac 上的 CLI Pulse 所收集的資料。請在 Mac 上安裝 CLI Pulse，並在每台裝置上登入同一個帳號。連接 Mac 之前，可以先點一下「試用示範模式」，用範例資料體驗 App。
+請在 Mac 上安裝 CLI Pulse，並在每台裝置上登入同一個帳號。連接 Mac 之前，可以先點一下「試用示範模式」，用範例資料體驗 App。
 
 隱私
 • 服務商的 API 金鑰與工作階段日誌的內容絕不會離開你的 Mac

@@ -377,6 +377,7 @@
 "auth.sign_in_google" = "Sign in with Google";
 "auth.sign_in_github" = "Sign in with GitHub";
 "auth.sign_in_apple" = "Sign in with Apple";
+"auth.demo_hint" = "Sample data. To see your own, sign in and set up CLI Pulse on your Mac.";
 "auth.sign_in_cancelled" = "Sign-in cancelled";
 "auth.sign_in_failed_generic" = "Sign-in failed. Please try again.";
 "auth.sign_in_failed_state_mismatch" = "Sign-in failed: security check did not match. Please try again.";
@@ -740,7 +741,6 @@
 "watch.live" = "Live";
 "watch.percent_left" = "%d%% left";
 "watch.tokens_used" = "%@ tokens";
-"watch.connect_agents_on_mac" = "Connect a Coding Agent on your Mac first.";
 "watch.stale_updated" = "Stale · updated %@";
 "watch.tightest_account" = "Tightest: %@";
 "watch.unread" = "Unread";

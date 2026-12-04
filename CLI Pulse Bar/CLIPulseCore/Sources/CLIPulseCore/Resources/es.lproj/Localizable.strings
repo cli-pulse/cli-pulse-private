@@ -387,6 +387,7 @@
 "auth.sign_in_google" = "Iniciar sesión con Google";
 "auth.sign_in_github" = "Iniciar sesión con GitHub";
 "auth.sign_in_apple" = "Iniciar sesión con Apple";
+"auth.demo_hint" = "Datos de ejemplo. Para ver los tuyos, inicia sesión y configura CLI Pulse en tu Mac.";
 "auth.sign_in_cancelled" = "Inicio de sesión cancelado";
 "auth.sign_in_failed_generic" = "Error al iniciar sesión. Inténtalo de nuevo.";
 "auth.sign_in_failed_state_mismatch" = "Error al iniciar sesión: la verificación de seguridad no coincidió. Inténtalo de nuevo.";
@@ -493,7 +494,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "watch.live" = "En vivo";
 "watch.percent_left" = "%d%% restante";
 "watch.tokens_used" = "%@ tokens";
-"watch.connect_agents_on_mac" = "Conecta primero un agente de código en tu Mac.";
 "watch.stale_updated" = "Obsoleto · actualizado %@";
 "watch.tightest_account" = "Más limitada: %@";
 "watch.unread" = "Sin leer";

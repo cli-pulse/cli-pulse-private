@@ -1,4 +1,4 @@
-CLI Pulse sigue de cerca tus herramientas de programación con IA: cuánto has usado de cada cuota, cuándo se reinicia y cuánto te está costando. Funciona con Claude, Codex, Gemini, Cursor, Copilot, OpenRouter, Ollama y decenas de proveedores más, en tu Mac y también en tu iPhone, iPad y Apple Watch.
+CLI Pulse funciona en tu Mac y sigue de cerca tus herramientas de programación con IA: cuánto has usado de cada cuota, cuándo se reinicia y cuánto te está costando. Las apps para iPhone, iPad y Apple Watch muestran lo que recopila ahí, así que configúralo primero en tu Mac. Es compatible con Claude, Codex, Gemini, Cursor, Copilot, OpenRouter, Ollama y decenas de proveedores más.
 
 En tu Mac
 • La cuota y la hora de reinicio de cada proveedor, a un clic en la barra de menús
@@ -17,7 +17,7 @@ En iPhone, iPad y Apple Watch
 • Siri y Atajos: consulta el estado de hoy o la cuota restante de un proveedor
 • Apple Watch: anillos de cuota, alertas y sesiones en tu muñeca
 
-Las apps para iPhone, iPad y Apple Watch muestran lo que CLI Pulse recopila en tu Mac. Instala CLI Pulse en tu Mac e inicia sesión con la misma cuenta en cada dispositivo. Con «Probar demo» puedes ver la app con datos de ejemplo antes de conectar tu Mac.
+Instala CLI Pulse en tu Mac e inicia sesión con la misma cuenta en cada dispositivo. Con «Probar demo» puedes ver la app con datos de ejemplo antes de conectar tu Mac.
 
 Privacidad
 • Las claves de API de tus proveedores y el contenido de tus registros de sesión nunca salen de tu Mac

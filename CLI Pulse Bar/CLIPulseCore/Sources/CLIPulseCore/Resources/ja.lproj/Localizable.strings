@@ -379,6 +379,7 @@
 "auth.sign_in_google" = "Google でサインイン";
 "auth.sign_in_github" = "GitHub でサインイン";
 "auth.sign_in_apple" = "Apple でサインイン";
+"auth.demo_hint" = "サンプルデータです。自分のデータを見るには、サインインして Mac で CLI Pulse をセットアップしてください。";
 "auth.sign_in_cancelled" = "サインインをキャンセルしました";
 "auth.sign_in_failed_generic" = "サインインに失敗しました。もう一度お試しください。";
 "auth.sign_in_failed_state_mismatch" = "サインインに失敗しました: セキュリティ確認が一致しません。もう一度お試しください。";
@@ -744,7 +745,6 @@
 "watch.live" = "ライブ";
 "watch.percent_left" = "残り %d%%";
 "watch.tokens_used" = "%@ トークン";
-"watch.connect_agents_on_mac" = "まず Mac でコーディングエージェントを接続してください。";
 "watch.stale_updated" = "古いデータ · 更新 %@";
 "watch.tightest_account" = "残量最少: %@";
 "watch.unread" = "未読";
