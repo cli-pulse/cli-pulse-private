@@ -34,8 +34,10 @@ It describes CLI Pulse 1.65.
 * **The Mac app**, which comes in two builds:
     * the **App Store build**, which runs in Apple's App Sandbox: outside its
       own container it reads files only through the folder access you grant
-      it: with the buttons under “Finish setup” (from 1.65, shown while a folder
-      it needs is missing) or in Settings › Advanced › CLI Tool Access;
+      it by choosing a folder in macOS's own panel. The panel opens from
+      Settings › Advanced › CLI Tool Access, from “Allow access to ~/.codex” on
+      the Codex card (since 1.57) and, from 1.65, from “Finish setup” and from
+      “Choose Home Folder…” under “Last cloud upload” in Settings;
     * the **direct-download build** (from our website or GitHub, and the one
       Homebrew installs), which is not sandboxed and reads the files named in
       this document directly.
@@ -611,10 +613,9 @@ with CLI Pulse 1.55, and later releases follow them:
   (`com.apple.security.app-sandbox`), for the app and its background helper;
   there, file access outside the app container requires security-scoped
   bookmarks you grant explicitly, by choosing a folder in macOS's own panel
-  (from Settings → Advanced → CLI Tool Access or, from 1.65, “Finish setup”). The
-  direct-download build, its background helper and built-in agent, and the
-  Companion CLI are not sandboxed: they read the files named in this document
-  directly.
+  (*What this covers* says where it opens). The direct-download build, its
+  background helper and built-in agent, and the Companion CLI are not sandboxed:
+  they read the files named in this document directly.
 - **Android permissions and backup.** The Android app asks Android for no
   access to your files, photos, contacts, location, camera, microphone, calls
   or list of other apps (our hosting provider still works out an approximate
@@ -789,8 +790,8 @@ with CLI Pulse 1.55, and later releases follow them:
 
 ## Your controls
 
-- **Folder access (App Store build):** Settings → Advanced → CLI Tool Access
-  and, from 1.65, “Finish setup” grant it. You can choose your home folder, or
+- **Folder access (App Store build):** you grant it in macOS's own folder panel,
+  from the places named in *What this covers*. You can choose your home folder, or
   only `.claude` and `.codex`. The app has no button to take back a single
   grant: turning the local scan off, or signing out, stops every read, and the
   grants are kept in CLI Pulse's app-group folder
