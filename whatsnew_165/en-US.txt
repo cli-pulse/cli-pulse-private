@@ -1,9 +1,9 @@
 While your account has no usage yet, CLI Pulse now shows step by step how to set it up on your Mac.
 
-• Until your usage arrives, Overview, Providers and Settings › Sync Status show "Set up CLI Pulse on your Mac": a button that sends the link to your Mac, the steps, and how to sign in there to the account you use here. Before, the app only said to open the Mac app and sign in with the same account.
+• Until your usage arrives, Overview, Providers and Settings › Sync Status show "Set up CLI Pulse on your Mac": a button that sends the App Store link to your Mac, the steps, and how to sign in there to the account you use here. Before, the app only said to open the Mac app and sign in with the same account.
 • If a Mac is connected to your account but has sent nothing, the app now names it, says when it was last seen, and tells you what to check there.
 • If your data can't be loaded when you open the app, it now says "Couldn't load data" and why, with a Retry button. Before, it said "Waiting for data", even if your Mac had been syncing for months.
-• Alerts no longer says "All Clear" before any Mac has sent usage, and neither does Apple Watch. Alerts and Sessions now say that CLI Pulse has to be set up on your Mac first, with a button to the steps. Apple Watch says so too.
+• Alerts no longer says "All Clear" before any Mac has sent usage, and neither does Apple Watch. Alerts and Sessions now say that CLI Pulse has to be set up on your Mac first, with a button that shows the steps. Apple Watch says so too.
 • With nothing to show, the Usage widget on the Home Screen now says "No data" instead of showing sample Claude figures, and other widgets no longer show 0%. Signing out, deleting your account or leaving Try Demo now also clears the widgets and what Siri reads. Before, the last figures stayed until somebody signed in again.
 • Settings now says "Synced" when usage has arrived from a Mac that is signed in but has no cloud sync set up. Before, it said "Not Synced" even though the usage was there.
 • The sign-in screen now says that you need the Mac app as well. Try Demo is marked as sample data on Overview, with a Sign In button.

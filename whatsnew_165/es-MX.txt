@@ -1,6 +1,6 @@
 Si tu cuenta aún no tiene datos de uso, CLI Pulse ahora te muestra paso a paso cómo configurarlo en tu Mac.
 
-• Hasta que llegue tu uso, Resumen, Proveedores y Ajustes › Estado de sincronización muestran «Configura CLI Pulse en tu Mac»: un botón para enviar el enlace a tu Mac, los pasos y cómo iniciar sesión allí con la cuenta que usas aquí. Antes, la app solo te pedía abrir la app de Mac e iniciar sesión con la misma cuenta.
+• Hasta que llegue tu uso, Resumen, Proveedores y Ajustes › Estado de sincronización muestran «Configura CLI Pulse en tu Mac»: un botón para enviar el enlace del App Store a tu Mac, los pasos y cómo iniciar sesión allí con la cuenta que usas aquí. Antes, la app solo te pedía abrir la app de Mac e iniciar sesión con la misma cuenta.
 • Si un Mac está conectado a tu cuenta pero no ha enviado nada, la app ahora te dice cuál es, cuándo se vio por última vez y qué comprobar en él.
 • Si no se pueden cargar tus datos al abrir la app, ahora aparece «No se pudieron cargar los datos» con el motivo y un botón «Reintentar». Antes aparecía «Esperando datos», aunque tu Mac llevara meses sincronizando.
 • Alertas ya no dice «Todo bien» cuando ningún Mac ha enviado datos de uso, y tampoco en el Apple Watch. Alertas y Sesiones ahora explican que primero hay que configurar CLI Pulse en tu Mac, con un botón para ver los pasos. El Apple Watch también lo indica.
