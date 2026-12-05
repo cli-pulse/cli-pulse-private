@@ -222,8 +222,12 @@ public final class AuthManager {
     }
 
     func deleteAccount() async throws {
-        try await api.deleteAccount()
-        storeAuthTokens(access: "", refresh: nil)
+        let deleted = try await api.deleteAccount()
+        // 1.65: not the tokens of an account signed in while the delete was out.
+        let storedToken = AppState.loadStoredAccessToken()
+        if storedToken == nil || storedToken?.isEmpty == true || storedToken == deleted {
+            storeAuthTokens(access: "", refresh: nil)
+        }
     }
 
     func signInWithGoogle(idToken: String, name: String?, email: String?) async throws -> AuthSessionState {
@@ -803,14 +807,25 @@ extension AppState {
     public func deleteAccount() async -> Bool {
         isLoading = true
         lastError = nil
+        // 1.65: the account being deleted. Signed out of it while the delete is
+        // out, and maybe into another, the person has left it already: what
+        // follows is not done to the next session (`loadingEnded`).
+        let generation = sessionGeneration
         do {
             try await authManager.deleteAccount()
+            guard sessionGeneration == generation else {
+                loadingEnded()
+                return true
+            }
             // Server confirmed deletion. Now safe to clear local state.
             isLoading = false
             signOut()
             return true
         } catch {
             switch DeleteAccountFailure.classify(error) {
+            case .sessionExpired where sessionGeneration != generation:
+                loadingEnded()
+                return false
             case .sessionExpired:
                 // Refresh failed → APIClient tokens already nil. Reconcile
                 // UI: sign out (clears in-memory state) and then re-set

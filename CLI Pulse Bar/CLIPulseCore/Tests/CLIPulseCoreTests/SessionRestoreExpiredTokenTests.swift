@@ -557,6 +557,40 @@ final class SessionRestoreExpiredTokenTests: XCTestCase {
         XCTAssertEqual(refresh, "refresh-1")
     }
 
+    /// 1.65: the delete answers after a sign-out and the next account's
+    /// sign-in. The session ended is the one the delete was sent with; the
+    /// next account's, held by then, stays. Up to 1.64 the held one was ended.
+    func test_a_delete_that_answers_late_ends_only_the_deleted_session() async throws {
+        let rpcPath = "/rest/v1/rpc/delete_user_account"
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.tokenPath: return .status(200, Self.rotated)
+            case rpcPath: return .held(200, "{}")
+            default: return .status(204, "")
+            }
+        }
+        let (_, api, _) = await Self.make(holding: ("access-old", "refresh-1"))
+
+        let delete = Task { try await api.deleteAccount() }
+        let deadline = Date().addingTimeInterval(5)
+        while SessionRestoreStub.count(rpcPath) == 0, Date() < deadline {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTAssertEqual(SessionRestoreStub.authorizations(rpcPath), ["access-new"], "control: sent with the refreshed session")
+        // Signed out meanwhile, and into the next account.
+        await api.updateToken("access-next")
+        await api.updateRefreshToken("refresh-next")
+        SessionRestoreStub.releaseHeld(path: rpcPath)
+
+        let deleted = try await delete.value
+        XCTAssertEqual(deleted, "access-new")
+        let heldAccess = await api.getToken()
+        let heldRefresh = await api.getRefreshToken()
+        XCTAssertEqual(heldAccess, "access-next", "the next account's session is kept")
+        XCTAssertEqual(heldRefresh, "refresh-next")
+        XCTAssertEqual(SessionRestoreStub.authorizations("/auth/v1/logout"), ["access-new"], "only the deleted one is ended")
+    }
+
     func test_jwt_expiry_reads_exp_and_nothing_else() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(APIClient.jwtExpiry(Self.jwt(exp: date)), date)

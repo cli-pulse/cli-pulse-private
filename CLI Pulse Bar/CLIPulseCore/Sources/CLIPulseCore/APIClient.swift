@@ -3007,7 +3007,9 @@ public actor APIClient {
     /// catch arm signs the user out cleanly (via `signOut()`) and stashes
     /// a "Session expired" message into `lastError` after `signOut`, so
     /// the login screen explains what happened.
-    public func deleteAccount() async throws {
+    /// Returns the access token the delete was sent with (1.65).
+    @discardableResult
+    public func deleteAccount() async throws -> String? {
         // Eagerly refresh the access token if we have a refresh token. The
         // happy path replaces the access token with a fresh one before the
         // delete RPC runs, ruling out the stale-JWT silent-failure mode.
@@ -3029,13 +3031,19 @@ public actor APIClient {
         request.httpMethod = "POST"
         applyHeaders(&request)
         request.httpBody = try encoder.encode(EmptyBody())
+        // 1.65: the session the delete is sent with. Up to 1.64 the session
+        // held when the answer came was revoked, and after a sign-out and a
+        // sign-in meanwhile that was the next account's.
+        let deleted = RevocationSnapshot(accessToken: accessToken, refreshToken: refreshToken)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw Self.httpFailure(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: String(data: data, encoding: .utf8) ?? "")
         }
-        // Revoke server-side token after account deletion. No fence and no
-        // token named: the session this client holds is the one left.
-        await signOutServer(fence: nil, snapshot: RevocationSnapshot(accessToken: nil, refreshToken: nil))
+        // Revoke server-side token after account deletion. No fence: the
+        // session left is the one the delete was sent with, taken out of this
+        // client if it still holds it.
+        await signOutServer(fence: nil, snapshot: deleted)
+        return deleted.accessToken
     }
 
     // MARK: - Server Tier
