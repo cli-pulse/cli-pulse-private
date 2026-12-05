@@ -1122,6 +1122,91 @@ final class ProviderAccountAPITests: XCTestCase {
         XCTAssertFalse(off)
     }
 
+    /// 1.65: Claude's row when its usage call returned no window is a plan
+    /// with quota and remaining nil. It is not 100 of 100
+    /// (`isPlaceholderQuota`), so it used to count, and the badge said
+    /// "Synced" for a plan alone.
+    func testTheLegacyQuotaWriteDoesNotCountClaudesRowWithoutAWindow() async throws {
+        let planOnly = ClaudeResultBuilder.build(
+            from: ClaudeSnapshot(rateLimitTier: "default_claude_max_20x", sourceLabel: "oauth"))
+        // Controls: the builder still makes the row this is about, and the old
+        // rule let it through.
+        XCTAssertEqual(planOnly.dataKind, .quota)
+        XCTAssertNil(planOnly.usage.quota)
+        XCTAssertNil(planOnly.usage.remaining)
+        XCTAssertTrue(planOnly.usage.tiers.isEmpty)
+        XCTAssertNotNil(planOnly.usage.plan_type)
+        XCTAssertFalse(planOnly.usage.isPlaceholderQuota)
+        let withWindow = ClaudeResultBuilder.build(
+            from: ClaudeSnapshot(sessionUsed: 40, sessionReset: "2026-07-24T08:00:00Z",
+                                 rateLimitTier: "default_claude_max_20x", sourceLabel: "oauth"))
+        let codex = CollectorResult(
+            usage: ProviderUsage(
+                provider: ProviderKind.codex.rawValue,
+                today_usage: 0, week_usage: 0,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                quota: 100, remaining: 70,
+                status_text: "", trend: [], recent_sessions: [], recent_errors: []
+            ),
+            dataKind: .quota)
+
+        let api = makeAPI(flags: .init(readV2: false, writeV2: false))
+        _ = await api.beginExternalAuthorizationTransition(generation: 1)
+        _ = await api.installExternalAuthenticatedSession(
+            accessToken: "clipulse-access-token",
+            refreshToken: "clipulse-refresh-token",
+            userID: "99999999-9999-4999-8999-999999999999",
+            transitionGeneration: 1
+        )
+        let lease = try await requireAuthorizationLease(for: api)
+        ProviderAccountAPIStubProtocol.handler = { _ in .json("[]") }
+
+        let alone = await api.syncProviderQuotas([planOnly], authorizationLease: lease)
+        XCTAssertFalse(alone, "a plan alone is not a quota")
+        XCTAssertEqual(ProviderAccountAPIStubProtocol.recordedRequests().count, 1, "control: it was sent")
+        let measured = await api.syncProviderQuotas([withWindow], authorizationLease: lease)
+        XCTAssertTrue(measured, "control: Claude with a window counts")
+        // One POST lands every row or none, so one measured row is enough.
+        let mixed = await api.syncProviderQuotas([planOnly, codex], authorizationLease: lease)
+        XCTAssertTrue(mixed, "a plan alone beside a measured quota")
+    }
+
+    /// 1.65: `accounts_synced` counts every row the server kept, measured or
+    /// not. It skips an account deleted on another device and does not say
+    /// which (`_upsert_provider_account_quotas_for_user`). A measured account
+    /// it skipped beside a plan alone it kept answers 1, so 1 cannot count.
+    func testTheAccountQuotaWriteCountsAMixedBatchOnlyWhenAMeasuredRowSurelyArrived() async throws {
+        let api = makeAPI(flags: .init(readV2: false, writeV2: true))
+        let lease = try await requireAuthorizationLease(for: api)
+        func account(_ id: String, quota: Int?, remaining: Int?) -> ProviderAccountUsage {
+            ProviderAccountUsage(
+                id: UUID(uuidString: id)!, provider: .claude, accountLabel: "Work",
+                planEvidence: Self.accountUsage.planEvidence, quota: quota, remaining: remaining, tiers: [],
+                resetTime: nil, observedAt: Self.accountUsage.observedAt, sourceDeviceID: nil, statusText: "")
+        }
+        let measured = Self.accountUsage
+        let otherMeasured = account("66666666-6666-4666-8666-666666666666", quota: 100, remaining: 30)
+        let planOnly = account("55555555-5555-4555-8555-555555555555", quota: nil, remaining: nil)
+        let cases: [(batch: [ProviderAccountUsage], synced: Int, arrived: Bool, what: String)] = [
+            ([measured, planOnly], 1, false, "the measured one skipped as deleted, the plan alone kept"),
+            ([measured, planOnly], 2, true, "both kept"),
+            ([measured, planOnly], 0, false, "neither kept"),
+            ([measured, otherMeasured, planOnly], 2, true, "at least one of the two measured kept"),
+            ([planOnly], 1, false, "control: a plan alone kept"),
+        ]
+        for (batch, synced, arrived, what) in cases {
+            ProviderAccountAPIStubProtocol.handler = { _ in .json("{\"accounts_synced\":\(synced)}") }
+            let answer = await api.syncProviderAccountQuotas(batch, authorizationLease: lease)
+            XCTAssertEqual(answer, arrived, what)
+            let request = try XCTUnwrap(ProviderAccountAPIStubProtocol.recordedRequests().last)
+            let body = try XCTUnwrap(request.httpBody)
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let rows = try XCTUnwrap(root["p_rows"] as? [[String: Any]])
+            XCTAssertEqual(rows.count, batch.count, "control: every account was sent (\(what))")
+        }
+    }
+
     func testV2ModeDoesNotIssueLegacyProviderQuotaWrite()
         async throws
     {
