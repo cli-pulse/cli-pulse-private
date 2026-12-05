@@ -213,7 +213,9 @@ struct iOSLoginView: View {
                     .tint(.secondary)
                     // Not while our server answers a sign-in: Demo's figures
                     // would stay up under that account's name and address.
-                    .disabled(state.isLoading)
+                    // Asked of the sign-in too: something else that ends
+                    // meanwhile can clear `isLoading`.
+                    .disabled(state.isLoading || state.isSignInOnItsWay)
                     .padding(.horizontal)
                 }
             }

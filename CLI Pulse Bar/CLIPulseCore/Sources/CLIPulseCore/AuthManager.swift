@@ -262,7 +262,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     public func verifyOTP(code: String) async {
@@ -277,7 +277,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        signInFunctionEnded()
+        loadingEnded()
     }
 
     public func signInWithPassword(email: String, password: String) async {
@@ -290,7 +290,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        signInFunctionEnded()
+        loadingEnded()
     }
 
     /// 1.65: the request of every sign-in the person asks for on the iPhone and
@@ -304,10 +304,12 @@ extension AppState {
         return try await request()
     }
 
-    /// A sign-in function returns only after the first refresh of its account.
-    /// Signed out and signing in again by then, the flag is the next sign-in's,
-    /// and clearing it would enable the buttons under that one.
-    private func signInFunctionEnded() {
+    /// How every function that set `isLoading` ends after an await: a sign-in
+    /// may have started meanwhile (signed out, and signing in again), and the
+    /// flag is then that sign-in's. Cleared, it would enable the buttons under
+    /// that one, Try Demo among them. A sign-out ends everything and clears it
+    /// itself (`applySignedOutState`).
+    private func loadingEnded() {
         if signInsOut == 0 { isLoading = false }
     }
 
@@ -329,8 +331,15 @@ extension AppState {
     /// Without this a deferred restore that came back meanwhile signed in to the
     /// kept account: the Mac's sign-in window announced that one, a failure of
     /// the real sign-in went unsaid, and its success replaced the account, also
-    /// after a sign-out of it.
-    private var isSignInOut: Bool { signInsOut > 0 || isBrowserSignInFinishing }
+    /// after a sign-out of it. Demo is not entered meanwhile either
+    /// (`enterDemoMode`).
+    var isSignInOut: Bool { signInsOut > 0 || isBrowserSignInFinishing }
+
+    /// 1.65: a sign-in is on its way to our server. The iPhone's Try Demo is off
+    /// meanwhile, also when `isLoading` was cleared under it. It rises together
+    /// with `isLoading`, and ends with a published change (the account, or what
+    /// failed), so a view that reads it is drawn again.
+    public var isSignInOnItsWay: Bool { isSignInOut }
 
     /// Our server is already answering a browser or Apple sign-in, which cannot
     /// be taken back: an email code or a password is not sent beside it. The
@@ -366,7 +375,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        signInFunctionEnded()
+        loadingEnded()
     }
 
     /// Sign in with a Google ID token (from Google Sign-In SDK or Credential Manager).
@@ -381,7 +390,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        signInFunctionEnded()
+        loadingEnded()
     }
 
     /// Exchange an OAuth authorization code (from GitHub ASWebAuthenticationSession) for a session.
@@ -396,7 +405,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        signInFunctionEnded()
+        loadingEnded()
     }
 
     /// Single ordered post-authentication setup helper. All active
@@ -436,10 +445,16 @@ extension AppState {
         AgentSetupStateStore(defaults: setupDefaults).finishFirstRunWizardAtSignIn()
         #endif
         applyAuthenticatedState(session)
+        // 1.65: the session this has just begun. A sign-out, Demo, local mode or
+        // another sign-in while the check below is out ends it, and nothing
+        // after the check is for a session that has ended: no refresh loop, no
+        // refresh (which the iPhone hands its Watch), no version report.
+        let generation = sessionGeneration
         // Tier resolution must complete BEFORE the refresh loop kicks
         // off any tierLimitWarning evaluation. Do not start the loop
         // first — its first tick can race the await below.
         await subscriptionManager.updateCurrentEntitlements()
+        guard sessionGeneration == generation else { return }
         migrateProviderLimitsIfNeeded()
         startRefreshLoop()
         await refreshAll()
@@ -584,7 +599,7 @@ extension AppState {
         } catch {
             pairingError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     public func checkPairingStatus() async {
@@ -619,7 +634,7 @@ extension AppState {
         } catch {
             pairingError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     /// 1.65 (A3): the pairing that has just succeeded ends on the Overview,
@@ -807,7 +822,7 @@ extension AppState {
             case .cancelled:
                 // 1.63 (A1): a sign-out or a new sign-in overtook the
                 // up-front refresh. Nothing was deleted; nothing to show.
-                isLoading = false
+                loadingEnded()
                 return false
             case .other(let message):
                 // Server side did NOT confirm. Surface the error and keep
@@ -817,7 +832,7 @@ extension AppState {
                 // account row was intact server-side but the user was
                 // signed out.)
                 lastError = message
-                isLoading = false
+                loadingEnded()
                 return false
             }
         }
@@ -1016,7 +1031,9 @@ extension AppState {
             // use so the ordering invariant lives in one place. See
             // `completeAuthenticatedSignIn` for the full rationale.
             await completeAuthenticatedSignIn(session)
-            isLoading = false
+            // 1.65: signed out and signing in again by now, the flag is that
+            // sign-in's.
+            loadingEnded()
         case .unavailable:
             // 1.60: no account on this launch, so no "Last cloud upload" of
             // one; the next sign-in may be another account.

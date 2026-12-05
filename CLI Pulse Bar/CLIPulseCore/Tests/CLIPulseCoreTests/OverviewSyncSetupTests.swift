@@ -668,7 +668,8 @@ final class OverviewSyncSetupTests: XCTestCase {
     /// Every sign-in sets `isLoading` until it has ended. Demo chosen meanwhile
     /// stayed on when the account came: its figures, under the account's name.
     /// And a second request that ends clears the flag under the first, so none
-    /// of the buttons that send one may be on either.
+    /// of the buttons that send one may be on either. Try Demo asks the sign-in
+    /// itself as well (`MacSignInFlowTests` has what `enterDemoMode` does then).
     func testNothingElseCanBeChosenWhileASignInIsOut() throws {
         let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
         XCTAssertTrue(login.contains(".frame(height: 50) .disabled(currentNonce == nil || state.isLoading)"), "Apple")
@@ -676,7 +677,8 @@ final class OverviewSyncSetupTests: XCTestCase {
             ("Button { signInWithProvider(\"google\") } label: {", ".tint(.blue) .disabled(state.isLoading)"),
             ("Button { signInWithProvider(\"github\") } label: {",
              ".tint(Color(red: 0.14, green: 0.16, blue: 0.22)) .disabled(state.isLoading)"),
-            ("Button { state.enterDemoMode() } label: {", ".tint(.secondary) .disabled(state.isLoading)"),
+            ("Button { state.enterDemoMode() } label: {",
+             ".tint(.secondary) .disabled(state.isLoading || state.isSignInOnItsWay)"),
             ("Task { await state.sendOTP(email: state.otpEmail) } } label: {",
              "Text(L10n.auth.resendCode) .font(.subheadline) } .disabled(state.isLoading)"),
         ] {

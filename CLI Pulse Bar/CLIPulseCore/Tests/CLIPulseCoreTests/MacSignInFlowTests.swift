@@ -587,6 +587,119 @@ final class MacSignInFlowTests: XCTestCase {
         }
     }
 
+    // MARK: - The flag and Demo under a sign-in
+    //
+    // On the iPhone `isLoading` keeps the buttons off, Try Demo among them, and a
+    // sign-in's answer signs in over Demo without leaving it.
+
+    /// A's restore is still finishing (its provider list held on its way to our
+    /// server) when the person signs out and sends a code for B. A's end leaves
+    /// the flag to B's sign-in.
+    func test_a_restore_that_ends_under_the_next_sign_in_leaves_it_the_flag() async {
+        let state = makeRig(collects: true, flags: .init(readV2: false, writeV2: true)).state
+        state.providerConfigs = [ProviderConfig(kind: .claude)]
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.userPath: return .status(200, Self.userA)
+            case Self.profilesPath: return .status(200, #"[{"paired":true,"name":"A","email":"a@example.test"}]"#)
+            case Self.statusesPath: return .held(200, "{}")
+            case Self.verifyPath: return .held(429, Self.tooMany)
+            case Self.logoutPath: return .status(204, "")
+            default: return .fail(URLError(.notConnectedToInternet))
+            }
+        }
+        var refreshes = 0
+        let refreshed = NotificationCenter.default.publisher(for: .cliPulseDidRefresh, object: state)
+            .sink { _ in refreshes += 1 }
+        defer { refreshed.cancel() }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        let restore = Task { await state.restoreSession() }
+        await until { SessionRestoreStub.count(Self.statusesPath) == 1 }
+        XCTAssertEqual(state.userId, Self.idA, "control: A is restored, and the rest of it is held")
+        XCTAssertTrue(state.isLoading)
+
+        state.signOut()
+        state.otpEmail = "b@example.test"
+        let b = Task { await state.verifyOTP(code: "123456") }
+        await until { SessionRestoreStub.count(Self.verifyPath) == 1 }
+        XCTAssertTrue(state.isSignInOnItsWay, "control: B's code is out")
+        XCTAssertEqual(refreshes, 0, "control: A's restore is still out")
+
+        SessionRestoreStub.releaseHeld(path: Self.statusesPath)
+        await restore.value
+        XCTAssertEqual(refreshes, 1, "control: A's restore has ended")
+        XCTAssertTrue(state.isLoading, "B's, so the buttons stay off")
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await b.value
+        XCTAssertFalse(state.isSignInOnItsWay)
+        XCTAssertFalse(state.isLoading)
+        XCTAssertEqual(state.lastError, L10n.serverError.rateLimited)
+        await until { !state.api.hasPendingSignOut }
+    }
+
+    /// Whatever asks for Demo while a sign-in is out, Demo is not entered.
+    func test_demo_is_not_entered_while_a_sign_in_is_out() async {
+        for (way, signIn) in Self.ways {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { _ in .held(429, Self.tooMany) }
+            let state = makeRig().state
+            let out = Task { await signIn(state) }
+            await until { !SessionRestoreStub.requests().isEmpty }
+            XCTAssertTrue(state.isSignInOnItsWay, way)
+
+            state.enterDemoMode()
+            XCTAssertFalse(state.isDemoMode, way)
+            XCTAssertFalse(state.isAuthenticated, way)
+
+            SessionRestoreStub.releaseHeld()
+            await out.value
+            XCTAssertFalse(state.isSignInOnItsWay, way)
+            XCTAssertEqual(state.lastError, L10n.serverError.rateLimited, way)
+            state.enterDemoMode()
+            XCTAssertTrue(state.isDemoMode, "\(way): once it has ended, Demo can be entered")
+        }
+    }
+
+    /// Signed out while the restore's entitlement check is out: nothing after
+    /// the check runs for the session left, and no refresh tells the iPhone's
+    /// Watch about it. The check does not wait in a test (no StoreKit), so the
+    /// sign-out comes with its first change.
+    func test_a_sign_out_during_the_entitlement_check_ends_the_rest_of_the_restore() async {
+        let state = makeRig(collects: true).state
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.userPath: return .status(200, Self.userA)
+            case Self.profilesPath: return .status(200, #"[{"paired":true,"name":"A","email":"a@example.test"}]"#)
+            case Self.logoutPath: return .status(204, "")
+            default: return .fail(URLError(.notConnectedToInternet))
+            }
+        }
+        var refreshes = 0
+        let refreshed = NotificationCenter.default.publisher(for: .cliPulseDidRefresh, object: state)
+            .sink { _ in refreshes += 1 }
+        defer { refreshed.cancel() }
+        var signedOut = false
+        let checked = state.subscriptionManager.objectWillChange.sink { _ in
+            // Once, and only after A is in: the sign-out's own reset of the
+            // tier comes through here too.
+            guard !signedOut, state.isAuthenticated else { return }
+            signedOut = true
+            state.signOut()
+        }
+        defer { checked.cancel() }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+
+        await state.restoreSession()
+        XCTAssertTrue(signedOut, "control: signed out during the check")
+        XCTAssertFalse(state.isAuthenticated)
+        XCTAssertFalse(state.isLoading)
+        await settle()
+        XCTAssertEqual(refreshes, 0, "no refresh for the session left")
+        XCTAssertNil(state.dataRefreshManager.refreshTask, "nor one owed")
+        await until { !state.api.hasPendingSignOut }
+    }
+
     // MARK: - Accepted, and then no profile
     //
     // Our server has accepted the sign-in and started a session for it, and the
