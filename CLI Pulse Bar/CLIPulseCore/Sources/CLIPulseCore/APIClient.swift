@@ -1848,13 +1848,14 @@ public actor APIClient {
         let observed_at: String
         let source_device_id: String?
 
-        /// Not a plan alone, nor 100 of 100 that nobody measured
-        /// (`ProviderUsage.isPlaceholderQuota`, whose usage figures this row
-        /// does not have).
+        /// Not a plan alone, nor 100 of 100 that nobody measured. 1.65: the
+        /// legacy upload's rule too (`ProviderUsage.hasMeasuredQuota`), so
+        /// both uploads count the same rows.
         var isMeasuredQuota: Bool {
-            if !tiers.isEmpty { return true }
-            if quota == nil && remaining == nil { return false }
-            return !(quota == 100 && remaining == 100 && reset_time == nil)
+            ProviderUsage.isMeasuredQuota(
+                quota: quota, remaining: remaining,
+                resetTime: reset_time, hasTiers: !tiers.isEmpty
+            )
         }
     }
 
@@ -3897,7 +3898,14 @@ public actor APIClient {
                 params: ProviderAccountUpsertParams(p_rows: rows),
                 authorizationLease: authorizationLease
             )
-            return response.accounts_synced > 0 && rows.contains { $0.isMeasuredQuota }
+            // 1.65: `accounts_synced` counts every row the server kept,
+            // measured or not. It skips an account deleted on another device
+            // and does not say which one. So a measured row surely arrived
+            // only when it kept more rows than were unmeasured. A batch that
+            // lost a row may then not count though a measured one arrived:
+            // better than "Synced" for a plan alone.
+            let unmeasured = rows.filter { !$0.isMeasuredQuota }.count
+            return response.accounts_synced > unmeasured
         } catch {
             apiLogger.warning(
                 "[syncProviderAccountQuotas] failed; response details omitted"
@@ -3909,9 +3917,9 @@ public actor APIClient {
     /// Push locally collected provider quotas to Supabase (upsert into provider_quotas table).
     /// Non-throwing — sync failures are logged but not propagated.
     ///
-    /// 1.65: returns whether the server took a quota. A row nobody measured
-    /// (`ProviderUsage.isPlaceholderQuota`) is sent as before and does not count,
-    /// as it does not on the iPhone.
+    /// 1.65: returns whether the server took a quota. A row without one
+    /// (`ProviderUsage.hasMeasuredQuota`: a plan alone, or 100 of 100 nobody
+    /// measured) is sent as before and does not count.
     @discardableResult
     public func syncProviderQuotas(
         _ results: [CollectorResult],
@@ -4040,7 +4048,7 @@ public actor APIClient {
                 apiLogger.warning("[syncProviderQuotas] failed: HTTP \(status), providers=[\(providers)], body=\(bodyStr, privacy: .public)")
                 return false
             }
-            return quotaResults.contains { !$0.usage.isPlaceholderQuota }
+            return quotaResults.contains { $0.usage.hasMeasuredQuota }
         } catch {
             apiLogger.warning("[syncProviderQuotas] error: \(error.localizedDescription)")
             return false
@@ -4971,6 +4979,34 @@ public actor APIClient {
         if let token = accessToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+    }
+}
+
+extension ProviderUsage {
+    /// 1.65: whether the legacy quota upload counts this row as a quota that
+    /// reached the account. That is what the Mac's "Synced" badge and its
+    /// "Nothing to upload" line read. A tier counts, and so do a quota and a
+    /// balance. A plan alone does not: Claude sends quota and remaining nil,
+    /// and no tier, when its usage call returned no window. Nor does 100 of
+    /// 100 with no reset time and no tier, which nobody measured
+    /// (`isPlaceholderQuota`).
+    ///
+    /// Usage figures do not count: this upload does not send them. Days of
+    /// usage have their own upload, which records its own success.
+    var hasMeasuredQuota: Bool {
+        Self.isMeasuredQuota(
+            quota: quota, remaining: remaining,
+            resetTime: reset_time, hasTiers: !tiers.isEmpty
+        )
+    }
+
+    /// 1.65: the one rule for both quota uploads, this row's and each
+    /// account's in `APIClient.syncProviderAccountQuotas`, so the badge
+    /// means the same with v2 on or off.
+    static func isMeasuredQuota(quota: Int?, remaining: Int?, resetTime: String?, hasTiers: Bool) -> Bool {
+        if hasTiers { return true }
+        if quota == nil && remaining == nil { return false }
+        return !(quota == 100 && remaining == 100 && resetTime == nil)
     }
 }
 

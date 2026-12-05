@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Combine
 import XCTest
 @testable import CLIPulseCore
 
@@ -46,6 +47,10 @@ final class MacSetupControllerTests: XCTestCase {
         var onRefresh: () -> Void = {}
         /// While the refresh that was running goes on.
         var onWait: () -> Void = {}
+        /// The collector passes, as `AppState.$collectorOutcomes` would send them.
+        let passes = PassthroughSubject<[ProviderKind: CollectorOutcome], Never>()
+        /// What `refresh` publishes. nil: nothing, as offline or out of time.
+        var publishes: [ProviderKind: CollectorOutcome]?
         /// `MacSetupController.settled` when each of `calls` was made.
         var settled: () -> Set<MacSetupChecklist.Settled> = { [] }
         var settledAt: [String: Set<MacSetupChecklist.Settled>] = [:]
@@ -90,7 +95,12 @@ final class MacSetupControllerTests: XCTestCase {
                 folderAccessChanged: { self.record("access") },
                 rescanLogs: { self.record("rescan"); return self.foundUsage },
                 waitForRefresh: { self.settledAt["wait"] = self.settled(); self.onWait() },
-                refresh: { self.record("refresh"); self.onRefresh() },
+                refresh: {
+                    self.record("refresh")
+                    self.onRefresh()
+                    if let outcomes = self.publishes { self.passes.send(outcomes) }
+                },
+                collectorPasses: { self.passes.eraseToAnyPublisher() },
                 toolsSignedOut: { self.signedOut })
         }
     }
@@ -173,6 +183,32 @@ final class MacSetupControllerTests: XCTestCase {
         XCTAssertEqual(recorder.calls, ["window", "folder", "access", "refresh"])
     }
 
+    /// .claude saved and .codex not. What was kept is read like any grant,
+    /// and the answer names the folder, with a button that tries again: once
+    /// there is usage, no row is left to do it.
+    func testAFolderThatWasNotSavedIsNamed() async throws {
+        let recorder = Recorder()
+        recorder.folder = .partlyGranted(notSaved: ["~/.codex"])
+        controller.chooseFolder(.toolFolders, recorder.actions)
+        await controller.running?.value
+        XCTAssertEqual(recorder.calls, ["window", "folder", "access", "rescan", "refresh"])
+        let message = try XCTUnwrap(controller.message)
+        XCTAssertEqual(message, .folderNotSaved(["~/.codex"]))
+        XCTAssertFalse(message.isSuccess, "a green check over a folder that cannot be read")
+        XCTAssertFalse(message.needsItsRow)
+
+        XCTAssertTrue(MacSetupCard.drawsAlone(message, under: []))
+        XCTAssertEqual(
+            MacSetupWindowPhase.of(
+                mayReadThisMac: true, step: nil, hasRows: false, isFollowingUp: false, message: message,
+                toolsWereChecked: true),
+            .answered)
+        XCTAssertEqual(MacSetupMessageLine.retry(after: message), .chooseToolFolders)
+        for other: MacSetupController.Message in [.folderDone, .folderFailed, .folderCancelled, .claudeAllowed] {
+            XCTAssertNil(MacSetupMessageLine.retry(after: other), "\(other): its row has the button")
+        }
+    }
+
     // MARK: - Claude Code's login
 
     func testEveryAnswerToTheKeychainDialogIsSaid() async {
@@ -193,10 +229,11 @@ final class MacSetupControllerTests: XCTestCase {
 
     // MARK: - What was just given
 
-    /// From the answer to the end of the refresh after it, the rows know that
+    /// From the answer to the pass of the refresh after it, the rows know that
     /// the outcomes are older than the answer.
     func testWhatAStepSettledIsSettledUntilTheRefreshAfterIt() async {
         let recorder = Recorder()
+        recorder.publishes = [.claude: .producedData, .codex: .producedData, .gemini: .producedData]
         recorder.settled = { [controller] in controller.settled }
         func settled(_ calls: [String]) -> [Set<MacSetupChecklist.Settled>?] { calls.map { recorder.settledAt[$0] } }
 
@@ -237,6 +274,84 @@ final class MacSetupControllerTests: XCTestCase {
         await controller.running?.value
         XCTAssertEqual(settled(["login", "wait", "refresh"]), [[], [.claudeLogin], [.claudeLogin]])
         XCTAssertEqual(controller.settled, [])
+    }
+
+    /// Offline, the refresh after a step fails its health check and publishes
+    /// no outcomes. In #839 a step was settled only until that refresh ended,
+    /// and the row from before came back beside its answer.
+    func testWhatWasGivenStaysSettledUntilAPassLooksAtIt() async {
+        let recorder = Recorder()
+        let denied: [ProviderKind: CollectorOutcome] = [.claude: .notReady(.keychainDenied)]
+        // From the refresh that was running at the answer: it began before it.
+        recorder.onWait = { recorder.passes.send(denied) }
+        controller.connectClaude(recorder.actions)
+        await controller.running?.value
+        XCTAssertEqual(recorder.calls.last, "refresh", "control")
+        XCTAssertEqual(controller.message, .claudeAllowed)
+        XCTAssertFalse(controller.isFollowingUp)
+        XCTAssertEqual(controller.settled, [.claudeLogin], "the refresh published nothing")
+
+        recorder.passes.send([.codex: .producedData])
+        XCTAssertEqual(controller.settled, [.claudeLogin], "that pass did not look at Claude")
+        // The timer's, or Refresh: what it says is newer than the answer.
+        recorder.passes.send(denied)
+        XCTAssertEqual(controller.settled, [])
+
+        // The folder, the same way.
+        recorder.onWait = {}
+        controller.chooseFolder(.home, recorder.actions)
+        await controller.running?.value
+        XCTAssertEqual(controller.message, .folderDone)
+        XCTAssertEqual(controller.settled, [.folders])
+        recorder.passes.send([.claude: .producedData])
+        XCTAssertEqual(controller.settled, [.folders], "Claude's outcome says nothing of Codex's folder")
+
+        // Given again before a pass: the refresh that runs at the second
+        // answer began before it, though after the first.
+        recorder.onWait = { recorder.passes.send([.codex: .notReady(.folderAccess)]) }
+        controller.chooseFolder(.home, recorder.actions)
+        await controller.running?.value
+        XCTAssertEqual(controller.settled, [.folders])
+        recorder.passes.send([.codex: .notReady(.folderAccess)])
+        XCTAssertEqual(controller.settled, [])
+    }
+
+    /// The same with the app's own rows: after "Always Allow" and a refresh
+    /// that published nothing, the denial from before must not sit beside
+    /// "CLI Pulse can read your Claude Code login now". The window says it
+    /// could not check, and the next pass decides.
+    func testAnAllowIsNotUndoneByARefreshThatPublishedNothing() async {
+        let state = self.state()
+        let switches = privacy()
+        state.collectorOutcomes = [.claude: .notReady(.keychainDenied)]
+        func rows() -> [MacSetupChecklist.Row] {
+            state.setupRows(on: .window, privacy: switches, settled: controller.settled)
+        }
+        XCTAssertEqual(rows(), [.claudeLogin(declined: true)], "control")
+
+        let recorder = Recorder()
+        var actions = state.setupActions(privacy: switches)
+        actions.showWindow = recorder.actions.showWindow
+        actions.bringWindowBack = {}
+        actions.askForClaudeLogin = recorder.actions.askForClaudeLogin
+        actions.waitForRefresh = {}
+        actions.refresh = { recorder.calls.append("refresh") }
+        controller.connectClaude(actions)
+        await controller.running?.value
+        XCTAssertEqual(recorder.calls, ["window", "login", "refresh"])
+        XCTAssertEqual(controller.message, .claudeAllowed)
+        XCTAssertEqual(rows(), [])
+        XCTAssertEqual(
+            MacSetupWindowPhase.of(
+                mayReadThisMac: true, step: controller.step, hasRows: false, isFollowingUp: controller.isFollowingUp,
+                message: controller.message, toolsWereChecked: controller.toolsWereChecked),
+            .unchecked)
+
+        state.collectorOutcomes = [.codex: .producedData]
+        XCTAssertEqual(controller.settled, [.claudeLogin], "that pass did not look at Claude")
+        state.collectorOutcomes = [.claude: .notReady(.keychainDenied)]
+        XCTAssertEqual(controller.settled, [])
+        XCTAssertEqual(rows(), [.claudeLogin(declined: true)], "a pass that looked, and was refused again")
     }
 
     /// "Run claude in Terminal once, then click Refresh (⌘R)." Done, and the

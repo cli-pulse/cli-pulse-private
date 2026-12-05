@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.clipulse.android.ui.common.LoadOrder
 import com.clipulse.android.ui.common.UiError
 
 data class AlertsUiState(
@@ -42,6 +43,12 @@ class AlertsViewModel @Inject constructor(
     // backgrounded app doesn't burn battery polling Supabase every 30s.
     private val _isPolling = MutableStateFlow(true)
 
+    /**
+     * Keeps a slow automatic check from replacing what a newer "Check again" showed. Declared
+     * above `init`, which starts the first load.
+     */
+    private val loads = LoadOrder()
+
     init {
         refresh()
         startAutoRefresh()
@@ -54,7 +61,7 @@ class AlertsViewModel @Inject constructor(
                 if (!_isPolling.value) continue
                 repository.maybeEvaluateBudgetAlerts()
                 try {
-                    load()
+                    load(loads.next())
                 } catch (_: Exception) { }
             }
         }
@@ -62,9 +69,10 @@ class AlertsViewModel @Inject constructor(
 
     fun setPolling(active: Boolean) { _isPolling.value = active }
 
-    private suspend fun load() {
+    private suspend fun load(number: Int) {
         val alerts = supabase.alerts()
         val setup = if (alerts.isEmpty()) repository.accountSetup() else null
+        if (!loads.claim(number)) return
         _state.value = _state.value.copy(loaded = true, alerts = alerts, setup = setup, error = null)
     }
 
@@ -72,11 +80,17 @@ class AlertsViewModel @Inject constructor(
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             repository.maybeEvaluateBudgetAlerts()
+            // Numbered after the budget check, as the poll is. That check can be slow, and a poll
+            // that starts meanwhile reads the list first, so it is the older load.
+            val number = loads.next()
             try {
-                load()
+                load(number)
                 _state.value = _state.value.copy(isLoading = false)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false, loaded = false, error = UiError.from(e))
+                _state.value = _state.value.copy(isLoading = false)
+                // A newer load is shown: this one's error must not cover its rows.
+                if (loads.newerShown(number)) return@launch
+                _state.value = _state.value.copy(loaded = false, error = UiError.from(e))
             }
         }
     }

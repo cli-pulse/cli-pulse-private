@@ -134,16 +134,55 @@ final class BookmarkManagerAcceptTests: XCTestCase {
         XCTAssertNil(app.resolveBookmark(for: home), "it is gone at the next launch, so it must not look granted now")
     }
 
-    /// What is left decides the answer.
+    /// What was not saved is named, and what was is kept. In #839 this was
+    /// `.granted`: "Finish setup" said it worked, its rows went, and Codex
+    /// stayed unread with no word of it.
     func testOneOfTwoFoldersFails() {
         let claude = home + "/.claude", codex = home + "/.codex", gemini = home + "/.gemini"
         let system = FakeSystem()
         system.refusesToMake = [codex]
-        XCTAssertEqual(accept([claude, codex], .toolFolders, manager(system)), .granted)
-        XCTAssertEqual(Array(stored().keys), [claude])
+        let app = manager(system)
+        XCTAssertEqual(accept([claude, codex], .toolFolders, app), .partlyGranted(notSaved: ["~/.codex"]))
+        XCTAssertEqual(Array(stored().keys), [claude], "the one that worked is kept")
+        let asked = system.resolved
+        XCTAssertEqual(app.resolveBookmark(for: claude + "/projects")?.path, claude)
+        XCTAssertEqual(system.resolved, asked, "and open")
 
-        XCTAssertEqual(accept([codex, gemini], .toolFolders, manager(system)), .grantedOther)
+        // Not the logs that were asked for: `.grantedOther` would tell the
+        // person to select .codex, which they had.
+        XCTAssertEqual(accept([codex, gemini], .toolFolders, manager(system)), .partlyGranted(notSaved: ["~/.codex"]))
         XCTAssertEqual(Set(stored().keys), [claude, gemini])
+        // Without a failure, what is left decides, as before.
+        XCTAssertEqual(accept([gemini], .toolFolders, manager(system)), .grantedOther)
+        XCTAssertEqual(accept([claude], .toolFolders, manager(system)), .granted)
+    }
+
+    /// Made and not opened, or opened and refused: not saved either way.
+    func testEachWayAFolderIsNotSavedIsNamed() {
+        let claude = home + "/.claude", codex = home + "/.codex", gemini = home + "/.gemini"
+        for refuse in [
+            { $0.refusesToMake = $1 }, { $0.refusesToResolve = $1 }, { $0.refusesToStart = $1 },
+        ] as [(FakeSystem, Set<String>) -> Void] {
+            defaults.removeObject(forKey: BookmarkManager.bookmarksKey)
+            let system = FakeSystem()
+            refuse(system, [claude, gemini])
+            XCTAssertEqual(
+                accept([claude, codex, gemini], .toolFolders, manager(system)),
+                .partlyGranted(notSaved: ["~/.claude", "~/.gemini"]))
+            XCTAssertEqual(Array(stored().keys), [codex])
+        }
+        // All of them: nothing was kept, as before.
+        let system = FakeSystem()
+        system.refusesToMake = [claude, codex]
+        XCTAssertEqual(accept([claude, codex], .toolFolders, manager(system)), .failed)
+    }
+
+    func testAFolderIsNamedAsThePersonKnowsIt() {
+        XCTAssertEqual(FolderPick.shown(home + "/.codex", home: home), "~/.codex")
+        XCTAssertEqual(FolderPick.shown(home + "/.codex/sessions", home: home + "/"), "~/.codex/sessions")
+        XCTAssertEqual(FolderPick.shown(home, home: home), "~")
+        XCTAssertEqual(FolderPick.shown(home + "-2/.codex", home: home), home + "-2/.codex", "another user's")
+        XCTAssertEqual(FolderPick.shown("/", home: home), "/")
     }
 
     /// "Macintosh HD" can be chosen. Until 1.64 it was saved under a key no

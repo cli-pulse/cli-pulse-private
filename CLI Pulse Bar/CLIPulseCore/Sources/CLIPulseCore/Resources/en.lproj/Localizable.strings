@@ -841,6 +841,7 @@
 "finish_setup.folder_cancelled" = "No folder was chosen, so nothing changed.";
 "finish_setup.folder_wrong" = "Your Claude Code and Codex logs are not in that folder. Choose your home folder, the one with your user name.";
 "finish_setup.folder_failed" = "macOS did not save access to that folder. Try again.";
+"finish_setup.folder_not_saved" = "CLI Pulse can now read the rest of what you selected, but macOS did not save access to %@. Try again.";
 "finish_setup.claude_title" = "Claude Code login found on this Mac";
 "finish_setup.claude_waiting" = "Waiting for your answer to the macOS dialog…";
 "finish_setup.claude_unanswered" = "macOS still has a dialog open. Answer it, then click Refresh (⌘R).";

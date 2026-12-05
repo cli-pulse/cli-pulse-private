@@ -199,6 +199,8 @@ final class MacSetupRowsTests: XCTestCase {
         // Settings' own folder rows: a cancel is the answer, not a success.
         XCTAssertEqual(phase(message: .folderCancelled), .answered)
         XCTAssertEqual(phase(message: .claudeExpired, checked: true), .answered, "a green check over an expired login")
+        XCTAssertEqual(phase(message: .folderNotSaved(["~/.codex"]), checked: true), .answered,
+                       "a green check over a folder macOS did not save")
         // The row has gone since: somebody answered the dialog.
         XCTAssertEqual(phase(message: .claudeUnanswered, checked: true), .done)
         XCTAssertEqual(phase(message: .toolsStillSignedOut, checked: true), .done, "somebody signed in since")

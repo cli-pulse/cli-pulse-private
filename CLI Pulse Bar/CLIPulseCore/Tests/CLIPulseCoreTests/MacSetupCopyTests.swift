@@ -20,8 +20,8 @@ final class MacSetupCopyTests: XCTestCase {
 
     private static let messages: [MacSetupController.Message] = [
         .folderDone, .folderDoneEmpty, .folderCancelled, .folderWrong, .folderFailed, .folderWrongDirectory("~/.codex/"),
-        .toolFoldersNotSelected, .claudeAllowed, .claudeDeclined, .claudeUnanswered, .claudeExpired, .claudeNotFound,
-        .toolsStillSignedOut,
+        .folderNotSaved(["~/.codex", "~/.claude"]), .toolFoldersNotSelected, .claudeAllowed, .claudeDeclined,
+        .claudeUnanswered, .claudeExpired, .claudeNotFound, .toolsStillSignedOut,
     ]
 
     private var texts: [String] {

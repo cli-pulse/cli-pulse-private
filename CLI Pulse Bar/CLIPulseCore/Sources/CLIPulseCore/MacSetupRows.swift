@@ -27,6 +27,15 @@ public enum MacSetupChecklist {
     /// nobody is asked again for what they have just given.
     public enum Settled: Hashable, Sendable {
         case folders, claudeLogin
+
+        /// 1.65: the tools whose rows it keeps away, so the tools a collector
+        /// pass must have looked at before those rows may come back.
+        var tools: [ProviderKind] {
+            switch self {
+            case .folders: return [.codex, .gemini]
+            case .claudeLogin: return [.claude]
+            }
+        }
     }
 
     public struct Inputs: Equatable, Sendable {

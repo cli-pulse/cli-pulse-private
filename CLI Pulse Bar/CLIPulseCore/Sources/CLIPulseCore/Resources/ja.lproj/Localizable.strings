@@ -845,6 +845,7 @@
 "finish_setup.folder_cancelled" = "フォルダは選択されませんでした。変更はありません。";
 "finish_setup.folder_wrong" = "そのフォルダには Claude Code や Codex のログがありません。ホームフォルダ（ユーザー名が付いたフォルダ）を選択してください。";
 "finish_setup.folder_failed" = "macOS がそのフォルダへのアクセス権を保存できませんでした。もう一度お試しください。";
+"finish_setup.folder_not_saved" = "CLI Pulse は、選択したほかのフォルダを読み取れるようになりました。ただし、macOS が %@ へのアクセス権を保存できませんでした。もう一度お試しください。";
 "finish_setup.claude_title" = "この Mac で Claude Code のログイン情報が見つかりました";
 "finish_setup.claude_waiting" = "macOS のダイアログへの応答を待っています…";
 "finish_setup.claude_unanswered" = "macOS のダイアログがまだ開いています。そちらに応答してから、「更新」（⌘R）をクリックしてください。";

@@ -23,6 +23,12 @@ public enum FolderRequestAnswer: Equatable, Sendable {
     case cancelled
     /// macOS made no bookmark, or would not open the one it made.
     case failed
+    /// 1.65: some of the chosen folders were kept, and macOS made no bookmark
+    /// for the others, or would not open it. Read as `.granted`, it took the
+    /// rows away, and nothing said why that tool stayed unread. Only the
+    /// panel of `.toolFolders` takes several folders, so only it gets this.
+    /// `notSaved`: those folders, as the person knows them ("~/.codex").
+    case partlyGranted(notSaved: [String])
 }
 
 /// Which of the chosen folders to keep. Paths only, so it is tested without a
@@ -83,6 +89,15 @@ public enum FolderPick {
         guard !keep.isEmpty else { return ([], .wrongFolder) }
         let hasWanted = keep.contains { pick in wanted.contains { covers(pick, $0) } }
         return (keep, hasWanted ? .granted : .grantedOther)
+    }
+
+    /// 1.65: a chosen folder as the person knows it, "~/.codex", for a
+    /// message. The panel gives the real path, with the user name in it.
+    static func shown(_ path: String, home: String) -> String {
+        let home = home.count > 1 && home.hasSuffix("/") ? String(home.dropLast()) : home
+        if path == home { return "~" }
+        guard path.hasPrefix(home + "/") else { return path }
+        return "~" + String(path.dropFirst(home.count))
     }
 }
 #endif

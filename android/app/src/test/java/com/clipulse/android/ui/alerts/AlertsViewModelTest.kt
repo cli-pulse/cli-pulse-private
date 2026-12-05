@@ -9,6 +9,7 @@ import com.clipulse.android.data.repository.DashboardRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -241,6 +242,74 @@ class AlertsViewModelTest {
         aPollLater()
         assertFalse(vm.state.value.isEmpty)
         assertEquals(testAlerts, vm.state.value.alerts)
+        vm.viewModelScope.cancel()
+    }
+
+    // ── loads that end out of order ─────────────────────────────────
+
+    @Test
+    fun `an automatic check that ends after Check again does not take the rows away`() = runTest {
+        // The 1.65 emulator run: the poll reads an empty list and its answer is held; an alert
+        // arrives and Check again shows it; then the held empty answer comes back.
+        coEvery { supabase.alerts() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = AlertsViewModel(supabase, repository)
+        val late = CompletableDeferred<List<AlertRecord>>()
+        coEvery { supabase.alerts() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { supabase.alerts() } returns testAlerts
+        coEvery { repository.accountSetup() } returns null
+        vm.refresh()
+        assertEquals("control: Check again shows the rows", testAlerts, vm.state.value.alerts)
+        late.complete(emptyList())
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals("the older empty answer replaced the rows", testAlerts, vm.state.value.alerts)
+        assertFalse(vm.state.value.isEmpty)
+        assertNull(vm.state.value.setup)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a load that fails after a newer one worked takes nothing away`() = runTest {
+        val late = CompletableDeferred<List<AlertRecord>>()
+        coEvery { supabase.alerts() } coAnswers { late.await() }
+        val vm = AlertsViewModel(supabase, repository)
+
+        coEvery { supabase.alerts() } returns testAlerts
+        vm.refresh()
+        assertEquals("control: the newer one worked", testAlerts, vm.state.value.alerts)
+        late.completeExceptionally(IOException("offline"))
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals(testAlerts, vm.state.value.alerts)
+        assertTrue(vm.state.value.loaded)
+        assertNull("the older error covers the rows", vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `rows that arrive after a newer load failed are shown`() = runTest {
+        coEvery { supabase.alerts() } returns emptyList()
+        coEvery { repository.accountSetup() } returns noMac
+        val vm = AlertsViewModel(supabase, repository)
+        val late = CompletableDeferred<List<AlertRecord>>()
+        coEvery { supabase.alerts() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { supabase.alerts() } throws IOException("offline")
+        vm.refresh()
+        assertEquals("control: Check again failed", UiError.Offline, vm.state.value.error)
+        late.complete(testAlerts)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals("the failed load showed nothing these could cover", testAlerts, vm.state.value.alerts)
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
+        assertNull(vm.state.value.error)
         vm.viewModelScope.cancel()
     }
 }

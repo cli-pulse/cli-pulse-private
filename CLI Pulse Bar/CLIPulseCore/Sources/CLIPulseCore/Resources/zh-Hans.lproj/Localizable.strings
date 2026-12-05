@@ -845,6 +845,7 @@
 "finish_setup.folder_cancelled" = "未选择文件夹，没有做任何更改。";
 "finish_setup.folder_wrong" = "该文件夹里没有你的 Claude Code 或 Codex 日志。请选择你的个人文件夹，也就是以你的用户名命名的那个。";
 "finish_setup.folder_failed" = "macOS 没有保存对该文件夹的访问权限。请再试一次。";
+"finish_setup.folder_not_saved" = "CLI Pulse 现在可以读取你选择的其他文件夹了，但 macOS 没有保存对 %@ 的访问权限。请再试一次。";
 "finish_setup.claude_title" = "在这台 Mac 上找到了 Claude Code 登录信息";
 "finish_setup.claude_waiting" = "正在等待你回应 macOS 的对话框…";
 "finish_setup.claude_unanswered" = "macOS 的对话框还开着。请先在那里回应，然后点按「刷新」（⌘R）。";
