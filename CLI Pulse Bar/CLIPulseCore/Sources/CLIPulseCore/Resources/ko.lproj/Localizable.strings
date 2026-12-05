@@ -1065,7 +1065,7 @@
 "collector_status.no_quota_source" = "할당량 소스 없음";
 "collector_status.no_quota_source_hint" = "비용과 세션은 계속 기록됩니다. 이 도구에는 읽을 수 있는 할당량 API가 없습니다.";
 "collector_status.not_installed" = "설치되지 않음";
-"collector_status.not_installed_hint" = "%@을(를) 설치하면 사용량이 자동으로 여기에 표시됩니다.";
+"collector_status.not_installed_hint" = "%@ 설치 후 사용량이 여기에 자동으로 표시됩니다.";
 "collector_status.not_signed_in" = "로그인되지 않음";
 "collector_status.not_signed_in_hint" = "%@의 앱이나 CLI에서 로그인하세요. 여기에 키를 입력할 필요는 없습니다.";
 "collector_status.shared_login_taken" = "공유 로그인 사용 중";
@@ -1092,7 +1092,7 @@
 "collector_status.failed" = "검사 실패";
 "collector_status.failed_hint" = "공급자가 오류를 반환했습니다. 보통 저절로 해결됩니다.";
 "collector_status.not_running" = "실행 중이 아님";
-"collector_status.not_running_hint" = "%@을(를) 실행하면 사용량이 여기에 표시됩니다.";
+"collector_status.not_running_hint" = "%@ 실행 후 사용량이 여기에 표시됩니다.";
 "collector_status.needs_key" = "API 키 필요";
 "collector_status.needs_key_hint" = "설정에서 %@ API 토큰을 입력하세요. 이 서비스는 읽을 수 있는 로그인 상태가 없습니다.";
 "collector_status.needs_cookie" = "쿠키 필요";
@@ -1100,7 +1100,7 @@
 "collector_status.no_browser_session" = "브라우저에서 로그인 정보를 찾을 수 없음";
 "collector_status.no_browser_session_hint" = "브라우저에서 %@에 로그인한 다음 '새로고침'(⌘R)을 클릭하세요. 또는 쿠키 소스를 '수동'으로 바꾸고 쿠키를 붙여 넣으세요.";
 "collector_status.auth_failed" = "인증 실패";
-"collector_status.auth_failed_hint" = "%@을(를) 다시 연결하세요. 저장된 자격 증명이 거부되었습니다.";
+"collector_status.auth_failed_hint" = "%@ 다시 연결이 필요합니다. 저장된 자격 증명이 거부되었습니다.";
 "collector_status.failed_other_hint" = "저희 문제입니다. 검사를 완료하지 못했습니다. 업데이트로 해결됩니다.";
 "collector_status.retired_personal_accounts" = "개인 계정 지원 종료";
 

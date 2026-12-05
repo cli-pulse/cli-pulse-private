@@ -18,8 +18,11 @@ struct NoAutoFillSecureField: NSViewRepresentable {
         field.contentType = nil
         field.isAutomaticTextCompletionEnabled = false
         field.font = .systemFont(ofSize: 10)
+        // 1.65: bezeled, not bordered. `isBordered` turns the bezel off and
+        // draws a square line, so the field did not match the rounded ones
+        // next to it.
+        field.isBezeled = true
         field.bezelStyle = .roundedBezel
-        field.isBordered = true
         field.focusRingType = .default
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -66,8 +69,11 @@ struct NoAutoFillTextField: NSViewRepresentable {
         let field = NSTextField()
         field.contentType = nil
         field.isAutomaticTextCompletionEnabled = false
+        // 1.65: bezeled, not bordered. `isBordered` turns the bezel off and
+        // draws a square line, so the field did not match the rounded ones
+        // next to it.
+        field.isBezeled = true
         field.bezelStyle = .roundedBezel
-        field.isBordered = true
         field.focusRingType = .default
         field.delegate = context.coordinator
         if singleLine {
