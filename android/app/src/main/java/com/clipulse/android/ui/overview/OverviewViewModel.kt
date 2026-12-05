@@ -53,9 +53,12 @@ class OverviewViewModel @Inject constructor(
     /**
      * Two loads can be out at once: "Check again" while the automatic check runs. Each takes the
      * next number as it starts, and once a newer one has worked and is shown, an older one changes
-     * nothing: neither its figures nor its error. A newer one that failed has shown nothing that an
-     * older one's figures could cover, so they are still shown. Main thread only, and declared
-     * above `init`, which starts the first one.
+     * nothing: not the figures, the card or the error. A newer one that failed has shown nothing
+     * that an older one's figures could cover, so they are still shown. The figures themselves are
+     * read from the repository, which keeps the answer of each flow's newest request whatever
+     * order the answers come back in. These numbers alone could not: a newer load would read the
+     * older one's late answer there and show it as its own. Main thread only, and declared above
+     * `init`, which starts the first one.
      */
     private var loadsStarted = 0
     private var newestShown = 0

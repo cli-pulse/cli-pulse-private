@@ -6,12 +6,20 @@ import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.AlertSummaryDTO
 import com.clipulse.android.data.model.DailyUsage
 import com.clipulse.android.data.model.DashboardSummary
+import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.remote.ApiError
+import com.clipulse.android.data.remote.InMemorySharedPreferences
+import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.repository.DashboardRepository
 import com.clipulse.android.data.repository.ExportKind
 import com.clipulse.android.data.repository.ExportRows
 import com.clipulse.android.data.remote.SessionContext
+import com.clipulse.android.data.session.SessionLifecycle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.io.IOException
 import io.mockk.coEvery
@@ -320,6 +328,44 @@ class OverviewViewModelTest {
 
         assertTrue(vm.state.value.loaded)
         assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an older load's late zeros are not shown by Check again, through the real repository`() = runTest {
+        // The first load's dashboard is slow. Check again's comes back with figures; then the
+        // first one's comes back with zeros while Check again still waits for its days. The
+        // repository used to write the zeros over the figures, and Check again showed them.
+        val supabase = mockk<SupabaseClient>()
+        val store = TokenStore(InMemorySharedPreferences())
+        val cache = FakeCacheDao()
+        val lifecycle = SessionLifecycle(
+            store,
+            cache,
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+        )
+        val real = DashboardRepository(supabase, cache, store, lifecycle, Dispatchers.Unconfined)
+        lifecycle.install("access-a", "refresh-a", "a", userEmail = "a@example.test")
+        val slow = CompletableDeferred<DashboardSummary>()
+        val days = CompletableDeferred<List<DailyUsage>>()
+        coEvery { supabase.dashboard(any()) } coAnswers { slow.await() }
+        coEvery { supabase.dailyUsage(any(), any()) } coAnswers { days.await() }
+        val vm = OverviewViewModel(real)
+
+        coEvery { supabase.dashboard(any()) } returns testDashboard
+        vm.refresh()
+        assertEquals("control: Check again's figures are in", testDashboard, real.dashboard.value)
+        slow.complete(DashboardSummary())
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+        days.complete(listOf(DailyUsage(date = "2026-12-05", provider = "Claude", model = "claude-sonnet-4-5", inputTokens = 100)))
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals(testDashboard, real.dashboard.value)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
         assertFalse(vm.state.value.isLoading)
         vm.viewModelScope.cancel()
     }

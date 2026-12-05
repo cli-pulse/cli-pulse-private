@@ -21,12 +21,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Days of daily usage an export covers (the Overview's range). */
 private const val EXPORT_DAYS = 30
 
 /** How far back a sign of use is looked for before an account is called empty (as on iPhone). */
 private const val SETUP_DAYS = 365
+
+/**
+ * The order of one flow's requests. A refresh takes the next number before it fetches, and its
+ * answer is written (the flow and Room) only if no request that started after it has written
+ * already. Answers come back in any order: an older one that comes back last ("Check again"
+ * while a slow check is out, or another screen's refresh) must not cover a newer one. Requests
+ * start on any thread, six at once from [DashboardRepository.refreshAll], so the numbers are
+ * atomic. The check and the write run inside [SessionLifecycle.write], whose lock runs one block
+ * at a time, on whichever thread the caller is on.
+ */
+private class WriteOrder {
+    private val started = AtomicLong()
+
+    /** The newest number written. Changed inside [SessionLifecycle.write] only. */
+    @Volatile
+    private var written = 0L
+
+    /** The next number, taken as a request starts. */
+    fun next(): Long = started.incrementAndGet()
+
+    /** The newest number written so far: changed means an answer was written since. */
+    val writtenSoFar: Long get() = written
+
+    /** Whether [number]'s answer may be written; when it may, it is the newest written from now on. */
+    fun claim(number: Long): Boolean {
+        if (written >= number) return false
+        written = number
+        return true
+    }
+}
 
 /** What an Overview export holds. */
 enum class ExportKind { Sessions, Providers, Alerts, CostReport, PdfReport }
@@ -81,6 +113,30 @@ class DashboardRepository(
 
     private val _dailyUsage = MutableStateFlow<List<DailyUsage>>(emptyList())
     val dailyUsage: StateFlow<List<DailyUsage>> = _dailyUsage
+
+    /**
+     * One [WriteOrder] per flow, for the life of this singleton. Not reset with the flows
+     * ([reset]): a new session's requests take their numbers after the old session's last write,
+     * so the old numbers never stop them, and an old answer still out is dropped by
+     * [SessionLifecycle.write] whatever its number.
+     */
+    private val dashboardOrder = WriteOrder()
+    private val providersOrder = WriteOrder()
+    private val sessionsOrder = WriteOrder()
+    private val devicesOrder = WriteOrder()
+    private val alertsOrder = WriteOrder()
+
+    /**
+     * Daily usage is ordered for each range on its own. Overview asks for 30 days and the Cost
+     * analysis tabs for 7, 14 or 30, into the same flow, and each caller reads the flow right
+     * after its own write: ordered across ranges, a 7-day answer dropped for a later 30-day one
+     * would have the 7-day tab read 30 days as its own, or Overview forecast from 7.
+     */
+    private val dailyUsageOrders = ConcurrentHashMap<Int, WriteOrder>()
+
+    /** Daily-usage answers written, of any range, for [loadFromCache]. Changed inside [SessionLifecycle.write] only. */
+    @Volatile
+    private var dailyUsageWrites = 0L
 
     /**
      * Iter2 follow-up (Gemini caught): the budget-RPC throttle was originally
@@ -153,32 +209,49 @@ class DashboardRepository(
     /** The session a refresh runs for, read once; none means there is nothing to fetch. */
     private fun currentSession(): SessionContext = tokenStore.snapshot() ?: throw ApiError.TokenExpired
 
-    /** Load cached data into StateFlows, for the current session only. */
+    /**
+     * Load cached data into StateFlows, for the current session only. A flow is filled only if
+     * no answer was written to it while this load waited for the lock: whenever its request
+     * started, that answer is newer than anything cached, and the cache keeps fewer of its
+     * fields. Nothing is claimed: cached rows are an earlier answer, so a fetch that is out and
+     * comes back after this load still writes.
+     */
     suspend fun loadFromCache() {
         val ctx = tokenStore.snapshot() ?: return
+        // Demo mode never shows an account's cached rows.
+        if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val dashboardWritten = dashboardOrder.writtenSoFar
+        val providersWritten = providersOrder.writtenSoFar
+        val sessionsWritten = sessionsOrder.writtenSoFar
+        val alertsWritten = alertsOrder.writtenSoFar
+        val devicesWritten = devicesOrder.writtenSoFar
+        val dailyUsageWritten = dailyUsageWrites
         lifecycle.write(ctx) {
-            // Demo mode never shows an account's cached rows.
-            if (ctx.isDemo) {
-                loadDemoData()
-                return@write
+            if (dashboardOrder.writtenSoFar == dashboardWritten) {
+                cache.getDashboard()?.let { cached ->
+                    parseDashboard(cached.json)?.let { _dashboard.value = it }
+                }
             }
-            cache.getDashboard()?.let { cached ->
-                parseDashboard(cached.json)?.let { _dashboard.value = it }
+            if (providersOrder.writtenSoFar == providersWritten) {
+                val cachedProviders = cache.getProviders().mapNotNull { parseProvider(it.json) }
+                if (cachedProviders.isNotEmpty()) _providers.value = cachedProviders
             }
-            val cachedProviders = cache.getProviders().mapNotNull { parseProvider(it.json) }
-            if (cachedProviders.isNotEmpty()) _providers.value = cachedProviders
-
-            val cachedSessions = cache.getSessions().mapNotNull { parseSession(it.json) }
-            if (cachedSessions.isNotEmpty()) _sessions.value = cachedSessions
-
-            val cachedAlerts = cache.getAlerts().mapNotNull { parseAlert(it.json) }
-            if (cachedAlerts.isNotEmpty()) _alerts.value = cachedAlerts
-
-            val cachedDevices = cache.getDevices().mapNotNull { parseDevice(it.json) }
-            if (cachedDevices.isNotEmpty()) _devices.value = cachedDevices
-
-            val cachedDailyUsage = cache.getDailyUsage().mapNotNull { parseDailyUsage(it.json) }
-            if (cachedDailyUsage.isNotEmpty()) _dailyUsage.value = cachedDailyUsage
+            if (sessionsOrder.writtenSoFar == sessionsWritten) {
+                val cachedSessions = cache.getSessions().mapNotNull { parseSession(it.json) }
+                if (cachedSessions.isNotEmpty()) _sessions.value = cachedSessions
+            }
+            if (alertsOrder.writtenSoFar == alertsWritten) {
+                val cachedAlerts = cache.getAlerts().mapNotNull { parseAlert(it.json) }
+                if (cachedAlerts.isNotEmpty()) _alerts.value = cachedAlerts
+            }
+            if (devicesOrder.writtenSoFar == devicesWritten) {
+                val cachedDevices = cache.getDevices().mapNotNull { parseDevice(it.json) }
+                if (cachedDevices.isNotEmpty()) _devices.value = cachedDevices
+            }
+            if (dailyUsageWrites == dailyUsageWritten) {
+                val cachedDailyUsage = cache.getDailyUsage().mapNotNull { parseDailyUsage(it.json) }
+                if (cachedDailyUsage.isNotEmpty()) _dailyUsage.value = cachedDailyUsage
+            }
             Unit
         }
     }
@@ -187,7 +260,9 @@ class DashboardRepository(
      * Demo data into every StateFlow, for demo mode. Every refresh below does this instead of
      * fetching, and never writes Room, so demo rows cannot outlive demo mode and Overview's
      * export menu (which reads these flows) has the same data the tabs show. Called inside
-     * [SessionLifecycle.write] only.
+     * [SessionLifecycle.write] only. It takes no [WriteOrder] number: nothing is fetched, so
+     * nothing comes back late, and no signed-in session's answer reaches demo mode
+     * ([SessionLifecycle.write] drops it).
      */
     private fun loadDemoData(days: Int = 30) {
         _dashboard.value = DemoDataProvider.dashboard()
@@ -202,7 +277,8 @@ class DashboardRepository(
      * Forget everything this singleton holds for the session that ended (sign-out, account
      * deletion, demo exit, a refusal): Overview's export menu reads these flows, and the next
      * account must not export the last one's rows while its own first fetch is still out.
-     * Called by [SessionLifecycle] at the end and again by the teardown.
+     * Called by [SessionLifecycle] at the end and again by the teardown. The write orders are
+     * kept (see [dashboardOrder]).
      */
     override fun reset() {
         lastBudgetEvalAtMs = 0L
@@ -230,11 +306,17 @@ class DashboardRepository(
         launch { refreshDailyUsage() }
     }
 
+    // Each refresh below takes its flow's number before it fetches and writes nothing, the flow
+    // or Room, when a request that started after it has already written ([WriteOrder]). It
+    // returns normally then: the flow holds the newer answer for its caller to read.
+
     suspend fun refreshDashboard() {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val number = dashboardOrder.next()
         val data = supabase.dashboard(ctx)
         lifecycle.write(ctx) {
+            if (!dashboardOrder.claim(number)) return@write
             _dashboard.value = data
             cache.saveDashboard(CachedDashboard(json = serializeDashboard(data)))
         }
@@ -243,8 +325,10 @@ class DashboardRepository(
     suspend fun refreshProviders() {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val number = providersOrder.next()
         val data = supabase.providers(ctx)
         lifecycle.write(ctx) {
+            if (!providersOrder.claim(number)) return@write
             _providers.value = data
             cache.replaceProviders(data.map { CachedProvider(provider = it.provider, json = serializeProvider(it)) })
         }
@@ -253,8 +337,10 @@ class DashboardRepository(
     suspend fun refreshSessions() {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val number = sessionsOrder.next()
         val data = supabase.sessions(ctx)
         lifecycle.write(ctx) {
+            if (!sessionsOrder.claim(number)) return@write
             _sessions.value = data
             cache.replaceSessions(data.map { CachedSession(id = it.id, json = serializeSession(it)) })
         }
@@ -263,8 +349,10 @@ class DashboardRepository(
     suspend fun refreshDevices() {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val number = devicesOrder.next()
         val data = supabase.devices(ctx)
         lifecycle.write(ctx) {
+            if (!devicesOrder.claim(number)) return@write
             _devices.value = data
             cache.replaceDevices(data.map { CachedDevice(id = it.id, json = serializeDevice(it)) })
         }
@@ -273,8 +361,10 @@ class DashboardRepository(
     suspend fun refreshAlerts() {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData() }
+        val number = alertsOrder.next()
         val data = supabase.alerts(ctx)
         lifecycle.write(ctx) {
+            if (!alertsOrder.claim(number)) return@write
             _alerts.value = data
             cache.replaceAlerts(data.map { CachedAlert(id = it.id, json = serializeAlert(it)) })
         }
@@ -283,8 +373,12 @@ class DashboardRepository(
     suspend fun refreshDailyUsage(days: Int = 30) {
         val ctx = currentSession()
         if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData(days) }
+        val order = dailyUsageOrders.getOrPut(days) { WriteOrder() }
+        val number = order.next()
         val data = supabase.dailyUsage(days, ctx)
         lifecycle.write(ctx) {
+            if (!order.claim(number)) return@write
+            dailyUsageWrites++
             _dailyUsage.value = data
             cache.replaceDailyUsage(data.map {
                 CachedDailyUsage(id = "${it.date}-${it.provider}-${it.model}", json = serializeDailyUsage(it))
