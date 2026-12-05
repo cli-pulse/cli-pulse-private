@@ -28,13 +28,15 @@ public enum OverviewSyncSetup {
     /// - a provider account;
     /// - a daily row in the fetched window (`dailyUsage`), or a day in the
     ///   year's archive (`archive`, which the Activity card loads);
-    /// - a session;
     /// - a figure for today on the dashboard itself, its own or a provider's.
     ///   Not a provider's name alone: `applyCostSummaryToDashboard` copies
     ///   every provider row there, the placeholder ones too.
     ///
-    /// An online Mac, or an alert, does not hide it. A Mac that is paired and
-    /// online but uploads nothing is the account the card is for.
+    /// An online Mac, an alert or a running session does not hide it: no usage
+    /// has arrived. A Mac that is paired and online but uploads nothing is the
+    /// account the card is for. And each app holds another list of sessions
+    /// (those of the last five minutes, or the last fifty), so by them one
+    /// account would get different answers.
     ///
     /// Never in Demo: it is not an account, and every screenshot is drawn
     /// from it.
@@ -44,21 +46,18 @@ public enum OverviewSyncSetup {
         providers: [ProviderUsage],
         providerAccounts: [ProviderAccountUsage],
         dailyUsage: [DailyUsage],
-        archive: DailyUsageArchive,
-        sessions: [SessionRecord]
+        archive: DailyUsageArchive
     ) -> Bool {
         guard !isDemoMode else { return false }
         let dashboardHasData = dashboard.total_usage_today > 0
             || dashboard.total_estimated_cost_today > 0
             || dashboard.total_requests_today > 0
-            || dashboard.active_sessions > 0
             || dashboard.provider_breakdown.contains { $0.usage > 0 || $0.estimated_cost > 0 }
         return !dashboardHasData
             && providers.allSatisfy(\.isPlaceholderQuota)
             && providerAccounts.isEmpty
             && dailyUsage.isEmpty
             && archive.days.isEmpty
-            && sessions.isEmpty
     }
 
     // MARK: - The next step (1.65)
@@ -176,8 +175,7 @@ public extension AppState {
             providers: providers,
             providerAccounts: providerAccounts,
             dailyUsage: dailyUsage,
-            archive: usageArchive,
-            sessions: sessions
+            archive: usageArchive
         )
     }
 

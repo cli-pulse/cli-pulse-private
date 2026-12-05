@@ -8,7 +8,7 @@ import Foundation
 /// written for an account and are false there:
 ///
 /// - the hint under "Enable background sync", "Syncs usage data to the cloud
-///   for iPhone, Apple Watch, and Android", above a green "Running";
+///   for your other devices", above a green "Running";
 /// - Where Your Data Goes › Usage metrics, "Synced to your CLI Pulse account
 ///   for iPhone and Apple Watch", with an upload icon;
 /// - Where Your Data Goes › Your login email, "Sent to our sign-in service".

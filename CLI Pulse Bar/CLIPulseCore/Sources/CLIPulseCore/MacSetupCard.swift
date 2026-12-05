@@ -329,6 +329,11 @@ public struct MacSetupWindowBody: View {
             case .unchecked:
                 if let message, message.isSuccess { MacSetupMessageLine(message: message, size: 12) }
                 secondary(L10n.finishSetup.notChecked)
+                // The button the text names: the popover with the other one
+                // closed when this window opened.
+                Button(L10n.common.refresh) { onAction(.checkAgain) }
+                    .controlSize(.small)
+                    .keyboardShortcut("r", modifiers: .command)
             case .closed:
                 EmptyView()
             }

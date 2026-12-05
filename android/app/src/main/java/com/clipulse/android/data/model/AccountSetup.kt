@@ -17,28 +17,26 @@ sealed interface AccountSetup {
 object AccountSetupRule {
     /**
      * Whether nothing of what was fetched is synced data. The server answers an empty account
-     * with zeros, so a dashboard that arrived says nothing by itself. Online devices and alerts
-     * do not count: a computer that is online and sends nothing is who the card is for. Nor does
-     * a quota nobody measured ([ProviderUsage.isPlaceholderQuota]), or a provider's name alone.
+     * with zeros, so a dashboard that arrived says nothing by itself. Online devices, alerts and
+     * running sessions do not count: a computer that is online and sends no usage is who the card
+     * is for. Nor does a quota nobody measured ([ProviderUsage.isPlaceholderQuota]), or a
+     * provider's name alone.
      */
     fun nothingSynced(
         dashboard: DashboardSummary? = null,
         providers: List<ProviderUsage> = emptyList(),
         dailyUsage: List<DailyUsage> = emptyList(),
-        sessions: List<SessionRecord> = emptyList(),
     ): Boolean {
         // != 0, not > 0: a count past Int.MAX_VALUE arrives negative.
         val dashboardHasData = dashboard != null && (
             dashboard.totalUsageToday != 0 ||
                 dashboard.totalEstimatedCostToday > 0 ||
                 dashboard.totalRequestsToday != 0 ||
-                dashboard.activeSessions != 0 ||
                 dashboard.providerBreakdown.any { it.usage != 0 || it.estimatedCost > 0 }
             )
         return !dashboardHasData &&
             providers.all { it.isPlaceholderQuota } &&
-            dailyUsage.isEmpty() &&
-            sessions.isEmpty()
+            dailyUsage.isEmpty()
     }
 
     /** One computer, not a list: reinstalling the helper adds a second row with the same name. */

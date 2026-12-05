@@ -350,6 +350,8 @@ public final class MacSignInFlow: ObservableObject {
     private func signedIn() {
         switch phase {
         case .finishing:
+            // The one our server was asked for: meanwhile no kept session is
+            // restored (`AppState.isSignInOut`), and a Mac has no Try Demo.
             endAttempt()
             phase = .signedIn
             signInWatch = state?.authState.$isAuthenticated

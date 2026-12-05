@@ -826,6 +826,10 @@ extension AppState {
     }
 
     public func enterDemoMode() {
+        // 1.65: not while a sign-in is on its way. Its answer signs in over
+        // Demo without leaving it (`applyAuthenticatedState`), and Demo's
+        // figures would stay up under that account's name.
+        guard !isSignInOut else { return }
         // 1.61: Demo is a session of its own; a restore still out is not.
         beginSessionGeneration()
         isDemoMode = true

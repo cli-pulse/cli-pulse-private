@@ -167,6 +167,16 @@ final class PrivacyCopyTruthTests: XCTestCase {
          now: ["en": "The other two are read by the direct-download version only", "zh-Hans": "另外两项只有直接下载版会读取",
                "zh-Hant": "另外兩項只有直接下載版會讀取", "ja": "直接ダウンロード版だけです",
                "ko": "직접 다운로드 버전만 읽습니다", "es": "Los otros dos solo los lee la versión de descarga directa"]),
+        // The click is what the dialog waits for, not the read: once macOS
+        // allows it, every refresh reads the browser's key
+        // (`BrowserCookieAutoImporter`).
+        ("local_scan_consent.keychain_detail",
+         was: ["en": "read only after you click Refresh", "zh-Hans": "「刷新」之后读取", "zh-Hant": "「重新整理」之後才讀取",
+               "ja": "クリックしたあとにだけ、Cursor", "ko": "클릭한 뒤에만 읽으며",
+               "es": "navegador, solo después de que hagas clic"],
+         now: ["en": "macOS asks for that one only after you click Refresh", "zh-Hans": "只在你点按「刷新」之后询问",
+               "zh-Hant": "只在你點「重新整理」之後才問", "ja": "macOS の確認は「更新」をクリックしたあとにだけ",
+               "ko": "macOS는 '새로고침'을 클릭한 뒤에만 묻습니다", "es": "por la que macOS solo pregunta después"]),
         ("local_scan_consent.declined_body",
          was: ["en": "not reading anything", "zh-Hans": "没有读取这台 Mac 上的任何内容",
                "zh-Hant": "沒有讀取這台 Mac 上的任何內容", "ja": "何も読み取っていない",

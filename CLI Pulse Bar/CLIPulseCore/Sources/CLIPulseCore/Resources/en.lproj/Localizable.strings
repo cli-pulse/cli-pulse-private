@@ -132,7 +132,7 @@
 "settings.last_upload_failed_http" = "Last attempt failed (HTTP %1$d, %2$@)";
 "settings.upload_waiting_access" = "Nothing to upload: CLI Pulse still needs access to AI tool logs on this Mac.";
 "settings.upload_nothing_found" = "Nothing to upload: no Claude Code or Codex usage on this Mac in the last 30 days.";
-"settings.unpaired_sync_hint" = "This Mac's usage syncs while CLI Pulse is open. Set Up Cloud Sync also adds background sync, sessions and alerts.";
+"settings.unpaired_sync_hint" = "This Mac's usage syncs while CLI Pulse is open. To add background sync, sessions, and alerts, click “Set Up Cloud Sync”.";
 "settings.disconnected" = "Disconnected";
 "settings.paired" = "Synced";
 "settings.not_paired" = "Not Synced";
@@ -352,14 +352,14 @@
 "mac_setup.share_message" = "Install CLI Pulse on your Mac, then sign in with the account you use on your iPhone or iPad.";
 "mac_setup.step_install" = "Install CLI Pulse from the Mac App Store";
 "mac_setup.step_sign_in" = "Open it and sign in with this account";
-"mac_setup.step_use" = "If it asks for access, allow it. Then use Claude Code or Codex as usual";
+"mac_setup.step_use" = "Allow access if it asks, then use Claude Code or Codex as usual";
 "mac_setup.same_apple_account" = "Use the same Apple Account as on this device.";
 "mac_setup.other_apple_account" = "If your Mac uses another one, first link Google or GitHub here, in Settings › %@.";
 "mac_setup.silent_title" = "Your Mac hasn't sent any usage yet";
 "mac_setup.last_seen" = "Last seen %@";
 "mac_setup.step_open" = "Open CLI Pulse on that Mac and check that it is signed in to this account";
 "mac_setup.checked" = "Nothing yet. Checked %@.";
-"mac_setup.empty_hint" = "Nothing shows here until CLI Pulse is set up on your Mac.";
+"mac_setup.empty_hint" = "Nothing shows here until CLI Pulse is set up on your Mac and has sent your usage.";
 "mac_setup.show_steps" = "Show the Steps";
 
 /* ── Integrations ── */
@@ -417,7 +417,7 @@
 "auth.apple_no_token" = "Apple authorization returned no identity token";
 "auth.apple_nonce_failed" = "Couldn't prepare a secure sign-in nonce. Please try again.";
 "mac_sign_in.same_account_hint" = "Using CLI Pulse on your iPhone? Sign in here the same way you did there.";
-"mac_sign_in.apple_elsewhere_hint" = "Signed up with Apple? On a Mac, only the App Store version of CLI Pulse can sign in with Apple. To use this version, open Settings › Linked Accounts on your iPhone, link Google or GitHub, then sign in with it here.";
+"mac_sign_in.apple_elsewhere_hint" = "Signed up with Apple? On a Mac, only the App Store version of CLI Pulse can sign in with Apple. To use this version, open CLI Pulse on your iPhone, link Google or GitHub in Settings › Linked Accounts, then sign in with that account here.";
 "mac_sign_in.window_title" = "Sign in to CLI Pulse";
 "mac_sign_in.waiting_browser" = "Sign in with %@ in your browser. This window updates when you're done.";
 "mac_sign_in.waiting_apple" = "Confirm the sign-in with your Apple Account.";
@@ -557,7 +557,7 @@
 /* ── Advanced section ── */
 "advanced.launch_at_login" = "Launch at login";
 "advanced.background_sync" = "Enable background sync";
-"advanced.background_sync_hint" = "Syncs usage data to the cloud for iPhone, Apple Watch, and Android";
+"advanced.background_sync_hint" = "Syncs usage data to the cloud for your other devices";
 "advanced.background_sync_hint_local_mode" = "Reads this Mac's usage in the background. In local mode, nothing is uploaded.";
 "advanced.full_details" = "Full details:";
 "advanced.hide_personal_info_help" = "Hides email addresses, device names, project folder names and paths, and session names, on screen and in exports.";
@@ -826,33 +826,33 @@
 "folder_access.force_rescan" = "Force Rescan";
 "folder_access.scan_off" = "Local scan is off, so CLI Pulse isn't scanning these folders. You can turn it on in Settings › Privacy.";
 "folder_access.panel_prompt" = "Grant Access";
-"folder_access.wrong_directory" = "That folder does not contain %@. Choose that folder, or one it is in.";
+"folder_access.wrong_directory" = "That's not the right folder. Choose %@ or a folder that contains it.";
 
 /* ── Finish setup (the Mac's card and window) ── */
 "finish_setup.title" = "Finish setup";
 "finish_setup.folder_title" = "Let CLI Pulse read your AI tool logs";
-"finish_setup.folder_body" = "macOS keeps App Store apps out of your home folder until you choose it. Claude Code, Codex, and Gemini keep their logs and sign-ins there. The logs stay on this Mac.";
+"finish_setup.folder_body" = "macOS keeps App Store apps out of your home folder until you choose it. Claude Code, Codex, and Gemini keep their logs there; Codex and Gemini also keep their sign-ins there. The logs stay on this Mac.";
 "finish_setup.folder_choose_home" = "Choose Home Folder…";
 "finish_setup.folder_choose_tools" = "Only .claude and .codex…";
 "finish_setup.folder_panel_tools" = "Select .claude, .codex, or both (hold ⌘ to select both), then click “%@”.";
 "finish_setup.folder_reading" = "Reading your logs…";
-"finish_setup.folder_done" = "CLI Pulse can read that folder now.";
-"finish_setup.folder_done_empty" = "CLI Pulse can read that folder now. It found no Claude Code or Codex usage from the last 30 days.";
+"finish_setup.folder_done" = "CLI Pulse can now read what you selected.";
+"finish_setup.folder_done_empty" = "CLI Pulse can now read what you selected. It found no Claude Code or Codex usage from the last 30 days.";
 "finish_setup.folder_cancelled" = "No folder was chosen, so nothing changed.";
 "finish_setup.folder_wrong" = "Your Claude Code and Codex logs are not in that folder. Choose your home folder, the one with your user name.";
 "finish_setup.folder_failed" = "macOS did not save access to that folder. Try again.";
 "finish_setup.claude_title" = "Claude Code login found on this Mac";
 "finish_setup.claude_waiting" = "Waiting for your answer to the macOS dialog…";
-"finish_setup.claude_unanswered" = "macOS still has a dialog open. Answer it there, then click Refresh.";
+"finish_setup.claude_unanswered" = "macOS still has a dialog open. Answer it, then click Refresh (⌘R).";
 "finish_setup.claude_allowed" = "CLI Pulse can read your Claude Code login now.";
-"finish_setup.claude_expired" = "Your Claude Code login has expired. Run claude in Terminal once, then click Refresh.";
+"finish_setup.claude_expired" = "Your Claude Code login has expired. Run claude in Terminal once, then click Refresh (⌘R).";
 "finish_setup.tools_title" = "%@: not connected yet";
-"finish_setup.tools_signed_out" = "Sign in with the tool's own command in Terminal, then click Check Again. You don't need an API key.";
-"finish_setup.tools_no_access" = "macOS hasn't let CLI Pulse open this tool's folder yet. Choose your home folder to include it.";
+"finish_setup.tools_signed_out" = "Run codex in Terminal and sign in, then click Check Again. You don't need an API key.";
+"finish_setup.tools_no_access" = "CLI Pulse can't read the files it needs yet. Choose your home folder to give it access.";
 "finish_setup.check_again" = "Check Again";
 "finish_setup.tools_still" = "Checked just now. Still not signed in.";
 "finish_setup.checking" = "Checking your tools…";
-"finish_setup.not_checked" = "Your tools could not be checked just now. Click Refresh to try again.";
+"finish_setup.not_checked" = "CLI Pulse couldn't check your tools just now. Click Refresh (⌘R) to try again.";
 
 /* ── Subscription billing picker ── */
 "subscription.billing" = "Billing";
@@ -1182,7 +1182,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_status.strict_privacy_mode_keychain_hint" = "Strict privacy mode stops CLI Pulse from reading %@'s keychain item. Turn off Strict privacy mode in Settings › Privacy to let CLI Pulse read it.";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "Keychain access declined";
-"collector_status.keychain_denied_hint" = "You declined macOS's request. It asks again only when you click Connect Claude Code. Choose Always Allow so CLI Pulse can read your Claude Code login. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
+"collector_status.keychain_denied_hint" = "You declined macOS's request. To be asked again, click Connect Claude Code, then choose Always Allow so CLI Pulse can read your Claude Code login. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "Keychain access needs approval";
 "collector_status.keychain_approval_needed_hint" = "Click Connect Claude Code, type your Mac password, and choose Always Allow. CLI Pulse can then read your Claude Code login and show your quota. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
@@ -1232,7 +1232,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "local_scan_consent.network_title" = "Provider websites, using credentials already on this Mac";
 "local_scan_consent.network_detail" = "For live quota, CLI Pulse calls the providers you use with the tokens their own CLIs stored here. Renewing an expired token rewrites that CLI's credential file.";
 "local_scan_consent.keychain_title" = "Your keychain, for Claude Code's token and a few others";
-"local_scan_consent.keychain_detail" = "macOS asks before CLI Pulse can read any of these, once for each item. For Claude Code's token it asks only after you click Connect Claude Code or Refresh. The other two are read by the direct-download version only: your browser's cookie key, only after you click Refresh, for Cursor, whose cookie source is “Automatic” until you change it, and for any other provider you set to “Automatic”; and Zed's token, if you use Zed. Declining one costs you the quota numbers that depend on it, and nothing else.";
+"local_scan_consent.keychain_detail" = "macOS asks before CLI Pulse can read any of these, once for each item. For Claude Code's token it asks only after you click Connect Claude Code or Refresh. The other two are read by the direct-download version only. One is Zed's token, if you use Zed. The other is your browser's cookie key, for Cursor, whose cookie source is “Automatic” until you change it, and for any other provider you set to “Automatic”. macOS asks for that one only after you click Refresh. Declining one costs you the quota numbers that depend on it, and nothing else.";
 "local_scan_consent.telemetry_title" = "Anonymous statistics are separate";
 "local_scan_consent.telemetry_detail" = "This choice doesn't affect them. They include no file paths or provider names, and you can turn them off in Settings › Privacy.";
 "local_scan_consent.start" = "Start local scan";

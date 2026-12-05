@@ -29,6 +29,14 @@ struct WidgetData: Codable {
     /// from before it, and in Demo's.
     var activeSessionLastActiveAt: [Date]? = nil
 
+    /// 1.65: the provider a ring or gauge draws the share of: the first with a
+    /// quota (`WidgetProviderData.hasQuota`). Nil when none has one.
+    var gaugeProvider: WidgetProviderData? { providers.first(where: \.hasQuota) }
+
+    /// The provider a widget about one provider names: the gauge's, else the
+    /// first, which is then drawn with its usage and no share.
+    var shownProvider: WidgetProviderData? { gaugeProvider ?? providers.first }
+
     static let empty = WidgetData(
         totalUsageToday: 0,
         totalCostToday: 0,
@@ -76,8 +84,20 @@ struct WidgetProviderData: Codable, Identifiable {
     /// window's USED fraction. Written by `PublishedWidgetProviderData`.
     var hasSessionWindow: Bool? = nil
     var sessionPercent: Double? = nil
+    /// 1.65: whether the provider has a weekly window, so `weeklyPercent` is
+    /// that window's share and not the headline's (nil: the payload predates
+    /// the field). Written by `PublishedWidgetProviderData`.
+    var hasWeeklyWindow: Bool? = nil
 
     var id: String { name }
+
+    /// 1.65: whether the app measured a quota for this provider. A row read
+    /// from this Mac's logs (`DataRefreshManager.scanBackedProviders`), or a
+    /// provider with no quota model, has usage and no quota, and its `percent`
+    /// is a 0 nobody measured. The widgets draw no ring or headline share for
+    /// it; a window it measured still gets its bar (`hasShare`). Every payload
+    /// has carried `quota`, so an old one reads the same way.
+    var hasQuota: Bool { (quota ?? 0) > 0 }
 
     var usagePercent: Double {
         if let percent { return min(1, max(0, percent)) }
@@ -96,9 +116,27 @@ struct WidgetProviderData: Codable, Identifiable {
     }
     /// Draw the "5h" row unless the app said there is no 5-hour window.
     var showsSessionRow: Bool { hasSessionWindow ?? true }
-    /// Weekly-window USED fraction; falls back to the session window when
-    /// the payload carries no weekly value (legacy or no weekly tier).
+    /// Weekly-window USED fraction. The app falls back to the headline when
+    /// the provider has no weekly tier, and so does a payload without the
+    /// value; `measuresWeek` says when it may be drawn.
     var weeklyUsed: Double { min(1, max(0, weeklyPercent ?? usagePercent)) }
+
+    /// 1.65: whether a weekly share was measured: the headline's, which the
+    /// "Wk" row draws for a provider with a quota and no weekly tier, as
+    /// before, or a weekly window of the provider's own, with or without a
+    /// headline quota (Codebuff's subscription week, a weekly-only Alibaba
+    /// plan). Never the 0 a provider without a quota has for a headline.
+    var measuresWeek: Bool { hasQuota || hasWeeklyWindow == true }
+
+    /// 1.65: whether a 5-hour share was measured: the window's own, which the
+    /// app sends with or without a headline quota (Kimi's "5h Rate Limit"
+    /// alone has none), or the headline's, as the "5h" row drew it before,
+    /// unless the app said there is no 5-hour window.
+    var measuresSession: Bool { sessionPercent != nil || (hasQuota && showsSessionRow) }
+
+    /// Whether any share was measured. The bars draw only the windows that
+    /// were; a provider with none gets its usage instead.
+    var hasShare: Bool { measuresWeek || measuresSession }
 
     var formattedUsage: String { TokenFormatter.format(usage) }
 
@@ -229,13 +267,15 @@ struct SingleProviderTimelineProvider: TimelineProvider {
             completion(SingleProviderEntry(date: Date(), provider: Self.previewProvider))
         } else {
             let data = WidgetStorage.load()
-            completion(SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro))
+            completion(SingleProviderEntry(date: Date(), provider: data.shownProvider, isPro: data.isPro))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SingleProviderEntry>) -> Void) {
         let data = WidgetStorage.load()
-        let entry = SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro)
+        // 1.65: the first provider with a quota, so the gauge has a share to
+        // draw; the first provider, drawn without one, when none has a quota.
+        let entry = SingleProviderEntry(date: Date(), provider: data.shownProvider, isPro: data.isPro)
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
         completion(timeline)

@@ -310,7 +310,14 @@ public final class AppState: ObservableObject {
             isAuthenticated: isAuthenticated,
             consent: localScanConsent
         ) {
+            #if os(macOS)
+            // 1.65: not `requestRefresh()`. After a sign-in this question comes
+            // while the sign-in's own refresh may still run: it would be
+            // cancelled, and this one skipped behind it.
+            Task { await refreshAfterCurrent() }
+            #else
             requestRefresh()
+            #endif
         }
     }
     /// Stable account targeted by the standalone provider editor.
@@ -386,6 +393,9 @@ public final class AppState: ObservableObject {
     /// (`rescanLogs`). A refresh that started at an older count holds an older
     /// scan than the one on screen.
     var scanGeneration: UInt64 = 0
+    /// 1.65: the ⌘R that was pressed during a refresh and waits for its end
+    /// (`requestManualRefresh`).
+    var waitingManualRefresh: Task<Void, Never>?
     /// v1.9.4: the app is sandboxed and no folder grant opens any session-log
     /// folder of either log provider (`CostUsageScanner.lacksEveryLogFolder`),
     /// so there is nothing to read until the user grants one. Drives the
@@ -1141,6 +1151,7 @@ public final class AppState: ObservableObject {
     #endif
     /// 1.60: the next try of a cold-launch restore that could not reach the
     /// server (`applyDeferredSessionRestore`), and how many have been made.
+    /// 1.65: or of one that waits for a sign-in (`postponeSessionRestore`).
     var deferredSessionRestoreTask: Task<Void, Never>?
     var deferredSessionRestoreAttempts = 0
     /// 1.61: which session the app is in. Every sign-in, sign-out and switch
@@ -1154,6 +1165,11 @@ public final class AppState: ObservableObject {
     /// Demo nor in local mode, and signed it back in.
     private(set) var sessionGeneration: UInt64 = 0
     func beginSessionGeneration() { sessionGeneration &+= 1 }
+    /// 1.65: the sign-ins the person asked for that are on their way to our
+    /// server: an email code, a password, Apple, Google, GitHub. Counted from
+    /// the request until its session is the app's, or it has failed
+    /// (`requestSignIn`). A session restore waits for them (`isSignInOut`).
+    var signInsOut = 0
     /// 1.61: a session restore is out (`restoreSession()`), however it started.
     var sessionRestoresInFlight = 0
     /// 1.61: the restore `restoreSessionIfIdle()` started. Kept so a test can

@@ -160,7 +160,7 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         // …which only its buttons call.
         let card = try XCTUnwrap(try swiftFiles(under: Self.coreSources).first { $0.name == "MacSetupCard.swift" })
         let callbacks = card.lines.filter { $0.contains("onAction(") }
-        XCTAssertEqual(callbacks.count, 3)
+        XCTAssertEqual(callbacks.count, 4)
         XCTAssertTrue(callbacks.allSatisfy { $0.contains("Button(") }, "\(callbacks)")
     }
 

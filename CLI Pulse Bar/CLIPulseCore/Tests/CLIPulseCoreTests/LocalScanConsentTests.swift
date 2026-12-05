@@ -374,13 +374,14 @@ extension DataRefreshManager.LocalRefreshRuntime {
         _ recorder: LocalRuntimeRecorder,
         historyLog: LocalHistoryCallLog = LocalHistoryCallLog(),
         syncReads: LocalSyncReadLog = LocalSyncReadLog(),
-        costEntries: [CostUsageScanResult.DailyEntry] = []
+        costEntries: [CostUsageScanResult.DailyEntry] = [],
+        collectorPass: AccountCollectorPass = .empty
     ) -> Self {
         Self(
             prepareCredentials: { syncReads.append("prepareCredentials") },
             collectAccountPass: { _ in
                 await recorder.record("collectAccountPass")
-                return .empty
+                return collectorPass
             },
             readHelperSnapshot: { _ in
                 syncReads.append("readHelperSnapshot")

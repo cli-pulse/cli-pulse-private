@@ -100,12 +100,11 @@ final class OverviewSyncSetupTests: XCTestCase {
         providers: [ProviderUsage] = [],
         providerAccounts: [ProviderAccountUsage] = [],
         dailyUsage: [DailyUsage] = [],
-        archive: DailyUsageArchive = DailyUsageArchive(),
-        sessions: [SessionRecord] = []
+        archive: DailyUsageArchive = DailyUsageArchive()
     ) -> Bool {
         OverviewSyncSetup.accountHasNothingSynced(
             isDemoMode: isDemoMode, dashboard: dashboard, providers: providers,
-            providerAccounts: providerAccounts, dailyUsage: dailyUsage, archive: archive, sessions: sessions)
+            providerAccounts: providerAccounts, dailyUsage: dailyUsage, archive: archive)
     }
 
     /// A signed-in state with no network, its widget data kept out of the
@@ -131,18 +130,27 @@ final class OverviewSyncSetupTests: XCTestCase {
                       "an account with nothing synced opens on zeros with no reason again")
     }
 
-    /// A paired Mac that is online but uploads nothing, or an alert, is not
-    /// synced usage: the card stays, since what to do is still on the Mac.
-    func testAnOnlineMacOrAnAlertDoesNotHideTheCard() throws {
+    /// A paired Mac that is online but uploads nothing, an alert, or a running
+    /// session is not synced usage: the card stays, since what to do is still on
+    /// the Mac. Android's twin takes the same cases.
+    func testAnOnlineMacAnAlertOrASessionDoesNotHideTheCard() throws {
         XCTAssertTrue(nothingSynced(dashboard: try emptyAccountDashboard(onlineDevices: 3, unresolvedAlerts: 2)))
         XCTAssertTrue(nothingSynced(dashboard: try emptyAccountDashboard(onlineDevices: 0)))
+        XCTAssertTrue(nothingSynced(dashboard: dashboard(sessions: 1)),
+                      "the card goes while a tool runs, and is back five minutes after it quits")
+
+        let state = signedInState()
+        state.dashboard = dashboard(sessions: 1)
+        state.sessions = [try XCTUnwrap(DemoDataProvider.generate().sessions.first, "Demo has no session")]
+        state.devices = [device("a")]
+        XCTAssertNotNil(state.macSetupStep, "a session is taken for usage")
+        XCTAssertEqual(state.accountSyncStatus, .connected)
     }
 
     /// Anything synced hides it, each on its own.
     func testAnythingSyncedHidesTheCard() throws {
         let demo = DemoDataProvider.generate()
         let provider = try XCTUnwrap(demo.providers.first, "Demo has no provider row to sync")
-        let session = try XCTUnwrap(demo.sessions.first, "Demo has no session to sync")
         let empty = try emptyAccountDashboard()
         let breakdown = ProviderBreakdown(provider: "Claude", usage: 1, estimated_cost: 0,
                                           cost_status: "Estimated", remaining: nil)
@@ -152,11 +160,9 @@ final class OverviewSyncSetupTests: XCTestCase {
             ("a provider account", nothingSynced(dashboard: empty, providerAccounts: [oneProviderAccount])),
             ("a daily row in the window", nothingSynced(dashboard: empty, dailyUsage: [oneDailyRow])),
             ("a day in the year's archive", nothingSynced(dashboard: empty, archive: oneArchivedDay)),
-            ("a session", nothingSynced(dashboard: empty, sessions: [session])),
             ("usage today", nothingSynced(dashboard: dashboard(usage: 1))),
             ("cost today", nothingSynced(dashboard: dashboard(cost: 0.01))),
             ("requests today", nothingSynced(dashboard: dashboard(requests: 1))),
-            ("an active session", nothingSynced(dashboard: dashboard(sessions: 1))),
             ("a provider in the dashboard", nothingSynced(dashboard: dashboard(breakdown: [breakdown]))),
         ]
         // Positive control: the fixtures above start from an empty account.
@@ -615,7 +621,7 @@ final class OverviewSyncSetupTests: XCTestCase {
             return OverviewSyncSetup.accountHasNothingSynced( \
             isDemoMode: isDemoMode || currentUserID == "demo", dashboard: dashboard, \
             providers: providers, providerAccounts: providerAccounts, \
-            dailyUsage: [], archive: DailyUsageArchive(), sessions: sessions )
+            dailyUsage: [], archive: DailyUsageArchive() )
             """), "the Watch has a rule of its own, or answers before its data arrived")
         // A quota nobody measured is not drawn as "100% left" beside "No
         // provider data".
@@ -657,6 +663,48 @@ final class OverviewSyncSetupTests: XCTestCase {
                                      "the sign-in screen does not say that a Mac is needed")
         let firstButton = try XCTUnwrap(login.range(of: "SignInWithAppleButton("))
         XCTAssertTrue(subtitle.lowerBound < sentence.lowerBound && sentence.lowerBound < firstButton.lowerBound)
+    }
+
+    /// Every sign-in sets `isLoading` until it has ended. Demo chosen meanwhile
+    /// stayed on when the account came: its figures, under the account's name.
+    /// And a second request that ends clears the flag under the first, so none
+    /// of the buttons that send one may be on either. Try Demo asks the sign-in
+    /// itself as well (`MacSignInFlowTests` has what `enterDemoMode` does then).
+    func testNothingElseCanBeChosenWhileASignInIsOut() throws {
+        let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
+        XCTAssertTrue(login.contains(".frame(height: 50) .disabled(currentNonce == nil || state.isLoading)"), "Apple")
+        for (button, off) in [
+            ("Button { signInWithProvider(\"google\") } label: {", ".tint(.blue) .disabled(state.isLoading)"),
+            ("Button { signInWithProvider(\"github\") } label: {",
+             ".tint(Color(red: 0.14, green: 0.16, blue: 0.22)) .disabled(state.isLoading)"),
+            ("Button { state.enterDemoMode() } label: {",
+             ".tint(.secondary) .disabled(state.isLoading || state.isSignInOnItsWay)"),
+            ("Task { await state.sendOTP(email: state.otpEmail) } } label: {",
+             "Text(L10n.auth.resendCode) .font(.subheadline) } .disabled(state.isLoading)"),
+        ] {
+            let start = try XCTUnwrap(login.range(of: button), button)
+            XCTAssertTrue(login[start.upperBound...].prefix(400).contains(off), button)
+        }
+        for request in ["sendOTP(email: email)", "signInWithPassword(", "verifyOTP("] {
+            let start = try XCTUnwrap(login.range(of: "Task { await state." + request), request)
+            let next = try XCTUnwrap(login.range(of: ".disabled(", range: start.upperBound..<login.endIndex), request)
+            XCTAssertTrue(login[next.upperBound...].prefix(120).contains("|| state.isLoading)"), request)
+        }
+    }
+
+    /// The kept account can come back while Apple's sheet or the browser is open,
+    /// and is signed in then. As on the Mac (`MacSignInFlow.isWaiting`), what the
+    /// sheet returns afterwards is not sent.
+    func testAnAnswerAfterAnAccountCameBackIsNotSent() throws {
+        let login = try Self.squeezed("CLI Pulse Bar iOS/iOSLoginView.swift")
+        XCTAssertTrue(login.contains(
+            "if !state.isAuthenticated, let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential,"))
+        XCTAssertTrue(login.contains(
+            "guard let state, !state.isAuthenticated else { return } await state.exchangeOAuthCode("))
+        for request in ["state.signInWithApple(", "state.exchangeOAuthCode("] {
+            XCTAssertEqual(login.components(separatedBy: request).count - 1, 1, request)
+        }
+        XCTAssertFalse(login.contains("state?.exchangeOAuthCode("))
     }
 
     // MARK: - Source helpers

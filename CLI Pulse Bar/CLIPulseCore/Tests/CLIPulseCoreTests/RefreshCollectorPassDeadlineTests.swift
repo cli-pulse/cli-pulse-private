@@ -125,6 +125,16 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         XCTAssertEqual(harness.outcomePublications, 1)
     }
 
+    /// 1.65: nobody looked, so "No AI tools detected" would be a guess, beside
+    /// the rows of the last pass that did.
+    func testARefreshWithoutItsPassDoesNotSayThatToolsAreMissing() async {
+        let gate = RefreshOutcomeGate()
+        let harness = await RefreshUploadOutcomeTests.Harness(collectorGate: gate, collectorPassDeadline: 0.3)
+        await bounded("local refresh") { await harness.refresh(self.context()) }
+        XCTAssertEqual(harness.payloads.map(\.dashboard.risk_signals), [[]])
+        await gate.open()
+    }
+
     func testAPassThatReturnsInTime_isUsed() async {
         let gate = RefreshOutcomeGate()
         let harness = await RefreshUploadOutcomeTests.Harness(

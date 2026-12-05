@@ -24,6 +24,17 @@ final class MacSignInFlowTests: XCTestCase {
         #"{"access_token":"access-1","refresh_token":"refresh-1","user":{"id":"00000000-0000-0000-0000-000000000001","email":"someone@example.test"}}"#
     private nonisolated static let profile = #"[{"paired":true,"name":"Someone","email":"someone@example.test"}]"#
 
+    // Two accounts: A's session is kept from before, the person signs in to B.
+    private nonisolated static let userPath = "/auth/v1/user"
+    private nonisolated static let idA = "00000000-0000-0000-0000-00000000000a"
+    private nonisolated static let idB = "00000000-0000-0000-0000-00000000000b"
+    private nonisolated static let userA = #"{"id":"\#(idA)","email":"a@example.test"}"#
+    private nonisolated static let sessionB =
+        #"{"access_token":"access-b","refresh_token":"refresh-b","user":{"id":"\#(idB)","email":"b@example.test"}}"#
+    private nonisolated static let tooMany = #"{"error_code":"over_request_rate_limit"}"#
+    private nonisolated static let profilesPath = "/rest/v1/profiles"
+    private nonisolated static let logoutPath = "/auth/v1/logout"
+
     private var savedLanguage: String?
     private var states: [AppState] = []
 
@@ -36,7 +47,10 @@ final class MacSignInFlowTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        states.forEach { $0.stopRefreshLoop() }
+        states.forEach {
+            $0.stopRefreshLoop()
+            $0.cancelDeferredSessionRestore()
+        }
         states = []
         SessionRestoreStub.reset()
         KeychainHelper.inMemoryStoreForTesting = [:]
@@ -419,6 +433,368 @@ final class MacSignInFlowTests: XCTestCase {
         await password.value
     }
 
+    // MARK: - Another account's restore meanwhile
+    //
+    // A launch without a network keeps account A's session and tries to restore
+    // it again later. The person has begun to sign in to account B by then.
+
+    func test_the_window_does_not_announce_a_kept_account_that_comes_back_first() async {
+        let kept = await keptAccountAnswers(whileOut: Self.tokenPath, .held(200, Self.sessionB), signIn: browserAnswers)
+        XCTAssertEqual(kept.rig.flow.phase, .finishing(.google), "A's answer is not the browser's")
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { kept.rig.flow.phase == .signedIn }
+        XCTAssertEqual(kept.rig.flow.phase, .signedIn)
+        await assertSignedInToB(kept)
+    }
+
+    func test_a_failure_is_said_although_a_kept_account_came_back_and_that_one_comes_afterwards() async {
+        let kept = await keptAccountAnswers(whileOut: Self.tokenPath, .held(429, Self.tooMany), signIn: browserAnswers)
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { !kept.rig.flow.phase.isBusy }
+        XCTAssertEqual(kept.rig.flow.phase, .failed(L10n.serverError.rateLimited))
+        await assertTheKeptAccountComesBack(kept)
+        XCTAssertEqual(kept.rig.flow.phase, .failed(L10n.serverError.rateLimited), "what became of B")
+    }
+
+    func test_an_email_code_goes_before_a_kept_account_that_comes_back_first() async {
+        let kept = await keptAccountAnswers(whileOut: Self.verifyPath, .held(200, Self.sessionB), signIn: sendCode)
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await until { kept.rig.state.isAuthenticated }
+        await assertSignedInToB(kept)
+    }
+
+    func test_a_refused_email_code_is_said_and_the_kept_account_comes_afterwards() async {
+        let kept = await keptAccountAnswers(whileOut: Self.verifyPath, .held(429, Self.tooMany), signIn: sendCode)
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await until { !kept.rig.state.isLoading }
+        XCTAssertEqual(kept.rig.state.lastError, L10n.serverError.rateLimited)
+        await assertTheKeptAccountComesBack(kept)
+    }
+
+    /// A's restore is due only now: the iPhone was unlocked, its Watch asked for
+    /// a token, the network came back.
+    func test_a_restore_that_is_due_while_a_sign_in_is_out_waits() async {
+        let kept = makeRigWithTriggers()
+        let state = kept.rig.state
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        serve(kept: .status(200, Self.userA), Self.verifyPath, .held(429, Self.tooMany))
+        await sendCode(kept.rig)
+        await until { SessionRestoreStub.count(Self.verifyPath) == 1 }
+
+        state.restoreSessionIfIdle()
+        await state.idleSessionRestoreTask?.value
+        XCTAssertNotNil(state.deferredSessionRestoreTask, "it waits")
+        kept.tryNow()
+        await state.deferredSessionRestoreRetryTask?.value
+        XCTAssertNotNil(state.deferredSessionRestoreTask, "as long as the sign-in is out")
+        XCTAssertEqual(SessionRestoreStub.count(Self.userPath), 0, "our server is not asked about A")
+        XCTAssertFalse(state.isAuthenticated)
+        XCTAssertNil(state.lastError, "nothing is said about it")
+        XCTAssertEqual(state.selectedTab, .overview, "nor is the screen changed")
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await until { !state.isLoading }
+        await assertTheKeptAccountComesBack(kept)
+    }
+
+    /// A's session is refused. That signs the app out, and with it goes the form
+    /// the person is in: not while their code is on its way.
+    func test_a_kept_account_that_is_refused_clears_nothing_under_a_sign_in() async {
+        let kept = await makeRigWithKeptAccount()
+        let state = kept.rig.state
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.userPath: return .held(403, #"{"code":403,"error_code":"bad_jwt","msg":"token is expired"}"#)
+            case "/auth/v1/token": return .status(400, #"{"error_code":"refresh_token_not_found"}"#)
+            case Self.verifyPath: return .held(429, Self.tooMany)
+            default: return .fail(URLError(.notConnectedToInternet))
+            }
+        }
+        kept.tryNow()
+        await until { SessionRestoreStub.count(Self.userPath) == 2 }
+        state.otpSent = true
+        await sendCode(kept.rig)
+        await until { SessionRestoreStub.count(Self.verifyPath) == 1 }
+
+        SessionRestoreStub.releaseHeld(path: Self.userPath)
+        await state.deferredSessionRestoreRetryTask?.value
+        XCTAssertEqual(SessionRestoreStub.count(Self.tokenPath), 1, "control: the refresh was refused")
+        XCTAssertTrue(state.otpSent)
+        XCTAssertEqual(state.otpEmail, "b@example.test")
+        XCTAssertEqual(state.storedToken, "access-a", "asked about again if the sign-in fails")
+        XCTAssertNotNil(state.deferredSessionRestoreTask)
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await until { !state.isLoading }
+        XCTAssertTrue(state.otpSent, "the code can be typed again")
+    }
+
+    /// The browser's code is here and the task that sends it has not started:
+    /// A's try, due at the same moment, runs before it.
+    func test_a_restore_that_is_due_as_the_browser_answers_waits_too() async {
+        let kept = await makeRigWithKeptAccount()
+        serve(kept: .status(200, Self.userA), Self.tokenPath, .held(200, Self.sessionB))
+        kept.rig.flow.start(.google)
+        await until { kept.rig.browser.opened.count == 1 }
+        // No wait between the two.
+        kept.tryNow()
+        kept.rig.browser.opened.first?.answer("clipulse://auth/callback?code=code-b")
+
+        await kept.rig.state.deferredSessionRestoreRetryTask?.value
+        XCTAssertEqual(SessionRestoreStub.count(Self.userPath), 1, "the launch's try only")
+        await until { SessionRestoreStub.count(Self.tokenPath) == 1 }
+        XCTAssertEqual(kept.rig.flow.phase, .finishing(.google))
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { kept.rig.flow.phase == .signedIn }
+        await assertSignedInToB(kept)
+    }
+
+    /// Called as the iPhone calls them: it has no `MacSignInFlow`, and only the
+    /// request itself says that a sign-in is out.
+    private static let ways: [(String, @MainActor (AppState) async -> Void)] = [
+        ("an email code", { await $0.verifyOTP(code: "123456") }),
+        ("a password", { await $0.signInWithPassword(email: "b@example.test", password: "x") }),
+        ("Apple", { await $0.signInWithApple(identityToken: "token", nonce: "nonce", fullName: nil, email: nil) }),
+        ("a Google token", { await $0.signInWithGoogle(idToken: "token", name: nil, email: nil) }),
+        ("a browser's code", { await $0.exchangeOAuthCode(code: "code", codeVerifier: "verifier") }),
+    ]
+
+    func test_a_restore_waits_for_every_way_to_sign_in() async {
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        for (way, signIn) in Self.ways {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { _ in .held(429, Self.tooMany) }
+            let state = makeRigWithTriggers().rig.state
+            let out = Task { await signIn(state) }
+            await until { !SessionRestoreStub.requests().isEmpty }
+
+            state.restoreSessionIfIdle()
+            await settle()
+            XCTAssertEqual(SessionRestoreStub.requests().count, 1, "\(way): A is asked about beside it")
+            XCTAssertNotNil(state.deferredSessionRestoreTask, way)
+
+            SessionRestoreStub.releaseHeld()
+            await out.value
+            XCTAssertEqual(state.signInsOut, 0, way)
+            XCTAssertEqual(state.lastError, L10n.serverError.rateLimited, way)
+            // Its retry must not be counted for the next one.
+            state.cancelDeferredSessionRestore()
+        }
+    }
+
+    // MARK: - The flag and Demo under a sign-in
+    //
+    // On the iPhone `isLoading` keeps the buttons off, Try Demo among them, and a
+    // sign-in's answer signs in over Demo without leaving it.
+
+    /// A's restore is still finishing (its provider list held on its way to our
+    /// server) when the person signs out and sends a code for B. A's end leaves
+    /// the flag to B's sign-in.
+    func test_a_restore_that_ends_under_the_next_sign_in_leaves_it_the_flag() async {
+        let state = makeRig(collects: true, flags: .init(readV2: false, writeV2: true)).state
+        state.providerConfigs = [ProviderConfig(kind: .claude)]
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.userPath: return .status(200, Self.userA)
+            case Self.profilesPath: return .status(200, #"[{"paired":true,"name":"A","email":"a@example.test"}]"#)
+            case Self.statusesPath: return .held(200, "{}")
+            case Self.verifyPath: return .held(429, Self.tooMany)
+            case Self.logoutPath: return .status(204, "")
+            default: return .fail(URLError(.notConnectedToInternet))
+            }
+        }
+        var refreshes = 0
+        let refreshed = NotificationCenter.default.publisher(for: .cliPulseDidRefresh, object: state)
+            .sink { _ in refreshes += 1 }
+        defer { refreshed.cancel() }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        let restore = Task { await state.restoreSession() }
+        await until { SessionRestoreStub.count(Self.statusesPath) == 1 }
+        XCTAssertEqual(state.userId, Self.idA, "control: A is restored, and the rest of it is held")
+        XCTAssertTrue(state.isLoading)
+
+        state.signOut()
+        state.otpEmail = "b@example.test"
+        let b = Task { await state.verifyOTP(code: "123456") }
+        await until { SessionRestoreStub.count(Self.verifyPath) == 1 }
+        XCTAssertTrue(state.isSignInOnItsWay, "control: B's code is out")
+        XCTAssertEqual(refreshes, 0, "control: A's restore is still out")
+
+        SessionRestoreStub.releaseHeld(path: Self.statusesPath)
+        await restore.value
+        XCTAssertEqual(refreshes, 1, "control: A's restore has ended")
+        XCTAssertTrue(state.isLoading, "B's, so the buttons stay off")
+
+        SessionRestoreStub.releaseHeld(path: Self.verifyPath)
+        await b.value
+        XCTAssertFalse(state.isSignInOnItsWay)
+        XCTAssertFalse(state.isLoading)
+        XCTAssertEqual(state.lastError, L10n.serverError.rateLimited)
+        await until { !state.api.hasPendingSignOut }
+    }
+
+    /// Whatever asks for Demo while a sign-in is out, Demo is not entered.
+    func test_demo_is_not_entered_while_a_sign_in_is_out() async {
+        for (way, signIn) in Self.ways {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { _ in .held(429, Self.tooMany) }
+            let state = makeRig().state
+            let out = Task { await signIn(state) }
+            await until { !SessionRestoreStub.requests().isEmpty }
+            XCTAssertTrue(state.isSignInOnItsWay, way)
+
+            state.enterDemoMode()
+            XCTAssertFalse(state.isDemoMode, way)
+            XCTAssertFalse(state.isAuthenticated, way)
+
+            SessionRestoreStub.releaseHeld()
+            await out.value
+            XCTAssertFalse(state.isSignInOnItsWay, way)
+            XCTAssertEqual(state.lastError, L10n.serverError.rateLimited, way)
+            state.enterDemoMode()
+            XCTAssertTrue(state.isDemoMode, "\(way): once it has ended, Demo can be entered")
+        }
+    }
+
+    /// Signed out while the restore's entitlement check is out: nothing after
+    /// the check runs for the session left, and no refresh tells the iPhone's
+    /// Watch about it. The check does not wait in a test (no StoreKit), so the
+    /// sign-out comes with its first change.
+    func test_a_sign_out_during_the_entitlement_check_ends_the_rest_of_the_restore() async {
+        let state = makeRig(collects: true).state
+        SessionRestoreStub.respond { request in
+            switch request.url?.path {
+            case Self.userPath: return .status(200, Self.userA)
+            case Self.profilesPath: return .status(200, #"[{"paired":true,"name":"A","email":"a@example.test"}]"#)
+            case Self.logoutPath: return .status(204, "")
+            default: return .fail(URLError(.notConnectedToInternet))
+            }
+        }
+        var refreshes = 0
+        let refreshed = NotificationCenter.default.publisher(for: .cliPulseDidRefresh, object: state)
+            .sink { _ in refreshes += 1 }
+        defer { refreshed.cancel() }
+        var signedOut = false
+        let checked = state.subscriptionManager.objectWillChange.sink { _ in
+            // Once, and only after A is in: the sign-out's own reset of the
+            // tier comes through here too.
+            guard !signedOut, state.isAuthenticated else { return }
+            signedOut = true
+            state.signOut()
+        }
+        defer { checked.cancel() }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+
+        await state.restoreSession()
+        XCTAssertTrue(signedOut, "control: signed out during the check")
+        XCTAssertFalse(state.isAuthenticated)
+        XCTAssertFalse(state.isLoading)
+        await settle()
+        XCTAssertEqual(refreshes, 0, "no refresh for the session left")
+        XCTAssertNil(state.dataRefreshManager.refreshTask, "nor one owed")
+        await until { !state.api.hasPendingSignOut }
+    }
+
+    // MARK: - Accepted, and then no profile
+    //
+    // Our server has accepted the sign-in and started a session for it, and the
+    // profile, read right after it, does not come. That sign-in has failed.
+
+    func test_a_sign_in_without_its_profile_fails_and_the_kept_account_has_its_own_tokens() async {
+        let kept = await keptAccountAnswers(
+            whileOut: Self.tokenPath, .held(200, Self.sessionB), profileOfB: .status(500), signIn: browserAnswers)
+        let state = kept.rig.state
+
+        SessionRestoreStub.releaseHeld(path: Self.tokenPath)
+        await until { !kept.rig.flow.phase.isBusy }
+        let said = state.lastError ?? ""
+        XCTAssertFalse(said.isEmpty)
+        XCTAssertEqual(kept.rig.flow.phase, .failed(said))
+        let held = await state.api.getToken()
+        XCTAssertNil(held, "the client does not go on holding B")
+        XCTAssertEqual(state.storedToken, "access-a")
+
+        await assertTheKeptAccountComesBack(kept)
+        XCTAssertEqual(state.storedRefreshToken, "refresh-a")
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.userPath).last, "access-a", "asked with its own token")
+    }
+
+    /// Every way in, with no other account kept: the client ends up with nothing,
+    /// and the session nobody can use is ended on our server.
+    func test_a_sign_in_without_its_profile_leaves_no_session_anywhere() async {
+        for (way, signIn) in Self.ways {
+            SessionRestoreStub.reset()
+            SessionRestoreStub.respond { request in
+                switch request.url?.path {
+                case Self.logoutPath: return .status(204, "")
+                case Self.profilesPath: return .status(500)
+                default: return .status(200, Self.sessionB)
+                }
+            }
+            let state = makeRig().state
+            await signIn(state)
+            XCTAssertFalse(state.isAuthenticated, way)
+            XCTAssertNotNil(state.lastError, way)
+            let access = await state.api.getToken()
+            let refresh = await state.api.getRefreshToken()
+            XCTAssertNil(access, way)
+            XCTAssertNil(refresh, way)
+            XCTAssertEqual(state.storedToken, "", way)
+
+            await until { SessionRestoreStub.count(Self.logoutPath) == 1 }
+            XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), ["access-b"], way)
+            SessionRestoreStub.assertEveryLogoutIsLocal()
+        }
+    }
+
+    /// A renewal would write B's new pair over A's, before B is signed in.
+    func test_the_profile_read_renews_nothing() async {
+        let state = makeRig().state
+        await state.api.setTokenRefreshHandler { AppState.persistRotatedTokens(access: $0, refresh: $1) }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        serve(kept: .status(500), Self.verifyPath, .status(200, Self.sessionB), profileOfB: .status(401))
+        state.otpEmail = "b@example.test"
+        await state.verifyOTP(code: "123456")
+
+        XCTAssertFalse(state.isAuthenticated)
+        XCTAssertEqual(SessionRestoreStub.count(Self.profilesPath), 1)
+        XCTAssertEqual(SessionRestoreStub.refreshTokensSent(), [])
+        XCTAssertEqual(state.storedToken, "access-a")
+        XCTAssertEqual(state.storedRefreshToken, "refresh-a")
+    }
+
+    /// What the client holds by the time the read fails may be another sign-in's
+    /// session, or one that is being signed out of. Neither is this one's to take.
+    func test_a_failed_profile_read_takes_only_its_own_session() async {
+        let api = makeRig().state.api
+        serve(kept: .status(500), Self.tokenPath, .status(200, Self.sessionB), profileOfB: .held(500, "{}"))
+        let b = Task { _ = try? await api.signInWithPassword(email: "b@example.test", password: "x") }
+        await until { SessionRestoreStub.count(Self.profilesPath) == 1 }
+        await api.installExternalAuthenticatedSession(
+            accessToken: "access-c", refreshToken: "refresh-c", userID: Self.idA, transitionGeneration: 0)
+        SessionRestoreStub.releaseHeld(path: Self.profilesPath)
+        await b.value
+        let newer = await api.getToken()
+        XCTAssertEqual(newer, "access-c")
+        XCTAssertEqual(SessionRestoreStub.count(Self.logoutPath), 0)
+
+        // Signed out of while its profile is out: the sign-out ends it, once.
+        let again = Task { _ = try? await api.signInWithPassword(email: "b@example.test", password: "x") }
+        await until { SessionRestoreStub.count(Self.profilesPath) == 2 }
+        let fence = api.fenceCurrentSession()
+        SessionRestoreStub.releaseHeld(path: Self.profilesPath)
+        await again.value
+        let removed = await api.signOutServer(fence: fence, snapshot: .init(accessToken: nil, refreshToken: nil))
+        XCTAssertEqual(removed, "access-b", "still there for the sign-out")
+        await settle()
+        XCTAssertEqual(SessionRestoreStub.authorizations(Self.logoutPath), ["access-b"])
+    }
+
     /// The window may still be open when the person signs out in Settings.
     func test_signing_out_takes_back_youre_signed_in() async {
         let rig = makeRig()
@@ -535,6 +911,121 @@ final class MacSignInFlowTests: XCTestCase {
             window: window, webSession: browser.open, appleRequest: apple.ask, nonce: nonce))
         state.macSignIn = flow
         return Rig(state: state, flow: flow, window: window, browser: browser, apple: apple)
+    }
+
+    /// A rig whose deferred restore is driven by the test.
+    private struct Kept {
+        let rig: Rig
+        let network: DeferredSessionRestoreTriggerTests.FakeNetwork
+        let clock: DeferredSessionRestoreTriggerTests.Clock
+
+        /// A's next try, at once and not in the backoff's real seconds.
+        @MainActor func tryNow() {
+            clock.now += 6
+            network.comeBack()
+        }
+    }
+
+    private func makeRigWithTriggers() -> Kept {
+        let rig = makeRig()
+        let network = DeferredSessionRestoreTriggerTests.FakeNetwork()
+        let clock = DeferredSessionRestoreTriggerTests.Clock()
+        rig.state.makeNetworkReturnMonitor = { network }
+        rig.state.deferredSessionRestoreClock = { clock.now }
+        return Kept(rig: rig, network: network, clock: clock)
+    }
+
+    /// A launch that found no network: A's session is kept, its restore deferred.
+    private func makeRigWithKeptAccount() async -> Kept {
+        let kept = makeRigWithTriggers()
+        SessionRestoreStub.respond { _ in .fail(URLError(.notConnectedToInternet)) }
+        AppState.persistAuthTokens(access: "access-a", refresh: "refresh-a")
+        await kept.rig.state.restoreSession()
+        XCTAssertNotNil(kept.rig.state.deferredSessionRestoreTask, "control: deferred")
+        XCTAssertEqual(SessionRestoreStub.count(Self.userPath), 1, "control: the launch's try")
+        return kept
+    }
+
+    /// Our server: what it says about A's kept session, and to B's sign-in at `path`.
+    private func serve(
+        kept: SessionRestoreStub.Answer, _ path: String, _ signIn: SessionRestoreStub.Answer,
+        profileOfB: SessionRestoreStub.Answer = .status(200, #"[{"paired":false,"name":"B","email":"b@example.test"}]"#)
+    ) {
+        SessionRestoreStub.respond { request in
+            guard let url = request.url else { return .status(500) }
+            if url.path == Self.userPath { return kept }
+            if url.path == path { return signIn }
+            if url.path == Self.logoutPath { return .status(204, "") }
+            guard url.path == Self.profilesPath else { return .fail(URLError(.notConnectedToInternet)) }
+            return url.absoluteString.contains(Self.idA)
+                ? .status(200, #"[{"paired":false,"name":"A","email":"a@example.test"}]"#) : profileOfB
+        }
+    }
+
+    /// A's restore is out again when the person signs in to B, and is answered
+    /// while B's request is out, and held.
+    private func keptAccountAnswers(
+        whileOut path: String, _ answer: SessionRestoreStub.Answer,
+        profileOfB: SessionRestoreStub.Answer = .status(200, #"[{"paired":false,"name":"B","email":"b@example.test"}]"#),
+        signIn: @MainActor (Rig) async -> Void
+    ) async -> Kept {
+        let kept = await makeRigWithKeptAccount()
+        let state = kept.rig.state
+        serve(kept: .held(200, Self.userA), path, answer, profileOfB: profileOfB)
+        kept.tryNow()
+        await until { SessionRestoreStub.count(Self.userPath) == 2 }
+        await signIn(kept.rig)
+        await until { SessionRestoreStub.count(path) == 1 }
+        XCTAssertEqual(SessionRestoreStub.count(path), 1, "control: B's sign-in is out")
+
+        SessionRestoreStub.releaseHeld(path: Self.userPath)
+        await state.deferredSessionRestoreRetryTask?.value
+        XCTAssertEqual(SessionRestoreStub.count(Self.profilesPath), 1, "control: A was answered")
+        XCTAssertFalse(state.isAuthenticated, "A does not come in under B's sign-in")
+        let held = await state.api.getToken()
+        XCTAssertNil(held, "nor stay in the API client")
+        XCTAssertEqual(state.storedToken, "access-a", "A is kept")
+        XCTAssertNotNil(state.deferredSessionRestoreTask, "and still owed")
+        return kept
+    }
+
+    private func browserAnswers(_ rig: Rig) async {
+        rig.flow.start(.google)
+        await until { rig.browser.opened.count == 1 }
+        rig.browser.opened.first?.answer("clipulse://auth/callback?code=code-b")
+    }
+
+    private func sendCode(_ rig: Rig) async {
+        rig.state.otpEmail = "b@example.test"
+        Task { await rig.state.verifyOTP(code: "123456") }
+    }
+
+    /// The app, the API client and the Keychain hold B; nothing is owed to A.
+    private func assertSignedInToB(_ kept: Kept) async {
+        let state = kept.rig.state
+        XCTAssertTrue(state.isAuthenticated)
+        XCTAssertEqual(state.userId, Self.idB)
+        XCTAssertEqual(state.userEmail, "b@example.test", "the address the window shows")
+        let held = await state.api.getToken()
+        XCTAssertEqual(held, "access-b")
+        XCTAssertEqual(state.storedToken, "access-b")
+        XCTAssertNil(state.deferredSessionRestoreTask)
+        XCTAssertFalse(kept.network.isWatching)
+    }
+
+    /// B's sign-in has failed, and A's restore is tried again.
+    private func assertTheKeptAccountComesBack(_ kept: Kept) async {
+        let state = kept.rig.state
+        XCTAssertFalse(state.isAuthenticated, "control: B failed")
+        XCTAssertNotNil(state.deferredSessionRestoreTask, "A's restore is owed")
+        serve(kept: .status(200, Self.userA), Self.verifyPath, .status(500))
+        kept.tryNow()
+        await until { state.isAuthenticated }
+        XCTAssertTrue(state.isAuthenticated)
+        XCTAssertEqual(state.userId, Self.idA)
+        let held = await state.api.getToken()
+        XCTAssertEqual(held, "access-a")
+        XCTAssertEqual(state.storedToken, "access-a")
     }
 
     private static func runtime(cloud: Bool, collects: Bool) -> CLIPulseRuntimeEnvironment {

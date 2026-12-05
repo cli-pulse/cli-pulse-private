@@ -162,6 +162,14 @@ final class CookieResolverTests: XCTestCase {
         XCTAssertEqual(skipOnlyCalls, 1)
     }
 
+    #if os(macOS)
+    /// 1.65: whatever a provider's saved cookie source says.
+    func test_the_app_store_build_reads_no_browser() {
+        XCTAssertTrue(CookieResolver.macImporter(isSandboxed: true) is NullCookieImporter)
+        XCTAssertTrue(CookieResolver.macImporter(isSandboxed: false) is BrowserCookieAutoImporter, "control")
+    }
+    #endif
+
     func test_null_importer_is_safe_default_off_macos_path() async {
         let result = await CookieResolver.resolve(
             config: config(cookieSource: .automatic),

@@ -126,7 +126,7 @@
     <string name="sessions_empty">No sessions yet.</string>
     <string name="alerts_empty">No alerts. All clear!</string>
     <string name="devices_empty_title">No Mac listed yet</string>
-    <string name="devices_empty_body">A Mac is listed here after you pair it in the CLI Pulse settings on that Mac. Your usage syncs without pairing.</string>
+    <string name="devices_empty_body">To list a Mac here, open CLI Pulse on that Mac and click “Set Up Cloud Sync” in Settings. Your usage syncs without it.</string>
 
     <!-- Setup card: an account with nothing synced. Worded as Apple's mac_setup.* -->
     <string name="setup_title">Set up CLI Pulse on your Mac</string>
@@ -134,7 +134,7 @@
     <string name="setup_step_install">On your Mac, open %1$s and install CLI Pulse.</string>
     <string name="setup_step_sign_in">Open it and sign in with %1$s. You can use a code sent to that address.</string>
     <string name="setup_step_sign_in_same_account">Open it and sign in with the account you use here.</string>
-    <string name="setup_step_use">If it asks for access, allow it. Then use Claude Code or Codex as usual. Your usage appears here automatically.</string>
+    <string name="setup_step_use">Allow access if it asks, then use Claude Code or Codex as usual. Your usage appears here automatically.</string>
     <string name="setup_waiting_title">%1$s hasn\'t sent any usage yet</string>
     <string name="setup_waiting_step_open">Open CLI Pulse on that Mac and check that it is signed in to this account.</string>
     <string name="setup_send_link">Send the link to your Mac</string>
@@ -268,7 +268,7 @@
     <string name="error_offline_cached_session">Offline — using your saved session.</string>
     <string name="error_invalid_credentials">Incorrect email or password.</string>
     <string name="error_code_invalid">That code is invalid or has expired. Request a new one.</string>
-    <string name="error_code_already_sent">We already sent a code to this address. Enter the newest one, or wait a minute and resend.</string>
+    <string name="error_code_already_sent">We already sent a code to this address. Enter the latest one, or wait a minute and request a new one.</string>
     <string name="error_rate_limited">Too many attempts. Wait a minute, then try again.</string>
     <string name="error_server">The server returned an error (HTTP %1$d). Try again.</string>
     <string name="error_something_went_wrong">Something went wrong. Try again.</string>

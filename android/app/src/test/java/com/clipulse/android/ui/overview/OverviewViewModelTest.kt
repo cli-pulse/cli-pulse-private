@@ -6,12 +6,20 @@ import com.clipulse.android.data.model.AccountSetup
 import com.clipulse.android.data.model.AlertSummaryDTO
 import com.clipulse.android.data.model.DailyUsage
 import com.clipulse.android.data.model.DashboardSummary
+import com.clipulse.android.data.local.FakeCacheDao
 import com.clipulse.android.data.remote.ApiError
+import com.clipulse.android.data.remote.InMemorySharedPreferences
+import com.clipulse.android.data.remote.SupabaseClient
+import com.clipulse.android.data.remote.TokenStore
 import com.clipulse.android.data.repository.DashboardRepository
 import com.clipulse.android.data.repository.ExportKind
 import com.clipulse.android.data.repository.ExportRows
 import com.clipulse.android.data.remote.SessionContext
+import com.clipulse.android.data.session.SessionLifecycle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.io.IOException
 import io.mockk.coEvery
@@ -38,10 +46,10 @@ class OverviewViewModelTest {
 
     private val repository = mockk<DashboardRepository>(relaxed = true)
     private val dashboardFlow = MutableStateFlow<DashboardSummary?>(null)
-    // Real flow so `OverviewViewModel.refresh()` can call
-    // `CostForecastEngine.forecast(repository.dailyUsage.value)` without
-    // hitting a relaxed-mock default that isn't a real `List<DailyUsage>`
-    // and throws `ClassCastException` during cast.
+    // Real flow: the `refreshDailyUsage` stub returns its value, as the real
+    // one returns the rows it wrote, and `CostForecastEngine.forecast` gets a
+    // real `List<DailyUsage>`, not a relaxed-mock default that throws
+    // `ClassCastException` during cast.
     private val dailyUsageFlow = MutableStateFlow<List<DailyUsage>>(emptyList())
 
     private val testDashboard = DashboardSummary(
@@ -58,7 +66,8 @@ class OverviewViewModelTest {
     fun setUp() {
         every { repository.dashboard } returns dashboardFlow
         every { repository.dailyUsage } returns dailyUsageFlow
-        coEvery { repository.refreshDailyUsage(any()) } returns Unit
+        // What the real one returns: the rows it wrote for its range.
+        coEvery { repository.refreshDailyUsage(any()) } coAnswers { dailyUsageFlow.value }
         // A relaxed mock would invent a card.
         coEvery { repository.accountSetup() } returns null
     }
@@ -260,6 +269,105 @@ class OverviewViewModelTest {
 
         assertFalse(vm.state.value.loaded)
         assertNull("zero tiles for an account nobody has looked at", vm.state.value.dashboard)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an automatic check that ends after Check again does not put the card over the figures`() = runTest {
+        emptyAccount()
+        val vm = OverviewViewModel(repository)
+        val late = CompletableDeferred<AccountSetup?>()
+        coEvery { repository.accountSetup() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        coEvery { repository.accountSetup() } returns null
+        vm.refresh()
+        assertNull("control: Check again saw usage", vm.state.value.setup)
+        late.complete(noMac)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertNull("the older answer is shown over the newer one", vm.state.value.setup)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `figures that arrive after a newer load failed are shown`() = runTest {
+        emptyAccount()
+        val vm = OverviewViewModel(repository)
+        val late = CompletableDeferred<AccountSetup?>()
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        coEvery { repository.accountSetup() } coAnswers { late.await() }
+        aPollLater()
+
+        coEvery { repository.refreshDashboard() } throws IOException("offline")
+        vm.refresh()
+        assertEquals("control: Check again failed", UiError.Offline, vm.state.value.error)
+        assertFalse(vm.state.value.loaded)
+        late.complete(null)
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertTrue("neither the card nor the figures until the next poll", vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        assertNull(vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a load that fails after a newer one worked takes nothing away`() = runTest {
+        val late = CompletableDeferred<Unit>()
+        coEvery { repository.refreshDashboard() } coAnswers { late.await() }
+        val vm = OverviewViewModel(repository)
+
+        coEvery { repository.refreshDashboard() } coAnswers { dashboardFlow.value = testDashboard }
+        vm.refresh()
+        assertTrue("control: the newer one worked", vm.state.value.loaded)
+        late.completeExceptionally(IOException("offline"))
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an older load's late zeros are not shown by Check again, through the real repository`() = runTest {
+        // The first load's dashboard is slow. Check again's comes back with figures; then the
+        // first one's comes back with zeros while Check again still waits for its days. The
+        // repository used to write the zeros over the figures, and Check again showed them.
+        val supabase = mockk<SupabaseClient>()
+        val store = TokenStore(InMemorySharedPreferences())
+        val cache = FakeCacheDao()
+        val lifecycle = SessionLifecycle(
+            store,
+            cache,
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+        )
+        val real = DashboardRepository(supabase, cache, store, lifecycle, Dispatchers.Unconfined)
+        lifecycle.install("access-a", "refresh-a", "a", userEmail = "a@example.test")
+        val slow = CompletableDeferred<DashboardSummary>()
+        val days = CompletableDeferred<List<DailyUsage>>()
+        coEvery { supabase.dashboard(any()) } coAnswers { slow.await() }
+        coEvery { supabase.dailyUsage(any(), any()) } coAnswers { days.await() }
+        val vm = OverviewViewModel(real)
+
+        coEvery { supabase.dashboard(any()) } returns testDashboard
+        vm.refresh()
+        assertEquals("control: Check again's figures are in", testDashboard, real.dashboard.value)
+        slow.complete(DashboardSummary())
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+        days.complete(listOf(DailyUsage(date = "2026-12-05", provider = "Claude", model = "claude-sonnet-4-5", inputTokens = 100)))
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals(testDashboard, real.dashboard.value)
+        assertEquals(testDashboard, vm.state.value.dashboard)
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.setup)
+        assertFalse(vm.state.value.isLoading)
         vm.viewModelScope.cancel()
     }
 

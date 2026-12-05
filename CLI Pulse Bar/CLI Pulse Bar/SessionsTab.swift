@@ -767,13 +767,18 @@ struct SessionsTab: View {
         }
     }
 
+    /// After "Not now" no running tool is looked for.
+    private var emptyHint: String {
+        state.showsLocalScanDeclined ? L10n.localScanConsent.declinedBody : L10n.sessions.emptyHint
+    }
+
     @ViewBuilder
     private var analyticsBody: some View {
         if state.sessions.isEmpty {
             EmptyStateView(
                 icon: "terminal",
                 title: L10n.sessions.noSessions,
-                subtitle: L10n.sessions.emptyHint
+                subtitle: emptyHint
             )
         } else {
             // Split analytics rows into Active and Recent sections by
@@ -805,7 +810,7 @@ struct SessionsTab: View {
                     EmptyStateView(
                         icon: "terminal",
                         title: L10n.sessions.noSessions,
-                        subtitle: L10n.sessions.emptyHint
+                        subtitle: emptyHint
                     )
                 }
                 // v1.58: one line for each badge a row shows.

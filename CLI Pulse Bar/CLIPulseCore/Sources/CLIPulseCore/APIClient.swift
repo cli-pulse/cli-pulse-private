@@ -193,7 +193,8 @@ public struct RevocationSnapshot: Equatable, Sendable {
 /// client); `APIClient.revoke` finishes it. Opaque outside CLIPulseCore.
 /// 1.64 (A1b): `APIClient.beginLinkRevocation` makes one too, for the server
 /// session an identity link left, with no fence and nothing removed from the
-/// client.
+/// client. 1.65: and for the session of a sign-in whose profile could not be
+/// read (`signInProfile`).
 public struct RevocationHandle: Sendable {
     /// The access token of the session taken out of the client, as the client
     /// held it; nil when the client did not hold the session being left.
@@ -1393,7 +1394,8 @@ public actor APIClient {
     }
 
     /// 1.64 (A1b): the first half of ending a session an identity link left
-    /// (`settleLinkAnswer`): no sign-out, so no fence to complete, and nothing
+    /// (`settleLinkAnswer`), or (1.65) that a sign-in could not keep
+    /// (`signInProfile`): no sign-out, so no fence to complete, and nothing
     /// taken out of the client. Bound to a refresh of that session still out,
     /// and counted in `activeRevocations`, in the same actor step as the
     /// link's install, so that refresh's answer, which can no longer be
@@ -1437,8 +1439,8 @@ public actor APIClient {
     /// Best effort throughout: the sign-out has already happened here.
     ///
     /// 1.64 (A1b): a handle can also come from `beginLinkRevocation`, for the
-    /// server session an identity link left: no fence, and nothing was taken
-    /// out of the client.
+    /// server session an identity link left, or (1.65) that a sign-in could not
+    /// keep: no fence, and nothing was taken out of the client by it.
     public func revoke(_ handle: RevocationHandle) async {
         if let flightID = handle.flightID {
             await waitForFlight(flightID)
@@ -2037,12 +2039,37 @@ public actor APIClient {
         }
     }
 
-    private func fetchProfile(select: String) async throws -> SupabaseProfileRecord? {
+    private func fetchProfile(select: String, mayRenew: Bool = true) async throws -> SupabaseProfileRecord? {
         let safeUserId = try requireUserID()
         let profiles: [SupabaseProfileRecord] = try await restGet(
-            "/rest/v1/profiles?id=eq.\(safeUserId)&select=\(select)"
+            "/rest/v1/profiles?id=eq.\(safeUserId)&select=\(select)", retried: !mayRenew
         )
         return profiles.first
+    }
+
+    /// 1.65: the profile of the session a sign-in has just installed. Without it
+    /// the sign-in has failed, and its session leaves the client again: up to
+    /// then a signed-out app went on holding it, and the next restore of a kept
+    /// session ran with its tokens and wrote them over the kept ones. Nobody can
+    /// use that session any more, so it is ended on the server too, as the one a
+    /// link leaves, and the sign-in does not wait for that to say that it failed.
+    ///
+    /// A session installed meanwhile stays, and one that was signed out of
+    /// meanwhile is the sign-out's to end (`takeSession`). The read renews
+    /// nothing: the token is new, and a renewal writes to the Keychain
+    /// (`onTokenRefreshed`), where a kept session still is.
+    private func signInProfile(select: String) async throws -> SupabaseProfileRecord? {
+        let epoch = sessionEpoch
+        do {
+            return try await fetchProfile(select: select, mayRenew: false)
+        } catch {
+            if let left = await takeSession(ifEpoch: epoch) {
+                let revocation = beginLinkRevocation(
+                    RevocationSnapshot(accessToken: left.accessToken, refreshToken: left.refreshToken))
+                Task { await self.revoke(revocation) }
+            }
+            throw error
+        }
     }
 
     // MARK: - Auth (Sign in with Apple via Supabase)
@@ -2080,7 +2107,7 @@ public actor APIClient {
         )
         self.refreshToken = refresh
 
-        let profile = try await fetchProfile(select: "paired")
+        let profile = try await signInProfile(select: "paired")
         let paired = profile?.paired ?? false
 
         let name = fullName ?? user?.user_metadata?.name ?? ""
@@ -2142,7 +2169,7 @@ public actor APIClient {
         )
         self.refreshToken = refresh
 
-        let profile = try await fetchProfile(select: "paired,name,email")
+        let profile = try await signInProfile(select: "paired,name,email")
         let paired = profile?.paired ?? false
         let profileName = profile?.name ?? ""
         let profileEmail = profile?.email ?? email
@@ -2182,7 +2209,7 @@ public actor APIClient {
         )
         self.refreshToken = refresh
 
-        let profile = try await fetchProfile(select: "paired,name,email")
+        let profile = try await signInProfile(select: "paired,name,email")
         let paired = profile?.paired ?? false
         let profileName = profile?.name ?? ""
         let profileEmail = profile?.email ?? email
@@ -2980,7 +3007,9 @@ public actor APIClient {
     /// catch arm signs the user out cleanly (via `signOut()`) and stashes
     /// a "Session expired" message into `lastError` after `signOut`, so
     /// the login screen explains what happened.
-    public func deleteAccount() async throws {
+    /// Returns the access token the delete was sent with (1.65).
+    @discardableResult
+    public func deleteAccount() async throws -> String? {
         // Eagerly refresh the access token if we have a refresh token. The
         // happy path replaces the access token with a fresh one before the
         // delete RPC runs, ruling out the stale-JWT silent-failure mode.
@@ -3002,13 +3031,19 @@ public actor APIClient {
         request.httpMethod = "POST"
         applyHeaders(&request)
         request.httpBody = try encoder.encode(EmptyBody())
+        // 1.65: the session the delete is sent with. Up to 1.64 the session
+        // held when the answer came was revoked, and after a sign-out and a
+        // sign-in meanwhile that was the next account's.
+        let deleted = RevocationSnapshot(accessToken: accessToken, refreshToken: refreshToken)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw Self.httpFailure(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: String(data: data, encoding: .utf8) ?? "")
         }
-        // Revoke server-side token after account deletion. No fence and no
-        // token named: the session this client holds is the one left.
-        await signOutServer(fence: nil, snapshot: RevocationSnapshot(accessToken: nil, refreshToken: nil))
+        // Revoke server-side token after account deletion. No fence: the
+        // session left is the one the delete was sent with, taken out of this
+        // client if it still holds it.
+        await signOutServer(fence: nil, snapshot: deleted)
+        return deleted.accessToken
     }
 
     // MARK: - Server Tier
@@ -3194,7 +3229,7 @@ public actor APIClient {
         )
         self.refreshToken = refresh
 
-        let profile = try await fetchProfile(select: "paired,name,email")
+        let profile = try await signInProfile(select: "paired,name,email")
         let paired = profile?.paired ?? false
         let name = profile?.name ?? user?.user_metadata?.name ?? ""
         let userEmail = profile?.email ?? user?.email ?? ""
@@ -3242,7 +3277,7 @@ public actor APIClient {
         )
         self.refreshToken = refresh
 
-        let profile = try await fetchProfile(select: "paired,name,email")
+        let profile = try await signInProfile(select: "paired,name,email")
         let paired = profile?.paired ?? false
         let userName = name ?? profile?.name ?? user?.user_metadata?.name ?? ""
         let userEmail = email ?? profile?.email ?? user?.email ?? ""

@@ -36,13 +36,6 @@ class AccountSetupRuleTest {
         tiers = tiers,
     )
 
-    private val session = SessionRecord(
-        id = "s", name = "claude", provider = "Claude", project = "p", deviceName = "Mac",
-        startedAt = "2026-12-05T09:00:00+00:00", lastActiveAt = "2026-12-05T10:00:00+00:00",
-        status = "Ended", totalUsage = 0, estimatedCost = 0.0, costStatus = "Estimated",
-        requests = 0, errorCount = 0,
-    )
-
     private val day = DailyUsage(date = "2026-12-05", provider = "Claude", model = "claude-sonnet-4-5", inputTokens = 1)
 
     private fun breakdown(usage: Int, cost: Double) =
@@ -86,8 +79,9 @@ class AccountSetupRuleTest {
 
     // ── nothing synced ──────────────────────────────────────
 
+    /** With `testAnOnlineMacAnAlertOrASessionDoesNotHideTheCard` in the Apple apps. */
     @Test
-    fun `zeros, online devices, alerts and made-up quotas are not synced data`() {
+    fun `zeros, online devices, alerts, sessions and made-up quotas are not synced data`() {
         assertTrue(AccountSetupRule.nothingSynced())
         assertTrue(AccountSetupRule.nothingSynced(dashboard = DashboardSummary()))
         assertTrue(
@@ -95,6 +89,7 @@ class AccountSetupRuleTest {
                 dashboard = DashboardSummary(onlineDevices = 3, unresolvedAlerts = 2, alertSummary = AlertSummaryDTO(info = 2)),
             ),
         )
+        assertTrue("a running session", AccountSetupRule.nothingSynced(dashboard = DashboardSummary(activeSessions = 1)))
         assertTrue(AccountSetupRule.nothingSynced(providers = listOf(providerRow())))
         assertTrue("a provider's name alone", AccountSetupRule.nothingSynced(dashboard = breakdown(usage = 0, cost = 0.0)))
     }
@@ -106,14 +101,12 @@ class AccountSetupRuleTest {
             "usage past Int.MAX_VALUE" to AccountSetupRule.nothingSynced(dashboard = DashboardSummary(totalUsageToday = -5)),
             "cost today" to AccountSetupRule.nothingSynced(dashboard = DashboardSummary(totalEstimatedCostToday = 0.01)),
             "requests today" to AccountSetupRule.nothingSynced(dashboard = DashboardSummary(totalRequestsToday = 1)),
-            "an active session" to AccountSetupRule.nothingSynced(dashboard = DashboardSummary(activeSessions = 1)),
             "a provider's usage on the dashboard" to AccountSetupRule.nothingSynced(dashboard = breakdown(usage = 1, cost = 0.0)),
             "a provider's cost on the dashboard" to AccountSetupRule.nothingSynced(dashboard = breakdown(usage = 0, cost = 0.01)),
             "a provider row" to AccountSetupRule.nothingSynced(providers = listOf(providerRow(remaining = 40))),
             "a real quota beside a made-up one" to
                 AccountSetupRule.nothingSynced(providers = listOf(providerRow(), providerRow(remaining = 40))),
             "a day" to AccountSetupRule.nothingSynced(dailyUsage = listOf(day)),
-            "a session" to AccountSetupRule.nothingSynced(sessions = listOf(session)),
         )
         for ((what, nothing) in cases) {
             assertFalse("an account with $what is called empty", nothing)

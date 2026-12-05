@@ -301,7 +301,7 @@ final class SettingsWithoutPairedAccountTests: XCTestCase {
         // out, the hint sits above "Paused: signed out"; Demo is `.signedOut`.
         for account: HelperAccountRecord in [.signedIn(userId: "u1"), .signedOut] {
             let copy = AdvancedUploadCopy(appAccount: account)
-            XCTAssertEqual(copy.backgroundSyncHint, "将用量数据同步到云端，供 iPhone、Apple\u{00A0}Watch 和 Android 使用", "\(account)")
+            XCTAssertEqual(copy.backgroundSyncHint, "将用量数据同步到云端，供其他设备使用", "\(account)")
             XCTAssertTrue(copy.usageMetricsLeaveThisMac, "\(account)")
             XCTAssertEqual(copy.usageMetricsDetail, "同步到你的 CLI\u{00A0}Pulse 账户，供 iPhone 和 Apple\u{00A0}Watch 使用", "\(account)")
             XCTAssertTrue(copy.showsLoginEmail, "\(account)")
@@ -325,6 +325,8 @@ final class SettingsWithoutPairedAccountTests: XCTestCase {
             LocaleOverrideStore.shared.set(language)
             XCTAssertEqual(AdvancedUploadCopy(appAccount: .localMode).backgroundSyncHint, text, language)
             XCTAssertNotEqual(L10n.advanced.backgroundSyncHint, text, "\(language): the cloud hint is a different string")
+            // 1.65: the App Store build names no other platform.
+            XCTAssertFalse(L10n.advanced.backgroundSyncHint.contains("Android"), language)
         }
     }
 

@@ -52,6 +52,8 @@ public enum RestoreSessionResult {
     /// way still wrote its rotation, unless a sign-out had fenced it: the
     /// Keychain session is then still a good one, and Demo or local mode keep
     /// it for later.)
+    /// 1.65: or a sign-in was on its way to our server. Nothing is written then
+    /// either, and the restore is tried again if that sign-in fails.
     case superseded
 }
 
@@ -100,6 +102,7 @@ public final class AuthManager {
     /// was out (`AppState.sessionGeneration`): the answer is then about a
     /// session the app has left, and writing its tokens would bring back a
     /// session the user signed out of, or replace the one they signed in to.
+    /// 1.65: false too while a sign-in is on its way (`AppState.isSignInOut`).
     public func restoreSession(
         isDemoMode: Bool,
         accessToken: String,
@@ -219,8 +222,12 @@ public final class AuthManager {
     }
 
     func deleteAccount() async throws {
-        try await api.deleteAccount()
-        storeAuthTokens(access: "", refresh: nil)
+        let deleted = try await api.deleteAccount()
+        // 1.65: not the tokens of an account signed in while the delete was out.
+        let storedToken = AppState.loadStoredAccessToken()
+        if storedToken == nil || storedToken?.isEmpty == true || storedToken == deleted {
+            storeAuthTokens(access: "", refresh: nil)
+        }
     }
 
     func signInWithGoogle(idToken: String, name: String?, email: String?) async throws -> AuthSessionState {
@@ -259,7 +266,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     public func verifyOTP(code: String) async {
@@ -274,7 +281,7 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     public func signInWithPassword(email: String, password: String) async {
@@ -287,7 +294,27 @@ extension AppState {
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
+    }
+
+    /// 1.65: the request of every sign-in the person asks for on the iPhone and
+    /// the Mac (the Watch has `WatchAppState`). It goes before a session
+    /// restore: while it is out, the kept session is neither asked about nor
+    /// signed in to (`isSignInOut`). The caller applies what it returns at
+    /// once, with no wait in between.
+    private func requestSignIn(_ request: () async throws -> AuthSessionState) async throws -> AuthSessionState {
+        signInsOut += 1
+        defer { signInsOut -= 1 }
+        return try await request()
+    }
+
+    /// How every function that set `isLoading` ends after an await: a sign-in
+    /// may have started meanwhile (signed out, and signing in again), and the
+    /// flag is then that sign-in's. Cleared, it would enable the buttons under
+    /// that one, Try Demo among them. A sign-out ends everything and clears it
+    /// itself (`applySignedOutState`).
+    private func loadingEnded() {
+        if signInsOut == 0 { isLoading = false }
     }
 
     /// 1.65: an email code or a password on its way to the server. On the Mac
@@ -298,8 +325,25 @@ extension AppState {
         macSignIn.emailSignInBegan()
         defer { macSignIn.emailSignInEnded() }
         #endif
-        return try await request()
+        return try await requestSignIn(request)
     }
+
+    /// 1.65: our server is being asked to sign the person in. On the Mac from
+    /// the moment the browser's code or Apple's token is here, which is a turn
+    /// of the main thread before the request.
+    ///
+    /// Without this a deferred restore that came back meanwhile signed in to the
+    /// kept account: the Mac's sign-in window announced that one, a failure of
+    /// the real sign-in went unsaid, and its success replaced the account, also
+    /// after a sign-out of it. Demo is not entered meanwhile either
+    /// (`enterDemoMode`).
+    var isSignInOut: Bool { signInsOut > 0 || isBrowserSignInFinishing }
+
+    /// 1.65: a sign-in is on its way to our server. The iPhone's Try Demo is off
+    /// meanwhile, also when `isLoading` was cleared under it. It rises together
+    /// with `isLoading`, and ends with a published change (the account, or what
+    /// failed), so a view that reads it is drawn again.
+    public var isSignInOnItsWay: Bool { isSignInOut }
 
     /// Our server is already answering a browser or Apple sign-in, which cannot
     /// be taken back: an email code or a password is not sent beside it. The
@@ -323,17 +367,19 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.signInWithApple(
-                identityToken: identityToken,
-                nonce: nonce,
-                fullName: fullName,
-                email: email
-            )
+            let session = try await requestSignIn {
+                try await authManager.signInWithApple(
+                    identityToken: identityToken,
+                    nonce: nonce,
+                    fullName: fullName,
+                    email: email
+                )
+            }
             await completeAuthenticatedSignIn(session)
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     /// Sign in with a Google ID token (from Google Sign-In SDK or Credential Manager).
@@ -341,12 +387,14 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let session = try await authManager.signInWithGoogle(idToken: idToken, name: name, email: email)
+            let session = try await requestSignIn {
+                try await authManager.signInWithGoogle(idToken: idToken, name: name, email: email)
+            }
             await completeAuthenticatedSignIn(session)
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     /// Exchange an OAuth authorization code (from GitHub ASWebAuthenticationSession) for a session.
@@ -354,12 +402,14 @@ extension AppState {
         isLoading = true
         lastError = nil
         do {
-            let authState = try await authManager.exchangeOAuthCode(code: code, codeVerifier: codeVerifier)
+            let authState = try await requestSignIn {
+                try await authManager.exchangeOAuthCode(code: code, codeVerifier: codeVerifier)
+            }
             await completeAuthenticatedSignIn(authState)
         } catch {
             lastError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     /// Single ordered post-authentication setup helper. All active
@@ -399,10 +449,16 @@ extension AppState {
         AgentSetupStateStore(defaults: setupDefaults).finishFirstRunWizardAtSignIn()
         #endif
         applyAuthenticatedState(session)
+        // 1.65: the session this has just begun. A sign-out, Demo, local mode or
+        // another sign-in while the check below is out ends it, and nothing
+        // after the check is for a session that has ended: no refresh loop, no
+        // refresh (which the iPhone hands its Watch), no version report.
+        let generation = sessionGeneration
         // Tier resolution must complete BEFORE the refresh loop kicks
         // off any tierLimitWarning evaluation. Do not start the loop
         // first — its first tick can race the await below.
         await subscriptionManager.updateCurrentEntitlements()
+        guard sessionGeneration == generation else { return }
         migrateProviderLimitsIfNeeded()
         startRefreshLoop()
         await refreshAll()
@@ -547,7 +603,7 @@ extension AppState {
         } catch {
             pairingError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     public func checkPairingStatus() async {
@@ -582,7 +638,7 @@ extension AppState {
         } catch {
             pairingError = error.localizedDescription
         }
-        isLoading = false
+        loadingEnded()
     }
 
     /// 1.65 (A3): the pairing that has just succeeded ends on the Overview,
@@ -751,14 +807,25 @@ extension AppState {
     public func deleteAccount() async -> Bool {
         isLoading = true
         lastError = nil
+        // 1.65: the account being deleted. Signed out of it while the delete is
+        // out, and maybe into another, the person has left it already: what
+        // follows is not done to the next session (`loadingEnded`).
+        let generation = sessionGeneration
         do {
             try await authManager.deleteAccount()
+            guard sessionGeneration == generation else {
+                loadingEnded()
+                return true
+            }
             // Server confirmed deletion. Now safe to clear local state.
             isLoading = false
             signOut()
             return true
         } catch {
             switch DeleteAccountFailure.classify(error) {
+            case .sessionExpired where sessionGeneration != generation:
+                loadingEnded()
+                return false
             case .sessionExpired:
                 // Refresh failed → APIClient tokens already nil. Reconcile
                 // UI: sign out (clears in-memory state) and then re-set
@@ -770,7 +837,7 @@ extension AppState {
             case .cancelled:
                 // 1.63 (A1): a sign-out or a new sign-in overtook the
                 // up-front refresh. Nothing was deleted; nothing to show.
-                isLoading = false
+                loadingEnded()
                 return false
             case .other(let message):
                 // Server side did NOT confirm. Surface the error and keep
@@ -780,7 +847,7 @@ extension AppState {
                 // account row was intact server-side but the user was
                 // signed out.)
                 lastError = message
-                isLoading = false
+                loadingEnded()
                 return false
             }
         }
@@ -911,6 +978,8 @@ extension AppState {
         // 1.63 (A1): not while a sign-out is still revoking its session: the
         // session it would find is the one being left.
         guard !api.hasPendingSignOut else { return }
+        // 1.65: nor while a sign-in is on its way: that one goes first.
+        guard !isSignInOut else { return postponeSessionRestore() }
         sessionRestoresInFlight += 1
         defer { sessionRestoresInFlight -= 1 }
         #if os(iOS)
@@ -936,7 +1005,8 @@ extension AppState {
         let storedAccess: String = { if case .value(let token) = accessRead { return token }; return "" }()
         let storedRefresh: String? = { if case .value(let token) = refreshRead { return token }; return nil }()
         // 1.61: the session this try answers for. A sign-in, a sign-out, Demo
-        // or local mode while it is out ends it (`sessionGeneration`).
+        // or local mode while it is out ends it (`sessionGeneration`). 1.65: and
+        // nothing is installed under a sign-in that is on its way.
         let generation = sessionGeneration
         let fence = api.signOutFenceValue
         let result = await authManager.restoreSession(
@@ -944,7 +1014,10 @@ extension AppState {
             accessToken: storedAccess,
             refreshToken: storedRefresh,
             signOutFence: fence,
-            isCurrent: { [weak self] in self?.sessionGeneration == generation }
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return self.sessionGeneration == generation && !self.isSignInOut
+            }
         )
         if case .demoMode = result {
             enterDemoMode()
@@ -958,16 +1031,24 @@ extension AppState {
         // 1.61 a try still out then signed it back in.
         guard sessionGeneration == generation else { return }
         guard !isAuthenticated, !isDemoMode, !isLocalMode else { return }
-        switch result {
-        case .demoMode, .superseded:
+        // 1.65: under a sign-in that is on its way no answer changes anything:
+        // not the account, the tab or what the form says.
+        switch isSignInOut ? RestoreSessionResult.superseded : result {
+        case .demoMode:
             break
+        case .superseded:
+            // 1.65: by none of the above, so by a sign-in. It may have failed
+            // since; if it succeeds, it cancels this.
+            postponeSessionRestore()
         case .restored(let session):
             isLoading = true
             // Reuse the same post-auth helper the active sign-in paths
             // use so the ordering invariant lives in one place. See
             // `completeAuthenticatedSignIn` for the full rationale.
             await completeAuthenticatedSignIn(session)
-            isLoading = false
+            // 1.65: signed out and signing in again by now, the flag is that
+            // sign-in's.
+            loadingEnded()
         case .unavailable:
             // 1.60: no account on this launch, so no "Last cloud upload" of
             // one; the next sign-in may be another account.
@@ -1043,6 +1124,17 @@ extension AppState {
         startDeferredSessionRestoreTriggers()
     }
 
+    /// 1.65: a restore that was due, or came back, while a sign-in was on its
+    /// way. It is a deferred one from here on, but nothing on screen says so: the
+    /// sleeping retry asks again after the least time between two tries, and
+    /// while the sign-in is still out it only sleeps once more. A sign-in that
+    /// succeeds cancels it (`applyAuthenticatedState`). Not a step of the
+    /// backoff, which counts tries our server did not answer.
+    private func postponeSessionRestore() {
+        armDeferredSessionRestore(after: Self.deferredSessionRestoreMinimumSpacing)
+        startDeferredSessionRestoreTriggers()
+    }
+
     /// Seconds before deferred restore attempt `attempt` (1-based): 5 s,
     /// doubling, at most a minute. Each try is one `GET /auth/v1/user`, and
     /// the user is looking at the sign-in screen until one gets through.
@@ -1101,6 +1193,8 @@ extension AppState {
         deferredSessionRestoreInFlight = true
         defer { deferredSessionRestoreInFlight = false }
         deferredSessionRestoreDueAt = nil
+        // 1.65: before anything is read or cleared under a sign-in.
+        guard !isSignInOut else { return postponeSessionRestore() }
         // Something else decided meanwhile: a sign-in, Demo, local mode,
         // or a sign-out that deleted the tokens.
         // 1.61: a Keychain that cannot be read (locked) is not one without a

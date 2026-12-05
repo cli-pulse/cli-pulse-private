@@ -94,7 +94,9 @@ struct ProvidersTab: View {
                     EmptyStateView(
                         icon: "cpu",
                         title: L10n.providers.noProviders,
-                        subtitle: L10n.providers.emptyHint
+                        // After "Not now" using a tool changes nothing here.
+                        subtitle: state.showsLocalScanDeclined
+                            ? L10n.localScanConsent.declinedBody : L10n.providers.emptyHint
                     )
                 } else if sortedDetails.isEmpty {
                     EmptyStateView(

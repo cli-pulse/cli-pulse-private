@@ -65,7 +65,7 @@ final class CloudUploadStatusTests: XCTestCase {
     /// nothing to send, and that any upload or failure takes it away.
     func testWhyNothingWasUploadedIsSaidUntilSomethingElseIs() {
         let words: [UploadOutcome.Reason: String] = [
-            .folderAccessMissing: "没有可上传的内容：CLI\u{00A0}Pulse 还需要访问这台 Mac 上的 AI 工具日志。",
+            .folderAccessMissing: "没有可上传的内容：CLI\u{00A0}Pulse 还没有权限读取这台 Mac 上的 AI 工具日志。",
             .scanEmpty: "没有可上传的内容：这台 Mac 最近 30 天没有 Claude Code 或 Codex 用量。",
             .consentDeclined: "本地扫描已关闭",
         ]
@@ -327,7 +327,8 @@ final class CloudUploadStatusTests: XCTestCase {
         }
         let card = try code("CLI Pulse Bar/AccountCardView.swift")
         XCTAssertTrue(card.contains("AccountSyncBadge.of( isThisMacSyncing: authState.isThisMacSyncing, "
-                                    + "hasUploaded: state.isDemoMode || uploads.status.hasUploaded )"), card)
+                                    + "hasUploaded: state.isDemoMode "
+                                    + "|| (uploads.status.hasUploaded && authState.thisMacPairing != .deviceRemoved) )"), card)
         XCTAssertFalse(card.contains("isThisMacSyncing ?"), "the badge says \"Synced\" before anything was sent")
         XCTAssertTrue(card.contains("case .connected: StatusBadge(text: badge.text, color: .secondary)"))
 
@@ -335,6 +336,10 @@ final class CloudUploadStatusTests: XCTestCase {
         XCTAssertTrue(pairing.contains("if !authState.isAuthenticated || state.isDemoMode { "
                                        + "hint(L10n.onboarding.notSyncedHint) } else if state.mayScanThisMac { "
                                        + "hint(L10n.settings.unpairedSyncHint) }"))
+
+        // "Detects AI tools running on this Mac" under "Local scan is off".
+        XCTAssertTrue(pairing.contains("} else if state.isLocalMode, !state.showsLocalScanDeclined { "
+                                       + "modeIndicator(icon: \"desktopcomputer\", text: L10n.onboarding.localModeDesc"))
 
         let general = try code("CLI Pulse Bar/GeneralSection.swift")
         XCTAssertTrue(general.contains("} else if let idle = status.idleText {"))

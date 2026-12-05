@@ -1,1 +1,1 @@
-Set up CLI Pulse on your Mac, then see there and on iPhone, iPad and Apple Watch how much Claude, Codex and Gemini quota is left, when it resets and what you spend.
+Set up CLI Pulse on your Mac to see how much Claude, Codex and Gemini quota is left, when it resets and what you spend. Then check it on iPhone, iPad and Apple Watch.

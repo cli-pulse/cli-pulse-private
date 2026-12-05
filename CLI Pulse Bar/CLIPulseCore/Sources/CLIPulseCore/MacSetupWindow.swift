@@ -82,8 +82,8 @@ public final class MacSetupWindow {
         window.isReleasedWhenClosed = false
         window.delegate = closeObserver
 
-        outcomes = state.$collectorOutcomes.dropFirst().sink { [controller] _ in
-            controller.outcomesArrived()
+        outcomes = state.$collectorOutcomes.dropFirst().sink { [controller] outcomes in
+            controller.outcomesArrived(outcomes)
         }
         // The content is drawn again in the new language; the title is AppKit's.
         // On the next turn, because `$override` publishes before it changes.

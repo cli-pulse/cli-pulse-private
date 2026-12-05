@@ -600,8 +600,7 @@ public final class WatchAppState: ObservableObject {
             providers: providers,
             providerAccounts: providerAccounts,
             dailyUsage: [],
-            archive: DailyUsageArchive(),
-            sessions: sessions
+            archive: DailyUsageArchive()
         )
     }
 

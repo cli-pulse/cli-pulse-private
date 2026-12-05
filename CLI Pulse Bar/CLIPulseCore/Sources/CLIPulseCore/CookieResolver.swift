@@ -40,11 +40,20 @@ public enum CookieResolver {
     /// a no-op everywhere else.
     public static var platformDefaultImporter: CookieImporting {
         #if os(macOS)
-        return BrowserCookieAutoImporter.shared
+        return macImporter(isSandboxed: MASSandboxGate.isSandboxed)
         #else
         return NullCookieImporter()
         #endif
     }
+
+    #if os(macOS)
+    /// 1.65: the App Store build reads no browser, for any provider, also where
+    /// Automatic was saved before (the first question says so).
+    static func macImporter(isSandboxed: Bool) -> CookieImporting {
+        if isSandboxed { return NullCookieImporter() }
+        return BrowserCookieAutoImporter.shared
+    }
+    #endif
 
     /// Testable overload — caller injects the importer, and whether Strict
     /// privacy mode leaves the browser import (step 3) allowed. No default:

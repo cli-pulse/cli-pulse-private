@@ -757,7 +757,11 @@ internal final class DataRefreshManager {
                 localRuntime.prepareCredentials()
             }
 
-            let scanFirst = mayReadThisMac
+            // Only for an account with nothing to show yet. Nothing is on screen
+            // after any launch, and over an account that has data this Mac's
+            // logs alone would read "0 devices, 0 alerts" and too little usage
+            // until the pass ends.
+            let scanFirst = mayReadThisMac && providerData.allSatisfy(\.isPlaceholderQuota)
                 ? startScanFirst(context: context, callbacks: callbacks)
                 : nil
             // 1.64 (SEN-1): nil when the pass ran out of time or an earlier one has not returned.
@@ -1308,6 +1312,25 @@ internal final class DataRefreshManager {
     }
 
     #if os(macOS)
+    /// 1.65: whether a collector found a tool on this Mac that shows nothing
+    /// yet. "Finish setup" names it on the same page, so "No AI tools detected"
+    /// would be false.
+    nonisolated static func foundATool(_ outcomes: [ProviderKind: CollectorOutcome]) -> Bool {
+        outcomes.contains { kind, outcome in
+            switch outcome {
+            case .notReady(.keychainApprovalNeeded), .notReady(.keychainDenied):
+                return true
+            case .notReady(.missingCredentials):
+                // Not Claude: in the sandbox that is also a Mac without it.
+                return kind == .codex || kind == .gemini
+            case .failed:
+                return kind == .claude || kind == .codex || kind == .gemini
+            default:
+                return false
+            }
+        }
+    }
+
     /// What the local route's uploads came to: the daily usage's outcome, when
     /// there was any to send, and whether a quota reached the account.
     private struct LocalUpload: Sendable {
@@ -1548,7 +1571,9 @@ internal final class DataRefreshManager {
             // its signals from the same producer (OverviewOptionalCards).
             risk_signals: DashboardRiskSignals.local(
                 foundSessions: !synthesizedSessions.isEmpty,
-                foundProviderData: !providers.isEmpty,
+                // Without a pass nobody looked, and the rows of the last one stay.
+                foundProviderData: !providers.isEmpty
+                    || collectedPass.map { Self.foundATool($0.providerOutcomes) } ?? true,
                 foundScanRows: costScanResult != nil,
                 needsFolderAccess: !unreadableLogs.isEmpty),
             alert_summary: AlertSummaryDTO(critical: 0, warning: 0, info: 0)
@@ -2850,8 +2875,16 @@ extension AppState {
         }
         // 1.61: a pair the Keychain refused earlier gets another chance first.
         saveUnsavedSessionTokens()
+        #if os(macOS)
+        let beganSignedIn = isAuthenticated
+        #endif
         await dataRefreshManager.refreshAll(context: refreshContext(), callbacks: refreshCallbacks())
         #if os(macOS)
+        // 1.65: somebody signed in while this one ran. It uploaded nothing, and
+        // the sign-in's own refresh was skipped behind it.
+        if !beganSignedIn, isAuthenticated, !isLoading, !Task.isCancelled {
+            await dataRefreshManager.refreshAll(context: refreshContext(), callbacks: refreshCallbacks())
+        }
         // Reconcile user-controlled account lifecycle after the visible
         // refresh. These writes are credential-free, lease-bound, and
         // best-effort; failed deletes remain in the durable per-user outbox.
@@ -2908,9 +2941,24 @@ extension AppState {
     /// on its own (`bypassCooldown`). A refresh the app starts after some
     /// other choice (a consent answer, a settings switch) stays
     /// `requestRefresh()`.
+    ///
+    /// 1.65: the buttons are off while a refresh runs, ⌘R is not. It would
+    /// cancel that refresh and be skipped behind it, and nothing would follow
+    /// until the next tick. On the Mac it waits for that one, and however often
+    /// it is pressed meanwhile, one refresh follows.
     @MainActor
     public func requestManualRefresh() {
+        #if os(macOS)
+        guard isLoading else { return requestRefresh(.userInitiated) }
+        guard waitingManualRefresh == nil else { return }
+        waitingManualRefresh = Task {
+            _ = await waitForCurrentRefresh()
+            waitingManualRefresh = nil
+            requestRefresh(.userInitiated)
+        }
+        #else
         requestRefresh(.userInitiated)
+        #endif
     }
 
     /// 1.61 (B2): the refresh a sign-in or cold-launch session restore owes
@@ -3710,7 +3758,15 @@ extension AppState {
 
     /// What `publishWidgetData` writes, without writing it.
     func widgetPayload(converter: CurrencyConverter = .shared) -> PublishedWidgetData {
-        let widgetProviders = providers.prefix(10).map { provider in
+        // Not a quota nobody measured (`isPlaceholderQuota`): a widget would draw
+        // it as 0% used, and Siri say that all of it is left. A row with usage
+        // and no quota (one read from this Mac's logs, `scanBackedProviders`)
+        // stays, as its usage is real. Its `percent` is then a 0 nobody
+        // measured: the widgets draw no ring or headline share for it
+        // (`WidgetProviderData.hasQuota`), only a bar for a window it has
+        // (`WidgetProviderData.hasShare`), and Siri says its usage.
+        let measured = providers.filter { !$0.isPlaceholderQuota }
+        let widgetProviders = measured.prefix(10).map { provider in
             PublishedWidgetProviderData(
                 name: provider.provider,
                 usage: provider.today_usage,
@@ -3724,7 +3780,12 @@ extension AppState {
                 hasSessionWindow: WatchRingMath.hasFiveHourWindow(provider),
                 sessionPercent: WatchRingMath.fiveHourTier(provider).map {
                     WatchRingMath.usagePercent(quota: $0.quota, remaining: $0.remaining)
-                }
+                },
+                // 1.65: whether `weeklyPercent` is a weekly window's own share
+                // rather than the headline it falls back to. A provider without
+                // a headline quota (Codebuff's subscription week, a weekly-only
+                // Alibaba plan) gets its weekly bar only then.
+                hasWeeklyWindow: WatchRingMath.weeklyTier(provider) != nil
             )
         }
 
@@ -4589,6 +4650,11 @@ struct PublishedWidgetProviderData: Codable, Equatable {
     /// tiers (the row stays, as before).
     var hasSessionWindow: Bool? = nil
     var sessionPercent: Double? = nil
+    /// 1.65: whether the provider has a weekly window
+    /// (`WatchRingMath.weeklyTier`), so `weeklyPercent` is its share and not
+    /// the headline's. False for a provider without tiers; nil only in a
+    /// payload from before the field. Key must match WidgetProviderData.
+    var hasWeeklyWindow: Bool? = nil
 }
 
 /// Mirror of the widget extension's `WidgetData`. Property names ARE the

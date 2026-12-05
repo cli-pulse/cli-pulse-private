@@ -1,1 +1,1 @@
-先在 Mac 上设置好 CLI Pulse，Claude、Codex、Gemini 的配额还剩多少、什么时候重置、用 AI 编程花了多少钱，在 Mac、iPhone、iPad 和 Apple Watch 上都能看清。
+先在 Mac 上设置好 CLI Pulse，就能在 Mac、iPhone、iPad 和 Apple Watch 上看清 Claude、Codex、Gemini 的配额还剩多少、什么时候重置，以及用 AI 编程花了多少钱。
