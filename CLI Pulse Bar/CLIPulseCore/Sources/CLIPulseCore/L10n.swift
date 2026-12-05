@@ -2701,8 +2701,9 @@ public enum L10n {
         }
 
         /// "Claude, 45% used", or "No data" when the widget snapshot has no
-        /// provider. The widgets that show the top provider's share (the Lock
-        /// Screen gauge, the small overview ring) draw the app's symbol then.
+        /// provider. The label of the widgets' gauges up to 1.64; since 1.65
+        /// they draw one only for a provider with a quota
+        /// (`WidgetProviderData.hasQuota`) and label it themselves.
         public static func percentUsedOrNoData(_ provider: String?, _ percent: Int) -> String {
             guard let provider else { return widget.noData }
             return percentUsed(provider, percent)

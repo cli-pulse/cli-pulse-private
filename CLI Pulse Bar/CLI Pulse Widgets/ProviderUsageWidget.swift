@@ -35,52 +35,62 @@ struct ProviderUsageWidgetView: View {
     }
 
     private func content(_ provider: WidgetProviderData) -> some View {
-        // The quota alert's rule: "93" for a window its alert calls 93%.
-        let usedPercent = QuotaPercent.usedAndLeft(usedFraction: provider.usagePercent).used
-
-        return VStack(spacing: 8) {
+        VStack(spacing: 8) {
             ZStack {
                 // Background ring
                 Circle()
                     .stroke(Color.gray.opacity(0.15), lineWidth: 8)
                     .frame(width: 72, height: 72)
 
-                // Usage ring
-                Circle()
-                    .trim(from: 0, to: min(provider.usagePercent, 1.0))
-                    .stroke(
-                        WidgetTheme.providerGradient(provider.name),
-                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                    )
-                    .frame(width: 72, height: 72)
-                    .rotationEffect(.degrees(-90))
+                // 1.65: a ring and a share only with a quota. A provider without
+                // one (a row read from this Mac's logs, a local model) drew 0%.
+                // The timeline picks the first provider with a quota
+                // (`WidgetData.shownProvider`), so this is when none has one.
+                if provider.hasQuota {
+                    // The quota alert's rule: "93" for a window its alert calls 93%.
+                    let usedPercent = QuotaPercent.usedAndLeft(usedFraction: provider.usagePercent).used
 
-                // Warning ring overlay
-                if provider.usagePercent > 0.9 {
+                    // Usage ring
                     Circle()
                         .trim(from: 0, to: min(provider.usagePercent, 1.0))
                         .stroke(
-                            Color.red.opacity(0.6),
+                            WidgetTheme.providerGradient(provider.name),
                             style: StrokeStyle(lineWidth: 8, lineCap: .round)
                         )
                         .frame(width: 72, height: 72)
                         .rotationEffect(.degrees(-90))
-                }
 
-                // Center content
-                VStack(spacing: 0) {
+                    // Warning ring overlay
+                    if provider.usagePercent > 0.9 {
+                        Circle()
+                            .trim(from: 0, to: min(provider.usagePercent, 1.0))
+                            .stroke(
+                                Color.red.opacity(0.6),
+                                style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                            )
+                            .frame(width: 72, height: 72)
+                            .rotationEffect(.degrees(-90))
+                    }
+
+                    // Center content
+                    VStack(spacing: 0) {
+                        Image(systemName: provider.iconName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(WidgetTheme.providerColor(provider.name))
+                        Text("\(usedPercent)%")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                    }
+                    // One element that says whose share this is and that it is
+                    // USED. The "used" word below belongs to the token count.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.a11y.percentUsed(provider.name, usedPercent))
+                } else {
                     Image(systemName: provider.iconName)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(WidgetTheme.providerColor(provider.name))
-                    Text("\(usedPercent)%")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        // The name below is hidden from VoiceOver; this names it.
+                        .accessibilityLabel(provider.name)
                 }
-                // One element that says whose share this is and that it is
-                // USED. The "used" word below belongs to the token count and
-                // only appears when there is a quota, while the host can supply
-                // a percentage without one.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L10n.a11y.percentUsed(provider.name, usedPercent))
             }
 
             Text(provider.name)
@@ -92,7 +102,7 @@ struct ProviderUsageWidgetView: View {
             HStack(spacing: 4) {
                 Text(provider.formattedUsage)
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
-                if provider.quota != nil {
+                if provider.hasQuota {
                     Text(L10n.widget.used)
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
@@ -102,7 +112,7 @@ struct ProviderUsageWidgetView: View {
             // quota: one element that names the count either way.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.a11y.tokenUsage(provider.formattedUsage,
-                                                     showsUsed: provider.quota != nil))
+                                                     showsUsed: provider.hasQuota))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

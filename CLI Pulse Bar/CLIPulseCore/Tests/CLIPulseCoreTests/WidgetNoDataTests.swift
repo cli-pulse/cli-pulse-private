@@ -44,7 +44,7 @@ final class WidgetNoDataTests: XCTestCase {
         let provider = try block("struct SingleProviderTimelineProvider", in: file)
 
         let timeline = try block("func getTimeline(", in: provider).joined(separator: "\n")
-        XCTAssertTrue(timeline.contains("provider: data.providers.first,"), timeline)
+        XCTAssertTrue(timeline.contains("provider: data.shownProvider,"), timeline)
         for word in ["preview", "fallback"] {
             XCTAssertFalse(timeline.lowercased().contains(word), "the timeline draws sample figures: \(timeline)")
         }
@@ -92,7 +92,7 @@ final class WidgetNoDataTests: XCTestCase {
         let lockScreen = try code("CLI Pulse Widgets/LockScreenWidget.swift")
         let circular = try block("private var circularView", in: lockScreen)
         let gauge = try XCTUnwrap(circular.firstIndex { $0.hasPrefix("Gauge(") })
-        XCTAssertEqual(circular[gauge - 1], "if let topProvider, let usedPercent {",
+        XCTAssertEqual(circular[gauge - 1], "if let gaugeProvider, let usedPercent {",
                        "the gauge is drawn without a provider")
         XCTAssertEqual(circular.filter { $0.hasPrefix("Gauge(") }.count, 1)
         XCTAssertTrue(circular.contains(#"Image(systemName: "waveform.path.ecg")"#))
@@ -104,7 +104,7 @@ final class WidgetNoDataTests: XCTestCase {
 
         let small = try block("private var smallView", in: code("CLI Pulse Widgets/UsageOverviewWidget.swift"))
         let number = try XCTUnwrap(small.firstIndex(of: #"Text("\(usedPercent)")"#))
-        let condition = try XCTUnwrap(small.firstIndex(of: "if let topProvider, let usedPercent {"))
+        let condition = try XCTUnwrap(small.firstIndex(of: "if let gaugeProvider, let usedPercent {"))
         let otherwise = try XCTUnwrap(small[number...].firstIndex(of: "} else {"))
         XCTAssertTrue(condition < number, "the number is drawn without a provider")
         XCTAssertEqual(Array(small[otherwise...].prefix(5)), [
@@ -115,7 +115,115 @@ final class WidgetNoDataTests: XCTestCase {
             "}",
         ], "more than the symbol is drawn without a provider")
         let tokens = try XCTUnwrap(small.firstIndex(of: "Text(formatUsage(entry.data.totalUsageToday))"))
-        XCTAssertEqual(small[tokens - 1], "if topProvider != nil {", "the token line is drawn without a provider")
+        XCTAssertEqual(small[tokens - 1], "if gaugeProvider != nil {", "the token line is drawn without a provider")
+    }
+
+    // MARK: - A provider without a quota
+
+    /// 1.65: a row read from this Mac's logs has usage and no quota. It is
+    /// published, as its usage is real, and without a quota, which is how the
+    /// widgets know to draw no share for it (`testNoShareIsDrawnWithoutAQuota`).
+    func testAProviderWithoutAQuotaIsPublishedWithoutOne() throws {
+        let now = Date()
+        let scanned = try XCTUnwrap(DataRefreshManager.scanBackedProviders(
+            scan: CostUsageScanResult(entries: [
+                .init(date: DateRange.ymd(now), provider: "Codex", model: "gpt-5.5",
+                      inputTokens: 1_000, cachedTokens: 0, outputTokens: 200, costUSD: 0.01),
+            ]), excluding: [], enabledKinds: [.codex], now: now).first)
+        XCTAssertNil(scanned.quota)
+        XCTAssertFalse(scanned.isPlaceholderQuota)
+        let measured = ProviderUsage(
+            provider: "Claude", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Estimated", cost_status_week: "Estimated", quota: 100, remaining: 40,
+            status_text: "Operational", trend: [], recent_sessions: [], recent_errors: [])
+
+        let state = makeState()
+        state.providers = [scanned, measured]
+        let payload = state.widgetPayload()
+        XCTAssertEqual(payload.providers.map(\.name), ["Codex", "Claude"])
+        let codex = try XCTUnwrap(payload.providers.first)
+        XCTAssertEqual(codex.usage, 1_200)
+        XCTAssertNil(codex.quota)
+        // `ProviderUsage.usagePercent` without a quota: a 0 nobody measured,
+        // which no widget may draw.
+        XCTAssertEqual(codex.percent, 0)
+        XCTAssertEqual(payload.providers.last?.quota, 100)
+
+        // Under the widget's keys (`WidgetProviderData`, which SwiftPM does not
+        // build): no quota, so `hasQuota` is false and the gauge goes to Claude.
+        struct WidgetSide: Decodable {
+            struct Provider: Decodable { var name: String; var usage: Int; var quota: Int? }
+            var providers: [Provider]
+        }
+        let decoded = try JSONDecoder().decode(WidgetSide.self, from: JSONEncoder().encode(payload))
+        XCTAssertEqual(decoded.providers.map(\.name), ["Codex", "Claude"])
+        XCTAssertEqual(decoded.providers.first?.usage, 1_200)
+        XCTAssertNil(decoded.providers.first?.quota)
+        XCTAssertEqual(decoded.providers.last?.quota, 100)
+    }
+
+    /// No widget draws a share, a bar or a gauge for a provider without a
+    /// quota. Each read of a provider's share in the widget views checks the
+    /// quota: on its own line, or in a block opened by a line that checks
+    /// `hasQuota` or takes `gaugeProvider` (the first provider with a quota).
+    func testNoShareIsDrawnWithoutAQuota() throws {
+        let model = try code("CLI Pulse Widgets/WidgetDataProvider.swift")
+        // Computed from `quota`, which every payload has carried: no new key.
+        XCTAssertTrue(model.contains("var hasQuota: Bool { (quota ?? 0) > 0 }"), "the quota rule changed")
+        XCTAssertTrue(model.contains(#"var gaugeProvider: WidgetProviderData? { providers.first(where: \.hasQuota) }"#))
+        XCTAssertTrue(model.contains("var shownProvider: WidgetProviderData? { gaugeProvider ?? providers.first }"))
+
+        var reads = 0
+        for name in ["UsageOverviewWidget", "ProviderUsageWidget", "LockScreenWidget", "WatchComplicationWidget"] {
+            let lines = try code("CLI Pulse Widgets/\(name).swift")
+            let found = Self.sharesWithoutAQuota(in: lines)
+            reads += found.reads
+            XCTAssertEqual(found.unguarded, [], "\(name) draws a share without a quota")
+            for line in lines where line.hasPrefix("let gaugeProvider =") {
+                XCTAssertEqual(line, "let gaugeProvider = entry.data.gaugeProvider", name)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(reads, 12, "control: the scan finds the shares the widgets draw")
+
+        // Negative controls: 1.64's small ring, an else branch, and a branch
+        // taken when there is no gauge provider are all found.
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "if let topProvider, let usedPercent {",
+            "Circle()",
+            ".trim(from: 0, to: min(topProvider.usagePercent, 1.0))",
+            "}",
+        ]).unguarded, [".trim(from: 0, to: min(topProvider.usagePercent, 1.0))"])
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "if p.hasQuota {", "EmptyView()", "} else {", "Gauge(value: p.weeklyUsed) {", "}", "}",
+        ]).unguarded, ["Gauge(value: p.weeklyUsed) {"])
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "if entry.data.gaugeProvider == nil, let shown = entry.data.shownProvider {",
+            "Gauge(value: shown.sessionUsed) {", "}", "}",
+        ]).unguarded, ["Gauge(value: shown.sessionUsed) {"])
+    }
+
+    /// The lines that read a provider's share (`usagePercent`, `sessionUsed`,
+    /// `weeklyUsed`) where neither the line nor a block around it checks the
+    /// quota, and how many reads there were.
+    private static func sharesWithoutAQuota(in lines: [String]) -> (reads: Int, unguarded: [String]) {
+        let share = try! NSRegularExpression(pattern: #"\.(usagePercent|sessionUsed|weeklyUsed)\b"#)
+        func checksTheQuota(_ line: String) -> Bool {
+            (line.contains("hasQuota") || line.contains("gaugeProvider")) && !line.contains("== nil")
+        }
+        var openers: [String] = []
+        var reads = 0
+        var unguarded: [String] = []
+        for line in lines {
+            if share.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
+                reads += 1
+                if !checksTheQuota(line) && !openers.contains(where: checksTheQuota) { unguarded.append(line) }
+            }
+            for character in line {
+                if character == "{" { openers.append(line) }
+                if character == "}" { _ = openers.popLast() }
+            }
+        }
+        return (reads, unguarded)
     }
 
     // MARK: - Signing out, and leaving Demo

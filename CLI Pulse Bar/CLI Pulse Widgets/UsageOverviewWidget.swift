@@ -46,9 +46,15 @@ struct UsageOverviewWidgetView: View {
     // MARK: - Small: Total usage ring
 
     private var smallView: some View {
-        let topProvider = entry.data.providers.first
+        // 1.65: the ring is the share of a quota, so it is the first provider's
+        // with one (`WidgetData.gaugeProvider`). A row read from this Mac's logs
+        // has none, and its ring said 0% used.
+        let gaugeProvider = entry.data.gaugeProvider
         // The quota alert's rule: "93" for a window its alert calls 93%.
-        let usedPercent = topProvider.map { QuotaPercent.usedAndLeft(usedFraction: $0.usagePercent).used }
+        let usedPercent = gaugeProvider.map { QuotaPercent.usedAndLeft(usedFraction: $0.usagePercent).used }
+        // Named under the ring. With no quota anywhere, the first provider,
+        // with what it used.
+        let shownProvider = entry.data.shownProvider
 
         return VStack(spacing: 6) {
             ZStack {
@@ -56,11 +62,11 @@ struct UsageOverviewWidgetView: View {
                     .stroke(Color.gray.opacity(0.2), lineWidth: 6)
                     .frame(width: 60, height: 60)
 
-                if let topProvider, let usedPercent {
+                if let gaugeProvider, let usedPercent {
                     Circle()
-                        .trim(from: 0, to: min(topProvider.usagePercent, 1.0))
+                        .trim(from: 0, to: min(gaugeProvider.usagePercent, 1.0))
                         .stroke(
-                            WidgetTheme.providerGradient(topProvider.name),
+                            WidgetTheme.providerGradient(gaugeProvider.name),
                             style: StrokeStyle(lineWidth: 6, lineCap: .round)
                         )
                         .frame(width: 60, height: 60)
@@ -82,26 +88,45 @@ struct UsageOverviewWidgetView: View {
             // One element that says whose share this is and that it is
             // USED — the number and its "%" are separate Texts, and the
             // medium widget's bars count the other way (what is left).
-            // With no provider it says "No data".
+            // With no quota it names the provider and no share; with no
+            // provider it says "No data".
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(L10n.a11y.percentUsedOrNoData(topProvider?.name, usedPercent ?? 0))
+            .accessibilityLabel(ringLabel(gaugeProvider, usedPercent: usedPercent, shown: shownProvider))
 
-            Text(topProvider?.name ?? L10n.widget.noData)
+            Text(shownProvider?.name ?? L10n.widget.noData)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)
                 // The ring's label already names the provider, or says "No
                 // data"; reading this too would say it twice.
                 .accessibilityHidden(true)
 
-            if topProvider != nil {
+            if gaugeProvider != nil {
                 Text(formatUsage(entry.data.totalUsageToday))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     // A bare "1.2M" on screen; say what it counts.
                     .accessibilityLabel(L10n.a11y.usageToday(formatUsage(entry.data.totalUsageToday)))
+            } else if let shownProvider {
+                // No share: what the provider named above used, rather than
+                // the day's total under its name.
+                Text(shownProvider.formattedUsage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(L10n.a11y.tokenUsage(shownProvider.formattedUsage, showsUsed: false))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The small ring's VoiceOver label: "Claude, 45% used". With no quota,
+    /// only the provider named under it, as no share was measured; with no
+    /// provider, "No data".
+    private func ringLabel(_ gaugeProvider: WidgetProviderData?, usedPercent: Int?,
+                           shown: WidgetProviderData?) -> String {
+        if let gaugeProvider, let usedPercent {
+            return L10n.a11y.percentUsed(gaugeProvider.name, usedPercent)
+        }
+        return shown?.name ?? L10n.widget.noData
     }
 
     // MARK: - Medium: 3 provider bars
@@ -275,7 +300,8 @@ struct WidgetMiniStat: View {
 /// each filled with REMAINING headroom and labelled with the remaining %.
 /// Matches the watch + macOS Quota redesign (count down, red/amber as the
 /// budget nears exhaustion). `compact` = the medium widget's tight column;
-/// non-compact = the roomier large widget (adds today's cost).
+/// non-compact = the roomier large widget (adds today's cost). A provider
+/// without a quota gets its usage instead of bars.
 struct ProviderCountdownBars: View {
     let provider: WidgetProviderData
     var compact: Bool = false
@@ -304,11 +330,34 @@ struct ProviderCountdownBars: View {
                 : L10n.a11y.clauses([provider.name, L10n.a11y.costToday(provider.formattedCost)]))
             // The row labels are abbreviations ("5h", "Wk") sized for an 18pt
             // column; VoiceOver gets the full window names instead.
-            if provider.showsSessionRow {
-                countdownRow(L10n.widget.window5h, spokenName: L10n.quotaTier.window5h, used: provider.sessionUsed)
+            // 1.65: bars only with a quota. A provider without one (a row read
+            // from this Mac's logs, a local model) has no window, and its bars
+            // said all of it was left: its usage instead.
+            if provider.hasQuota {
+                if provider.showsSessionRow {
+                    countdownRow(L10n.widget.window5h, spokenName: L10n.quotaTier.window5h, used: provider.sessionUsed)
+                }
+                countdownRow(L10n.widget.windowWeekly, spokenName: L10n.quotaTier.weekly, used: provider.weeklyUsed)
+            } else {
+                usageRow
             }
-            countdownRow(L10n.widget.windowWeekly, spokenName: L10n.quotaTier.weekly, used: provider.weeklyUsed)
         }
+    }
+
+    /// In place of the bars for a provider without a quota: what it used, in
+    /// the bars' type sizes.
+    private var usageRow: some View {
+        HStack(spacing: 4) {
+            Text(L10n.widget.usageTitle)
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(provider.formattedUsage)
+                .font(.system(size: compact ? 9 : 10, weight: .bold).monospacedDigit())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.a11y.tokenUsage(provider.formattedUsage, showsUsed: false))
     }
 
     private func countdownRow(_ label: String, spokenName: String, used: Double) -> some View {

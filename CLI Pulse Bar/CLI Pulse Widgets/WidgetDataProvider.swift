@@ -29,6 +29,14 @@ struct WidgetData: Codable {
     /// from before it, and in Demo's.
     var activeSessionLastActiveAt: [Date]? = nil
 
+    /// 1.65: the provider a ring or gauge draws the share of: the first with a
+    /// quota (`WidgetProviderData.hasQuota`). Nil when none has one.
+    var gaugeProvider: WidgetProviderData? { providers.first(where: \.hasQuota) }
+
+    /// The provider a widget about one provider names: the gauge's, else the
+    /// first, which is then drawn with its usage and no share.
+    var shownProvider: WidgetProviderData? { gaugeProvider ?? providers.first }
+
     static let empty = WidgetData(
         totalUsageToday: 0,
         totalCostToday: 0,
@@ -78,6 +86,13 @@ struct WidgetProviderData: Codable, Identifiable {
     var sessionPercent: Double? = nil
 
     var id: String { name }
+
+    /// 1.65: whether the app measured a quota for this provider. A row read
+    /// from this Mac's logs (`DataRefreshManager.scanBackedProviders`), or a
+    /// provider with no quota model, has usage and no quota, and its `percent`
+    /// is a 0 nobody measured. The widgets draw no ring, bar or share for it.
+    /// Every payload has carried `quota`, so an old one reads the same way.
+    var hasQuota: Bool { (quota ?? 0) > 0 }
 
     var usagePercent: Double {
         if let percent { return min(1, max(0, percent)) }
@@ -229,13 +244,15 @@ struct SingleProviderTimelineProvider: TimelineProvider {
             completion(SingleProviderEntry(date: Date(), provider: Self.previewProvider))
         } else {
             let data = WidgetStorage.load()
-            completion(SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro))
+            completion(SingleProviderEntry(date: Date(), provider: data.shownProvider, isPro: data.isPro))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SingleProviderEntry>) -> Void) {
         let data = WidgetStorage.load()
-        let entry = SingleProviderEntry(date: Date(), provider: data.providers.first, isPro: data.isPro)
+        // 1.65: the first provider with a quota, so the gauge has a share to
+        // draw; the first provider, drawn without one, when none has a quota.
+        let entry = SingleProviderEntry(date: Date(), provider: data.shownProvider, isPro: data.isPro)
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
         completion(timeline)
