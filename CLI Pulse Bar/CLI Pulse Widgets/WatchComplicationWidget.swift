@@ -55,8 +55,6 @@ struct WatchComplicationView: View {
         // 1.65: the first provider with a quota (`WidgetData.gaugeProvider`). A
         // row without one read "100" left of a quota nobody measured.
         let gaugeProvider = entry.data.gaugeProvider
-        let percent = gaugeProvider?.usagePercent ?? 0
-        let remaining = max(0, 1.0 - percent)
 
         return ZStack {
             AccessoryWidgetBackground()
@@ -66,22 +64,32 @@ struct WatchComplicationView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 16))
             } else if entry.data.unresolvedAlerts > 0 {
-                // Show alert count
-                Gauge(value: min(percent, 1.0)) {
-                    Image(systemName: "bell.badge.fill")
-                        .font(.system(size: 9))
-                } currentValueLabel: {
-                    Text("\(entry.data.unresolvedAlerts)")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                // Show alert count, around the quota's share when there is one.
+                // 1.65: without one the ring stood at a 0 nobody measured.
+                if let gaugeProvider {
+                    Gauge(value: min(gaugeProvider.usagePercent, 1.0)) {
+                        Image(systemName: "bell.badge.fill")
+                            .font(.system(size: 9))
+                    } currentValueLabel: {
+                        Text("\(entry.data.unresolvedAlerts)")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                    }
+                    .gaugeStyle(.accessoryCircular)
+                } else {
+                    VStack(spacing: 0) {
+                        Image(systemName: "bell.badge.fill")
+                            .font(.system(size: 9))
+                        Text("\(entry.data.unresolvedAlerts)")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                    }
                 }
-                .gaugeStyle(.accessoryCircular)
             } else if let gaugeProvider {
                 // Show remaining %
-                Gauge(value: remaining) {
+                Gauge(value: max(0, 1.0 - gaugeProvider.usagePercent)) {
                     Image(systemName: gaugeProvider.iconName)
                         .font(.system(size: 9))
                 } currentValueLabel: {
-                    Text("\(WatchRingMath.remainingPercentInt(usagePercent: percent))")
+                    Text("\(WatchRingMath.remainingPercentInt(usagePercent: gaugeProvider.usagePercent))")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                 }
                 .gaugeStyle(.accessoryCircular)
@@ -169,24 +177,31 @@ struct WatchComplicationView: View {
 
     @ViewBuilder
     private var cornerView: some View {
-        // 1.65: "% left" only of a quota; with none, what the first provider used.
-        if entry.data.gaugeProvider == nil, let shownProvider = entry.data.shownProvider {
+        // 1.65: "% left" only of a quota; with none, what the first provider
+        // used; with no provider at all (signed out, nothing measured yet), no
+        // figure. Up to 1.64 that said "100%" left of a quota nobody had.
+        if let gaugeProvider = entry.data.gaugeProvider {
+            let remaining = max(0, 1.0 - gaugeProvider.usagePercent)
+
+            Text("\(WatchRingMath.remainingPercentInt(remainingFraction: remaining))%")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .widgetLabel {
+                    Gauge(value: remaining) {
+                        Text(gaugeProvider.name)
+                    }
+                    .gaugeStyle(.accessoryLinear)
+                }
+        } else if let shownProvider = entry.data.shownProvider {
             Text(shownProvider.formattedUsage)
                 .font(.system(size: 14, weight: .bold, design: .rounded))
                 .widgetLabel {
                     Text(shownProvider.name)
                 }
         } else {
-            let gaugeProvider = entry.data.gaugeProvider
-            let remaining = gaugeProvider.map { max(0, 1.0 - $0.usagePercent) } ?? 1.0
-
-            Text("\(WatchRingMath.remainingPercentInt(remainingFraction: remaining))%")
-                .font(.system(size: 14, weight: .bold, design: .rounded))
+            Image(systemName: "lock.fill")
+                .font(.system(size: 14))
                 .widgetLabel {
-                    Gauge(value: remaining) {
-                        Text(gaugeProvider?.name ?? L10n.widget.quotaFallback)
-                    }
-                    .gaugeStyle(.accessoryLinear)
+                    Text(L10n.widget.noData)
                 }
         }
     }
@@ -198,13 +213,15 @@ struct WatchComplicationView: View {
         if alerts > 0 {
             return Text(L10n.widget.alertsSummary(alerts))
         }
-        // 1.65: "% left" only of a quota; with none, what the first provider used.
-        if entry.data.gaugeProvider == nil, let shownProvider = entry.data.shownProvider {
+        // 1.65: "% left" only of a quota; with none, what the first provider
+        // used; with no provider at all, "No data" (1.64: "Quota 100% left").
+        if let gaugeProvider = entry.data.gaugeProvider {
+            let remaining = WatchRingMath.remainingPercentInt(usagePercent: gaugeProvider.usagePercent)
+            return Text(L10n.widget.percentLeft(gaugeProvider.name, remaining))
+        }
+        if let shownProvider = entry.data.shownProvider {
             return Text(verbatim: "\(shownProvider.name) \(shownProvider.formattedUsage)")
         }
-        let gaugeProvider = entry.data.gaugeProvider
-        let remaining = gaugeProvider.map { WatchRingMath.remainingPercentInt(usagePercent: $0.usagePercent) } ?? 100
-        let name = gaugeProvider?.name ?? L10n.widget.quotaFallback
-        return Text(L10n.widget.percentLeft(name, remaining))
+        return Text(L10n.widget.noData)
     }
 }
