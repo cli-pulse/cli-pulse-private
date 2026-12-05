@@ -2184,6 +2184,8 @@ public enum L10n {
         public static var rescanTitle: String { tr("folder_access.rescan_title") }
         public static var rescanDetail: String { tr("folder_access.rescan_detail") }
         public static var forceRescan: String { tr("folder_access.force_rescan") }
+        /// 1.65: above the folders while the local scan is off.
+        public static var scanOff: String { tr("folder_access.scan_off") }
         public static var panelMessage: String { tr("folder_access.panel_message") }
         public static var panelPrompt: String { tr("folder_access.panel_prompt") }
         // v1.28: prominent Overview banner shown to SIGNED-IN users whose local

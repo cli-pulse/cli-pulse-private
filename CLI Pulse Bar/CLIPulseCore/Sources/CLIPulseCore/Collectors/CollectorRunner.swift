@@ -494,14 +494,6 @@ public enum CollectorRunner {
         return nil
     }
 
-    /// Per-provider telemetry map for `helper_report_app_version`'s
-    /// `p_collector_status` (migrate_v0.71). Keyed by provider raw value.
-    public static func telemetryMap(_ runs: [CollectorRun]) -> [String: String] {
-        providerOutcomeMap(runs).reduce(into: [:]) { map, entry in
-            map[entry.key.rawValue] = entry.value.telemetryToken
-        }
-    }
-
     /// Deterministic compatibility projection for callers that can expose only
     /// one outcome per provider even though the account-aware scheduler may run
     /// several configs for that provider.

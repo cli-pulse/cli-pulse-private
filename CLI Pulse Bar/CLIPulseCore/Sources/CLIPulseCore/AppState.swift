@@ -176,6 +176,9 @@ public final class AppState: ObservableObject {
                 CodexResetCreditsStore.shared.clearAll()
                 // 1.65: nor may the folder banner stay above a scan that is off.
                 needsScannerFolderAccess = false
+                // Nor a verdict go with a later report. The helper's copy
+                // stays: it is paused, and sends nothing.
+                noteScanVerdict(nil)
             }
             // 1.65 (A3): after a yes the folder is asked for at once, not when
             // the first refresh gets there. Here, so that every way to answer
@@ -389,6 +392,12 @@ public final class AppState: ObservableObject {
     /// folder-access banner. 1.65 (A3): the grants alone decide it, so it is
     /// known before anything is read (`updateScannerFolderAccess`).
     @Published public var needsScannerFolderAccess: Bool = false
+    #if os(macOS)
+    /// 1.65: what the last log scan of this Mac found, for this app's status
+    /// report; nil before one and after "Not now". Not published: no view
+    /// draws it (`noteScanVerdict`).
+    private(set) var scanVerdict: LocalScanVerdict?
+    #endif
 
     /// v1.44 W3: what happened to each provider on the last collector pass.
     ///
@@ -1571,18 +1580,18 @@ public final class AppState: ObservableObject {
     /// v1.44 W5: register the login item the first time we actually show the
     /// user numbers, and tell them we did.
     ///
-    /// Deliberately driven off the same outcome map as the provider rows, so
-    /// "first value" has one definition across the app. See
-    /// `FirstValueLaunchAtLogin` for why this waits for value instead of firing
-    /// at launch, and why the user's own toggle always wins.
-    func enableLaunchAtLoginAtFirstValueIfNeeded(_ outcomes: [ProviderKind: CollectorOutcome]) {
+    /// What counts as first value is `FirstValueLaunchAtLogin`'s: a collector
+    /// that produced data, or (1.65) usage from the logs on screen. See there
+    /// for why this waits for value instead of firing at launch, and why the
+    /// user's own toggle always wins.
+    func enableLaunchAtLoginAtFirstValueIfNeeded(producedValue: Bool) {
         guard runtimeEnvironment.capabilities.allowsHelperRegistration else {
             return
         }
         let defaults = UserDefaults.standard
         let status = SMAppService.mainApp.status
         let decision = FirstValueLaunchAtLogin.decide(
-            producedValue: FirstValueLaunchAtLogin.producedValue(outcomes),
+            producedValue: producedValue,
             loginItem: FirstValueLaunchAtLogin.loginItemState(
                 isEnabled: status == .enabled,
                 // `.requiresApproval` = registered, then switched off by the
@@ -1647,7 +1656,23 @@ public final class AppState: ObservableObject {
         return userId == reportingUserId ? config : nil
     }
 
-    func reportCollectorStatusIfNeeded(_ outcomes: [ProviderKind: CollectorOutcome]) async {
+    /// 1.65: keeps what a log scan found where the two status reports look:
+    /// here for this app's, and in the app group for the helper, which scans
+    /// no logs. Nothing after "Not now" or in Demo, also when a refresh that
+    /// began before that answer says so. It never decides whether a folder is
+    /// asked for (`setScannerFolderAccessNeeded` does).
+    func noteScanVerdict(_ verdict: LocalScanVerdict?) {
+        let verdict = !isDemoMode && mayScanThisMac ? verdict : nil
+        scanVerdict = verdict
+        if let verdict, let helperDefaults = helperDefaultsForThisRuntime {
+            HelperIPC.recordScanVerdict(verdict, to: helperDefaults)
+        }
+    }
+
+    func reportCollectorStatusIfNeeded(
+        _ outcomes: [ProviderKind: CollectorOutcome],
+        scan: LocalScanVerdict?
+    ) async {
         guard let config = await helperConfigForReport() else { return }
 
         // Single-flight. The caller fires this detached from the refresh path,
@@ -1664,10 +1689,7 @@ public final class AppState: ObservableObject {
         // safe because the next refresh re-evaluates from current state anyway.
         guard !isReportingCollectorStatus else { return }
 
-        var map: [String: String] = [:]
-        for (kind, outcome) in outcomes {
-            map[kind.rawValue] = outcome.telemetryToken
-        }
+        let map = CollectorStatusReport.map(outcomes: outcomes, scan: scan, writer: .app)
         let defaults = UserDefaults.standard
         // Device-scoped, mirroring `appVersionReportKey`. Global keys would let
         // account A's cached map suppress the FIRST report from newly-paired

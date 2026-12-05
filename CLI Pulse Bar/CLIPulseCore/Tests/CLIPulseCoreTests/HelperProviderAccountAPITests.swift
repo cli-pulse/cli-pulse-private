@@ -625,6 +625,78 @@ final class HelperProviderAccountAPITests: XCTestCase {
         XCTAssertEqual(row["remaining"] as? Int, 25)
     }
 
+    // MARK: - 1.65: no quota nobody measured
+
+    /// A tool that reports only a status, and a quota that came back with
+    /// nothing in it, make no row. Both used to be sent as 100 of 100 left.
+    func testAProviderWithoutNumbersIsNotSent() {
+        let nothing = Self.usage()
+        for kind in [HelperIPC.CollectorDataKind.statusOnly, .quota, .credits] {
+            XCTAssertEqual(Self.legacyTiers([(kind, nothing)]).count, 0, "\(kind)")
+        }
+        // A status-only result is not a quota, whatever its fields hold.
+        XCTAssertEqual(Self.legacyTiers([(.statusOnly, Self.usage(quota: 100, remaining: 100))]).count, 0)
+    }
+
+    /// Two accounts of one provider: the first has only a status, and the
+    /// second one's numbers are the provider's.
+    func testAnAccountWithoutNumbersDoesNotHideTheNextOne() throws {
+        for first: HelperIPC.CollectorDataKind in [.statusOnly, .quota] {
+            let rows = Self.legacyTiers([(first, Self.usage()), (.quota, Self.usage(quota: 100, remaining: 30))])
+            let row = try XCTUnwrap(rows["Claude"] as? [String: Any])
+            XCTAssertEqual(row["quota"] as? Int, 100)
+            XCTAssertEqual(row["remaining"] as? Int, 30)
+        }
+        // With numbers in both, the first account is still the provider's.
+        let both = Self.legacyTiers([(.quota, Self.usage(quota: 100, remaining: 70)), (.quota, Self.usage(quota: 100, remaining: 30))])
+        XCTAssertEqual((both["Claude"] as? [String: Any])?["remaining"] as? Int, 70)
+    }
+
+    /// What is missing stays out, and what is there is sent as it is, zero
+    /// included.
+    func testOnlyTheNumbersTheCollectorGaveAreSent() throws {
+        let tier = TierDTO(name: "Balance", quota: 500, remaining: 200)
+        let cases: [(String, HelperIPC.CollectorUsagePayload, quota: Int?, remaining: Int?, tiers: Int)] = [
+            ("windows without a headline", Self.usage(tiers: [tier]), nil, nil, 1),
+            ("a balance without a cap", Self.usage(remaining: 12), nil, 12, 0),
+            ("a cap without a balance", Self.usage(quota: 50), 50, nil, 0),
+            ("used up", Self.usage(quota: 100, remaining: 0), 100, 0, 0),
+        ]
+        for (what, usage, quota, remaining, tiers) in cases {
+            let row = try XCTUnwrap(Self.legacyTiers([(.credits, usage)])["Claude"] as? [String: Any], what)
+            XCTAssertEqual(row["quota"] as? Int, quota, what)
+            XCTAssertEqual(row["remaining"] as? Int, remaining, what)
+            XCTAssertEqual(row.keys.contains("quota"), quota != nil, what)
+            XCTAssertEqual(row.keys.contains("remaining"), remaining != nil, what)
+            XCTAssertEqual((row["tiers"] as? [[String: Any]])?.count, tiers, what)
+        }
+    }
+
+    private static func usage(
+        quota: Int? = nil, remaining: Int? = nil, tiers: [TierDTO]? = []
+    ) -> HelperIPC.CollectorUsagePayload {
+        HelperIPC.CollectorUsagePayload(
+            quota: quota, remaining: remaining, todayUsage: 0, weekUsage: 0,
+            statusText: "Running", planType: nil, resetTime: nil, tiers: tiers)
+    }
+
+    /// `legacyProviderTiers` over Claude accounts of one user, in this order.
+    private static func legacyTiers(
+        _ accounts: [(HelperIPC.CollectorDataKind, HelperIPC.CollectorUsagePayload)]
+    ) -> [String: Any] {
+        let ids = accounts.map { _ in UUID() }
+        return HelperAPIClient.legacyProviderTiers(
+            from: zip(ids, accounts).map { id, account in
+                HelperIPC.CollectorAccountPayload(
+                    accountID: id, provider: ProviderKind.claude.rawValue, accountLabel: nil,
+                    dataKind: account.0, usage: account.1)
+            },
+            configs: ids.enumerated().map { index, id in
+                ProviderConfig(kind: .claude, accountID: id, sortOrder: index, syncOwnerUserID: "user-a")
+            },
+            ownedBy: "user-a")
+    }
+
     private func makeAPI() -> HelperAPIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [

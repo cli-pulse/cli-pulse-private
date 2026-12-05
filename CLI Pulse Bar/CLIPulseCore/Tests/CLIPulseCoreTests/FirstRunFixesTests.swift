@@ -288,7 +288,7 @@ final class FirstRunFixesTests: XCTestCase {
                 setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
                 applyPayload: { box.payload = $0 },
                 sendNotification: { _ in }, afterRefresh: {}, handleTokenExpired: { _ in },
-                activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in }, publishScanFirst: { _ in },
+                activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in }, publishScanFirst: { _ in },
                 setCollectorOutcomes: { _ in }))
         return try XCTUnwrap(box.payload, "the local refresh published no payload")
     }

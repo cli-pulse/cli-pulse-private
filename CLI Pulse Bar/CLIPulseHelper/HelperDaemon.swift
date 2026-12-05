@@ -445,11 +445,11 @@ final class HelperDaemon {
         // the feature) never report at all. `AppState` reports it from the
         // main app instead, which is guaranteed to be the new version.
         //
-        // Collector status (migrate_v0.71) DOES belong here: this daemon is
-        // the process that actually runs the collectors, so it is the only
-        // thing that knows why a provider produced nothing. Re-reported only
-        // when the outcome map CHANGES, so a steady state costs no RPCs.
-        // Best-effort — never break the sync that follows.
+        // Collector status (migrate_v0.71) DOES belong here. The app reports
+        // the same map for its own pass; this one is what this process saw
+        // while the app may be closed, and says so (`CollectorStatusReport`).
+        // Re-reported only when the outcome map CHANGES, so a steady state
+        // costs no RPCs. Best-effort — never break the sync that follows.
         // Confirm-twice (see `pendingCollectorStatus`): only an outcome that
         // held across two consecutive cycles is worth writing as this
         // device's diagnostic.
@@ -586,9 +586,7 @@ final class HelperDaemon {
         reportClaudeKeychainAccess()
         var accountResults: [HelperIPC.CollectorAccountPayload] = []
         var providerProjection: [String: HelperIPC.CollectorUsagePayload] = [:]
-        var status: [String: String] = [:]
-        var disabledCount = 0
-        var unavailableCount = 0
+        var runs: [CollectorRun] = []
 
         // Read provider configs from shared app group (written by main app)
         var configs: [ProviderConfig] = ProviderConfig.defaults()
@@ -619,27 +617,25 @@ final class HelperDaemon {
         logger.info("Inspecting \(orderedConfigs.count) account configs")
         for config in orderedConfigs {
             let providerName = config.kind.rawValue
-            guard config.isEnabled else {
-                logger.debug("Skipping \(providerName): disabled in user config")
-                disabledCount += 1
+            // 1.65: by kind only, then readiness, as the app's pass does. A
+            // lookup that folds `isAvailable` in cannot say why a tool is not
+            // ready.
+            let registered = CollectorRegistry.collectors.first { $0.kind == config.kind }
+            if let outcome = CollectorRunner.preflight(config: config, collector: registered) {
+                logger.debug("Skipping \(providerName): \(outcome.telemetryToken)")
+                runs.append(CollectorRun(kind: config.kind, outcome: outcome))
                 continue
             }
-            guard let collector = CollectorRegistry.collector(
-                for: config.kind,
-                config: config
-            ) else {
-                logger.debug("Skipping \(providerName): isAvailable=false")
-                // Enabled but nothing to read — CLI not installed, or no
-                // credentials on this machine. Counted, not listed: with every
-                // ProviderKind enabled by default this is the overwhelming
-                // majority (~47 of ~50) and would swamp the row.
-                unavailableCount += 1
-                continue
-            }
+            // Never nil here: `preflight` answers `.unsupported` without one.
+            guard let collector = registered else { continue }
 
             let collectionStartedAt = Date()
+            // What Strict privacy mode stops this run reading, as in the app.
+            let strictPrivacySkips = StrictPrivacySkipLog()
             do {
-                let collectorResult = try await collector.collect(config: config)
+                let collectorResult = try await StrictPrivacySkipLog.$current.withValue(strictPrivacySkips) {
+                    try await collector.collect(config: config)
+                }
                 let usage = collectorResult.usage
                 let payload = HelperIPC.CollectorUsagePayload(
                     quota: usage.quota,
@@ -683,32 +679,25 @@ final class HelperDaemon {
                 // `classifyCollectorOutcome` for why `status_text` must not be
                 // part of the test (it is always populated, even on the exact
                 // no-data paths we are hunting).
-                let candidateStatus =
-                    CollectorRunner.classify(collectorResult).telemetryToken
-                status[providerName] =
-                    HelperAPIClient.aggregateCollectorStatus(
-                        current: status[providerName],
-                        candidate: candidateStatus
-                    )
+                runs.append(CollectorRun(
+                    kind: config.kind, outcome: CollectorRunner.classify(collectorResult)))
             } catch {
                 logger.warning("Collector failed for \(providerName): \(CollectorError.logText(for: error))")
-                status[providerName] =
-                    HelperAPIClient.aggregateCollectorStatus(
-                        current: status[providerName],
-                        candidate: "error"
-                    )
+                runs.append(CollectorRun(
+                    kind: config.kind,
+                    outcome: CollectorRunner.failureOutcome(error, strictPrivacySkips: strictPrivacySkips.skips)))
             }
         }
-
-        // Totals for the providers deliberately left out of the map above, so a
-        // reader can tell "3 real providers, 47 not installed" from "3 real
-        // providers, 47 switched off by the user".
-        status["_counts"] = "d=\(disabledCount) u=\(unavailableCount) p=\(status.count)"
 
         return ProviderQuotaCollection(
             accounts: accountResults,
             providers: providerProjection,
-            collectorStatus: status,
+            collectorStatus: CollectorStatusReport.map(
+                outcomes: CollectorRunner.providerOutcomeMap(runs),
+                // The app's answer, repeated: this process scans no logs.
+                scan: UserDefaults(suiteName: HelperIPC.suiteName).flatMap(HelperIPC.loadScanVerdict),
+                writer: .helper
+            ),
             observedAt: Date()
         )
     }

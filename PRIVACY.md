@@ -94,7 +94,7 @@ pass through our servers.
 | **Alerts**: your Mac or a program using a lot of CPU (with that program's name, provider and folder name; CLI Pulse 1.56 and earlier also raised one for a session running a long time), budget alerts our server works out from your daily usage, and whether and when you acknowledged each one (which marks it read), whether you resolved it, and until when you snoozed it | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So your other devices can show them |
 | **Your alert webhook**, if you add one: the address, and which alerts go to it | Supabase, linked to your CLI Pulse account | ✅ Yes | Our server posts each matching alert (its title, message, type, severity and provider) to that address |
 | **Settings kept with your account** (such as alert thresholds and budget, how many days ended sessions and alerts are kept, and whether Yield Score and remote control are on) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So every device uses the same settings |
-| **This Mac's helper readings**: CPU and memory load, how many AI CLI sessions are running, whether each installed AI CLI is signed in with a subscription or an API key (where the built-in agent or the Companion CLI can tell), and whether each provider's check worked, or why not (for example not signed in, or keychain access declined) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in and this Mac is paired | Load and session count show on your other devices. The rest are diagnostics for us, such as why a provider shows nothing |
+| **This Mac's helper readings**: CPU and memory load, how many AI CLI sessions are running, whether each installed AI CLI is signed in with a subscription or an API key (where the built-in agent or the Companion CLI can tell), and whether each provider's check worked, or why not (for example not signed in, keychain access declined or, in the App Store build, no access to that tool's folder); from 1.65 also whether the last scan of your session logs found usage, found none or, in the App Store build, had no folder access, and whether the app or its background helper sent these results | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in and this Mac is paired | Load and session count show on your other devices. The rest are diagnostics for us, such as why a provider shows nothing |
 | **Device name** (your Mac's name as set in System Settings, which often contains your own name), **macOS version, app version and helper version** | Supabase, linked to your CLI Pulse account | ✅ Yes, when you pair this Mac, and the app version while it is paired | Shows which of your Macs are reporting. The versions are diagnostics for us |
 | **Your Android phone's maker and model** (such as "Google Pixel 8", not a name you gave it) **and its Android version**, with fixed labels and the time the record was added. The app's background sync sends it the first time it runs after you sign in (at most every 15 minutes, while the phone is online and its battery is not low) | Supabase, linked to your CLI Pulse account | ✅ Yes, once per sign-in | Adds the phone to your account's list of devices, so for about half an hour the apps can count it as an online device (from 1.65.0 the Android app's own Devices screen leaves phones out). Signing out does not remove it, and each later sign-in on the phone adds another; the app cannot remove them, and they are deleted with your account |
 | **Machine readings** (Companion CLI only): battery charge, health, cycle count and temperature, thermal state, temperature and fan sensors, load, uptime, memory pressure, swap and disk space, Low Power Mode, and the state of machine controls | Supabase, linked to your CLI Pulse account | ✅ Yes, while the Companion CLI is allowed to upload | The Machine view on iPhone and Apple Watch, and the Devices screen in the Android app |
@@ -297,10 +297,11 @@ including the one-time read of older logs if that had not yet run on the Mac;
 it read the credentials your AI CLIs keep and asked their providers for your
 quota; and it uploaded what it found, such as that quota and your daily usage,
 to your account. Without an account, and on a signed-in Mac that was not
-synced, the app honored "Not now". Since v1.55 it honors it on a synced Mac
-too, where it still shows what your account already holds. "Choose again…" is
-also new in v1.55; before, the only way to change the answer while signed in
-was to sign out.
+synced, the app honored "Not now", apart from two controls in Settings (see
+*Which parts follow your answer, and when*). Since v1.55 it honors it on a
+synced Mac too, with the same exception up to 1.64, and still shows there what
+your account already holds. "Choose again…" is also new in v1.55; before, the
+only way to change the answer while signed in was to sign out.
 
 Starting the scan turns on:
 
@@ -388,7 +389,12 @@ uploaded), and the Settings toggle turns it off.
 ### Which parts follow your answer, and when
 
 * **The app** acts on your answer from its next refresh. A refresh already
-  running when you answer finishes.
+  running when you answer finishes. Two controls did not follow it: from 1.50
+  to 1.64, after "Not now", Force Rescan in Settings → Advanced → CLI Tool
+  Access, or granting a folder there, read your session logs once. What they
+  read stayed on this Mac, except in 1.50 to 1.54 on a Mac synced to your
+  account, which went on syncing after "Not now" (see above). From 1.65 they
+  read nothing while the scan is off.
 * **The background helper** (v1.55) asks before it reads anything, again after
   reading, and again before each upload; the app tells it about a new answer or
   a sign-in change at once. An answer that arrives while it is part-way through

@@ -139,6 +139,36 @@ final class ForceRescanConsentTests: XCTestCase {
         XCTAssertEqual(restores.sorted(), ["CLIPulseBarApp.swift", "DataRefreshManager.swift"])
     }
 
+    // MARK: - What Settings says about it
+
+    /// Settings › Advanced › CLI Tool Access: a grant is kept and nothing is
+    /// read, so the section says so, and Force Rescan cannot be clicked.
+    func testTheFolderSectionSaysTheScanIsOff() throws {
+        let view = try String(
+            contentsOf: URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/CLIPulseCore/FolderAccessView.swift"),
+            encoding: .utf8)
+        let shown = try XCTUnwrap(view.range(of: "if !state.mayScanThisMac && !state.isDemoMode {"))
+        XCTAssertTrue(view[shown.upperBound...].prefix(120).contains("L10n.folderAccess.scanOff"))
+        XCTAssertTrue(view.contains(".disabled(isRescanning || !state.mayScanThisMac)"))
+    }
+
+    func testTheLineNamesThePlaceInEveryLanguage() {
+        let savedOverride = LocaleOverrideStore.shared.override
+        defer { LocaleOverrideStore.shared.set(savedOverride) }
+        LocaleOverrideStore.shared.set("en")
+        let english = L10n.folderAccess.scanOff
+        XCTAssertGreaterThanOrEqual(LocaleOverrideStore.shippedLocalizations.count, 6)
+        for localization in LocaleOverrideStore.shippedLocalizations {
+            LocaleOverrideStore.shared.set(localization)
+            let line = L10n.folderAccess.scanOff
+            XCTAssertTrue(line.contains("› \(L10n.settings.privacy)"), "\(localization): \(line)")
+            XCTAssertFalse(line.contains("folder_access."), "\(localization): a raw key")
+            if localization != "en" { XCTAssertNotEqual(line, english, "\(localization) shows the English text") }
+        }
+    }
+
     // MARK: - On screen at once
 
     /// Nothing on screen: the row, its figures and a dashboard, and nothing of
@@ -247,9 +277,13 @@ final class ForceRescanConsentTests: XCTestCase {
         XCTAssertEqual(state.dashboard?.provider_breakdown.map(\.provider), ["Claude"])
         XCTAssertEqual(state.dashboard?.risk_signals, [])
 
+        // Nor does the status report say "nothing" beside the logs just read.
+        XCTAssertEqual(state.scanVerdict, .found, "the older refresh's verdict replaced the rescan's")
+
         // The next refresh started after it, and its own scan is the newest.
         await manager.refreshAll(context: state.refreshContext(), callbacks: state.refreshCallbacks())
         XCTAssertNil(state.costUsageScanResult, "a refresh can never replace a rescan")
+        XCTAssertEqual(state.scanVerdict, .empty)
     }
 
     /// An early scan that a cancelled refresh left running may have begun

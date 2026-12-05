@@ -103,7 +103,7 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
 
         // The end of a pass, and what a sign-in or a launch sends.
         finishes("the reports") {
-            await state.reportCollectorStatusIfNeeded([:])
+            await state.reportCollectorStatusIfNeeded([:], scan: nil)
             await state.reportAppVersionIfNeeded()
         }
         // The start of every refresh.
@@ -136,7 +136,7 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
         try pairThisMac()
         putOwn(HelperConfig.secretKeychainKey, "secret", trusted: false)
         let state = signedInApp()
-        finishes("the reports") { await state.reportCollectorStatusIfNeeded([:]) }
+        finishes("the reports") { await state.reportCollectorStatusIfNeeded([:], scan: nil) }
         XCTAssertEqual(fake.dialogs, [])
         XCTAssertEqual(fake.calls(to: KeychainHelper.service, account: HelperConfig.secretKeychainKey).map(\.dialogsAllowed), [false])
         XCTAssertEqual(SessionRestoreStub.requests().count, 0)

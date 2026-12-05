@@ -605,6 +605,7 @@ public enum QARenderSnapshot {
         surfaces += QARenderFinishMode.allCases.map { .onboardingFinished($0) }
         surfaces.append(.localScanConsent)
         surfaces.append(.localScanConsentOlderLogs)
+        surfaces.append(.folderAccessScanOff)
         surfaces += signedOutTabs.map { .signedOut($0) }
         surfaces += [.signedOutPasswordSignIn, .signedOutDeveloperIDSignIn]
         surfaces += AppState.Tab.visibleCases
@@ -1209,6 +1210,10 @@ public enum QARenderSurface: Hashable {
     /// apart (no folder access, not installed, needs a cookie, no browser
     /// sign-in). The QA build runs no collector, so no Demo card has one.
     case collectorReasons
+    /// 1.65: Settings › Advanced › CLI Tool Access after "Not now", with the
+    /// line that says nothing here is being scanned. The QA build draws the
+    /// section nowhere else.
+    case folderAccessScanOff
     /// 1.65: the window beside an Apple, Google or GitHub sign-in on the Mac
     /// (`MacSignInWindowView`), in every phase that has one.
     case signInWindowStates
@@ -1299,7 +1304,7 @@ public enum QARenderSurface: Hashable {
     public var kind: Kind {
         switch self {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
-             .webhookEventFilterStates, .topProjectsStates, .collectorReasons,
+             .webhookEventFilterStates, .topProjectsStates, .collectorReasons, .folderAccessScanOff,
              .signInWindowStates,
              .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines:
             return .window
@@ -1349,6 +1354,7 @@ public enum QARenderSurface: Hashable {
         case .codexResetCreditsStates: return "card-codex-reset-credits"
         case .webhookEventFilterStates: return "card-webhook-event-filter"
         case .collectorReasons: return "card-collector-reasons"
+        case .folderAccessScanOff: return "card-folder-access-scan-off"
         case .signInWindowStates: return "window-sign-in"
         case .usageDashboardPanelCost: return "panel-usage-dashboard-cost"
         case .costUnknownDays: return "chart-cost-unknown-days"

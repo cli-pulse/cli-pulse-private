@@ -822,6 +822,7 @@
 "folder_access.rescan_title" = "Rescan token cache";
 "folder_access.rescan_detail" = "Rebuild from scratch if totals look wrong";
 "folder_access.force_rescan" = "Force Rescan";
+"folder_access.scan_off" = "Local scan is off, so CLI Pulse isn't scanning these folders. You can turn it on in Settings › Privacy.";
 "folder_access.panel_message" = "Select your home folder to grant CLI Pulse access to all CLI tool credentials";
 "folder_access.panel_prompt" = "Grant Access";
 "folder_access.banner_title" = "CLI Pulse can't read your local usage";

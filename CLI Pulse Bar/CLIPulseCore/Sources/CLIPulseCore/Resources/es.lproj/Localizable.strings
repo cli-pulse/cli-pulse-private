@@ -1717,6 +1717,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "pairing.error_rate_limited" = "Demasiados intentos de vinculación; espera un minuto y vuelve a intentarlo";
 "pairing.error_too_many_attempts" = "Demasiados intentos fallidos; genera un código de vinculación nuevo";
 "folder_access.force_rescan" = "Forzar nuevo escaneo";
+"folder_access.scan_off" = "El análisis local está desactivado, así que CLI Pulse no está analizando estas carpetas. Puedes activarlo en Ajustes › Privacidad.";
 "folder_access.grant" = "Permitir";
 "folder_access.grant_all" = "Permitir todo a la vez";
 "folder_access.granted" = "Permitido";
