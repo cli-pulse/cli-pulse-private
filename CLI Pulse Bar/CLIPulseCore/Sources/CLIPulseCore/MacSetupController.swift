@@ -32,6 +32,8 @@ public final class MacSetupController: ObservableObject {
         case folderDone, folderDoneEmpty, folderCancelled, folderWrong, folderFailed
         /// The folder that was asked for, as Settings writes it ("~/.codex/").
         case folderWrongDirectory(String)
+        /// 1.65: the rest was kept, and macOS did not save these ("~/.codex").
+        case folderNotSaved([String])
         case toolFoldersNotSelected
         case claudeAllowed, claudeDeclined, claudeUnanswered, claudeExpired, claudeNotFound
         case toolsStillSignedOut
@@ -44,6 +46,7 @@ public final class MacSetupController: ObservableObject {
             case .folderWrong: return L10n.finishSetup.folderWrong
             case .folderFailed: return L10n.finishSetup.folderFailed
             case .folderWrongDirectory(let path): return L10n.folderAccess.wrongDirectory(path)
+            case .folderNotSaved(let folders): return L10n.finishSetup.folderNotSaved(L10n.joinedList(folders))
             case .toolFoldersNotSelected: return L10n.finishSetup.folderPanelTools(L10n.folderAccess.panelPrompt)
             case .claudeAllowed: return L10n.finishSetup.claudeAllowed
             case .claudeDeclined: return L10n.collectorStatus.keychainDeniedHint
@@ -77,13 +80,21 @@ public final class MacSetupController: ObservableObject {
     @Published public private(set) var isFollowingUp = false
     /// A collector pass has said how each tool is since the last step.
     @Published public private(set) var toolsWereChecked = false
-    /// What was just given, until the refresh after it has looked at the tools.
+    /// What was just given, until a collector pass that began after it has
+    /// looked at its tools (`Settled.tools`).
     @Published public private(set) var settled: Set<MacSetupChecklist.Settled> = []
 
     /// The running step, so that tests can wait for it.
     private(set) var running: Task<Void, Never>?
     /// A step can start while the refresh after the one before still runs.
     private var followUps = 0 { didSet { isFollowingUp = followUps > 0 } }
+    /// 1.65: what in `settled` the next collector pass may end. The refresh
+    /// that ran when it was given has ended since, so that pass is newer.
+    private var awaitingAPass: Set<MacSetupChecklist.Settled> = []
+    /// 1.65: the collector passes, while something is settled. The
+    /// controller's own, not the window's: the window may be closed by then,
+    /// and the popover's card reads `settled` too.
+    private var passes: AnyCancellable?
 
     init() {}
 
@@ -107,6 +118,10 @@ public final class MacSetupController: ObservableObject {
         /// Until the refresh that may be running has ended.
         var waitForRefresh: @MainActor () async -> Void
         var refresh: @MainActor () async -> Void
+        /// 1.65: the outcomes of each collector pass from now on, as it
+        /// publishes them. `refresh` may publish none: offline, out of time,
+        /// or skipped behind another refresh.
+        var collectorPasses: @MainActor () -> AnyPublisher<[ProviderKind: CollectorOutcome], Never>
         var toolsSignedOut: @MainActor () -> Bool
     }
 
@@ -126,25 +141,23 @@ public final class MacSetupController: ObservableObject {
                 finish(Self.wrongFolder(request))
             case .grantedOther:
                 // Kept: something else can be read now, if not what was asked for.
-                settled.insert(.folders)
+                settle(.folders, actions)
                 actions.folderAccessChanged()
                 finish(Self.wrongFolder(request))
                 await followUp(actions)
-                settled.remove(.folders)
-            case .granted:
-                settled.insert(.folders)
+            case .granted, .partlyGranted:
+                settle(.folders, actions)
                 actions.folderAccessChanged()
                 step = .readingLogs
                 let foundUsage = await actions.rescanLogs()
-                // One named folder may hold no logs at all, so "no usage" would
-                // answer a question nobody asked.
-                var askedForLogs = true
-                if case .directory = request { askedForLogs = false }
-                finish(askedForLogs && foundUsage == false ? .folderDoneEmpty : .folderDone)
-                // nil: "Not now" was chosen meanwhile. The folder is kept and
-                // nothing is read.
-                if foundUsage != nil { await followUp(actions) }
-                settled.remove(.folders)
+                finish(Self.granted(answer, request, foundUsage: foundUsage))
+                if foundUsage != nil {
+                    await followUp(actions)
+                } else {
+                    // nil: "Not now" was chosen meanwhile. The folder is kept
+                    // and nothing is read: no pass comes, and no row is drawn.
+                    unsettle(.folders)
+                }
             }
         }
     }
@@ -158,19 +171,17 @@ public final class MacSetupController: ObservableObject {
             actions.bringWindowBack()
             switch answer {
             case .allowed:
-                settled.insert(.claudeLogin)
+                settle(.claudeLogin, actions)
                 finish(.claudeAllowed)
                 await followUp(actions)
-                settled.remove(.claudeLogin)
             case .declined: finish(.claudeDeclined)
             case .waiting: finish(.claudeUnanswered)
             case .expired:
                 // The answer was given, and only Claude Code can renew the
                 // login: its row must not go on asking for the click.
-                settled.insert(.claudeLogin)
+                settle(.claudeLogin, actions)
                 finish(.claudeExpired)
                 await followUp(actions)
-                settled.remove(.claudeLogin)
             case .notFound: finish(.claudeNotFound)
             }
         }
@@ -224,6 +235,44 @@ public final class MacSetupController: ObservableObject {
         step = nil
     }
 
+    /// 1.65: `what` was just given, and stays settled until a collector pass
+    /// that began after it has looked at its tools. It used to end with the
+    /// refresh the step started, and that refresh may publish no outcomes:
+    /// offline it fails its health check. The denial from before came back
+    /// next to "CLI Pulse can read your Claude Code login now".
+    private func settle(_ what: MacSetupChecklist.Settled, _ actions: Actions) {
+        settled.insert(what)
+        // Given again: the refresh that is running now began before this.
+        awaitingAPass.remove(what)
+        // Every time: the tests give each step its own actions. In the app
+        // they are the same `AppState`'s, and nothing is missed meanwhile.
+        passes = actions.collectorPasses().sink { [weak self] outcomes in self?.passArrived(outcomes) }
+    }
+
+    private func unsettle(_ what: MacSetupChecklist.Settled) {
+        settled.remove(what)
+        awaitingAPass.remove(what)
+        if settled.isEmpty { passes = nil }
+    }
+
+    /// A collector pass published its outcomes. One without a tool's outcome
+    /// did not look at it: the tool is not set up, and has no row.
+    private func passArrived(_ outcomes: [ProviderKind: CollectorOutcome]) {
+        for what in awaitingAPass where what.tools.contains(where: { outcomes[$0] != nil }) {
+            unsettle(what)
+        }
+    }
+
+    /// What a grant is said to be.
+    private static func granted(_ answer: FolderRequestAnswer, _ request: FolderRequest, foundUsage: Bool?) -> Message {
+        // What was not saved first: nothing else on screen says it.
+        if case .partlyGranted(let notSaved) = answer { return .folderNotSaved(notSaved) }
+        // One named folder may hold no logs at all, so "no usage" would
+        // answer a question nobody asked.
+        if case .directory = request { return .folderDone }
+        return foundUsage == false ? .folderDoneEmpty : .folderDone
+    }
+
     /// A background refresh: it never shows a dialog, and the login or the
     /// folder it needed is there now.
     private func followUp(_ actions: Actions) async {
@@ -237,6 +286,10 @@ public final class MacSetupController: ObservableObject {
     private func lookAgain(_ actions: Actions) async {
         await actions.waitForRefresh()
         toolsWereChecked = false
+        // All that is settled now was given before the refresh that starts
+        // here, so any pass from now on may end it, this refresh's or a later
+        // one's (the timer, Refresh).
+        awaitingAPass = settled
         await actions.refresh()
     }
 
@@ -283,6 +336,8 @@ extension AppState {
             },
             waitForRefresh: { _ = await self.waitForCurrentRefresh() },
             refresh: { await self.refreshAll() },
+            // Without the outcomes already there: they are from before.
+            collectorPasses: { self.$collectorOutcomes.dropFirst().eraseToAnyPublisher() },
             toolsSignedOut: {
                 self.setupRows(on: .window, privacy: privacy).contains { row in
                     if case .tools(_, .signedOut) = row { return true }

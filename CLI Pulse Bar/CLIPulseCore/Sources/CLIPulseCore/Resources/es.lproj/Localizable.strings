@@ -1743,6 +1743,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "finish_setup.folder_cancelled" = "No se eligió ninguna carpeta, así que no cambió nada.";
 "finish_setup.folder_wrong" = "En esa carpeta no están tus registros de Claude Code ni de Codex. Elige tu carpeta de inicio, la que lleva tu nombre de usuario.";
 "finish_setup.folder_failed" = "macOS no guardó el acceso a esa carpeta. Inténtalo de nuevo.";
+"finish_setup.folder_not_saved" = "CLI Pulse ya puede leer el resto de lo que seleccionaste, pero macOS no guardó el acceso a %@. Inténtalo de nuevo.";
 "finish_setup.claude_title" = "Inicio de sesión de Claude Code encontrado en este Mac";
 "finish_setup.claude_waiting" = "Esperando tu respuesta al diálogo de macOS…";
 "finish_setup.claude_unanswered" = "El diálogo de macOS sigue abierto. Responde ahí y luego haz clic en «Actualizar» (⌘R).";

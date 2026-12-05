@@ -1217,10 +1217,12 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                 surface: surface, index: index,
                 note: "Finish setup (1.65). Left, the popover's card at its width (356 points): the folder"
                     + " row; the Claude row before and after a Deny; Codex and Gemini without access and"
-                    + " Codex signed out; each running step; each message under its row. Right, the window"
+                    + " Codex signed out; each running step; each message under its row, and a folder"
+                    + " macOS did not save, with Retry. Right, the window"
                     + " (420 points): rows, the same with their buttons off while the keychain dialog is"
-                    + " up, a step whose row has gone, checking, done, not checked, and a"
-                    + " message alone. Two folder buttons must fit in every language, and no text be cut."
+                    + " up, a step whose row has gone, checking, done, not checked after a folder and after"
+                    + " Always Allow, a message alone, and the folder not saved with Retry. Two folder"
+                    + " buttons must fit in every language, and no text be cut."
                     + " Below the window, the Claude card's reason line with the same button, before and"
                     + " after a Deny; the account's three badges (green, grey, orange); the three quiet"
                     + " lines under \"Last cloud upload\", the first with a folder link; and the first ask"
@@ -3106,6 +3108,7 @@ struct QASetupStates: View {
         ([.folderAccess], nil, .toolFoldersNotSelected),
         ([.folderAccess], nil, .folderFailed),
         ([claude], nil, .folderDone),
+        ([claude], nil, .folderNotSaved(["~/.codex"])),
         ([claude], nil, .claudeUnanswered),
         ([claude], nil, .claudeExpired),
         ([claude], nil, .claudeNotFound),
@@ -3119,7 +3122,9 @@ struct QASetupStates: View {
         (.done, [], nil, .folderDoneEmpty),
         (.done, [], nil, .claudeAllowed),
         (.unchecked, [], nil, .folderDone),
+        (.unchecked, [], nil, .claudeAllowed),
         (.answered, [], nil, .folderWrongDirectory("~/.codex/")),
+        (.answered, [], nil, .folderNotSaved(["~/.codex"])),
     ]
 
     var body: some View {

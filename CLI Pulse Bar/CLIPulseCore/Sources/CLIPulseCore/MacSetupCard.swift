@@ -75,7 +75,7 @@ public struct MacSetupCard: View {
                 MacSetupProgressLine(text: text, size: bodySize)
             }
             if let message, Self.drawsAlone(message, under: rows) {
-                MacSetupMessageLine(message: message, size: bodySize)
+                MacSetupMessageLine(message: message, size: bodySize, onAction: onAction)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,7 +198,7 @@ public struct MacSetupCard: View {
     static func belongs(_ message: MacSetupController.Message, to row: MacSetupChecklist.Row) -> Bool {
         switch message {
         case .folderDone, .folderDoneEmpty, .folderCancelled, .folderWrong, .folderFailed,
-             .folderWrongDirectory, .toolFoldersNotSelected:
+             .folderWrongDirectory, .folderNotSaved, .toolFoldersNotSelected:
             switch row {
             case .folderAccess, .tools(_, .noAccess): return true
             default: return false
@@ -234,11 +234,30 @@ private struct MacSetupProgressLine: View {
 struct MacSetupMessageLine: View {
     let message: MacSetupController.Message
     let size: CGFloat
+    /// 1.65: for the button that tries again (`retry(after:)`). nil under a
+    /// row and in Settings: their own buttons do it.
+    var onAction: ((MacSetupCard.Action) -> Void)? = nil
 
     var body: some View {
-        Text(message.text)
-            .font(.system(size: size, weight: .medium))
-            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(message.text)
+                .font(.system(size: size, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            if let retry = Self.retry(after: message), let onAction {
+                Button(L10n.common.retry) { onAction(retry) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    /// 1.65: what tries again after `message` when no row is left to do it.
+    /// A folder macOS did not save, next to others it did: the folder row has
+    /// gone, and so has the tools row once there is usage. Only the panel of
+    /// `.toolFolders` takes several folders, so only it saves some of them.
+    static func retry(after message: MacSetupController.Message) -> MacSetupCard.Action? {
+        if case .folderNotSaved = message { return .chooseToolFolders }
+        return nil
     }
 }
 
@@ -311,10 +330,12 @@ public struct MacSetupWindowBody: View {
             case .working, .rows:
                 MacSetupCard(rows: rows, step: step, message: message, style: .window, onAction: onAction)
             case .checking:
-                if let message, !message.needsItsRow { MacSetupMessageLine(message: message, size: 12) }
+                if let message, !message.needsItsRow {
+                    MacSetupMessageLine(message: message, size: 12, onAction: onAction)
+                }
                 MacSetupProgressLine(text: L10n.finishSetup.checking, size: 12)
             case .answered:
-                if let message { MacSetupMessageLine(message: message, size: 12) }
+                if let message { MacSetupMessageLine(message: message, size: 12, onAction: onAction) }
             case .done:
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")

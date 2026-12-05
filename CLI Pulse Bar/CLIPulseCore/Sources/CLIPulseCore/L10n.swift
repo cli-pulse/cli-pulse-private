@@ -2229,6 +2229,8 @@ public enum L10n {
         public static var folderCancelled: String { tr("finish_setup.folder_cancelled") }
         public static var folderWrong: String { tr("finish_setup.folder_wrong") }
         public static var folderFailed: String { tr("finish_setup.folder_failed") }
+        /// `folders`: `joinedList` of the ones not saved, as "~/.codex".
+        public static func folderNotSaved(_ folders: String) -> String { tr("finish_setup.folder_not_saved", folders) }
         public static var claudeTitle: String { tr("finish_setup.claude_title") }
         public static var claudeWaiting: String { tr("finish_setup.claude_waiting") }
         public static var claudeUnanswered: String { tr("finish_setup.claude_unanswered") }

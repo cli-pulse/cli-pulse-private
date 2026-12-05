@@ -452,9 +452,19 @@ public final class BookmarkManager {
         guard role == .owner else { return .failed }
         let pick = FolderPick.evaluate(picked.map(\.path), for: request, roots: roots)
         guard !pick.keep.isEmpty else { return pick.answer }
-        let opened = picked.filter { pick.keep.contains($0.path) && keepIfItOpens($0) }
+        var opened: [String] = [], notSaved: [String] = []
+        for url in picked where pick.keep.contains(url.path) {
+            if keepIfItOpens(url) { opened.append(url.path) } else { notSaved.append(url.path) }
+        }
         guard !opened.isEmpty else { return .failed }
-        return FolderPick.evaluate(opened.map(\.path), for: request, roots: roots).answer
+        // 1.65: .claude saved and .codex not. Called a plain grant, the card
+        // said it worked and its rows went, and Codex stayed unread with no
+        // word of it. Called `.grantedOther` (.gemini saved), it told the
+        // person to select .codex, which they had.
+        guard notSaved.isEmpty else {
+            return .partlyGranted(notSaved: notSaved.map { FolderPick.shown($0, home: roots.home) })
+        }
+        return FolderPick.evaluate(opened, for: request, roots: roots).answer
     }
 
     /// Makes a bookmark, opens it, and only then puts it in the store. An
