@@ -1236,7 +1236,7 @@
 "local_scan_consent.network_title" = "この Mac にすでにある認証情報でのプロバイダーへの接続";
 "local_scan_consent.network_detail" = "リアルタイムのクォータを表示するため、各 CLI がこの Mac に保存したトークンを使ってプロバイダーに問い合わせます。期限が切れたトークンを CLI Pulse が更新すると、その CLI の認証ファイルが書き換わります。";
 "local_scan_consent.keychain_title" = "キーチェーン内の Claude Code のトークンなど";
-"local_scan_consent.keychain_detail" = "CLI Pulse が次の項目を読み取る前に、macOS が項目ごとに一度確認します。Claude Code のトークンについては、「Claude Code に接続」または「更新」をクリックしたあとにだけ確認します。残りの 2 つを読み取るのは、CLI Pulse の直接ダウンロード版だけです。ブラウザの Cookie 暗号化キーは、Cursor（変更しない限り Cookie ソースは「自動」です）と、Cookie ソースを「自動」にした他のプロバイダーのために読み取り、macOS の確認は「更新」をクリックしたあとにだけ表示されます。Zed のトークンは、Zed を使っている場合に読み取ります。拒否しても、失われるのはその項目を使う残量表示だけです。";
+"local_scan_consent.keychain_detail" = "CLI Pulse が次の項目を読み取る前に、macOS が項目ごとに一度確認します。Claude Code のトークンについては、「Claude Code に接続」または「更新」をクリックしたあとにだけ確認します。残りの 2 つを読み取るのは、CLI Pulse の直接ダウンロード版だけです。ブラウザの Cookie 暗号化キーは、Cursor（変更しない限り Cookie ソースは「自動」です）と、Cookie ソースを「自動」にした他のプロバイダーのために読み取り、macOS の確認は「更新」をクリックしたあとにだけ表示されます。Zed のトークンは、Zed を使っている場合に読み取ります。拒否しても、失われるのはその項目を使うクォータ表示だけです。";
 "local_scan_consent.telemetry_title" = "匿名の統計情報は別扱いです";
 "local_scan_consent.telemetry_detail" = "この選択には含まれません。ファイルパスやプロバイダー名は含まず、「設定 › プライバシー」でオフにできます。";
 "local_scan_consent.start" = "ローカルスキャンを開始";
@@ -1487,7 +1487,7 @@
 "local_scan_consent.companion_not_covered" = "この Mac の Companion CLI（%@）は、この選択に従わず、サインアウトしても停止しません。インストールされていてペアリング済みの間は、2 分ごとにこの Mac を読み取り、読み取った内容をペアリングしたアカウントに同期します。「設定 › Companion CLI」でアップデートするか、アンインストールしてください。";
 "local_scan_consent.choose_again" = "選び直す…";
 "settings.local_only_mode" = "プライバシー強化モード";
-"settings.local_only_mode_hint" = "CLI Pulse は、他のアプリがキーチェーンやブラウザに保管している秘密情報を、自分から読み取ることはありません。Claude Code や Zed のキーチェーン項目も、ブラウザや Claude デスクトップアプリに保存された Cookie も読み取りません（Cookie ソースを「自動」にしたプロバイダーでも同じです）。匿名の統計情報も送信しません。引き続き読み取るのは、AI CLI がホームフォルダに保存している認証ファイル（残量の取得用）とログファイル（使用量の集計用）です。クラッシュレポートは引き続き送信され、アカウントへの同期もそのまま使えます。";
+"settings.local_only_mode_hint" = "CLI Pulse は、他のアプリがキーチェーンやブラウザに保管している秘密情報を、自分から読み取ることはありません。Claude Code や Zed のキーチェーン項目も、ブラウザや Claude デスクトップアプリに保存された Cookie も読み取りません（Cookie ソースを「自動」にしたプロバイダーでも同じです）。匿名の統計情報も送信しません。引き続き読み取るのは、AI CLI がホームフォルダに保存している認証ファイル（クォータの取得用）とログファイル（使用量の集計用）です。クラッシュレポートは引き続き送信され、アカウントへの同期もそのまま使えます。";
 "settings.skip_claude_keychain" = "Claude Code のキーチェーンにアクセスしない";
 "settings.skip_claude_keychain_forced" = "プライバシー強化モードにより強制的にオンになっています。";
 "settings.skip_claude_keychain_hint" = "Claude Code が macOS のキーチェーンに保存しているトークンを、CLI Pulse が自分から読み取ることはなくなります。Claude Code の認証ファイルがある場合は、引き続き読み取ります。macOS のキーチェーンダイアログがログインパスワードを受け付けない場合に役立ちます。";
