@@ -46,10 +46,10 @@ class OverviewViewModelTest {
 
     private val repository = mockk<DashboardRepository>(relaxed = true)
     private val dashboardFlow = MutableStateFlow<DashboardSummary?>(null)
-    // Real flow so `OverviewViewModel.refresh()` can call
-    // `CostForecastEngine.forecast(repository.dailyUsage.value)` without
-    // hitting a relaxed-mock default that isn't a real `List<DailyUsage>`
-    // and throws `ClassCastException` during cast.
+    // Real flow: the `refreshDailyUsage` stub returns its value, as the real
+    // one returns the rows it wrote, and `CostForecastEngine.forecast` gets a
+    // real `List<DailyUsage>`, not a relaxed-mock default that throws
+    // `ClassCastException` during cast.
     private val dailyUsageFlow = MutableStateFlow<List<DailyUsage>>(emptyList())
 
     private val testDashboard = DashboardSummary(

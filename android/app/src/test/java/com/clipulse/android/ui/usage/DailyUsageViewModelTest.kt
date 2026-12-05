@@ -12,9 +12,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 /**
  * The Cost analysis tabs: the rows shown are always those of the range selected last. A tab
@@ -54,6 +56,22 @@ class DailyUsageViewModelTest {
         assertEquals("the 7 days covered the 30 days tab", month, vm.state.value.dailyUsage)
         assertFalse(vm.state.value.isLoading)
         assertNull("a replaced load shows no error", vm.state.value.error)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a range that fails to load does not show the last range's rows under its tab`() = runTest {
+        coEvery { repository.refreshDailyUsage(30) } returns month
+        coEvery { repository.refreshDailyUsage(7) } throws IOException("offline")
+        val vm = DailyUsageViewModel(repository)
+        assertEquals("control: the first load", month, vm.state.value.dailyUsage)
+
+        vm.refresh(7)
+
+        assertEquals(7, vm.state.value.days)
+        assertEquals("the 30 days stayed under the 7 Days tab", emptyList<DailyUsage>(), vm.state.value.dailyUsage)
+        assertNotNull(vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
         vm.viewModelScope.cancel()
     }
 

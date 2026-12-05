@@ -29,20 +29,28 @@ class DailyUsageViewModel @Inject constructor(
     private val _state = MutableStateFlow(DailyUsageUiState())
     val state: StateFlow<DailyUsageUiState> = _state
 
+    /**
+     * The load of the range chosen last. A tab tapped while another range loads replaces that
+     * load: up to 1.64 the earlier one could finish last and put its range under the newer tab.
+     * Declared above `init`, which starts the first one.
+     */
+    private var loadJob: Job? = null
+
     init {
         refresh()
     }
 
-    /**
-     * The load of the range chosen last. A tab tapped while another range loads replaces that
-     * load: up to 1.64 the earlier one could finish last and put its range under the newer tab.
-     */
-    private var loadJob: Job? = null
-
     fun refresh(days: Int = 30) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true, error = null, days = days)
+            val shown = _state.value
+            _state.value = shown.copy(
+                isLoading = true,
+                error = null,
+                days = days,
+                // Another range's rows must not stay under this tab if its load fails.
+                dailyUsage = if (shown.days == days) shown.dailyUsage else emptyList(),
+            )
             try {
                 // This range's rows: the shared flow holds whichever range wrote last.
                 val rows = repository.refreshDailyUsage(days)

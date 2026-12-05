@@ -128,9 +128,10 @@ class DashboardRepository(
 
     /**
      * Daily usage is ordered for each range on its own. Overview asks for 30 days and the Cost
-     * analysis tabs for 7, 14 or 30, into the same flow, and each caller reads the flow right
-     * after its own write: ordered across ranges, a 7-day answer dropped for a later 30-day one
-     * would have the 7-day tab read 30 days as its own, or Overview forecast from 7.
+     * analysis tabs for 7, 14 or 30, into the same flow: ordered across ranges, a 7-day answer
+     * would be dropped for a later 30-day one. Each caller uses the rows [refreshDailyUsage]
+     * returns for its range ([dailyUsageByRange]), never the flow, which holds whichever range
+     * wrote last.
      */
     private val dailyUsageOrders = ConcurrentHashMap<Int, WriteOrder>()
 
@@ -316,7 +317,8 @@ class DashboardRepository(
 
     // Each refresh below takes its flow's number before it fetches and writes nothing, the flow
     // or Room, when a request that started after it has already written ([WriteOrder]). It
-    // returns normally then: the flow holds the newer answer for its caller to read.
+    // returns normally then: the flow holds the newer answer for its caller to read
+    // ([refreshDailyUsage] returns its range's rows instead).
 
     suspend fun refreshDashboard() {
         val ctx = currentSession()
