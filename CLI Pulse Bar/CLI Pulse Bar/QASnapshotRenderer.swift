@@ -1001,6 +1001,22 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             await capturePopover(surface, index: index)
             state.isLocalMode = false
 
+        case .setupOverview:
+            // Both answers and the flag are put back, as below.
+            shapeExistingUser(onboardingV2: false)
+            let savedConsent = state.localScanConsent
+            let savedConsentV2 = state.localScanConsentV2
+            state.localScanConsent = .granted
+            state.localScanConsentV2 = .declined
+            state.isLocalMode = true
+            state.needsScannerFolderAccess = true
+            state.selectedTab = .overview
+            await capturePopover(surface, index: index)
+            state.needsScannerFolderAccess = false
+            state.isLocalMode = false
+            state.localScanConsent = savedConsent
+            state.localScanConsentV2 = savedConsentV2
+
         case .localScanConsentOlderLogs:
             // Someone who said yes to disclosure v1 and has not answered v2.
             // Both answers are put back afterwards: the signed-out surfaces
@@ -1193,6 +1209,22 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             await captureWindow(
                 FirstRunWelcomeView(onDismiss: {}), surface: surface, index: index,
                 note: windowNote(L10n.firstRun.title) + " The title is hidden."
+            )
+
+        case .setupStates:
+            await captureWindow(
+                QASetupStates().environmentObject(state).environmentObject(state.authState),
+                surface: surface, index: index,
+                note: "Finish setup (1.65). Left, the popover's card at its width (356 points): the folder"
+                    + " row; the Claude row before and after a Deny; Codex and Gemini without access and"
+                    + " Codex signed out; each running step; each message under its row. Right, the window"
+                    + " (420 points): rows, the same with their buttons off while the keychain dialog is"
+                    + " up, a step whose row has gone, checking, done, not checked, and a"
+                    + " message alone. Two folder buttons must fit in every language, and no text be cut."
+                    + " Below the window, the Claude card's reason line with the same button, before and"
+                    + " after a Deny; the account's three badges (green, grey, orange); the three quiet"
+                    + " lines under \"Last cloud upload\", the first with a folder link; and the first ask"
+                    + " with the sentence that the folder comes next."
             )
 
         case .codexResetCreditsStates:
@@ -3050,6 +3082,89 @@ private struct QAResetCreditsStates: View {
             availableCount: expiries.count,
             updatedAt: now
         )
+    }
+}
+
+/// What `QARenderSurface.setupStates` draws: the card of "Finish setup" and
+/// its window's content, given each state a person can meet.
+struct QASetupStates: View {
+    private typealias Message = MacSetupController.Message
+    private typealias Step = MacSetupController.Step
+
+    private static let claude = MacSetupChecklist.Row.claudeLogin(declined: false)
+    private static let signedOut = MacSetupChecklist.Row.tools([.codex], .signedOut)
+
+    private static let cards: [(rows: [MacSetupChecklist.Row], step: Step?, message: Message?)] = [
+        ([.folderAccess, claude], nil, nil),
+        ([.claudeLogin(declined: true), .tools([.codex, .gemini], .noAccess)], nil, nil),
+        ([signedOut], nil, .toolsStillSignedOut),
+        ([signedOut], .checkingAgain, nil),
+        ([claude], .waitingForKeychain, nil),
+        ([claude], .readingLogs, nil),
+        ([.folderAccess], nil, .folderCancelled),
+        ([.folderAccess], nil, .folderWrong),
+        ([.folderAccess], nil, .toolFoldersNotSelected),
+        ([.folderAccess], nil, .folderFailed),
+        ([claude], nil, .folderDone),
+        ([claude], nil, .claudeUnanswered),
+        ([claude], nil, .claudeExpired),
+        ([claude], nil, .claudeNotFound),
+    ]
+
+    private static let windows: [(phase: MacSetupWindowPhase, rows: [MacSetupChecklist.Row], step: Step?, message: Message?)] = [
+        (.rows, [.folderAccess, claude], nil, nil),
+        (.working, [.folderAccess, claude], .waitingForKeychain, nil),
+        (.working, [], .readingLogs, nil),
+        (.checking, [], nil, .folderDone),
+        (.done, [], nil, .folderDoneEmpty),
+        (.done, [], nil, .claudeAllowed),
+        (.unchecked, [], nil, .folderDone),
+        (.answered, [], nil, .folderWrongDirectory("~/.codex/")),
+    ]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Self.cards.indices, id: \.self) { index in
+                    let card = Self.cards[index]
+                    MacSetupCard(
+                        rows: card.rows, step: card.step, message: card.message, style: .popover, onAction: { _ in })
+                        .frame(width: 356)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Self.windows.indices, id: \.self) { index in
+                    let window = Self.windows[index]
+                    MacSetupWindowBody(
+                        phase: window.phase, rows: window.rows, step: window.step, message: window.message,
+                        onAction: { _ in }, onDone: {})
+                        .background(PulseTheme.cardBackground.opacity(0.5))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                // The Claude card's own line, as `ClaudeOutcomeRow` fills it.
+                ForEach([CollectorNotReadyReason.keychainApprovalNeeded, .keychainDenied], id: \.self) { reason in
+                    CollectorOutcomeRow(
+                        outcome: .notReady(reason), providerName: ProviderKind.claude.rawValue, onConnectClaude: {})
+                        .frame(width: 332)
+                }
+                // Settings (A4): the account's badge, and "Last cloud upload" with
+                // each reason for having nothing to send.
+                HStack(spacing: 8) {
+                    ForEach([AccountSyncBadge.synced, .connected, .notSynced], id: \.self) { badge in
+                        AccountSyncBadgeView(badge: badge)
+                    }
+                }
+                ForEach(CloudUploadStatus.shownIdleReasons, id: \.self) { reason in
+                    CloudUploadLines(
+                        status: CloudUploadStatus(lastIdle: reason), now: Date(),
+                        onChooseFolder: reason == .folderAccessMissing ? {} : nil)
+                        .frame(width: 332)
+                }
+                LocalScanConsentView(mode: .firstAsk, asksForFolderNext: true)
+                    .frame(width: 380, height: 1100)
+            }
+        }
+        .padding(12)
     }
 }
 

@@ -153,6 +153,20 @@ final class PrivacyCopyTruthTests: XCTestCase {
                "ja": "Cookie を自動で読み取るよう設定したプロバイダー用の", "ko": "쿠키를 자동으로 읽도록 설정한 공급자를 위한",
                "es": "para los proveedores cuyas cookies se leen automáticamente"],
          now: ["en": "Cursor", "zh-Hans": "Cursor", "zh-Hant": "Cursor", "ja": "Cursor", "ko": "Cursor", "es": "Cursor"]),
+        // 1.65: "macOS asks you first" promised a dialog. Since 1.64 none comes
+        // by itself: for Claude Code's token it takes one of two clicks …
+        ("local_scan_consent.keychain_detail",
+         was: ["en": "asks you first", "zh-Hans": "就以下每一项", "zh-Hant": "先問你一次：",
+               "ja": "最初に一度だけ確認します", "ko": "먼저 한 번씩", "es": "te pregunta primero"],
+         now: ["en": "Connect Claude Code or Refresh", "zh-Hans": "「连接 Claude Code」或「刷新」",
+               "zh-Hant": "「連線 Claude Code」或「重新整理」", "ja": "「Claude Code に接続」または「更新」",
+               "ko": "'Claude Code 연결'이나 '새로고침'", "es": "«Conectar Claude Code» o en «Actualizar»"]),
+        // … and the App Store build reads no browser's key and no Zed token.
+        ("local_scan_consent.keychain_detail",
+         was: [:],
+         now: ["en": "The other two are read by the direct-download version only", "zh-Hans": "另外两项只有直接下载版会读取",
+               "zh-Hant": "另外兩項只有直接下載版會讀取", "ja": "直接ダウンロード版だけです",
+               "ko": "직접 다운로드 버전만 읽습니다", "es": "Los otros dos solo los lee la versión de descarga directa"]),
         ("local_scan_consent.declined_body",
          was: ["en": "not reading anything", "zh-Hans": "没有读取这台 Mac 上的任何内容",
                "zh-Hant": "沒有讀取這台 Mac 上的任何內容", "ja": "何も読み取っていない",

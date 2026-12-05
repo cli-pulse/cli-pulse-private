@@ -182,11 +182,13 @@ internal final class DataRefreshManager {
         /// The log providers whose folders this process cannot open
         /// (`CostUsageScanner.logProvidersWithoutUsableFolderAccess`).
         let logProvidersWithoutAccess: @MainActor @Sendable () -> Set<String>
+        /// 1.65: this and `syncAccountQuotas` return whether a quota reached
+        /// the account (`CloudUploadStatus.lastQuotaSuccess`).
         let syncLegacyQuotas:
             @Sendable (
                 _ results: [CollectorResult],
                 _ authorizationLease: APIAuthorizationLease
-            ) async -> Void
+            ) async -> Bool
         /// v1.59 (59-01): returns what happened to the upload, which the
         /// refresh logs (`UploadOutcome`).
         let syncDailyUsage:
@@ -198,7 +200,7 @@ internal final class DataRefreshManager {
             @Sendable (
                 _ accounts: [ProviderAccountUsage],
                 _ authorizationLease: APIAuthorizationLease
-            ) async -> Void
+            ) async -> Bool
         /// Folds a successful scan into the two durable local stores — the
         /// usage archive and the Pulse Cat ledger — and, when
         /// `historyReadAllowed`, kicks the one-time backfill over up to a year
@@ -677,6 +679,8 @@ internal final class DataRefreshManager {
         let outcome: UploadOutcome
 
         #if os(macOS)
+        // As `refreshAll` took it: nothing has been awaited since.
+        let statusGeneration = uploadOutcomes.statusStore.generation
         // v1.55: the v1.50 consent gate, on this route too.
         //
         // `refreshLocal` has checked it since 1.50; this route never did.
@@ -1072,17 +1076,18 @@ internal final class DataRefreshManager {
             // must run last because it recomputes the legacy compatibility row
             // from every active account; a later legacy write would overwrite
             // that deterministic projection.
-            async let providerQuotaSync: Void = {
+            async let providerQuotaSync: Bool = {
                 // Nothing was collected after "Not now", so nothing is sent.
-                guard mayReadThisMac else { return }
-                await localRuntime.syncLegacyQuotas(
+                guard mayReadThisMac else { return false }
+                let legacy = await localRuntime.syncLegacyQuotas(
                     cloudOwnedLocalResults,
                     authorizationLease
                 )
-                await localRuntime.syncAccountQuotas(
+                let accounts = await localRuntime.syncAccountQuotas(
                     cloudOwnedLocalProviderAccounts,
                     authorizationLease
                 )
+                return legacy || accounts
             }()
             let noScan = Self.noScanOutcome(
                 mayReadThisMac: mayReadThisMac,
@@ -1118,11 +1123,12 @@ internal final class DataRefreshManager {
             didFinishLoading = true
 
             #if os(macOS)
-            let (_, uploadOutcome, _) = await (
+            let (quotaUploaded, uploadOutcome, _) = await (
                 providerQuotaSync,
                 dailyUsageSync,
                 budgetAlertEvaluation
             )
+            if quotaUploaded { uploadOutcomes.recordQuotaUpload(statusGeneration: statusGeneration) }
             await signOutIfTheUploadFoundTheSessionExpired(
                 uploadOutcome,
                 authorizationLease: authorizationLease,
@@ -1302,8 +1308,17 @@ internal final class DataRefreshManager {
     }
 
     #if os(macOS)
+    /// What the local route's uploads came to: the daily usage's outcome, when
+    /// there was any to send, and whether a quota reached the account.
+    private struct LocalUpload: Sendable {
+        var days: UploadOutcome?
+        var quota = false
+    }
+
     private func refreshLocal(context: Context, callbacks: Callbacks) async -> UploadOutcome {
         guard !context.isLoading else { return refreshInFlight() }
+        // As `refreshAll` took it: nothing has been awaited since.
+        let statusGeneration = uploadOutcomes.statusStore.generation
         // v1.50 W-C — the consent gate, and it has to be HERE.
         //
         // Everything below this line touches the user's machine: the collector
@@ -1587,8 +1602,8 @@ internal final class DataRefreshManager {
         // unresolved alert on cold launch or mode switch.
         let runtime = localRuntime
         let uploaded = await withTaskGroup(
-            of: UploadOutcome?.self,
-            returning: UploadOutcome?.self
+            of: LocalUpload.self,
+            returning: LocalUpload.self
         ) { group in
             if let authorizationLease {
                 // Authenticated local-mode refreshes may upload, but payload
@@ -1596,24 +1611,25 @@ internal final class DataRefreshManager {
                 // best-effort writes.
                 if let costScanResult {
                     group.addTask {
-                        await runtime.syncDailyUsage(
+                        let days = await runtime.syncDailyUsage(
                             costScanResult,
                             authorizationLease
                         )
+                        return LocalUpload(days: days)
                     }
                 }
                 group.addTask {
                     // Preserve the same last-writer contract as the paired
                     // refresh: v2 owns the final legacy projection.
-                    await runtime.syncLegacyQuotas(
+                    let legacy = await runtime.syncLegacyQuotas(
                         cloudOwnedCollectorResults,
                         authorizationLease
                     )
-                    await runtime.syncAccountQuotas(
+                    let accounts = await runtime.syncAccountQuotas(
                         cloudOwnedProviderAccounts,
                         authorizationLease
                     )
-                    return nil
+                    return LocalUpload(quota: legacy || accounts)
                 }
             }
 
@@ -1623,21 +1639,23 @@ internal final class DataRefreshManager {
             callbacks.setLoading(false)
             // Leaving the structured group waits for optional writes only
             // after every user-visible refresh side effect has completed.
-            var upload: UploadOutcome?
+            var all = LocalUpload()
             for await result in group {
-                if let result { upload = result }
+                if let days = result.days { all.days = days }
+                if result.quota { all.quota = true }
             }
-            return upload
+            return all
         }
-        if let uploaded {
+        if uploaded.quota { uploadOutcomes.recordQuotaUpload(statusGeneration: statusGeneration) }
+        if let days = uploaded.days {
             if let authorizationLease {
                 await signOutIfTheUploadFoundTheSessionExpired(
-                    uploaded,
+                    days,
                     authorizationLease: authorizationLease,
                     callbacks: callbacks
                 )
             }
-            return uploaded
+            return days
         }
         // Signed out (local mode): nothing to upload to. Signed in: no scan.
         guard authorizationLease != nil else { return .signedOut }
@@ -2984,10 +3002,16 @@ extension AppState {
     /// `requestRefresh()` would cancel that one and then be skipped behind it,
     /// and nothing would follow until the next tick.
     public func refreshAfterCurrent() async {
-        while isLoading {
-            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }   // cancelled
-        }
+        guard await waitForCurrentRefresh() else { return }
         await refreshAll()
+    }
+
+    /// Until no refresh is running. False when cancelled meanwhile.
+    func waitForCurrentRefresh() async -> Bool {
+        while isLoading {
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return false }   // cancelled
+        }
+        return true
     }
 
     /// 1.65 (A3): `needsScannerFolderAccess`, worked out now from the grants.

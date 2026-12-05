@@ -7,6 +7,10 @@ import AppKit
 struct OverviewTab: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var providerState: ProviderState
+    /// 1.65: what the rows of "Finish setup" follow beside `state`. While it
+    /// has one, the local-mode card waits.
+    @ObservedObject private var setup = MacSetupController.shared
+    @ObservedObject private var privacy = PrivacySettings.shared
     /// v1.58: Top Projects names projects "Project N" with it on, and shows
     /// no path; since P1-6 the exports follow it too.
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
@@ -31,6 +35,12 @@ struct OverviewTab: View {
                     refreshButton
                 }
 
+                // 1.65 (A3): what still stands between this Mac and its first
+                // numbers, with a button for each. Above everything else, and
+                // nothing at all once nothing is missing. It replaces the
+                // folder-access banner, which came only after the collectors.
+                MacSetupSection(surface: .overview)
+
                 // iter18 (2026-04-29): when the user is in unauthenticated
                 // local mode, show the LocalModeGuideCard at the TOP of
                 // the Overview content — regardless of whether
@@ -44,11 +54,13 @@ struct OverviewTab: View {
                 //
                 // v1.59 (59-15 F5): not after "Not now". The card says usage
                 // is being collected, and the declined card below says the
-                // scan is off.
+                // scan is off. 1.65: nor while the card above asks for what the
+                // collecting still needs.
                 if LocalCollectionPolicy.showsLocalModeGuide(
                     isAuthenticated: state.isAuthenticated,
                     isLocalMode: state.isLocalMode,
-                    consent: state.localScanConsent
+                    consent: state.localScanConsent,
+                    setupPending: !state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty
                 ) {
                     LocalModeGuideCard()
                         .environmentObject(state)
@@ -57,8 +69,9 @@ struct OverviewTab: View {
                 // v1.50 W-C: "Not now" is sticky, so it needs somewhere to live
                 // that is neither a re-shown sheet nor a silent nothing. This
                 // card is why an empty Overview reads as a choice the user made
-                // rather than as an app that failed to find anything.
-                if state.localScanConsent == .declined && !state.isAuthenticated {
+                // rather than as an app that failed to find anything. 1.65: signed
+                // in too. "Not now" holds there as well, and nothing said so.
+                if state.showsLocalScanDeclined {
                     LocalScanDeclinedCard()
                         .environmentObject(state)
                 }
@@ -76,26 +89,6 @@ struct OverviewTab: View {
                 // Only for a Mac that had shown Codex figures counted the old
                 // way; gone after "Got it" or a month (CodexEstimateChangeNote).
                 CodexEstimateChangeNoteCard(hidden: state.isDemoMode)
-
-                // v1.28: a SIGNED-IN user whose local usage scan is blocked by
-                // the App Store sandbox (no folder-access bookmark) previously
-                // got no prompt at all — they just saw a near-zero cost. Surface
-                // a prominent one-tap "grant folder access" banner so their real
-                // token counts/costs can be read (the LocalModeGuideCard above
-                // only covers the unauthenticated local-mode case).
-                //
-                // v1.44 W1: the `isAuthenticated &&` half of that gate is gone.
-                // It encoded the pre-W1 assumption that nobody reaches Overview
-                // without an account; W1 makes the unauthenticated first launch
-                // the DEFAULT path, and a sandboxed MAS user there needs this
-                // banner most — it is the one control that turns their empty
-                // screen into data. `ProvidersTab.swift:72` already rendered it
-                // ungated, so this also settles a real inconsistency between two
-                // tabs reading the same `needsScannerFolderAccess` flag.
-                if state.needsScannerFolderAccess {
-                    ScannerFolderAccessBanner()
-                        .environmentObject(state)
-                }
 
                 // Metric Grid
                 if let dash = state.dashboard {
@@ -132,10 +125,10 @@ struct OverviewTab: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 30)
                 } else if state.isLocalMode && !state.isAuthenticated {
-                    // iter18: the LocalModeGuideCard above already
-                    // explains "what now" via its three actionable
-                    // bullets, so no separate empty-state card is
-                    // needed for the local-mode no-data case. Show a
+                    // iter18: the card above ("Finish setup", or
+                    // LocalModeGuideCard once nothing is left to set
+                    // up) already explains "what now", so no separate
+                    // empty-state card is needed here. Show a
                     // minimal "waiting…" placeholder so the screen
                     // doesn't feel completely blank below the guide.
                     Text(L10n.dashboard.noData)

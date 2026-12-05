@@ -401,12 +401,18 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 return CostUsageScanResult(entries: costEntries)
             },
             logProvidersWithoutAccess: { [] },
-            syncLegacyQuotas: { _, _ in await recorder.record("syncLegacyQuotas") },
+            syncLegacyQuotas: { _, _ in
+                await recorder.record("syncLegacyQuotas")
+                return false
+            },
             syncDailyUsage: { _, _ in
                 await recorder.record("syncDailyUsage")
                 return .uploaded(rows: 1, status: 200, afterTokenRefresh: false)
             },
-            syncAccountQuotas: { _, _ in await recorder.record("syncAccountQuotas") },
+            syncAccountQuotas: { _, _ in
+                await recorder.record("syncAccountQuotas")
+                return false
+            },
             recordLocalHistory: { _, historyReadAllowed, authorizationLease in
                 historyLog.append(historyReadAllowed, withLease: authorizationLease != nil)
             }

@@ -74,8 +74,8 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         // `readKeychainCredentials(` opens the item with no question asked.
         // Everything that reads it on its own must go through
         // `readKeychainCredentialsIfAllowed`, which asks the switches; only the
-        // Settings "Connect Claude Code" button, a read the user just asked
-        // for, calls it directly.
+        // "Connect Claude Code" buttons, a read the user just asked for, call
+        // it directly.
         var rawCallers: [String: Int] = [:]
         var rawLocations: [String] = []
         var guardedCalls = 0
@@ -101,16 +101,67 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         }
         // 2026-11-24: the second in ClaudeSourceStrategy.swift is the quiet
         // read behind the same guard (`readKeychainCredentialsQuietlyIfAllowed`,
-        // pinned by the next test but one).
+        // pinned by the next test but one). 1.65: the third is the setup
+        // card's button (`connectKeepingLogin`, pinned by the next test).
         XCTAssertEqual(
             rawCallers,
-            ["ClaudeSourceStrategy.swift": 2, "ProviderConfigEditor.swift": 1],
-            "only the guard's own readers and the Connect button may open Claude Code's keychain "
-                + "item without asking Settings › Privacy's switches: \(rawLocations)"
+            ["ClaudeSourceStrategy.swift": 3, "ProviderConfigEditor.swift": 1],
+            "only the guard's own readers and the Connect buttons may open Claude Code's keychain "
+                + "item without asking Settings › Privacy's switches. A new caller needs a person's click: \(rawLocations)"
         )
         // The token resolver and the two rate-limit tier lookups. A lower count
         // means this scan stopped seeing them, not that they are gone.
         XCTAssertGreaterThanOrEqual(guardedCalls, 3)
+    }
+
+    /// 1.65 (A3): `connectKeepingLogin` may show macOS's dialog, so it starts
+    /// from a click on the setup card and from nothing else: not from a view
+    /// that appears, nor from showing the window. And it waits for the answer,
+    /// so never on the main thread or one of the few that run every task.
+    func testTheSetupCardsReadStartsFromAClickOnly() throws {
+        func sites(_ call: String) throws -> [(file: SourceFile, index: Int)] {
+            try productionFiles().flatMap { file in
+                file.lines.indices
+                    .filter { file.lines[$0].contains(call) && !file.lines[$0].contains("func \(call)") }
+                    .map { (file: file, index: $0) }
+            }
+        }
+        let reads = try sites("connectKeepingLogin(")
+        XCTAssertEqual(reads.map { $0.file.name }, ["MacSetupController.swift"])
+        if let read = reads.first {
+            XCTAssertTrue(read.file.lines[max(0, read.index - 1)].contains("DispatchQueue.global("),
+                          "\(read.file.location(read.index)): waits for the person on the wrong thread")
+        }
+        // The controller's step, which asks the scan answer and the switches:
+        // for the card, and for the button on the Claude card (Providers).
+        let steps = try sites("connectClaude(")
+        XCTAssertEqual(steps.map { $0.file.name }.sorted(), ["MacSetupCard.swift", "ProvidersTab.swift"])
+        for step in steps {
+            let line = step.file.lines[step.index]
+            if step.file.name == "MacSetupCard.swift" {
+                XCTAssertTrue(line.contains("case .connectClaude:"), step.file.location(step.index))
+                continue
+            }
+            // Offered under the setup card's own rule, not for the outcome
+            // alone: that stays "approval needed" after "Not now" and after a
+            // Privacy switch is turned on, until the next pass.
+            XCTAssertTrue(
+                step.file.lines[max(0, step.index - 1)].contains(
+                    "onConnectClaude: MacSetupChecklist.claudeLoginDeclined(inputs) == nil ? nil : {"),
+                step.file.location(step.index))
+            let buttons = step.file.lines.filter { $0.contains("onConnectClaude()") }
+            XCTAssertEqual(buttons.count, 1)
+            XCTAssertTrue(buttons.allSatisfy { $0.contains("Button(") }, "\(buttons)")
+        }
+        // What runs the step: the card's own callback…
+        let performs = try sites("controller.perform(")
+        XCTAssertEqual(Set(performs.map { $0.file.name }), ["MacSetupCard.swift", "MacSetupWindow.swift"])
+        XCTAssertTrue(performs.allSatisfy { $0.file.lines[$0.index].contains("onAction: {") })
+        // …which only its buttons call.
+        let card = try XCTUnwrap(try swiftFiles(under: Self.coreSources).first { $0.name == "MacSetupCard.swift" })
+        let callbacks = card.lines.filter { $0.contains("onAction(") }
+        XCTAssertEqual(callbacks.count, 3)
+        XCTAssertTrue(callbacks.allSatisfy { $0.contains("Button(") }, "\(callbacks)")
     }
 
     func testTheGuardAsksTheProcessAwareSwitchBeforeItReads() throws {

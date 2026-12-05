@@ -64,6 +64,10 @@ struct LocalScanConsentView: View {
 
     @EnvironmentObject var state: AppState
     var mode: Mode = .firstAsk
+    /// 1.65 (A3): whether the files row says that a folder is asked for next.
+    /// nil: worked out from this Mac's saved grants. The QA build is not
+    /// sandboxed and sets it, to draw the sentence.
+    var asksForFolderNext: Bool?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,7 +77,8 @@ struct LocalScanConsentView: View {
                     row(
                         icon: "doc.text.magnifyingglass",
                         title: L10n.localScanConsent.filesTitle,
-                        detail: L10n.localScanConsent.filesDetail
+                        detail: L10n.localScanConsent.filesDetail,
+                        next: folderComesNext ? L10n.localScanConsent.filesFolderNext : nil
                     )
                     row(
                         icon: "function",
@@ -203,7 +208,14 @@ struct LocalScanConsentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(icon: String, title: String, detail: String) -> some View {
+    /// On the first ask only: the other screen is shown while a scan already
+    /// runs. Looks the saved grants up and opens none.
+    private var folderComesNext: Bool {
+        mode == .firstAsk && (asksForFolderNext
+            ?? CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))
+    }
+
+    private func row(icon: String, title: String, detail: String, next: String? = nil) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .medium))
@@ -218,6 +230,12 @@ struct LocalScanConsentView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let next {
+                    Text(next)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -228,8 +246,15 @@ struct LocalScanConsentView: View {
 /// without re-presenting the sheet somebody already dismissed. Re-showing a
 /// consent prompt to a person who said no is how a prompt becomes a nag, and how
 /// people learn to click the tinted button without reading.
+///
+/// 1.65: signed in as well, and in Settings (`AppState.showsLocalScanDeclined`).
+/// Signed in, it says that this did not change the answer: "nothing to show" is
+/// not true of an account with data from another Mac. And its button reopens
+/// the question, as "Choose again…" in Settings › Privacy does, since a
+/// signed-in Mac has no scan switch to turn the scan off with afterwards.
 struct LocalScanDeclinedCard: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject private var authState: AuthState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -241,23 +266,32 @@ struct LocalScanDeclinedCard: View {
                     .font(.system(size: 11, weight: .semibold))
                 Spacer()
             }
-            Text(L10n.localScanConsent.declinedBody)
+            Text(authState.isAuthenticated
+                 ? L10n.localScanConsent.settingsDeclinedDetail
+                 : L10n.localScanConsent.declinedBody)
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             CompanionNotCoveredNote(installer: state.helperInstaller)
-            Button(L10n.localScanConsent.start) {
-                // Turns the 30-day scan back on and leaves the older-logs
-                // answer as it was, instead of a card this small deciding a year
-                // of reads. Unanswered, the popover asks about them next with the
-                // whole disclosure in view (`.olderLogs`). An earlier answer
-                // stands: a no keeps it to 30 days, and a yes given before the
-                // scan was turned off lets the one-time read resume — the yes
-                // that "Start local scan" meant on the first ask.
-                state.localScanConsent = .granted
-                state.requestRefresh()
+            if authState.isAuthenticated {
+                Button(L10n.localScanConsent.chooseAgain) {
+                    state.chooseLocalScanAgain()
+                }
+                .controlSize(.small)
+            } else {
+                Button(L10n.localScanConsent.start) {
+                    // Turns the 30-day scan back on and leaves the older-logs
+                    // answer as it was, instead of a card this small deciding a
+                    // year of reads. Unanswered, the popover asks about them next
+                    // with the whole disclosure in view (`.olderLogs`). An earlier
+                    // answer stands: a no keeps it to 30 days, and a yes given
+                    // before the scan was turned off lets the one-time read resume
+                    // — the yes that "Start local scan" meant on the first ask.
+                    state.localScanConsent = .granted
+                    state.requestRefresh()
+                }
+                .controlSize(.small)
             }
-            .controlSize(.small)
         }
         .padding(10)
         .background(

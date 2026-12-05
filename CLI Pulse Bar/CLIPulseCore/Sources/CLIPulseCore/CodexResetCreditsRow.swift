@@ -136,7 +136,7 @@ public struct CodexResetCreditsRow: View {
 /// grants are separate entries and are not asked here.
 @MainActor
 public enum CodexResetCreditsFolder {
-    static var directory: BookmarkManager.KnownDirectory {
+    public static var directory: BookmarkManager.KnownDirectory {
         BookmarkManager.knownDirectories.first { $0.id == "codex" }
             ?? BookmarkManager.KnownDirectory(
                 id: "codex", path: "~/.codex/", displayName: "Codex CLI", detectionFile: "auth.json"
@@ -145,11 +145,6 @@ public enum CodexResetCreditsFolder {
 
     public static var hasAccess: Bool {
         BookmarkManager.shared.hasAccess(to: directory.expandedPath)
-    }
-
-    /// The folder panel, rooted at `~/.codex`. True when the user granted it.
-    public static func requestAccess() -> Bool {
-        BookmarkManager.shared.requestAccessViaPanel(directory: directory)
     }
 }
 #endif

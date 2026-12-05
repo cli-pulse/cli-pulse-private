@@ -174,7 +174,7 @@ public final class AppState: ObservableObject {
             // card's reset-credits reading: it goes now, not at the next launch.
             if localScanConsent == .declined {
                 CodexResetCreditsStore.shared.clearAll()
-                // 1.65: nor may the folder banner stay above a scan that is off.
+                // 1.65: nor may a folder be asked for above a scan that is off.
                 needsScannerFolderAccess = false
                 // Nor a verdict go with a later report. The helper's copy
                 // stays: it is paused, and sends nothing.
@@ -389,8 +389,8 @@ public final class AppState: ObservableObject {
     /// v1.9.4: the app is sandboxed and no folder grant opens any session-log
     /// folder of either log provider (`CostUsageScanner.lacksEveryLogFolder`),
     /// so there is nothing to read until the user grants one. Drives the
-    /// folder-access banner. 1.65 (A3): the grants alone decide it, so it is
-    /// known before anything is read (`updateScannerFolderAccess`).
+    /// folder row of "Finish setup". 1.65 (A3): the grants alone decide it, so it
+    /// is known before anything is read (`updateScannerFolderAccess`).
     @Published public var needsScannerFolderAccess: Bool = false
     #if os(macOS)
     /// 1.65: what the last log scan of this Mac found, for this app's status
@@ -1203,6 +1203,9 @@ public final class AppState: ObservableObject {
     #endif
     let dataRefreshManager: DataRefreshManager
     private let providerConfigDefaults: UserDefaults
+    /// Where the first-run wizard keeps how far it got: the app's defaults, a
+    /// test's own suite (`AgentSetupStateStore`).
+    var setupDefaults: UserDefaults { providerConfigDefaults }
     /// The app group the LoginItem helper reads (`HelperIPC.suiteName`): the
     /// provider configs and the local-scan answers are copied here. Nil where
     /// the runtime registers no helper (see `init(runtimeEnvironment:)`).

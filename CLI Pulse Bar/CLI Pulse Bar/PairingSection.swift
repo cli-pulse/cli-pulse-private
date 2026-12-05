@@ -37,7 +37,14 @@ struct PairingSection: View {
                     modeIndicator(icon: "cloud.fill", text: L10n.onboarding.syncedMode, color: PulseTheme.accent)
                 } else if state.isLocalMode {
                     modeIndicator(icon: "desktopcomputer", text: L10n.onboarding.localModeDesc, color: .green)
-                    hint(L10n.onboarding.notSyncedHint)
+                    // 1.65: a signed-in Mac uploads without being paired. It was
+                    // told to sign in. After "Not now" it uploads nothing:
+                    // `LocalScanDeclinedCard` on this page says so.
+                    if !authState.isAuthenticated || state.isDemoMode {
+                        hint(L10n.onboarding.notSyncedHint)
+                    } else if state.mayScanThisMac {
+                        hint(L10n.settings.unpairedSyncHint)
+                    }
                 } else {
                     modeIndicator(icon: "questionmark.circle", text: L10n.pairing.notConnected, color: .orange)
                 }

@@ -22,7 +22,6 @@
 "local_mode_guide.title" = "ローカルモード";
 "local_mode_guide.body" = "この Mac の使用状況をローカルで収集しています。設定からサインインすると、複数のデバイスで同期できます。";
 "local_mode_guide.bullet1" = "この Mac で Claude Code、Codex、Ollama などの AI ツールを実行してください";
-"local_mode_guide.bullet2" = "トークン数が表示されない場合は、設定でフォルダアクセスを許可してください";
 "local_mode_guide.bullet3" = "後でサインインすると、使用状況を iPhone や他のデバイスに同期できます";
 "local_mode_guide.sign_in_cta" = "サインインして同期";
 
@@ -60,7 +59,7 @@
 "providers.tracked" = "追跡中";
 "providers.no_providers" = "プロバイダーなし";
 "providers.no_data" = "プロバイダーデータなし";
-"providers.empty_hint" = "この Mac で Claude Code や Codex などの CLI を使うと、使用状況がここに表示されます。すでに使用している場合は、CLI Pulse にフォルダアクセスが許可されているか確認してください。";
+"providers.empty_hint" = "この Mac で Claude Code や Codex などの CLI を使うと、使用状況がここに表示されます。";
 "providers.all_hidden" = "すべてのプロバイダーが非表示";
 "providers.show_all_hint" = "「すべて表示」をタップして無効なプロバイダーを表示";
 "providers.search_placeholder" = "プロバイダーを検索";
@@ -131,6 +130,9 @@
 "settings.last_upload_never" = "まだありません";
 "settings.last_upload_failed" = "前回のアップロードに失敗しました（%@）";
 "settings.last_upload_failed_http" = "前回のアップロードに失敗しました（HTTP %1$d、%2$@）";
+"settings.upload_waiting_access" = "アップロードするものがありません。CLI Pulse がこの Mac の AI ツールのログにアクセスする必要があります。";
+"settings.upload_nothing_found" = "アップロードするものがありません。この Mac では過去 30 日間に Claude Code も Codex も使われていません。";
+"settings.unpaired_sync_hint" = "この Mac の使用状況は、CLI Pulse を開いている間に同期されます。クラウド同期をセットアップすると、バックグラウンドでの同期、セッション、アラートも加わります。";
 "settings.disconnected" = "未接続";
 "settings.paired" = "同期済み";
 "settings.not_paired" = "未同期";
@@ -680,7 +682,7 @@
 "menu_bar.quit" = "CLI Pulse を終了";
 
 /* ── ペアリング ── */
-"pairing.helper_intro" = "バックグラウンドヘルパーは使用状況をクラウドに同期し、iPhone、Apple Watch、Android で確認できるようにします。";
+"pairing.helper_intro" = "バックグラウンドヘルパーは使用状況をクラウドに同期し、ほかのデバイスで確認できるようにします。";
 "pairing.set_up_helper" = "バックグラウンドヘルパーをセットアップ";
 "pairing.manual_setup" = "手動セットアップ（ターミナル）";
 "pairing.your_code" = "コード:";
@@ -827,10 +829,34 @@
 "folder_access.rescan_detail" = "合計値が正しくない場合に最初から再構築";
 "folder_access.force_rescan" = "強制再スキャン";
 "folder_access.scan_off" = "ローカルスキャンがオフのため、CLI Pulse はこれらのフォルダをスキャンしていません。「設定 › プライバシー」でオンにできます。";
-"folder_access.panel_message" = "ホームフォルダを選択して、CLI Pulse にすべての CLI ツール認証情報へのアクセスを許可します";
 "folder_access.panel_prompt" = "アクセスを許可";
-"folder_access.banner_title" = "ローカルの使用量を読み取れません";
-"folder_access.banner_body" = "macOS が AI ツールのログへのアクセスをブロックしているため、実際のトークン数とコストが表示されません。フォルダアクセスを許可して表示しましょう。";
+"folder_access.wrong_directory" = "そのフォルダには %@ が含まれていません。そのフォルダ自体か、それを含むフォルダを選択してください。";
+
+/* ── セットアップを完了（Mac のカードとウインドウ） ── */
+"finish_setup.title" = "セットアップを完了";
+"finish_setup.folder_title" = "CLI Pulse に AI ツールのログの読み取りを許可";
+"finish_setup.folder_body" = "ホームフォルダを選択するまで、macOS は App Store 版アプリにその中身を読ませません。Claude Code、Codex、Gemini のログとログイン情報はホームフォルダにあります。ログがこの Mac の外に出ることはありません。";
+"finish_setup.folder_choose_home" = "ホームフォルダを選択…";
+"finish_setup.folder_choose_tools" = ".claude と .codex だけを選択…";
+"finish_setup.folder_panel_tools" = ".claude か .codex、または両方（⌘ キーを押しながらクリック）を選択し、「%@」をクリックしてください。";
+"finish_setup.folder_reading" = "ログを読み取っています…";
+"finish_setup.folder_done" = "CLI Pulse がそのフォルダを読み取れるようになりました。";
+"finish_setup.folder_done_empty" = "CLI Pulse がそのフォルダを読み取れるようになりましたが、過去 30 日間の Claude Code と Codex の使用は見つかりませんでした。";
+"finish_setup.folder_cancelled" = "フォルダは選択されませんでした。変更はありません。";
+"finish_setup.folder_wrong" = "そのフォルダには Claude Code や Codex のログがありません。ホームフォルダ（ユーザー名が付いたフォルダ）を選択してください。";
+"finish_setup.folder_failed" = "macOS がそのフォルダへのアクセス権を保存できませんでした。もう一度お試しください。";
+"finish_setup.claude_title" = "この Mac で Claude Code のログイン情報が見つかりました";
+"finish_setup.claude_waiting" = "macOS のダイアログへの応答を待っています…";
+"finish_setup.claude_unanswered" = "macOS のダイアログがまだ開いています。そちらに応答してから「更新」をクリックしてください。";
+"finish_setup.claude_allowed" = "CLI Pulse が Claude Code のログイン情報を読み取れるようになりました。";
+"finish_setup.claude_expired" = "Claude Code のログインの有効期限が切れています。ターミナルで claude を一度実行してから「更新」をクリックしてください。";
+"finish_setup.tools_title" = "%@：未接続";
+"finish_setup.tools_signed_out" = "ターミナルで各ツールのコマンドを使ってサインインしてから、「再確認」をクリックしてください。API キーは不要です。";
+"finish_setup.tools_no_access" = "macOS がこのツールのフォルダへのアクセスを CLI Pulse にまだ許可していません。ホームフォルダを選択すると含まれます。";
+"finish_setup.check_again" = "再確認";
+"finish_setup.tools_still" = "たった今確認しました。まだサインインしていません。";
+"finish_setup.checking" = "ツールを確認しています…";
+"finish_setup.not_checked" = "ツールを確認できませんでした。「更新」をクリックして、もう一度お試しください。";
 
 /* ── サブスクリプション請求切替 ── */
 "subscription.billing" = "請求";
@@ -1160,10 +1186,10 @@
 "collector_status.strict_privacy_mode_keychain_hint" = "プライバシー強化モード中は、CLI Pulse は %@ のキーチェーン項目を読み取りません。CLI Pulse が読み取れるようにするには、「設定 › プライバシー」でこのモードをオフにしてください。";
 /* 1.59 (59-15 F2): Claude Code's keychain item, declined in macOS's dialog */
 "collector_status.keychain_denied" = "キーチェーンへのアクセスが拒否されました";
-"collector_status.keychain_denied_hint" = "macOS があとでもう一度確認します。CLI Pulse が Claude Code のログイン情報を読み取れるよう、「常に許可」をクリックしてください。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
+"collector_status.keychain_denied_hint" = "macOS の確認で拒否が選ばれました。macOS がもう一度確認するのは、「Claude Code に接続」をクリックしたときだけです。CLI Pulse が Claude Code のログイン情報を読み取れるよう、「常に許可」をクリックしてください。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "キーチェーンへのアクセス許可が必要です";
-"collector_status.keychain_approval_needed_hint" = "CLI Pulse が Claude Code のログイン情報を読み取れるよう、「更新」（⌘R）をクリックしてから「常に許可」をクリックしてください。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
+"collector_status.keychain_approval_needed_hint" = "「Claude Code に接続」をクリックし、Mac のログインパスワードを入力して「常に許可」をクリックしてください。CLI Pulse が Claude Code のログイン情報を読み取り、残量を表示できるようになります。今後確認を表示しないようにするには、「設定 › プライバシー」で「Claude Code のキーチェーンにアクセスしない」をオンにしてください。";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "設定を開いてこのプロバイダーを接続してください。";
 "collector_status.no_data" = "データが空でした";
@@ -1204,12 +1230,13 @@
 "local_scan_consent.subtitle" = "許可するまで、CLI Pulse はこの Mac をスキャンしません。スキャンを始めると、以下が有効になります。";
 "local_scan_consent.files_title" = "セッションログ：直近 30 日分と、許可した場合は最大 1 年分";
 "local_scan_consent.files_detail" = "~/.codex/sessions/、~/.codex/archived_sessions/、~/.claude/projects/、~/.config/claude/projects/。更新のたびに直近 30 日分を読み取ります。許可した場合に限り、使用履歴を補完するため、最大 1 年分の古いログも読み取ります。読み取りは一度だけですが、CLI Pulse のアップデートで Codex の使用量の数え方が変わったときや、サインイン中のアカウントで、この Mac が以前同期した Codex の数値を修正する必要があるときは、Codex のログをもう一度読み取ります。CLI Pulse はこれらから使用量の記録を読み取り、結果をこの Mac にキャッシュします。";
+"local_scan_consent.files_folder_next" = "開始すると、ホームフォルダを選択する画面が表示されます。選択するまで、macOS は App Store 版アプリにこれらのフォルダを読ませません。";
 "local_scan_consent.derived_title" = "割り出すものと、実行中のプログラム";
 "local_scan_consent.derived_detail" = "トークン数、推定コスト、モデル名、日付。さらに、各会話のファイルパス、プロジェクトフォルダ、セッション ID と、Codex の会話ではリポジトリのアドレスの一方向ハッシュ（アドレスそのものは保持しません）も使います。これらで、セッション一覧に会話の名前を表示し、「プロジェクト」でプロジェクトフォルダごとに使用量を集計し（Codex のワークツリーや一時的なクローンは元のチェックアウトに数えます）、「使用履歴」の「セッション」で過去 30 日をセッションごとに集計します。また、AI CLI セッションを見つけるために実行中のプログラムを確認します。サインイン中でバックグラウンド同期がオンのときは、各セッションのプログラム名とプロジェクトフォルダ名がアカウントに同期されます。";
 "local_scan_consent.network_title" = "この Mac にすでにある認証情報でのプロバイダーへの接続";
 "local_scan_consent.network_detail" = "リアルタイムの残量を表示するため、各 CLI がこの Mac に保存したトークンを使ってプロバイダーに問い合わせます。期限が切れたトークンを CLI Pulse が更新すると、その CLI の認証ファイルが書き換わります。";
 "local_scan_consent.keychain_title" = "キーチェーン内の Claude Code のトークンなど";
-"local_scan_consent.keychain_detail" = "macOS が項目ごとに、最初に一度だけ確認します。対象は、Claude Code のトークン、Zed のトークン（CLI Pulse の直接ダウンロード版で、Zed を使っている場合のみ）、そしてブラウザの Cookie 暗号化キーです。このキーを読み取るのは、Cursor（変更しない限り Cookie ソースは「自動」です）と、Cookie ソースを「自動」にしたほかのプロバイダーのためだけです。拒否しても、失われるのはそのプロバイダーの残量表示だけです。";
+"local_scan_consent.keychain_detail" = "CLI Pulse が次の項目を読み取る前に、macOS が項目ごとに一度確認します。Claude Code のトークンは、「Claude Code に接続」または「更新」をクリックしたあとにだけ確認します。残りの 2 つを読み取るのは、CLI Pulse の直接ダウンロード版だけです。ブラウザの Cookie 暗号化キーは、「更新」をクリックしたあとにだけ確認し、Cursor（変更しない限り Cookie ソースは「自動」です）と、Cookie ソースを「自動」にしたほかのプロバイダーのために読み取ります。Zed のトークンは、Zed を使っている場合に読み取ります。拒否しても、失われるのはそのプロバイダーの残量表示だけです。";
 "local_scan_consent.telemetry_title" = "匿名の統計情報は別扱いです";
 "local_scan_consent.telemetry_detail" = "この選択には含まれません。ファイルパスやプロバイダー名は含まず、「設定 › プライバシー」でオフにできます。";
 "local_scan_consent.start" = "ローカルスキャンを開始";
@@ -1673,7 +1700,7 @@
 "app_updater.verify_build_mismatch" = "ビルド番号が一致しません（マニフェスト %1$@、アプリ %2$@）";
 "app_updater.verify_not_upgrade" = "新しいバージョンではありません（インストール済み %1$@、提供されたバージョン %2$@）";
 "folder_access.panel_message_directory" = "CLI Pulse に %@ の認証情報への読み取りアクセスを許可します";
-"folder_access.panel_message_home" = "CLI Pulse にホームフォルダへの読み取りアクセスを許可して、ローカルの AI 使用ログ（~/.claude、~/.codex、~/.gemini）を読み取れるようにします。";
+"folder_access.panel_message_home" = "ここがホームフォルダです。「%@」をクリックすると、CLI Pulse がこの中の AI ツールのログ（.claude、.codex、.gemini）を読み取れるようになります。";
 "alerts.snooze_short" = "%d分";
 "machine.fan_max_fmt" = "最大 %d";
 "remote.listener_failed" = "リモート操作のリスナーでエラーが発生しました: %@";

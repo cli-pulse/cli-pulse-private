@@ -466,29 +466,69 @@ private struct WebhookChipFlowLayout: Layout {
 
 /// "Last cloud upload" under the connection's status (1.60): the time of this
 /// Mac's last upload that reached the account, and a line when the last
-/// attempt since then failed. Times and an HTTP status only
-/// (`CloudUploadStatus`). Redrawn each minute so "5m ago" stays true.
+/// attempt since then failed or (1.65) there was nothing to send. Times, a
+/// reason and an HTTP status only (`CloudUploadStatus`). Redrawn each minute so
+/// "5m ago" stays true.
 private struct LastCloudUploadRow: View {
     @ObservedObject var store: CloudUploadStatusStore
+    @EnvironmentObject private var state: AppState
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack {
-                    Text(L10n.settings.lastUpload)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(store.status.lastUploadText(now: context.date))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
-                if let failure = store.status.failureText(now: context.date) {
-                    Label(failure, systemImage: "exclamationmark.triangle.fill")
+            CloudUploadLines(
+                status: store.status.shown(mayScan: state.mayScanThisMac), now: context.date,
+                onChooseFolder: offersFolder ? { chooseFolder() } : nil)
+        }
+    }
+
+    /// Only while a grant would help: the line itself stays until the next
+    /// refresh.
+    private var offersFolder: Bool {
+        store.status.asksForFolder && state.setupInputs().mayReadThisMac
+            && !CostUsageScanner.logProvidersWithoutFolderAccess().isEmpty
+    }
+
+    private func chooseFolder() {
+        MacSetupController.shared.chooseFolder(.home, state.setupActions())
+    }
+}
+
+/// The row from plain values, so that the QA renderer can draw each state.
+struct CloudUploadLines: View {
+    let status: CloudUploadStatus
+    let now: Date
+    let onChooseFolder: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack {
+                Text(L10n.settings.lastUpload)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(status.lastUploadText(now: now))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+            if let failure = status.failureText(now: now) {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let idle = status.idleText {
+                // A status, not a second warning: no triangle, no colour.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(idle)
                         .font(.system(size: 9))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let onChooseFolder {
+                        Button(L10n.finishSetup.folderChooseHome) { onChooseFolder() }
+                            .buttonStyle(.link)
+                            .font(.system(size: 9))
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

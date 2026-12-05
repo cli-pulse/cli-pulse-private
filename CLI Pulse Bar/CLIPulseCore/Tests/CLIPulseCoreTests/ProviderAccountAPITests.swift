@@ -1046,6 +1046,82 @@ final class ProviderAccountAPITests: XCTestCase {
         )
     }
 
+    /// 1.65 (A4): whether a quota arrived, which the account's badge reads. A
+    /// row nobody measured does not count, here as on the iPhone.
+    func testTheLegacyQuotaWriteSaysWhetherAQuotaArrived() async throws {
+        func usage(remaining: Int) -> CollectorResult {
+            CollectorResult(
+                usage: ProviderUsage(
+                    provider: ProviderKind.claude.rawValue,
+                    today_usage: 0, week_usage: 0,
+                    estimated_cost_today: 0, estimated_cost_week: 0,
+                    cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                    quota: 100, remaining: remaining,
+                    status_text: "", trend: [], recent_sessions: [], recent_errors: []
+                ),
+                dataKind: .quota)
+        }
+        let api = makeAPI(flags: .init(readV2: false, writeV2: false))
+        _ = await api.beginExternalAuthorizationTransition(generation: 1)
+        _ = await api.installExternalAuthenticatedSession(
+            accessToken: "clipulse-access-token",
+            refreshToken: "clipulse-refresh-token",
+            userID: "99999999-9999-4999-8999-999999999999",
+            transitionGeneration: 1
+        )
+        let lease = try await requireAuthorizationLease(for: api)
+
+        ProviderAccountAPIStubProtocol.handler = { _ in .json("[]") }
+        let measured = await api.syncProviderQuotas([usage(remaining: 80)], authorizationLease: lease)
+        XCTAssertTrue(measured)
+        let placeholder = await api.syncProviderQuotas([usage(remaining: 100)], authorizationLease: lease)
+        XCTAssertFalse(placeholder, "100 of 100 and nothing else is not a quota")
+        XCTAssertEqual(ProviderAccountAPIStubProtocol.recordedRequests().count, 2, "control: both were sent")
+        let nothing = await api.syncProviderQuotas([], authorizationLease: lease)
+        XCTAssertFalse(nothing)
+
+        ProviderAccountAPIStubProtocol.handler = { _ in .json("{}", status: 500) }
+        let refused = await api.syncProviderQuotas([usage(remaining: 80)], authorizationLease: lease)
+        XCTAssertFalse(refused)
+    }
+
+    func testTheAccountQuotaWriteSaysWhetherAQuotaArrived() async throws {
+        let api = makeAPI(flags: .init(readV2: false, writeV2: true))
+        let lease = try await requireAuthorizationLease(for: api)
+        for (answer, status, arrived) in [
+            (#"{"accounts_synced":1}"#, 200, true),
+            (#"{"accounts_synced":0}"#, 200, false),
+            ("{}", 500, false),
+        ] {
+            ProviderAccountAPIStubProtocol.handler = { _ in .json(answer, status: status) }
+            let synced = await api.syncProviderAccountQuotas([Self.accountUsage], authorizationLease: lease)
+            XCTAssertEqual(synced, arrived, "\(status) \(answer)")
+        }
+        func account(quota: Int?, remaining: Int?, resetTime: String? = nil) -> ProviderAccountUsage {
+            ProviderAccountUsage(
+                id: Self.accountUsage.id, provider: .claude, accountLabel: "Work",
+                planEvidence: Self.accountUsage.planEvidence, quota: quota, remaining: remaining, tiers: [],
+                resetTime: resetTime, observedAt: Self.accountUsage.observedAt, sourceDeviceID: nil, statusText: "")
+        }
+        ProviderAccountAPIStubProtocol.handler = { _ in .json(#"{"accounts_synced":1}"#) }
+        for (row, arrived, what) in [
+            (account(quota: 100, remaining: 100), false, "100 of 100 and nothing else is not a quota"),
+            (account(quota: nil, remaining: nil), false, "a plan alone is not a quota"),
+            (account(quota: 100, remaining: 100, resetTime: Self.accountUsage.resetTime), true, "unused, with a reset"),
+            (account(quota: 100, remaining: 60), true, "no tiers"),
+            (account(quota: nil, remaining: 5), true, "a balance"),
+        ] {
+            let before = ProviderAccountAPIStubProtocol.recordedRequests().count
+            let synced = await api.syncProviderAccountQuotas([row], authorizationLease: lease)
+            XCTAssertEqual(synced, arrived, what)
+            XCTAssertEqual(ProviderAccountAPIStubProtocol.recordedRequests().count, before + 1, "control: it was sent")
+        }
+        let legacyOnly = makeAPI(flags: .init(readV2: false, writeV2: false))
+        let legacyLease = try await requireAuthorizationLease(for: legacyOnly)
+        let off = await legacyOnly.syncProviderAccountQuotas([Self.accountUsage], authorizationLease: legacyLease)
+        XCTAssertFalse(off)
+    }
+
     func testV2ModeDoesNotIssueLegacyProviderQuotaWrite()
         async throws
     {
@@ -1283,7 +1359,7 @@ final class ProviderAccountAPITests: XCTestCase {
         await fulfillment(of: [refreshStarted], timeout: 1)
         await api.updateToken("user-b-access")
         await api.updateRefreshToken("user-b-refresh")
-        await sync.value
+        _ = await sync.value
 
         let upserts = ProviderAccountAPIStubProtocol.recordedRequests()
             .filter {
@@ -2545,6 +2621,7 @@ private extension DataRefreshManager.LocalRefreshRuntime {
                     )
                     await writeOrderRecorder.append("legacy")
                 }
+                return false
             },
             syncDailyUsage: { _, _ in
                 if let syncGate { await syncGate.wait() }
@@ -2555,6 +2632,7 @@ private extension DataRefreshManager.LocalRefreshRuntime {
                 if let writeOrderRecorder {
                     await writeOrderRecorder.append("account")
                 }
+                return false
             },
             recordLocalHistory: { _, _, _ in }
         )

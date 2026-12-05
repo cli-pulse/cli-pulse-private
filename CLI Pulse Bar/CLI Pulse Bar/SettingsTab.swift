@@ -53,6 +53,14 @@ struct SettingsTab: View {
                     agentSetupRerunCard
                 }
 
+                // 1.65 (A3): above either branch. A Mac that is signed in and
+                // not paired has no other tab, and neither this nor "Not now"
+                // was said here.
+                MacSetupSection(surface: .settings)
+                if state.showsLocalScanDeclined {
+                    LocalScanDeclinedCard()
+                }
+
                 if authState.isAuthenticated {
                     authenticatedSection
                 } else {

@@ -72,6 +72,17 @@ public enum L10n {
             of: "CLI Pulse", with: "CLI\u{00A0}Pulse", range: first.lowerBound..<text.endIndex)
     }
 
+    /// "Notifications and Accessibility" / "通知和辅助功能" / "通知、アクセシビリティ".
+    /// ListFormatter in the language the catalogue is being read in, not the
+    /// system's, so the list matches the sentence around it.
+    static func joinedList(_ names: [String]) -> String {
+        let formatter = ListFormatter()
+        if let localization = LocaleOverrideStore.resolvedLocalization {
+            formatter.locale = Locale(identifier: localization)
+        }
+        return formatter.string(from: names) ?? names.joined(separator: ", ")
+    }
+
     /// Looks a key up in the active locale, falling back to **English
     /// copy** when that locale does not carry it.
     ///
@@ -707,10 +718,10 @@ public enum L10n {
         /// Names Claude Code: Claude is the only producer of the reason.
         public static var keychainDeniedHint: String { tr("collector_status.keychain_denied_hint") }
         /// 1.64 (SEN-1): macOS has to ask before CLI Pulse reads Claude Code's
-        /// login, and only a refresh the user starts lets it
+        /// login, and only a click lets it: Connect Claude Code, or Refresh
         /// (`CollectorNotReadyReason.keychainApprovalNeeded`).
         public static var keychainApprovalNeeded: String { tr("collector_status.keychain_approval_needed") }
-        /// Names Claude Code, Refresh (⌘R) and Always Allow: Claude is the only producer.
+        /// Names Claude Code, Connect Claude Code and Always Allow: Claude is the only producer.
         public static var keychainApprovalNeededHint: String { tr("collector_status.keychain_approval_needed_hint") }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
@@ -1327,6 +1338,11 @@ public enum L10n {
         public static func lastUploadFailedHTTP(_ status: Int, _ when: String) -> String {
             tr("settings.last_upload_failed_http", status, when)
         }
+        /// 1.65: under it, why the last refresh sent no daily usage.
+        public static var uploadWaitingAccess: String { tr("settings.upload_waiting_access") }
+        public static var uploadNothingFound: String { tr("settings.upload_nothing_found") }
+        /// 1.65: in Settings › Connection, signed in on a Mac that is not paired.
+        public static var unpairedSyncHint: String { tr("settings.unpaired_sync_hint") }
         public static var disconnected: String { tr("settings.disconnected") }
         public static var paired: String { tr("settings.paired") }
         public static var notPaired: String { tr("settings.not_paired") }
@@ -1818,7 +1834,6 @@ public enum L10n {
         public static var title: String { tr("local_mode_guide.title") }
         public static var body: String { tr("local_mode_guide.body") }
         public static var bullet1: String { tr("local_mode_guide.bullet1") }
-        public static var bullet2: String { tr("local_mode_guide.bullet2") }
         public static var bullet3: String { tr("local_mode_guide.bullet3") }
         public static var signInCTA: String { tr("local_mode_guide.sign_in_cta") }
     }
@@ -2186,19 +2201,47 @@ public enum L10n {
         public static var forceRescan: String { tr("folder_access.force_rescan") }
         /// 1.65: above the folders while the local scan is off.
         public static var scanOff: String { tr("folder_access.scan_off") }
-        public static var panelMessage: String { tr("folder_access.panel_message") }
         public static var panelPrompt: String { tr("folder_access.panel_prompt") }
-        // v1.28: prominent Overview banner shown to SIGNED-IN users whose local
-        // usage scan is empty because the App Store sandbox lacks a folder grant.
-        public static var bannerTitle: String { tr("folder_access.banner_title") }
-        public static var bannerBody: String { tr("folder_access.banner_body") }
         public static func panelMessageDirectory(_ a0: String) -> String { tr("folder_access.panel_message_directory", a0) }
-        public static var panelMessageHome: String { tr("folder_access.panel_message_home") }
+        /// `button`: `panelPrompt`, the panel's own button.
+        public static func panelMessageHome(_ button: String) -> String { tr("folder_access.panel_message_home", button) }
+        public static func wrongDirectory(_ path: String) -> String { tr("folder_access.wrong_directory", path) }
         public static var dirClipulseConfig: String { tr("folder_access.dir_clipulse_config") }
         public static var dirClipulseData: String { tr("folder_access.dir_clipulse_data") }
         public static var dirCodexSessionLogs: String { tr("folder_access.dir_codex_session_logs") }
         public static var dirCodexArchivedLogs: String { tr("folder_access.dir_codex_archived_logs") }
         public static var dirClaudeSessionLogs: String { tr("folder_access.dir_claude_session_logs") }
+    }
+
+    /// The Mac's "Finish setup" card and window (`MacSetupCard`, 1.65). Not
+    /// `macSetup`: that is the iPhone's card about setting up a Mac.
+    public enum finishSetup {
+        public static var title: String { tr("finish_setup.title") }
+        public static var folderTitle: String { tr("finish_setup.folder_title") }
+        public static var folderBody: String { tr("finish_setup.folder_body") }
+        public static var folderChooseHome: String { tr("finish_setup.folder_choose_home") }
+        public static var folderChooseTools: String { tr("finish_setup.folder_choose_tools") }
+        /// `button`: `folderAccess.panelPrompt`, the panel's own button.
+        public static func folderPanelTools(_ button: String) -> String { tr("finish_setup.folder_panel_tools", button) }
+        public static var folderReading: String { tr("finish_setup.folder_reading") }
+        public static var folderDone: String { tr("finish_setup.folder_done") }
+        public static var folderDoneEmpty: String { tr("finish_setup.folder_done_empty") }
+        public static var folderCancelled: String { tr("finish_setup.folder_cancelled") }
+        public static var folderWrong: String { tr("finish_setup.folder_wrong") }
+        public static var folderFailed: String { tr("finish_setup.folder_failed") }
+        public static var claudeTitle: String { tr("finish_setup.claude_title") }
+        public static var claudeWaiting: String { tr("finish_setup.claude_waiting") }
+        public static var claudeUnanswered: String { tr("finish_setup.claude_unanswered") }
+        public static var claudeAllowed: String { tr("finish_setup.claude_allowed") }
+        public static var claudeExpired: String { tr("finish_setup.claude_expired") }
+        /// `tools`: `joinedList` of their names.
+        public static func toolsTitle(_ tools: String) -> String { tr("finish_setup.tools_title", tools) }
+        public static var toolsSignedOut: String { tr("finish_setup.tools_signed_out") }
+        public static var toolsNoAccess: String { tr("finish_setup.tools_no_access") }
+        public static var checkAgain: String { tr("finish_setup.check_again") }
+        public static var toolsStill: String { tr("finish_setup.tools_still") }
+        public static var checking: String { tr("finish_setup.checking") }
+        public static var notChecked: String { tr("finish_setup.not_checked") }
     }
 
     // MARK: - Provider Configuration
@@ -2775,6 +2818,8 @@ public enum L10n {
         public static var subtitle: String { tr("local_scan_consent.subtitle") }
         public static var filesTitle: String { tr("local_scan_consent.files_title") }
         public static var filesDetail: String { tr("local_scan_consent.files_detail") }
+        /// 1.65: under `filesDetail` on a Mac that will be asked for the folder.
+        public static var filesFolderNext: String { tr("local_scan_consent.files_folder_next") }
         public static var derivedTitle: String { tr("local_scan_consent.derived_title") }
         public static var derivedDetail: String { tr("local_scan_consent.derived_detail") }
         public static var networkTitle: String { tr("local_scan_consent.network_title") }
@@ -2879,17 +2924,7 @@ public enum L10n {
             default: return id
             }
         }
-        /// "Notifications and Accessibility" / "通知和辅助功能" / "通知、アクセシビリティ".
-        /// ListFormatter in the language the catalogue is being read in, not the
-        /// system's, so the list matches the sentence around it.
-        public static func permissionList(_ ids: [String]) -> String {
-            let formatter = ListFormatter()
-            if let localization = LocaleOverrideStore.resolvedLocalization {
-                formatter.locale = Locale(identifier: localization)
-            }
-            let names = ids.map(permissionName)
-            return formatter.string(from: names) ?? names.joined(separator: ", ")
-        }
+        public static func permissionList(_ ids: [String]) -> String { L10n.joinedList(ids.map(permissionName)) }
         public static var devidChannelTitle: String { tr("app_updater.devid_channel_title") }
         public static var masAutoUpdateWarning: String { tr("app_updater.mas_auto_update_warning") }
         public static var openAppStoreSettings: String { tr("app_updater.open_app_store_settings") }

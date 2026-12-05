@@ -1845,6 +1845,15 @@ public actor APIClient {
         let tiers: [TierDTO]
         let observed_at: String
         let source_device_id: String?
+
+        /// Not a plan alone, nor 100 of 100 that nobody measured
+        /// (`ProviderUsage.isPlaceholderQuota`, whose usage figures this row
+        /// does not have).
+        var isMeasuredQuota: Bool {
+            if !tiers.isEmpty { return true }
+            if quota == nil && remaining == nil { return false }
+            return !(quota == 100 && remaining == 100 && reset_time == nil)
+        }
     }
 
     private struct ProviderAccountStatusParams: Encodable {
@@ -3739,18 +3748,22 @@ public actor APIClient {
     /// credentials are structurally absent from `ProviderAccountUsage`; this
     /// encoder sends only identity, plan evidence, quota and freshness fields.
     /// Non-throwing to preserve the existing best-effort refresh behavior.
+    ///
+    /// 1.65: returns whether the server took an account's quota. A row nobody
+    /// measured is sent as before and does not count, as in `syncProviderQuotas`.
+    @discardableResult
     public func syncProviderAccountQuotas(
         _ accounts: [ProviderAccountUsage],
         authorizationLease: APIAuthorizationLease
-    ) async {
-        guard providerAccountFlags.writeV2 else { return }
+    ) async -> Bool {
+        guard providerAccountFlags.writeV2 else { return false }
         do {
             try ensureAuthorizationLeaseIsCurrent(authorizationLease)
         } catch {
             apiLogger.info(
                 "[syncProviderAccountQuotas] cancelled after authorization changed"
             )
-            return
+            return false
         }
 
         let rows: [ProviderAccountUpsertRow] = accounts.compactMap { account in
@@ -3841,42 +3854,49 @@ public actor APIClient {
                     .uuidString.lowercased()
             )
         }
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty else { return false }
 
         do {
-            let _: ProviderAccountSyncResponse = try await rpc(
+            let response: ProviderAccountSyncResponse = try await rpc(
                 "upsert_provider_account_quotas",
                 params: ProviderAccountUpsertParams(p_rows: rows),
                 authorizationLease: authorizationLease
             )
+            return response.accounts_synced > 0 && rows.contains { $0.isMeasuredQuota }
         } catch {
             apiLogger.warning(
                 "[syncProviderAccountQuotas] failed; response details omitted"
             )
+            return false
         }
     }
 
     /// Push locally collected provider quotas to Supabase (upsert into provider_quotas table).
     /// Non-throwing — sync failures are logged but not propagated.
+    ///
+    /// 1.65: returns whether the server took a quota. A row nobody measured
+    /// (`ProviderUsage.isPlaceholderQuota`) is sent as before and does not count,
+    /// as it does not on the iPhone.
+    @discardableResult
     public func syncProviderQuotas(
         _ results: [CollectorResult],
         authorizationLease: APIAuthorizationLease
-    ) async {
+    ) async -> Bool {
         // Once v2 is enabled, the account RPC is the sole owner of the
         // provider-level compatibility projection. A later legacy POST would
         // otherwise overwrite a deletion or a multi-account projection.
-        guard !providerAccountFlags.writeV2 else { return }
+        guard !providerAccountFlags.writeV2 else { return false }
         do {
             try ensureAuthorizationLeaseIsCurrent(authorizationLease)
         } catch {
             apiLogger.info(
                 "[syncProviderQuotas] cancelled after authorization changed"
             )
-            return
+            return false
         }
-        guard let userId else { return }
+        guard let userId else { return false }
         let rawQuotaResults = results.filter { $0.dataKind == .quota || $0.dataKind == .credits }
-        guard !rawQuotaResults.isEmpty else { return }
+        guard !rawQuotaResults.isEmpty else { return false }
 
         // v1.9.4: de-duplicate by `provider` key. The upstream scan path
         // sometimes returns the same provider twice (e.g. main-app Claude
@@ -3899,7 +3919,7 @@ public actor APIClient {
         }
         quotaResults.reverse()
 
-        guard let url = URL(string: "\(supabaseURL)/rest/v1/provider_quotas") else { return }
+        guard let url = URL(string: "\(supabaseURL)/rest/v1/provider_quotas") else { return false }
 
         // v1.15.1 hotfix: PostgREST `PGRST102 — All object keys must
         // match` rejects a bulk POST when rows have non-uniform keys.
@@ -3960,7 +3980,7 @@ public actor APIClient {
             apiLogger.warning(
                 "syncProviderQuotas serialization failed (\(rows.count) rows dropped): \(error.localizedDescription, privacy: .public)"
             )
-            return
+            return false
         }
 
         var request = URLRequest(url: url)
@@ -3983,9 +4003,12 @@ public actor APIClient {
                 let bodyStr = String(data: data.prefix(512), encoding: .utf8) ?? "<non-utf8>"
                 let providers = quotaResults.map { $0.usage.provider }.joined(separator: ",")
                 apiLogger.warning("[syncProviderQuotas] failed: HTTP \(status), providers=[\(providers)], body=\(bodyStr, privacy: .public)")
+                return false
             }
+            return quotaResults.contains { !$0.usage.isPlaceholderQuota }
         } catch {
             apiLogger.warning("[syncProviderQuotas] error: \(error.localizedDescription)")
+            return false
         }
     }
 

@@ -109,6 +109,7 @@ final class LocalScanConsentCopyTests: XCTestCase {
                 "settings_declined_detail": L10n.localScanConsent.settingsDeclinedDetail,
                 "choose_again": L10n.localScanConsent.chooseAgain,
                 "first_ask_hint_signed_in": L10n.localScanConsent.firstAskHintSignedIn,
+                "files_folder_next": L10n.localScanConsent.filesFolderNext,
             ]
         }
         let english = inLocale("en") { texts() }

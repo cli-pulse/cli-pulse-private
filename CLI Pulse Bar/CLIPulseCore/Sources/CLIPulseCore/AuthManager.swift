@@ -391,6 +391,13 @@ extension AppState {
     /// providers prematurely.
     @MainActor
     private func completeAuthenticatedSignIn(_ session: AuthSessionState) async {
+        #if os(macOS)
+        // 1.65: the first-run wizard leaves the screen on a sign-in, and its
+        // last page, which records that it is done, is never reached. Before
+        // the state below is applied, which saves the provider list and with it
+        // makes this Mac look used.
+        AgentSetupStateStore(defaults: setupDefaults).finishFirstRunWizardAtSignIn()
+        #endif
         applyAuthenticatedState(session)
         // Tier resolution must complete BEFORE the refresh loop kicks
         // off any tierLimitWarning evaluation. Do not start the loop
@@ -548,6 +555,10 @@ extension AppState {
         pairingError = nil
         do {
             let response = try await api.me()
+            #if os(macOS)
+            selectedTab = Self.tabAfterPairingCheck(
+                wasPaired: isPaired, isPaired: response.paired, current: selectedTab)
+            #endif
             isPaired = response.paired
             if isPaired {
                 pairingInfo = nil
@@ -572,6 +583,13 @@ extension AppState {
             pairingError = error.localizedDescription
         }
         isLoading = false
+    }
+
+    /// 1.65 (A3): the pairing that has just succeeded ends on the Overview,
+    /// where the figures are, and at the top what is still missing for them. Up
+    /// to 1.64 it left the person in Settings, whose pairing section had gone.
+    static func tabAfterPairingCheck(wasPaired: Bool, isPaired: Bool, current: Tab) -> Tab {
+        !wasPaired && isPaired ? .overview : current
     }
 
     /// After "Set Up Background Helper" failed: drop a code the server will

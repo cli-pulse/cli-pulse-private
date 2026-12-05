@@ -36,7 +36,9 @@ public final class AuthState: ObservableObject {
         !isPaired || thisMacPairing != .notNeeded
     }
 
-    /// The account card may say "Synced". `isPaired` alone is the account's
+    /// This Mac is paired to the account. The account card says "Connected" for
+    /// it until something has arrived (`AccountSyncBadge`, 1.65; up to 1.64 it
+    /// said "Synced" for this alone). `isPaired` alone is the account's
     /// flag, true while any of its devices is paired, so on a Mac that is not
     /// itself paired green would be false.
     public var isThisMacSyncing: Bool {

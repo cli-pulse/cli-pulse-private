@@ -582,7 +582,8 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         XCTAssertEqual(shown.label, "已拒绝钥匙串访问")
         // L10n keeps "CLI Pulse" on one line (U+00A0) at lookup.
         XCTAssertEqual(shown.nextStep,
-                       "macOS 稍后会再次询问。请点按「始终允许」，让 CLI\u{00A0}Pulse 读取你的 Claude Code 登录信息。"
+                       "你拒绝了 macOS 的请求。只有点按「连接 Claude Code」，macOS 才会再次询问。"
+                       + "请点按「始终允许」，让 CLI\u{00A0}Pulse 读取你的 Claude Code 登录信息。"
                        + "如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。")
         XCTAssertEqual(shown.severity, .attention)
         XCTAssertNotEqual(shown.label, L10n.collectorStatus.notSetUp)
@@ -597,6 +598,10 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
             let button = Self.alwaysAllow[localization] ?? "?"
             XCTAssertFalse(shown.label.hasPrefix("collector_status."), "\(localization) renders the raw key")
             XCTAssertTrue(hint.contains(button), "\(localization): \(hint)")
+            // 1.65: "macOS will ask again later" was not true since 1.64.
+            XCTAssertTrue(hint.contains(L10n.providerConfig.connectClaudeCode),
+                          "\(localization): the hint does not name the button that asks again: \(hint)")
+            XCTAssertFalse(hint.contains("⌘R"), "\(localization): \(hint)")
             XCTAssertTrue(L10n.providerConfig.claudeKeychainHint.contains(button),
                           "\(localization): the Connect button's hint names the button differently")
             XCTAssertTrue(hint.contains("Claude Code"), "\(localization): \(hint)")
@@ -618,10 +623,11 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
     }
 
     /// 1.64 (SEN-1): the row for a dialog CLI Pulse held back names the one
-    /// thing that lets macOS ask (Refresh, ⌘R), the dialog's button, and the
-    /// switch that stops the asking, in every language, in the words the app
-    /// and macOS use there.
-    func test_approvalRow_inEveryLanguage_namesRefreshAndTheButton() {
+    /// thing that lets macOS ask (since 1.65 Connect Claude Code, the button
+    /// under it, and no longer Refresh), the dialog's button, and the switch
+    /// that stops the asking, in every language, in the words the app and macOS
+    /// use there.
+    func test_approvalRow_inEveryLanguage_namesConnectAndTheDialogsButton() {
         XCTAssertEqual(Set(Self.alwaysAllow.keys), Set(LocaleOverrideStore.shippedLocalizations))
         for localization in LocaleOverrideStore.shippedLocalizations {
             LocaleOverrideStore.shared.set(localization)
@@ -632,9 +638,9 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
             XCTAssertFalse(shown.label.hasPrefix("collector_status."), "\(localization) renders the raw key")
             XCTAssertFalse(hint.hasPrefix("collector_status."), "\(localization) renders the raw key")
             XCTAssertNotEqual(shown.label, declined.label, "\(localization): nobody said no")
-            XCTAssertTrue(hint.contains(L10n.common.refresh),
-                          "\(localization): the hint does not name the Refresh button \"\(L10n.common.refresh)\": \(hint)")
-            XCTAssertTrue(hint.contains("⌘R"), "\(localization): \(hint)")
+            XCTAssertTrue(hint.contains(L10n.providerConfig.connectClaudeCode),
+                          "\(localization): the hint does not name its button: \(hint)")
+            XCTAssertFalse(hint.contains("⌘R"), "\(localization): \(hint)")
             XCTAssertTrue(hint.contains(button), "\(localization): \(hint)")
             XCTAssertTrue(hint.contains("Claude Code"), "\(localization): \(hint)")
             XCTAssertTrue(hint.contains("CLI\u{00A0}Pulse"), "\(localization): \(hint)")
