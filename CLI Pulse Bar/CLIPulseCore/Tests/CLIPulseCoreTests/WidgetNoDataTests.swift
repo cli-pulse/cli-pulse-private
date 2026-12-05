@@ -147,6 +147,10 @@ final class WidgetNoDataTests: XCTestCase {
         // `ProviderUsage.usagePercent` without a quota: a 0 nobody measured,
         // which no widget may draw.
         XCTAssertEqual(codex.percent, 0)
+        // Nor a window: the weekly share is that 0 too. False rather than nil,
+        // which only a payload from before the field has.
+        XCTAssertEqual(codex.hasWeeklyWindow, false)
+        XCTAssertNil(codex.sessionPercent)
         XCTAssertEqual(payload.providers.last?.quota, 100)
 
         // Under the widget's keys (`WidgetProviderData`, which SwiftPM does not
@@ -162,28 +166,88 @@ final class WidgetNoDataTests: XCTestCase {
         XCTAssertEqual(decoded.providers.last?.quota, 100)
     }
 
-    /// No widget draws a share, a bar or a gauge for a provider without a
-    /// quota. Each read of a provider's share in the widget views checks the
-    /// quota: on its own line, or in a block opened by a line that checks
-    /// `hasQuota` or takes `gaugeProvider` (the first provider with a quota).
+    /// 1.65: a provider can measure a window and no headline quota: Codebuff's
+    /// subscription week without a credit cap, Kimi's 5-hour limit alone. Each
+    /// window is published as measured, so the bars draw it
+    /// (`WidgetProviderData.measuresWeek`, `measuresSession`), and the other
+    /// as not, as its share would be the headline's 0.
+    func testAWindowWithoutAQuotaIsPublishedAsMeasured() throws {
+        func usage(_ name: String, _ tiers: [TierDTO]) -> ProviderUsage {
+            ProviderUsage(
+                provider: name, today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: nil, remaining: nil,
+                tiers: tiers, status_text: "Connected", trend: [], recent_sessions: [], recent_errors: [])
+        }
+        let state = makeState()
+        state.providers = [
+            usage("Codebuff", [TierDTO(name: "Weekly", quota: 5_000, remaining: 4_000)]),
+            usage("Kimi", [TierDTO(name: "5h Rate Limit", quota: 100, remaining: 80)]),
+        ]
+        let payload = state.widgetPayload()
+        XCTAssertEqual(payload.providers.map(\.name), ["Codebuff", "Kimi"])
+
+        let codebuff = try XCTUnwrap(payload.providers.first)
+        XCTAssertNil(codebuff.quota)
+        XCTAssertEqual(codebuff.hasWeeklyWindow, true)
+        XCTAssertEqual(try XCTUnwrap(codebuff.weeklyPercent), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(codebuff.hasSessionWindow, false)
+        XCTAssertNil(codebuff.sessionPercent)
+
+        let kimi = try XCTUnwrap(payload.providers.last)
+        XCTAssertNil(kimi.quota)
+        XCTAssertEqual(kimi.hasSessionWindow, true)
+        XCTAssertEqual(try XCTUnwrap(kimi.sessionPercent), 0.2, accuracy: 1e-9)
+        // Its weekly share is the headline it falls back to, a 0 nobody
+        // measured; the flag keeps it off the widgets.
+        XCTAssertEqual(kimi.hasWeeklyWindow, false)
+        XCTAssertEqual(kimi.weeklyPercent, 0)
+
+        // Under the widget's key (`WidgetProviderData`, which SwiftPM does not build).
+        struct WidgetSide: Decodable {
+            struct Provider: Decodable { var hasWeeklyWindow: Bool? }
+            var providers: [Provider]
+        }
+        let decoded = try JSONDecoder().decode(WidgetSide.self, from: JSONEncoder().encode(payload))
+        XCTAssertEqual(decoded.providers.map(\.hasWeeklyWindow), [true, false])
+    }
+
+    /// No widget draws a share, a bar or a gauge that was not measured. Each
+    /// read of a provider's share in the widget views is checked on its own
+    /// line, or in a block opened by a line that checks it: the headline
+    /// (`usagePercent`) by `hasQuota` or `gaugeProvider` (the first provider
+    /// with a quota); the week (`weeklyUsed`) by those or `measuresWeek`; the
+    /// 5-hour window (`sessionUsed`) by `measuresSession` only, as a quota does
+    /// not say there is one (a weekly-only Claude plan).
     func testNoShareIsDrawnWithoutAQuota() throws {
         let model = try code("CLI Pulse Widgets/WidgetDataProvider.swift")
         // Computed from `quota`, which every payload has carried: no new key.
         XCTAssertTrue(model.contains("var hasQuota: Bool { (quota ?? 0) > 0 }"), "the quota rule changed")
         XCTAssertTrue(model.contains(#"var gaugeProvider: WidgetProviderData? { providers.first(where: \.hasQuota) }"#))
         XCTAssertTrue(model.contains("var shownProvider: WidgetProviderData? { gaugeProvider ?? providers.first }"))
+        // The windows: the headline's as before with a quota, else only what
+        // the app says it measured.
+        XCTAssertTrue(model.contains("var hasWeeklyWindow: Bool? = nil"), "the widget no longer reads hasWeeklyWindow")
+        XCTAssertTrue(model.contains("var measuresWeek: Bool { hasQuota || hasWeeklyWindow == true }"),
+                      "the weekly rule changed")
+        XCTAssertTrue(model.contains("var measuresSession: Bool { sessionPercent != nil || (hasQuota && showsSessionRow) }"),
+                      "the 5-hour rule changed")
+        XCTAssertTrue(model.contains("var hasShare: Bool { measuresWeek || measuresSession }"))
 
-        var reads = 0
+        var reads: [String: Int] = [:]
         for name in ["UsageOverviewWidget", "ProviderUsageWidget", "LockScreenWidget", "WatchComplicationWidget"] {
             let lines = try code("CLI Pulse Widgets/\(name).swift")
             let found = Self.sharesWithoutAQuota(in: lines)
-            reads += found.reads
-            XCTAssertEqual(found.unguarded, [], "\(name) draws a share without a quota")
+            reads.merge(found.reads, uniquingKeysWith: +)
+            XCTAssertEqual(found.unguarded, [], "\(name) draws a share that was not measured")
             for line in lines where line.hasPrefix("let gaugeProvider =") {
                 XCTAssertEqual(line, "let gaugeProvider = entry.data.gaugeProvider", name)
             }
         }
-        XCTAssertGreaterThanOrEqual(reads, 12, "control: the scan finds the shares the widgets draw")
+        // Control: the scan finds the shares the widgets draw (the bars, and
+        // the Lock Screen's and the watch's rows, read each window).
+        XCTAssertGreaterThanOrEqual(reads["usagePercent", default: 0], 12, "\(reads)")
+        XCTAssertGreaterThanOrEqual(reads["weeklyUsed", default: 0], 3, "\(reads)")
+        XCTAssertGreaterThanOrEqual(reads["sessionUsed", default: 0], 3, "\(reads)")
 
         // Negative controls: 1.64's small ring, an else branch, and a branch
         // taken when there is no gauge provider are all found.
@@ -200,24 +264,61 @@ final class WidgetNoDataTests: XCTestCase {
             "if entry.data.gaugeProvider == nil, let shown = entry.data.shownProvider {",
             "Gauge(value: shown.sessionUsed) {", "}", "}",
         ]).unguarded, ["Gauge(value: shown.sessionUsed) {"])
+        // And the window rules: a weekly bar drawn because some share was
+        // measured (Kimi's 5-hour limit, whose week is the headline's 0); a
+        // 5-hour bar drawn because there is a quota (a weekly-only plan, whose
+        // headline is the week); a check that is negated; and a headline read
+        // under a window's check, which says nothing of a quota.
+        let weekly = "countdownRow(L10n.widget.windowWeekly, spokenName: L10n.quotaTier.weekly, used: provider.weeklyUsed)"
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: ["if provider.hasShare {", weekly, "}"]).unguarded, [weekly])
+        let fiveHour = "countdownRow(L10n.widget.window5h, spokenName: L10n.quotaTier.window5h, used: provider.sessionUsed)"
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: ["if provider.hasQuota {", fiveHour, "}"]).unguarded, [fiveHour])
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "if !p.measuresWeek {", "Gauge(value: p.weeklyUsed) {", "}", "}",
+        ]).unguarded, ["Gauge(value: p.weeklyUsed) {"])
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "} else if p.measuresSession {", "shareRow(p, used: p.usagePercent, window: nil)", "}",
+        ]).unguarded, ["shareRow(p, used: p.usagePercent, window: nil)"])
+        // ...while the same reads under their own checks pass.
+        XCTAssertEqual(Self.sharesWithoutAQuota(in: [
+            "if provider.hasShare {", "if provider.measuresSession {", fiveHour, "}",
+            "if provider.measuresWeek {", weekly, "}", "}",
+        ]).unguarded, [])
     }
 
     /// The lines that read a provider's share (`usagePercent`, `sessionUsed`,
-    /// `weeklyUsed`) where neither the line nor a block around it checks the
-    /// quota, and how many reads there were.
-    private static func sharesWithoutAQuota(in lines: [String]) -> (reads: Int, unguarded: [String]) {
+    /// `weeklyUsed`) where neither the line nor a block around it checks that
+    /// it was measured, and how many reads of each there were.
+    private static func sharesWithoutAQuota(in lines: [String]) -> (reads: [String: Int], unguarded: [String]) {
         let share = try! NSRegularExpression(pattern: #"\.(usagePercent|sessionUsed|weeklyUsed)\b"#)
-        func checksTheQuota(_ line: String) -> Bool {
-            (line.contains("hasQuota") || line.contains("gaugeProvider")) && !line.contains("== nil")
+        // The checks that say each share was measured.
+        let checksFor = [
+            "usagePercent": ["hasQuota", "gaugeProvider"],
+            "weeklyUsed": ["hasQuota", "gaugeProvider", "measuresWeek"],
+            "sessionUsed": ["measuresSession"],
+        ]
+        // Whether a line makes one of those checks: not when it takes the branch
+        // for no such provider ("== nil"), or negates the check ("!p.hasQuota").
+        func checks(_ line: String, any names: [String]) -> Bool {
+            guard !line.contains("== nil"), !line.contains("== false") else { return false }
+            return names.contains { name in
+                line.contains(name) && line.range(of: #"![\w.]*"# + name, options: .regularExpression) == nil
+            }
         }
         var openers: [String] = []
-        var reads = 0
+        var reads: [String: Int] = [:]
         var unguarded: [String] = []
         for line in lines {
-            if share.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
-                reads += 1
-                if !checksTheQuota(line) && !openers.contains(where: checksTheQuota) { unguarded.append(line) }
+            let matches = share.matches(in: line, range: NSRange(line.startIndex..., in: line))
+            let names = matches.compactMap { match in
+                Range(match.range(at: 1), in: line).map { String(line[$0]) }
             }
+            for name in names { reads[name, default: 0] += 1 }
+            let measured = names.allSatisfy { name in
+                let accepted = checksFor[name] ?? []
+                return checks(line, any: accepted) || openers.contains { checks($0, any: accepted) }
+            }
+            if !measured { unguarded.append(line) }
             for character in line {
                 if character == "{" { openers.append(line) }
                 if character == "}" { _ = openers.popLast() }

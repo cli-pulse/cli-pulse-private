@@ -151,27 +151,17 @@ struct LockScreenWidgetView: View {
                     .font(.caption2)
             } else {
                 ForEach(providers) { p in
-                    // 1.65: a share and a gauge only with a quota. A provider
-                    // without one (a row read from this Mac's logs) said 0%;
-                    // what it used instead.
+                    // 1.65: a share and a gauge only of what was measured: the
+                    // quota's; without one, a window the provider measured
+                    // (its week, else its 5-hour window: Codebuff's week,
+                    // Kimi's limit); else what it used. A row read from this
+                    // Mac's logs said 0%.
                     if p.hasQuota {
-                        let usedPercent = QuotaPercent.usedAndLeft(usedFraction: p.usagePercent).used
-                        HStack(spacing: 4) {
-                            Text(p.name)
-                                .font(.caption2)
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(usedPercent)%")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-
-                            Gauge(value: min(p.usagePercent, 1.0)) {
-                                EmptyView()
-                            }
-                            .gaugeStyle(.accessoryLinear)
-                            .frame(width: 40)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(L10n.a11y.percentUsed(p.name, usedPercent))
+                        shareRow(p, used: p.usagePercent, window: nil)
+                    } else if p.measuresWeek {
+                        shareRow(p, used: p.weeklyUsed, window: L10n.quotaTier.weekly)
+                    } else if p.measuresSession {
+                        shareRow(p, used: p.sessionUsed, window: L10n.quotaTier.window5h)
                     } else {
                         HStack(spacing: 4) {
                             Text(p.name)
@@ -189,6 +179,31 @@ struct LockScreenWidgetView: View {
                 }
             }
         }
+    }
+
+    /// A rectangular row's USED share and its gauge. `window` names the
+    /// window for VoiceOver when it is not the quota's ("Kimi, 5h Window, 20%
+    /// used"); the screen has no room to.
+    private func shareRow(_ p: WidgetProviderData, used: Double, window: String?) -> some View {
+        // The quota alert's rule: "93" for a window its alert calls 93%.
+        let usedPercent = QuotaPercent.usedAndLeft(usedFraction: used).used
+        return HStack(spacing: 4) {
+            Text(p.name)
+                .font(.caption2)
+                .lineLimit(1)
+            Spacer()
+            Text("\(usedPercent)%")
+                .font(.caption2.weight(.bold).monospacedDigit())
+
+            Gauge(value: min(used, 1.0)) {
+                EmptyView()
+            }
+            .gaugeStyle(.accessoryLinear)
+            .frame(width: 40)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(window.map { L10n.a11y.clauses([p.name, L10n.a11y.percentUsed($0, usedPercent)]) }
+            ?? L10n.a11y.percentUsed(p.name, usedPercent))
     }
 
     // MARK: - Inline: Text summary

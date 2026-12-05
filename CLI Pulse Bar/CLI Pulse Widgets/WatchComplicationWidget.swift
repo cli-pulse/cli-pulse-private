@@ -126,18 +126,16 @@ struct WatchComplicationView: View {
                             .font(.caption2)
                             .lineLimit(1)
                         Spacer()
-                        // 1.65: "% left" only of a quota; what a provider
-                        // without one used.
+                        // 1.65: "% left" only of what was measured: the
+                        // quota's; without one, a window the provider measured
+                        // (its week, else its 5-hour window: Codebuff's week,
+                        // Kimi's limit); else what it used.
                         if p.hasQuota {
-                            let remaining = max(0, 1.0 - p.usagePercent)
-                            Text("\(WatchRingMath.remainingPercentInt(usagePercent: p.usagePercent))%")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-
-                            Gauge(value: remaining) {
-                                EmptyView()
-                            }
-                            .gaugeStyle(.accessoryLinear)
-                            .frame(width: 36)
+                            remainingShare(used: p.usagePercent, window: nil)
+                        } else if p.measuresWeek {
+                            remainingShare(used: p.weeklyUsed, window: L10n.quotaTier.weekly)
+                        } else if p.measuresSession {
+                            remainingShare(used: p.sessionUsed, window: L10n.quotaTier.window5h)
                         } else {
                             Text(p.formattedUsage)
                                 .font(.caption2.weight(.bold).monospacedDigit())
@@ -146,6 +144,25 @@ struct WatchComplicationView: View {
                 }
             }
         }
+    }
+
+    /// A rectangular row's "% left" and its gauge. `window` names the window
+    /// for VoiceOver when it is not the quota's ("5h Window, 80% remaining");
+    /// the screen has no room to.
+    private func remainingShare(used: Double, window: String?) -> some View {
+        let remainingPercent = WatchRingMath.remainingPercentInt(usagePercent: used)
+        return HStack(spacing: 4) {
+            Text("\(remainingPercent)%")
+                .font(.caption2.weight(.bold).monospacedDigit())
+
+            Gauge(value: max(0, 1.0 - used)) {
+                EmptyView()
+            }
+            .gaugeStyle(.accessoryLinear)
+            .frame(width: 36)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.a11y.percentRemaining(window, remainingPercent))
     }
 
     // MARK: - Corner: Arc gauge with remaining %

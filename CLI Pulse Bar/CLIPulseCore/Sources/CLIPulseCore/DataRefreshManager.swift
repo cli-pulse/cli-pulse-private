@@ -3762,8 +3762,9 @@ extension AppState {
         // it as 0% used, and Siri say that all of it is left. A row with usage
         // and no quota (one read from this Mac's logs, `scanBackedProviders`)
         // stays, as its usage is real. Its `percent` is then a 0 nobody
-        // measured: the widgets draw no ring, bar or share for it
-        // (`WidgetProviderData.hasQuota`), and Siri says its usage.
+        // measured: the widgets draw no ring or headline share for it
+        // (`WidgetProviderData.hasQuota`), only a bar for a window it has
+        // (`WidgetProviderData.hasShare`), and Siri says its usage.
         let measured = providers.filter { !$0.isPlaceholderQuota }
         let widgetProviders = measured.prefix(10).map { provider in
             PublishedWidgetProviderData(
@@ -3779,7 +3780,12 @@ extension AppState {
                 hasSessionWindow: WatchRingMath.hasFiveHourWindow(provider),
                 sessionPercent: WatchRingMath.fiveHourTier(provider).map {
                     WatchRingMath.usagePercent(quota: $0.quota, remaining: $0.remaining)
-                }
+                },
+                // 1.65: whether `weeklyPercent` is a weekly window's own share
+                // rather than the headline it falls back to. A provider without
+                // a headline quota (Codebuff's subscription week, a weekly-only
+                // Alibaba plan) gets its weekly bar only then.
+                hasWeeklyWindow: WatchRingMath.weeklyTier(provider) != nil
             )
         }
 
@@ -4644,6 +4650,11 @@ struct PublishedWidgetProviderData: Codable, Equatable {
     /// tiers (the row stays, as before).
     var hasSessionWindow: Bool? = nil
     var sessionPercent: Double? = nil
+    /// 1.65: whether the provider has a weekly window
+    /// (`WatchRingMath.weeklyTier`), so `weeklyPercent` is its share and not
+    /// the headline's. False for a provider without tiers; nil only in a
+    /// payload from before the field. Key must match WidgetProviderData.
+    var hasWeeklyWindow: Bool? = nil
 }
 
 /// Mirror of the widget extension's `WidgetData`. Property names ARE the

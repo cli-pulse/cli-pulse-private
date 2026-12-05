@@ -300,8 +300,9 @@ struct WidgetMiniStat: View {
 /// each filled with REMAINING headroom and labelled with the remaining %.
 /// Matches the watch + macOS Quota redesign (count down, red/amber as the
 /// budget nears exhaustion). `compact` = the medium widget's tight column;
-/// non-compact = the roomier large widget (adds today's cost). A provider
-/// without a quota gets its usage instead of bars.
+/// non-compact = the roomier large widget (adds today's cost). Only measured
+/// windows get a bar (`WidgetProviderData.hasShare`); a provider with none
+/// gets its usage instead.
 struct ProviderCountdownBars: View {
     let provider: WidgetProviderData
     var compact: Bool = false
@@ -330,22 +331,26 @@ struct ProviderCountdownBars: View {
                 : L10n.a11y.clauses([provider.name, L10n.a11y.costToday(provider.formattedCost)]))
             // The row labels are abbreviations ("5h", "Wk") sized for an 18pt
             // column; VoiceOver gets the full window names instead.
-            // 1.65: bars only with a quota. A provider without one (a row read
-            // from this Mac's logs, a local model) has no window, and its bars
-            // said all of it was left: its usage instead.
-            if provider.hasQuota {
-                if provider.showsSessionRow {
+            // 1.65: a bar for each window that was measured, and no other. A
+            // provider without a headline quota can still have a window of its
+            // own (Kimi's 5-hour limit, Codebuff's week): that bar only, as the
+            // other would draw the headline's 0. One with no window at all (a
+            // row read from this Mac's logs, a local model) gets its usage.
+            if provider.hasShare {
+                if provider.measuresSession {
                     countdownRow(L10n.widget.window5h, spokenName: L10n.quotaTier.window5h, used: provider.sessionUsed)
                 }
-                countdownRow(L10n.widget.windowWeekly, spokenName: L10n.quotaTier.weekly, used: provider.weeklyUsed)
+                if provider.measuresWeek {
+                    countdownRow(L10n.widget.windowWeekly, spokenName: L10n.quotaTier.weekly, used: provider.weeklyUsed)
+                }
             } else {
                 usageRow
             }
         }
     }
 
-    /// In place of the bars for a provider without a quota: what it used, in
-    /// the bars' type sizes.
+    /// In place of the bars for a provider with no measured window: what it
+    /// used, in the bars' type sizes.
     private var usageRow: some View {
         HStack(spacing: 4) {
             Text(L10n.widget.usageTitle)
