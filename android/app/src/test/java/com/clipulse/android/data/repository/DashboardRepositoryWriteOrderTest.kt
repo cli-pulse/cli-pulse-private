@@ -107,7 +107,7 @@ class DashboardRepositoryWriteOrderTest {
         val week = days.takeLast(1)
         val held = CompletableDeferred<List<DailyUsage>>()
         coEvery { supabase.dailyUsage(7, any()) } coAnswers { held.await() }
-        val sevenDays = async { repository.refreshDailyUsage(7); repository.dailyUsage.value }
+        val sevenDays = async { repository.refreshDailyUsage(7) }
         runCurrent()
 
         coEvery { supabase.dailyUsage(30, any()) } returns days
@@ -117,6 +117,25 @@ class DashboardRepositoryWriteOrderTest {
         held.complete(week)
         assertEquals("the 7-day caller read 30 days as its own", week, sevenDays.await())
         assertEquals(2, cache.calls.count { it == "replaceDailyUsage" })
+    }
+
+    @Test
+    fun `an answer dropped for a newer one of its range returns that range, not the flow's`() = runTest {
+        signIn("a")
+        val week = days.takeLast(1)
+        val older = CompletableDeferred<List<DailyUsage>>()
+        coEvery { supabase.dailyUsage(7, any()) } coAnswers { older.await() }
+        val first = async { repository.refreshDailyUsage(7) }
+        runCurrent()
+        // A newer 7 days is written, then another screen's 30 days.
+        coEvery { supabase.dailyUsage(7, any()) } returns week
+        assertEquals(week, repository.refreshDailyUsage(7))
+        coEvery { supabase.dailyUsage(30, any()) } returns days
+        assertEquals(days, repository.refreshDailyUsage(30))
+
+        older.complete(emptyList())
+        assertEquals("the dropped 7-day answer read the 30 days in the flow", week, first.await())
+        assertEquals("control: the flow keeps the last range written", days, repository.dailyUsage.value)
     }
 
     @Test

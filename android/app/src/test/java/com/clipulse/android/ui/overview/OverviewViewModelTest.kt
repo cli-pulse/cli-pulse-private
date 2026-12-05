@@ -66,7 +66,8 @@ class OverviewViewModelTest {
     fun setUp() {
         every { repository.dashboard } returns dashboardFlow
         every { repository.dailyUsage } returns dailyUsageFlow
-        coEvery { repository.refreshDailyUsage(any()) } returns Unit
+        // What the real one returns: the rows it wrote for its range.
+        coEvery { repository.refreshDailyUsage(any()) } coAnswers { dailyUsageFlow.value }
         // A relaxed mock would invent a card.
         coEvery { repository.accountSetup() } returns null
     }

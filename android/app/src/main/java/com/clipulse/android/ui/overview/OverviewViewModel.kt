@@ -72,14 +72,15 @@ class OverviewViewModel @Inject constructor(
 
     private suspend fun load(number: Int) {
         repository.refreshDashboard()
-        repository.refreshDailyUsage(30)
+        // Its own 30 days: the flow may hold the Cost analysis tab's 7 by now.
+        val month = repository.refreshDailyUsage(30)
         val setup = repository.accountSetup()
         if (number < newestShown) return
         newestShown = number
         _state.value = _state.value.copy(
             loaded = true,
             dashboard = repository.dashboard.value,
-            costForecast = CostForecastEngine.forecast(repository.dailyUsage.value),
+            costForecast = CostForecastEngine.forecast(month),
             setup = setup,
             error = null,
         )

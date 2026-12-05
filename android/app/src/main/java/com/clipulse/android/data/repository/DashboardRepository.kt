@@ -134,6 +134,13 @@ class DashboardRepository(
      */
     private val dailyUsageOrders = ConcurrentHashMap<Int, WriteOrder>()
 
+    /**
+     * The rows of the newest answer written for each range, which [refreshDailyUsage] returns.
+     * The flow holds whichever range wrote last, so a caller whose answer was dropped for a newer
+     * one of its range reads its range here, not another range's rows from the flow.
+     */
+    private val dailyUsageByRange = ConcurrentHashMap<Int, List<DailyUsage>>()
+
     /** Daily-usage answers written, of any range, for [loadFromCache]. Changed inside [SessionLifecycle.write] only. */
     @Volatile
     private var dailyUsageWrites = 0L
@@ -289,6 +296,7 @@ class DashboardRepository(
         _devices.value = emptyList()
         _alerts.value = emptyList()
         _dailyUsage.value = emptyList()
+        dailyUsageByRange.clear()
     }
 
     suspend fun refreshAll() = coroutineScope {
@@ -370,19 +378,26 @@ class DashboardRepository(
         }
     }
 
-    suspend fun refreshDailyUsage(days: Int = 30) {
+    /**
+     * Fetches [days] of daily usage and returns that range's rows: this answer's, or a newer one's
+     * of the same range when this one was dropped. Callers use what it returns, not [dailyUsage],
+     * which holds whichever range wrote last (another screen may ask for another range meanwhile).
+     */
+    suspend fun refreshDailyUsage(days: Int = 30): List<DailyUsage> {
         val ctx = currentSession()
-        if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData(days) }
+        if (ctx.isDemo) return lifecycle.write(ctx) { loadDemoData(days); _dailyUsage.value }
         val order = dailyUsageOrders.getOrPut(days) { WriteOrder() }
         val number = order.next()
         val data = supabase.dailyUsage(days, ctx)
-        lifecycle.write(ctx) {
-            if (!order.claim(number)) return@write
+        return lifecycle.write(ctx) {
+            if (!order.claim(number)) return@write dailyUsageByRange[days] ?: data
             dailyUsageWrites++
+            dailyUsageByRange[days] = data
             _dailyUsage.value = data
             cache.replaceDailyUsage(data.map {
                 CachedDailyUsage(id = "${it.date}-${it.provider}-${it.model}", json = serializeDailyUsage(it))
             })
+            data
         }
     }
 
