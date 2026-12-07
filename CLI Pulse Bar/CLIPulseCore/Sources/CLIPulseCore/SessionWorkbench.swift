@@ -1,4 +1,5 @@
 #if os(macOS)
+import CryptoKit
 import Foundation
 
 /// The Sessions page's workbench (1.66, the session notebook): this Mac's
@@ -9,10 +10,12 @@ import Foundation
 /// "Hide personal information": with the switch on, everything read from a
 /// conversation or a folder (title, branch, progress, last prompt and answer)
 /// and the user's notes are nil, and a project is named as everywhere else
-/// ("Project N" or "Hidden project", `PersonalInfoMask.projectName`). A
-/// digest's text fields are internal to CLIPulseCore, so an app shows them
-/// only through this type. The actions still carry the folder and the
-/// session id: they go to the clipboard or to Finder, never on screen.
+/// ("Project N" or "Hidden project", `PersonalInfoMask.projectName`). The
+/// digests and the notes are internal to CLIPulseCore, so an app shows them
+/// only through this type (`make(feed:store:options:)`). The ids are opaque.
+/// The actions still carry the folder and the session id: they go to the
+/// clipboard, Finder or the app they name, never on screen. (Interpolating a
+/// card or a project into a string prints its internal keys: don't.)
 public struct SessionWorkbench: Equatable, Sendable {
     public struct Options: Equatable, Sendable {
         /// Show the sessions a script or another tool started (`codex exec`,
@@ -39,9 +42,7 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     public struct Project: Identifiable, Equatable, Sendable {
-        /// The key of the project's note: its folder, `name:<folder name>`
-        /// for a worktree or copy whose project is not on the list, or ""
-        /// for the sessions with no folder.
+        /// Opaque, stable for the project.
         public let id: String
         /// The folder's name, masked; nil for the sessions with no folder.
         public let name: String?
@@ -53,11 +54,14 @@ public struct SessionWorkbench: Equatable, Sendable {
         /// The sessions marked done, the latest first.
         public let done: [Card]
         public let lastActivity: Date
+        /// The key of the project's note: its folder, `name:<folder name>`
+        /// for a worktree or copy whose project is not on the page, or ""
+        /// for the sessions with no folder.
+        let noteKey: String
     }
 
     public struct Card: Identifiable, Equatable, Sendable {
-        /// The session's key, which is also the usage panel's key for it
-        /// (tokens and cost).
+        /// Opaque, stable for the session.
         public let id: String
         public let tool: SessionDigest.Tool
         public let origin: SessionDigest.Origin
@@ -79,7 +83,10 @@ public struct SessionWorkbench: Equatable, Sendable {
         public let pinned: Bool
         public let done: Bool
         public let actions: [Action]
-        /// Where the session's notes are kept (`SessionNotebookStore`).
+        /// The session's key, which is also the usage panel's key for it
+        /// (tokens and cost), and the keys of its earlier logs: where its
+        /// notes are kept (`SessionNotebookStore`).
+        let key: String
         let aliasKeys: [String]
 
         /// The session waits for the user: a finished turn or a question, a
@@ -128,7 +135,7 @@ public struct SessionWorkbench: Equatable, Sendable {
     /// over its earlier keys (`SessionNotebookStore.note(for:aliases:)`);
     /// `projectNote` a project's; `folderExists` says whether a folder is
     /// still there.
-    public static func make(
+    static func make(
         digests: [SessionDigest],
         options: Options,
         note: (_ key: String, _ aliases: [String]) -> SessionNotebook.SessionNote,
@@ -140,18 +147,18 @@ public struct SessionWorkbench: Equatable, Sendable {
         let notes = shown.map { note($0.key, $0.aliasKeys) }
         let waits = zip(shown, notes).map { Card.waiting.contains($0.state) && !$1.done }
         let waiting = waits.filter { $0 }.count
-        let kept = shown.indices.filter { !options.onlyWaiting || waits[$0] }.map { (shown[$0], notes[$0]) }
-
-        // Only the shown sessions' folders name projects, so a worktree is
-        // not filed under a project that is not on the page.
-        let places = kept.map { place(of: $0.0) }
+        let places = shown.map(place(of:))
+        // The folders of the sessions shown name the projects: a worktree is
+        // not filed under a project left out as automated, and "only waiting"
+        // does not move it from one project to another.
         let roots = Set(places.compactMap(\.root))
         var rootsByName: [String: [String]] = [:]
         for root in roots { rootsByName[lastComponent(root), default: []].append(root) }
 
         var cardsByProject: [String: [Card]] = [:]
         var names: [String: String] = [:]
-        for ((digest, sessionNote), place) in zip(kept, places) {
+        for index in shown.indices where !options.onlyWaiting || waits[index] {
+            let (digest, sessionNote, place) = (shown[index], notes[index], places[index])
             let projectID: String
             let folderName: String?
             if let root = place.root {
@@ -172,24 +179,31 @@ public struct SessionWorkbench: Equatable, Sendable {
         var projects: [Project] = []
         for (id, cards) in cardsByProject {
             let open = cards.filter { !$0.done }.sorted {
-                ($0.pinned ? 1 : 0, $0.lastActivity, $1.id) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.id)
+                ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
             }
-            let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.id) > ($1.lastActivity, $0.id) }
+            let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
             let text = projectNote(id)
             projects.append(Project(
-                id: id,
+                id: opaqueID("p-", id),
                 name: names[id].flatMap {
                     PersonalInfoMask.projectName($0, numbers: options.numbers, hidePersonalInfo: options.hidePersonalInfo)
                 },
                 note: options.hidePersonalInfo || text.isEmpty ? nil : text,
                 cards: open, done: done,
-                lastActivity: cards.map(\.lastActivity).max() ?? .distantPast))
+                lastActivity: cards.map(\.lastActivity).max() ?? .distantPast,
+                noteKey: id))
         }
-        projects.sort { ($0.lastActivity, $1.id) > ($1.lastActivity, $0.id) }
+        projects.sort { ($0.lastActivity, $1.noteKey) > ($1.lastActivity, $0.noteKey) }
         return SessionWorkbench(projects: projects, hiddenAutomated: hiddenAutomated, waiting: waiting)
     }
 
-    public static func folderExists(_ path: String) -> Bool {
+    /// An id that names a session or a project without saying which: the
+    /// first 8 bytes of the SHA-256 of its key.
+    static func opaqueID(_ prefix: String, _ key: String) -> String {
+        prefix + SHA256.hash(data: Data(key.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func folderExists(_ path: String) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
@@ -247,7 +261,7 @@ public struct SessionWorkbench: Equatable, Sendable {
     ) -> Card {
         let hide = options.hidePersonalInfo
         return Card(
-            id: digest.key,
+            id: opaqueID("s-", digest.key),
             tool: digest.tool,
             origin: digest.origin,
             state: digest.state,
@@ -265,6 +279,7 @@ public struct SessionWorkbench: Equatable, Sendable {
             pinned: note.pinned,
             done: note.done,
             actions: actions(for: digest, root: root, folderExists: folderExists),
+            key: digest.key,
             aliasKeys: digest.aliasKeys)
     }
 
@@ -286,10 +301,16 @@ public struct SessionWorkbench: Equatable, Sendable {
         return nil
     }
 
+    /// A pull request's link, only on the hosts that have them: it comes
+    /// from a log, and the card names it "PR #n" whatever its host says.
     static func pullRequestURL(_ text: String?) -> URL? {
-        guard let text, let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
+        guard let text, let url = URL(string: text), url.scheme == "https",
+              let host = url.host?.lowercased(), pullRequestHosts.contains(host),
+              url.user == nil, url.password == nil, url.port == nil else { return nil }
         return url
     }
+
+    static let pullRequestHosts: Set<String> = ["github.com", "www.github.com", "gitlab.com", "bitbucket.org"]
 
     /// The number of a `…/pull/<n>` link.
     static func pullRequestNumber(_ url: URL) -> Int? {
@@ -310,6 +331,10 @@ public struct SessionWorkbench: Equatable, Sendable {
     ///     one too (`codex://threads/<id>`). Both are the apps' own links,
     ///     not documented, and may change;
     ///   * a session a script started: neither;
+    ///   * a session whose log does not say where it runs (`unknown`: older
+    ///     logs, before Claude Code wrote its entry point): the terminal
+    ///     command, which the user copies; in the worst case it opens a
+    ///     desktop session in a terminal;
     ///   * all: its folder, its pull request, its id.
     static func actions(for digest: SessionDigest, root: String?, folderExists: (String) -> Bool) -> [Action] {
         var actions: [Action] = []
@@ -357,7 +382,8 @@ public struct SessionWorkbench: Equatable, Sendable {
         case .codex: (resume, folder) = ("codex resume " + id, digest.cwd)
         }
         guard let folder else { return resume }
-        guard !folder.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+        guard folder.hasPrefix("/"),
+              !folder.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             return nil
         }
         return "cd " + shellQuoted(folder) + " && " + resume
@@ -368,11 +394,13 @@ public struct SessionWorkbench: Equatable, Sendable {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// An id made only of letters, digits, `-`, `_` and `.`, not starting
-    /// with `-`; nil for anything else, which no command or link carries.
+    /// An id of at most `SessionDigestText.idLimit` letters, digits, `-`,
+    /// `_` and `.`, not starting with `-` and not only dots; nil for anything
+    /// else, which no command or link carries.
     static func safeID(_ id: String) -> String? {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
-        guard !id.isEmpty, !id.hasPrefix("-"),
+        guard !id.isEmpty, id.count <= SessionDigestText.idLimit, !id.hasPrefix("-"),
+              id.contains(where: { $0 != "." }),
               id.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         return id
     }
@@ -380,7 +408,18 @@ public struct SessionWorkbench: Equatable, Sendable {
 
 @MainActor
 public extension SessionWorkbench {
-    /// The workbench for `digests` with the notes in `store`.
+    /// The workbench for the sessions `feed` has, with the notes in `store`.
+    static func make(
+        feed: SessionDigestFeed = .shared,
+        store: SessionNotebookStore = .shared,
+        options: Options
+    ) -> SessionWorkbench {
+        make(digests: feed.digests, options: options, store: store)
+    }
+}
+
+@MainActor
+extension SessionWorkbench {
     static func make(digests: [SessionDigest], options: Options, store: SessionNotebookStore) -> SessionWorkbench {
         make(digests: digests, options: options,
              note: { store.note(for: $0, aliases: $1) },
@@ -391,15 +430,19 @@ public extension SessionWorkbench {
 @MainActor
 public extension SessionNotebookStore {
     func setNextStep(_ text: String, for card: SessionWorkbench.Card) {
-        setNextStep(text, for: card.id, aliases: card.aliasKeys)
+        setNextStep(text, for: card.key, aliases: card.aliasKeys)
     }
 
     func setPinned(_ pinned: Bool, for card: SessionWorkbench.Card) {
-        setPinned(pinned, for: card.id, aliases: card.aliasKeys)
+        setPinned(pinned, for: card.key, aliases: card.aliasKeys)
     }
 
     func setDone(_ done: Bool, for card: SessionWorkbench.Card) {
-        setDone(done, for: card.id, aliases: card.aliasKeys)
+        setDone(done, for: card.key, aliases: card.aliasKeys)
+    }
+
+    func setProjectNote(_ text: String, for project: SessionWorkbench.Project) {
+        setProjectNote(text, for: project.noteKey)
     }
 }
 #endif

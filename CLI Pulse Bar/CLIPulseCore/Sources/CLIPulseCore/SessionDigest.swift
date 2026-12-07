@@ -10,10 +10,11 @@ import Foundation
 /// it comes from conversations. Every text field is redacted and cut short
 /// (`SessionDigestText`); every field may be nil, independently of the others.
 ///
-/// What it read from a conversation or a folder, and the ids, are internal to
-/// CLIPulseCore: an app shows them only through `SessionWorkbench`, which
-/// leaves them out while "Hide personal information" is on.
-/// scripts/check_personal_info_mask.py keeps them internal.
+/// An app never holds one: `SessionDigestFeed.digests` is internal, and what a
+/// digest read from a conversation or a folder, and its ids, are internal to
+/// CLIPulseCore too. An app shows a session only through `SessionWorkbench`,
+/// which leaves all of that out while "Hide personal information" is on.
+/// scripts/check_personal_info_mask.py keeps it so (rule 7).
 public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     public enum Tool: String, Codable, Sendable { case claude, codex }
 

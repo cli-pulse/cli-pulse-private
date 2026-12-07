@@ -69,7 +69,9 @@ public final class SessionNotebookStore: ObservableObject {
     public static let shared = SessionNotebookStore()
     public static let fileName = "notebook-v1.json"
 
-    @Published public private(set) var notebook = SessionNotebook()
+    /// Internal: an app reads the notes only through `SessionWorkbench`,
+    /// which leaves them out while "Hide personal information" is on.
+    @Published private(set) var notebook = SessionNotebook()
     /// Nothing is written: a newer app wrote the file, or it is there but
     /// could not be read, or could not be kept aside.
     @Published public private(set) var isReadOnly = false
@@ -96,7 +98,7 @@ public final class SessionNotebookStore: ObservableObject {
     /// The note of a session, with those kept under the keys it continued
     /// from (`SessionDigest.aliasKeys`): the next steps joined, whole, pinned
     /// or done if any is.
-    public func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote {
+    func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote {
         var note = SessionNotebook.SessionNote()
         var steps: [String] = []
         for key in [key] + aliases {
@@ -112,7 +114,7 @@ public final class SessionNotebookStore: ObservableObject {
         return note
     }
 
-    public func note(for digest: SessionDigest) -> SessionNotebook.SessionNote {
+    func note(for digest: SessionDigest) -> SessionNotebook.SessionNote {
         note(for: digest.key, aliases: digest.aliasKeys)
     }
 
@@ -166,7 +168,7 @@ public final class SessionNotebookStore: ObservableObject {
 
     // MARK: - Projects
 
-    public func projectNote(for key: String) -> String {
+    func projectNote(for key: String) -> String {
         notebook.projects[key] ?? ""
     }
 

@@ -38,7 +38,7 @@ final class SessionWorkbenchTests: XCTestCase {
     }
 
     private func ids(_ workbench: SessionWorkbench) -> [String: [String]] {
-        Dictionary(uniqueKeysWithValues: workbench.projects.map { ($0.id, ($0.cards + $0.done).map(\.id)) })
+        Dictionary(uniqueKeysWithValues: workbench.projects.map { ($0.noteKey, ($0.cards + $0.done).map(\.key)) })
     }
 
     // MARK: - Projects
@@ -51,7 +51,7 @@ final class SessionWorkbenchTests: XCTestCase {
             digest("c", cwd: "/work/app/sub", originalCwd: "/work/app", at: 20),
             digest("d", cwd: "/work/site/", at: 5),
         ])
-        XCTAssertEqual(workbench.projects.map(\.id), ["/work/site", "/work/app"])
+        XCTAssertEqual(workbench.projects.map(\.noteKey), ["/work/site", "/work/app"])
         XCTAssertEqual(workbench.projects.map(\.name), ["site", "app"])
         XCTAssertEqual(ids(workbench), ["/work/site": ["claude:b", "claude:d"], "/work/app": ["claude:c", "claude:a"]])
         XCTAssertEqual(workbench.projects.map(\.lastActivity), [Date(timeIntervalSince1970: 30), Date(timeIntervalSince1970: 20)])
@@ -65,7 +65,7 @@ final class SessionWorkbenchTests: XCTestCase {
         ])
         XCTAssertEqual(ids(workbench), ["/work/app": ["claude:a", "claude:b"], "/work/other": ["claude:c"]])
         let cards = workbench.projects.flatMap(\.cards)
-        XCTAssertEqual(cards.filter(\.isWorktree).map(\.id).sorted(), ["claude:b", "claude:c"])
+        XCTAssertEqual(cards.filter(\.isWorktree).map(\.key).sorted(), ["claude:b", "claude:c"])
     }
 
     func testCodexWorktreesAndTemporaryCopiesGoToTheOnlyProjectOfTheirName() {
@@ -81,7 +81,7 @@ final class SessionWorkbenchTests: XCTestCase {
             "name:tool": ["codex:u"],
             "name:scratch": ["codex:v"],
         ])
-        XCTAssertEqual(workbench.projects.first { $0.id == "name:tool" }?.name, "tool")
+        XCTAssertEqual(workbench.projects.first { $0.noteKey == "name:tool" }?.name, "tool")
         XCTAssertTrue(workbench.projects.flatMap(\.cards).filter { $0.tool == .codex }.allSatisfy(\.isWorktree))
     }
 
@@ -105,15 +105,15 @@ final class SessionWorkbenchTests: XCTestCase {
     func testSessionsWithNoFolderShareOneGroupWithNoName() {
         let workbench = make([digest("a", cwd: nil), digest("b", cwd: "relative/path"), digest("c", cwd: "/work/.claude/worktrees/x")])
         XCTAssertEqual(ids(workbench), ["": ["claude:a", "claude:b"], "/work": ["claude:c"]])
-        XCTAssertNil(workbench.projects.first { $0.id == "" }?.name)
+        XCTAssertNil(workbench.projects.first { $0.noteKey == "" }?.name)
     }
 
     func testTheProjectNoteIsShownUnlessEmpty() {
         let workbench = make(
             [digest("a", cwd: "/work/app"), digest("b", cwd: "/work/site")],
             projectNotes: ["/work/app": "Release on Friday."])
-        XCTAssertEqual(workbench.projects.first { $0.id == "/work/app" }?.note, "Release on Friday.")
-        XCTAssertNil(workbench.projects.first { $0.id == "/work/site" }?.note)
+        XCTAssertEqual(workbench.projects.first { $0.noteKey == "/work/app" }?.note, "Release on Friday.")
+        XCTAssertNil(workbench.projects.first { $0.noteKey == "/work/site" }?.note)
     }
 
     // MARK: - Filters and order
@@ -142,7 +142,7 @@ final class SessionWorkbenchTests: XCTestCase {
         XCTAssertEqual(all.projects.flatMap(\.cards).count, SessionDigestState.allCases.count)
 
         let waiting = make(digests, .init(onlyWaiting: true), notes: notes)
-        XCTAssertEqual(waiting.projects.flatMap(\.cards).map(\.id).sorted(),
+        XCTAssertEqual(waiting.projects.flatMap(\.cards).map(\.key).sorted(),
                        ["claude:errored", "claude:needsYou", "claude:toolOrApproval"])
         XCTAssertTrue(waiting.projects.allSatisfy(\.done.isEmpty))
         XCTAssertEqual(waiting.waiting, 3)
@@ -154,8 +154,8 @@ final class SessionWorkbenchTests: XCTestCase {
             [digest("old", at: 1), digest("pinned", at: 2), digest("new", at: 3), digest("done", at: 4)],
             notes: ["claude:pinned": .init(pinned: true), "claude:done": .init(pinned: true, done: true)])
         let project = workbench.projects[0]
-        XCTAssertEqual(project.cards.map(\.id), ["claude:pinned", "claude:new", "claude:old"])
-        XCTAssertEqual(project.done.map(\.id), ["claude:done"])
+        XCTAssertEqual(project.cards.map(\.key), ["claude:pinned", "claude:new", "claude:old"])
+        XCTAssertEqual(project.done.map(\.key), ["claude:done"])
         XCTAssertEqual(project.cards.map(\.pinned), [true, false, false])
     }
 
@@ -259,6 +259,74 @@ final class SessionWorkbenchTests: XCTestCase {
         XCTAssertFalse(noRoot.projects[0].cards[0].actions.contains { if case .openFolder = $0 { true } else { false } })
     }
 
+    func testAPullRequestLinkIsOnlyOneOnAHostThatHasThem() {
+        XCTAssertNotNil(SessionWorkbench.pullRequestURL("https://github.com/example/app/pull/3"))
+        XCTAssertNotNil(SessionWorkbench.pullRequestURL("https://GitLab.com/example/app/-/merge_requests/3"))
+        for link in [
+            "https://evil.example/pull/1",
+            "https://github.com@evil.example/pull/1",
+            "https://user:secret@github.com/example/app/pull/1",
+            "https://github.com:8443/example/app/pull/1",
+            "https://github.com.evil.example/pull/1",
+        ] {
+            XCTAssertNil(SessionWorkbench.pullRequestURL(link), link)
+        }
+    }
+
+    func testOnlyWaitingLeavesAWorktreeInItsProject() {
+        let digests = [
+            digest("a", cwd: "/work/app"),
+            digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app", state: .needsYou),
+        ]
+        let notes = ["/work/app": "Release on Friday."]
+        XCTAssertEqual(ids(make(digests, projectNotes: notes)), ["/work/app": ["claude:a", "codex:w"]])
+        let waiting = make(digests, .init(onlyWaiting: true), projectNotes: notes)
+        XCTAssertEqual(ids(waiting), ["/work/app": ["codex:w"]])
+        XCTAssertEqual(waiting.projects.first?.note, "Release on Friday.")
+    }
+
+    func testIdsAreOpaqueAndStable() {
+        let first = make([digest("abc", cwd: "/work/secret-app")])
+        let again = make([digest("abc", cwd: "/work/secret-app"), digest("def", cwd: "/work/other")])
+        let card = first.projects[0].cards[0]
+        XCTAssertEqual(card.id, SessionWorkbench.opaqueID("s-", "claude:abc"))
+        XCTAssertTrue(card.id.hasPrefix("s-") && card.id.count == 18, card.id)
+        XCTAssertFalse(card.id.contains("abc"))
+        XCTAssertFalse(first.projects[0].id.contains("secret"))
+        XCTAssertEqual(again.projects.first { $0.noteKey == "/work/secret-app" }?.id, first.projects[0].id)
+        XCTAssertNotEqual(again.projects[0].id, again.projects[1].id)
+    }
+
+    func testAnIdThatIsOnlyDotsOrTooLongIsRefused() {
+        XCTAssertNil(SessionWorkbench.safeID(".."))
+        XCTAssertNil(SessionWorkbench.safeID("."))
+        XCTAssertNil(SessionWorkbench.safeID(String(repeating: "a", count: SessionDigestText.idLimit + 1)))
+        XCTAssertNotNil(SessionWorkbench.safeID(String(repeating: "a", count: SessionDigestText.idLimit)))
+        XCTAssertEqual(SessionWorkbench.safeID("a.b"), "a.b")
+        XCTAssertEqual(actions(digest("..", tool: .codex, origin: .desktop)), [])
+    }
+
+    func testAFolderThatIsNotAbsoluteGivesNoCommand() {
+        XCTAssertNil(SessionWorkbench.resumeCommand(digest("abc", cwd: "-"), id: "abc"))
+        XCTAssertNil(SessionWorkbench.resumeCommand(digest("abc", cwd: "work/app"), id: "abc"))
+    }
+
+    /// The quoted folder reaches a real shell as one word, whatever it holds.
+    func testAQuotedFolderIsOneWordToTheShell() throws {
+        for folder in ["/work/my app", "/work/it's", "/work/'; touch x; '", "/work/$HOME `id` \\ \"q\"", "/work/a\tb", "/work/*"] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "printf %s " + SessionWorkbench.shellQuoted(folder)]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            try process.run()
+            process.waitUntilExit()
+            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            XCTAssertEqual(out, folder)
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+    }
+
     // MARK: - Hide personal information
 
     func testHidingPersonalInformationLeavesNoTextFromTheLogsOrTheNotes() {
@@ -276,7 +344,7 @@ final class SessionWorkbenchTests: XCTestCase {
         let projectNotes = ["/work/secret-app": "Release payroll"]
 
         let shown = make([d, other], notes: notes, projectNotes: projectNotes)
-        let card = shown.projects.flatMap(\.cards).first { $0.id == "claude:abc" }
+        let card = shown.projects.flatMap(\.cards).first { $0.key == "claude:abc" }
         XCTAssertEqual(card?.title, "Fix the payroll export")
         XCTAssertEqual(card?.branch, "feature/payroll")
         XCTAssertEqual(card?.nextStep, "Tell payroll")
@@ -300,9 +368,10 @@ final class SessionWorkbenchTests: XCTestCase {
                 XCTAssertFalse(card.actions.isEmpty)
             }
         }
-        XCTAssertEqual(hidden.projects.flatMap(\.cards).first { $0.id == "claude:abc" }?.pinned, true)
-        // Nothing on screen carries the text: every string in a project or
-        // a card but the id and the actions (clipboard and Finder only).
+        XCTAssertEqual(hidden.projects.flatMap(\.cards).first { $0.key == "claude:abc" }?.pinned, true)
+        // Nothing a view can read carries the text: every string in a project
+        // or a card, the ids included, but the internal keys and the actions
+        // (clipboard, Finder or the app they name).
         for text in shownText(hidden) {
             for word in personal {
                 XCTAssertFalse(text.contains(word), "\(word) in \(text)")
@@ -313,11 +382,11 @@ final class SessionWorkbenchTests: XCTestCase {
     }
 
     /// Every string reachable from the workbench's projects and cards, but
-    /// their ids, the cards' actions and the note keys.
+    /// the cards' actions and the internal keys.
     private func shownText(_ workbench: SessionWorkbench) -> [String] {
         var found: [String] = []
         func walk(_ value: Any, label: String?) {
-            if ["id", "actions", "aliasKeys"].contains(label) { return }
+            if ["actions", "key", "aliasKeys", "noteKey"].contains(label) { return }
             if let text = value as? String { found.append(text); return }
             if let url = value as? URL { found.append(url.absoluteString); return }
             for child in Mirror(reflecting: value).children { walk(child.value, label: child.label) }
@@ -347,7 +416,9 @@ final class SessionWorkbenchTests: XCTestCase {
         store.setProjectNote("Release on Friday.", for: "/work/app")
         let again = SessionWorkbench.make(digests: [d], options: .init(), store: store)
         XCTAssertEqual(again.projects.first?.note, "Release on Friday.")
-        XCTAssertEqual(again.projects.first?.done.map(\.id), ["claude:new"])
+        XCTAssertEqual(again.projects.first?.done.map(\.key), ["claude:new"])
+        store.setProjectNote("", for: try XCTUnwrap(again.projects.first))
+        XCTAssertNil(SessionWorkbench.make(digests: [d], options: .init(), store: store).projects.first?.note)
     }
 }
 #endif

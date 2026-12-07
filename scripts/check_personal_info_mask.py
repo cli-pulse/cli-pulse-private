@@ -101,11 +101,19 @@ This reads the app targets' Swift (and one Core file) and checks five things:
   7. A SESSION DIGEST'S TEXT STAYS IN CLIPULSECORE (v1.66, the session notebook).
      `SessionDigest` carries what the session notebook read from a
      conversation or a folder: its title, folders, branch, last prompt and
-     answer, summary, pull request, ids and log paths. None of them is
-     `public` (or `open`/`package`): an app shows a session only through
-     `SessionWorkbench`, which leaves them out while the switch is on, so the
-     compiler refuses a view that reads one. A field that goes missing from
-     SessionDigest.swift fails too, so a rename cannot slip past.
+     answer, summary, pull request, ids and log paths; the notebook store
+     carries the user's notes. An app shows them only through
+     `SessionWorkbench`, which leaves them out while the switch is on, so:
+       * none of those fields is `public` (or `open`/`package`), and one that
+         goes missing from SessionDigest.swift fails, so a rename cannot slip
+         past;
+       * no `extension SessionDigest` anywhere in CLIPulseCore is public or
+         has a public member (a computed property could hand the text out);
+       * no public property in CLIPulseCore holds a `SessionDigest` and no
+         public function returns one, so an app never holds a digest to
+         encode, print or reflect;
+       * the notebook store's notes (`notebook`, `note(for:)`,
+         `projectNote(for:)`) are not public.
 
 WHAT IT CANNOT SEE
   A label, project or session name that reaches the screen under another name
@@ -145,6 +153,17 @@ NOTIFY = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift"
 ALLOWLIST = "scripts/personal_info_mask_allowlist.json"
 # v1.66: what the session notebook read from a conversation or a folder.
 DIGEST = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/SessionDigest.swift"
+CORE_SOURCES = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore"
+NOTEBOOK = f"{CORE_SOURCES}/SessionNotebook.swift"
+NOTEBOOK_PRIVATE = [r"var\s+notebook\b", r"func\s+note\s*\(", r"func\s+projectNote\s*\("]
+VISIBLE = re.compile(r"\b(public|open|package)\b")
+# A digest by type, not SessionDigestState, SessionDigestFeed, SessionDigest.Tool …
+DIGEST_TYPE = r"\bSessionDigest\b(?![\w.])"
+PUBLIC_DIGEST_HOLDERS = [
+    re.compile(r"\b(?:public|open|package)\b[^\n;{]*\b(?:var|let)\s+\w+\s*:[^\n={]*" + DIGEST_TYPE),
+    re.compile(r"\b(?:public|open|package)\b[^\n;{]*\bfunc\b[^\n{]*->[^\n{]*" + DIGEST_TYPE),
+]
+DIGEST_EXTENSION = re.compile(r"\bextension\s+SessionDigest\b(?![\w.])[^{]*\{")
 DIGEST_PRIVATE_FIELDS = [
     "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "cwd", "originalCwd",
     "branch", "lastUserInput", "lastAssistantText", "compactSummaryHead", "prURL", "logPaths",
@@ -597,6 +616,47 @@ def check_digest(root: Path, real_tree: bool, errors: list[str]) -> None:
             )
 
 
+def check_digest_holders(root: Path, real_tree: bool, errors: list[str]) -> None:
+    base = root / CORE_SOURCES
+    if not base.is_dir():
+        if real_tree:
+            errors.append(f"{CORE_SOURCES} not found: the gate is not looking at CLIPulseCore")
+        return
+    for path in sorted(base.rglob("*.swift")):
+        rel = str(path.relative_to(root))
+        code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+        for rule in PUBLIC_DIGEST_HOLDERS:
+            for m in rule.finditer(code):
+                errors.append(
+                    f"{rel}:{line_of(code, m.start())}: a public declaration hands out a SessionDigest;"
+                    " an app must get sessions only through SessionWorkbench"
+                )
+        for m in DIGEST_EXTENSION.finditer(code):
+            start = code.rfind("\n", 0, m.start()) + 1
+            body_end = matching_close(code, m.end() - 1)
+            if VISIBLE.search(code[start:m.start()]) or VISIBLE.search(code[m.end():body_end]):
+                errors.append(
+                    f"{rel}:{line_of(code, m.start())}: an extension of SessionDigest is public or has a public"
+                    " member; its text must stay internal to CLIPulseCore"
+                )
+    path = root / NOTEBOOK
+    if not path.is_file():
+        if real_tree:
+            errors.append(f"{NOTEBOOK} not found: the gate is not looking at the notebook store")
+        return
+    code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+    for pattern in NOTEBOOK_PRIVATE:
+        decl = re.search(r"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b" + pattern, code, re.M)
+        if decl is None:
+            if real_tree:
+                errors.append(f"{NOTEBOOK}: no `{pattern}` found: the gate is not looking at the notebook store")
+        elif VISIBLE.search(decl.group(1)):
+            errors.append(
+                f"{NOTEBOOK}:{line_of(code, decl.start())}: the notebook store's notes are public;"
+                " an app must read them only through SessionWorkbench"
+            )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     real_tree = "--root" not in sys.argv
@@ -686,6 +746,7 @@ def main() -> int:
     check_watch(root, errors)
     check_notification(root, errors)
     check_digest(root, real_tree, errors)
+    check_digest_holders(root, real_tree, errors)
 
     if real_tree and masked < MIN_MASKED_READS_REAL_TREE:
         errors.append(

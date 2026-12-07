@@ -457,5 +457,55 @@ expect 1 "a package-visible digest prompt fails"
 new_tree; digest "${DIGEST_OK/    var prURL: String?/    var pullRequestLink: String?}"
 expect 1 "a digest field that is renamed fails until the gate knows it"
 
+core_file() { printf '%s\n' "$2" > "$T/$CORE/$1"; }
+
+new_tree; digest "$DIGEST_OK"; core_file Feed.swift 'public final class SessionDigestFeed {
+    @Published private(set) var digests: [SessionDigest] = []
+    public let state: SessionDigestState
+    public func setNextStep(_ text: String, for digest: SessionDigest) {}
+    public static func mode(_ digest: SessionDigest.Origin) -> SessionDigestFeed.Mode { .running }
+}
+extension SessionDigest {
+    var heading: String? { title }
+}'
+expect 0 "internal digests, a digest taken as input and other SessionDigest types pass"
+
+new_tree; digest "$DIGEST_OK"; core_file Feed.swift 'public final class SessionDigestFeed {
+    @Published public private(set) var digests: [SessionDigest] = []
+}'
+expect 1 "a public property holding digests fails"
+
+new_tree; digest "$DIGEST_OK"; core_file Feed.swift 'public extension SessionDigestFeed {
+    func latest() -> SessionDigest? { nil }
+}
+public struct Wrapper { public func all() async -> [SessionDigest] { [] } }'
+expect 1 "a public function returning a digest fails"
+
+new_tree; digest "$DIGEST_OK"; core_file Heading.swift 'extension SessionDigest {
+    public var heading: String? { title }
+}'
+expect 1 "a public member in an extension of SessionDigest in another file fails"
+
+new_tree; digest "$DIGEST_OK"; core_file Heading.swift 'public extension SessionDigest {
+    var heading: String? { title }
+}'
+expect 1 "a public extension of SessionDigest fails"
+
+NOTEBOOK_OK='public final class SessionNotebookStore {
+    @Published private(set) var notebook = SessionNotebook()
+    @Published public private(set) var isReadOnly = false
+    func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote { .init() }
+    func projectNote(for key: String) -> String { "" }
+    public func setProjectNote(_ text: String, for key: String) {}
+}'
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "$NOTEBOOK_OK"
+expect 0 "a notebook store whose notes are internal passes"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/    func note(for/    public func note(for}"
+expect 1 "a public note getter fails"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/    @Published private(set) var notebook/    @Published public private(set) var notebook}"
+expect 1 "public notes fail"
+
 echo "check_personal_info_mask: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
