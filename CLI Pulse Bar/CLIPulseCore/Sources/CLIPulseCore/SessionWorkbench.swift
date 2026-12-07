@@ -63,8 +63,8 @@ public struct SessionWorkbench: Equatable, Sendable {
     public struct Card: Identifiable, Equatable, Sendable {
         /// Opaque, stable for the session.
         public let id: String
-        public let tool: SessionDigest.Tool
-        public let origin: SessionDigest.Origin
+        public let tool: SessionTool
+        public let origin: SessionOrigin
         public let state: SessionDigestState
         public let stateSince: Date
         public let lastActivity: Date
@@ -312,10 +312,12 @@ public struct SessionWorkbench: Equatable, Sendable {
 
     static let pullRequestHosts: Set<String> = ["github.com", "www.github.com", "gitlab.com", "bitbucket.org"]
 
-    /// The number of a `…/pull/<n>` link.
+    /// The number of a `…/pull/<n>` (GitHub), `…/merge_requests/<n>`
+    /// (GitLab) or `…/pull-requests/<n>` (Bitbucket) link.
     static func pullRequestNumber(_ url: URL) -> Int? {
         let parts = url.pathComponents
-        guard let at = parts.lastIndex(of: "pull"), at + 1 < parts.count else { return nil }
+        guard let at = parts.lastIndex(where: { ["pull", "merge_requests", "pull-requests"].contains($0) }),
+              at + 1 < parts.count else { return nil }
         return Int(parts[at + 1])
     }
 

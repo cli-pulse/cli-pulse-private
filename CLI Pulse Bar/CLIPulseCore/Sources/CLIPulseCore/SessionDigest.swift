@@ -1,6 +1,20 @@
 #if os(macOS)
 import Foundation
 
+/// The tool a session of the session notebook ran in (1.66).
+public enum SessionTool: String, Codable, Sendable { case claude, codex }
+
+/// Where a session runs, as far as its log says (1.66).
+public enum SessionOrigin: String, Codable, Sendable {
+    /// The Claude or Codex desktop app.
+    case desktop
+    /// An interactive terminal session.
+    case terminal
+    /// Run by a script or another tool (`codex exec`, a headless run).
+    case automated
+    case unknown
+}
+
 /// What one AI coding session on this Mac is about and where it stands (1.66,
 /// the session notebook): its title, folder, branch, the last prompt and
 /// answer, its state. Read from the logs Claude Code and Codex write, on this
@@ -10,27 +24,18 @@ import Foundation
 /// it comes from conversations. Every text field is redacted and cut short
 /// (`SessionDigestText`); every field may be nil, independently of the others.
 ///
-/// An app never holds one: `SessionDigestFeed.digests` is internal, and what a
-/// digest read from a conversation or a folder, and its ids, are internal to
-/// CLIPulseCore too. An app shows a session only through `SessionWorkbench`,
-/// which leaves all of that out while "Hide personal information" is on.
-/// scripts/check_personal_info_mask.py keeps it so (rule 7).
-public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
-    public enum Tool: String, Codable, Sendable { case claude, codex }
-
-    /// Where the session runs, as far as its log says.
-    public enum Origin: String, Codable, Sendable {
-        /// The Claude or Codex desktop app.
-        case desktop
-        /// An interactive terminal session.
-        case terminal
-        /// Run by a script or another tool (`codex exec`, a headless run).
-        case automated
-        case unknown
-    }
+/// Internal to CLIPulseCore, with everything in it: an app never holds one,
+/// and the compiler refuses a public declaration that would hand one out. An
+/// app shows a session only through `SessionWorkbench`, which leaves what a
+/// digest read from a conversation or a folder out while "Hide personal
+/// information" is on. scripts/check_personal_info_mask.py keeps it internal
+/// (rule 7).
+struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
+    typealias Tool = SessionTool
+    typealias Origin = SessionOrigin
 
     /// Where `title` came from, best first.
-    public enum TitleSource: String, Codable, Sendable {
+    enum TitleSource: String, Codable, Sendable {
         /// The name of a Claude session whose process is running.
         case liveName
         /// The last `custom-title` record of a Claude log.
@@ -46,7 +51,7 @@ public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var key: String
     /// Keys of earlier logs this session continued from (`derived-from`).
     var aliasKeys: [String]
-    public var tool: Tool
+    var tool: Tool
     /// The tool's own id for the session.
     var sessionId: String
     /// The Claude desktop app's id (`local_…`) while the session's process
@@ -63,23 +68,23 @@ public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var lastAssistantText: String?
     var compactSummaryHead: String?
     var prURL: String?
-    public var state: SessionDigestState
-    public var stateSince: Date
-    public var lastActivity: Date
+    var state: SessionDigestState
+    var stateSince: Date
+    var lastActivity: Date
     /// Tokens in the context at the last request, and the window, when known.
-    public var contextTokens: Int?
-    public var contextWindow: Int?
-    public var origin: Origin
+    var contextTokens: Int?
+    var contextWindow: Int?
+    var origin: Origin
     /// The log files of the session, its own first.
     var logPaths: [String]
 
-    public var id: String { key }
+    var id: String { key }
 
     /// Text limits, in characters.
-    public static let titleLimit = 120
-    public static let userInputLimit = 200
-    public static let assistantTextLimit = 300
-    public static let summaryLimit = 200
+    static let titleLimit = 120
+    static let userInputLimit = 200
+    static let assistantTextLimit = 300
+    static let summaryLimit = 200
 }
 
 /// Where a session stands.

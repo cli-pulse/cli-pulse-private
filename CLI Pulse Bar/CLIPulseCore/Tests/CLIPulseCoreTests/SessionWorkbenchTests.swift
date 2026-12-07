@@ -186,6 +186,8 @@ final class SessionWorkbenchTests: XCTestCase {
         let url = URL(string: "https://example.com/merge/7")!
         XCTAssertNil(SessionWorkbench.pullRequestNumber(url))
         XCTAssertEqual(SessionWorkbench.pullRequestNumber(URL(string: "https://example.com/a/pull/7/files")!), 7)
+        XCTAssertEqual(SessionWorkbench.pullRequestNumber(URL(string: "https://gitlab.com/example/app/-/merge_requests/8")!), 8)
+        XCTAssertEqual(SessionWorkbench.pullRequestNumber(URL(string: "https://bitbucket.org/example/app/pull-requests/9")!), 9)
         XCTAssertNil(SessionWorkbench.pullRequestURL("not a link"))
         XCTAssertNil(SessionWorkbench.pullRequestURL("javascript:alert(1)"))
     }

@@ -104,23 +104,25 @@ This reads the app targets' Swift (and one Core file) and checks five things:
      answer, summary, pull request, ids and log paths; the notebook store
      carries the user's notes. An app shows them only through
      `SessionWorkbench`, which leaves them out while the switch is on, so:
-       * none of those fields is `public` (or `open`/`package`), and one that
-         goes missing from SessionDigest.swift fails, so a rename cannot slip
-         past;
-       * no `extension SessionDigest` anywhere in CLIPulseCore is public or
-         has a public member (a computed property could hand the text out);
-       * no public property in CLIPulseCore holds a `SessionDigest` and no
-         public function returns one, so an app never holds a digest to
-         encode, print or reflect;
-       * the notebook store's notes (`notebook`, `note(for:)`,
-         `projectNote(for:)`) are not public.
+       * `struct SessionDigest` and `struct SessionNotebook` are not `public`
+         (or `open`/`package`). The compiler then refuses every public
+         declaration that would hand one out, however it is written (a
+         property, a function, a closure, an enum case, an extension), so an
+         app never holds a digest or the notes to show, encode or reflect;
+       * none of the digest's text, folder and id fields is public either,
+         and one that goes missing from SessionDigest.swift fails, so a
+         rename cannot slip past;
+       * the notebook store's getters (`notebook`, every `note(for:)` and
+         `projectNote(for:)`) are not public: they return plain strings and
+         notes the compiler would not stop.
 
 WHAT IT CANNOT SEE
   A label, project or session name that reaches the screen under another name
   (a Core type that copies it into a field called something else) is invisible
-  here; today Core carries them only under the names above. A public
-  property on another Core type that hands out a digest's text is not seen
-  either: `SessionWorkbench` is the one that does, and its tests check it. An alert's title
+  here; today Core carries them only under the names above. A new public
+  getter on the notebook store, or a public property on another Core type
+  that copies a digest's text into a String, is not seen either:
+  `SessionWorkbench` is the one that does, and its tests check it. An alert's title
   or message, or a session's or a top project's name, read through a receiver
   called something else (`item.title`, `$0.name`, a key path to it) is not
   seen: those words are on every other type too, so only the receiver names
@@ -155,15 +157,10 @@ ALLOWLIST = "scripts/personal_info_mask_allowlist.json"
 DIGEST = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/SessionDigest.swift"
 CORE_SOURCES = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore"
 NOTEBOOK = f"{CORE_SOURCES}/SessionNotebook.swift"
-NOTEBOOK_PRIVATE = [r"var\s+notebook\b", r"func\s+note\s*\(", r"func\s+projectNote\s*\("]
 VISIBLE = re.compile(r"\b(public|open|package)\b")
-# A digest by type, not SessionDigestState, SessionDigestFeed, SessionDigest.Tool …
-DIGEST_TYPE = r"\bSessionDigest\b(?![\w.])"
-PUBLIC_DIGEST_HOLDERS = [
-    re.compile(r"\b(?:public|open|package)\b[^\n;{]*\b(?:var|let)\s+\w+\s*:[^\n={]*" + DIGEST_TYPE),
-    re.compile(r"\b(?:public|open|package)\b[^\n;{]*\bfunc\b[^\n{]*->[^\n{]*" + DIGEST_TYPE),
-]
-DIGEST_EXTENSION = re.compile(r"\bextension\s+SessionDigest\b(?![\w.])[^{]*\{")
+# The types the compiler keeps in CLIPulseCore once they are internal.
+INTERNAL_TYPES = [(DIGEST, "SessionDigest"), (NOTEBOOK, "SessionNotebook")]
+NOTEBOOK_GETTERS = [r"var\s+notebook\b", r"func\s+note\s*\(", r"func\s+projectNote\s*\("]
 DIGEST_PRIVATE_FIELDS = [
     "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "cwd", "originalCwd",
     "branch", "lastUserInput", "lastAssistantText", "compactSummaryHead", "prURL", "logPaths",
@@ -616,45 +613,43 @@ def check_digest(root: Path, real_tree: bool, errors: list[str]) -> None:
             )
 
 
-def check_digest_holders(root: Path, real_tree: bool, errors: list[str]) -> None:
-    base = root / CORE_SOURCES
-    if not base.is_dir():
-        if real_tree:
-            errors.append(f"{CORE_SOURCES} not found: the gate is not looking at CLIPulseCore")
-        return
-    for path in sorted(base.rglob("*.swift")):
-        rel = str(path.relative_to(root))
-        code = code_only(path.read_text(encoding="utf-8", errors="replace"))
-        for rule in PUBLIC_DIGEST_HOLDERS:
-            for m in rule.finditer(code):
-                errors.append(
-                    f"{rel}:{line_of(code, m.start())}: a public declaration hands out a SessionDigest;"
-                    " an app must get sessions only through SessionWorkbench"
-                )
-        for m in DIGEST_EXTENSION.finditer(code):
-            start = code.rfind("\n", 0, m.start()) + 1
-            body_end = matching_close(code, m.end() - 1)
-            if VISIBLE.search(code[start:m.start()]) or VISIBLE.search(code[m.end():body_end]):
-                errors.append(
-                    f"{rel}:{line_of(code, m.start())}: an extension of SessionDigest is public or has a public"
-                    " member; its text must stay internal to CLIPulseCore"
-                )
-    path = root / NOTEBOOK
-    if not path.is_file():
-        if real_tree:
-            errors.append(f"{NOTEBOOK} not found: the gate is not looking at the notebook store")
-        return
-    code = code_only(path.read_text(encoding="utf-8", errors="replace"))
-    for pattern in NOTEBOOK_PRIVATE:
-        decl = re.search(r"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b" + pattern, code, re.M)
-        if decl is None:
+def declaration_prefix(code: str, pattern: str) -> list[tuple[int, str]]:
+    """Every declaration matching `pattern`: its offset and the modifiers before it."""
+    return [
+        (m.start(), m.group(1))
+        for m in re.finditer(r"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b" + pattern, code, re.M)
+    ]
+
+
+def check_internal_types(root: Path, real_tree: bool, errors: list[str]) -> None:
+    for rel, name in INTERNAL_TYPES:
+        path = root / rel
+        if not path.is_file():
             if real_tree:
-                errors.append(f"{NOTEBOOK}: no `{pattern}` found: the gate is not looking at the notebook store")
-        elif VISIBLE.search(decl.group(1)):
-            errors.append(
-                f"{NOTEBOOK}:{line_of(code, decl.start())}: the notebook store's notes are public;"
-                " an app must read them only through SessionWorkbench"
-            )
+                errors.append(f"{rel} not found: the gate is not looking at {name}")
+            continue
+        code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+        found = declaration_prefix(code, rf"struct\s+{name}\b(?!\w)")
+        if not found:
+            errors.append(f"{rel}: no `struct {name}` found: the gate is not looking at it")
+        for at, prefix in found:
+            if VISIBLE.search(prefix):
+                errors.append(
+                    f"{rel}:{line_of(code, at)}: {name} is {prefix.strip()}; it must stay internal to"
+                    " CLIPulseCore, so that no public declaration can hand it out (show it through SessionWorkbench)"
+                )
+        if rel != NOTEBOOK:
+            continue
+        for pattern in NOTEBOOK_GETTERS:
+            getters = declaration_prefix(code, pattern)
+            if not getters and real_tree:
+                errors.append(f"{rel}: no `{pattern}` found: the gate is not looking at the notebook store")
+            for at, prefix in getters:
+                if VISIBLE.search(prefix):
+                    errors.append(
+                        f"{rel}:{line_of(code, at)}: the notebook store's notes are public;"
+                        " an app must read them only through SessionWorkbench"
+                    )
 
 
 def main() -> int:
@@ -746,7 +741,7 @@ def main() -> int:
     check_watch(root, errors)
     check_notification(root, errors)
     check_digest(root, real_tree, errors)
-    check_digest_holders(root, real_tree, errors)
+    check_internal_types(root, real_tree, errors)
 
     if real_tree and masked < MIN_MASKED_READS_REAL_TREE:
         errors.append(
