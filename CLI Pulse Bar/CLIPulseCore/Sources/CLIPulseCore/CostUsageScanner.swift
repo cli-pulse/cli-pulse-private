@@ -1271,7 +1271,7 @@ public enum CostUsageScanner {
         let complete: Bool
     }
 
-    private static func defaultCodexSessionsRoot(options: Options) -> URL {
+    static func defaultCodexSessionsRoot(options: Options) -> URL {
         if let override = options.codexSessionsRoot { return override }
         let env = ProcessInfo.processInfo.environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let env, !env.isEmpty {
@@ -1282,7 +1282,7 @@ public enum CostUsageScanner {
             .appendingPathComponent("sessions", isDirectory: true)
     }
 
-    private static func codexSessionsRoots(options: Options) -> [URL] {
+    static func codexSessionsRoots(options: Options) -> [URL] {
         let root = defaultCodexSessionsRoot(options: options)
         var roots = [root]
         if root.lastPathComponent == "sessions" {
@@ -1326,7 +1326,7 @@ public enum CostUsageScanner {
     /// the date rule picks the same files in both forms.
     ///
     /// `outsideWindow` is how many of `files` the second rule added.
-    private static func listCodexSessionFiles(root: URL, range: DayRange) -> (files: [URL], outsideWindow: Int) {
+    static func listCodexSessionFiles(root: URL, range: DayRange) -> (files: [URL], outsideWindow: Int) {
         var out: [URL] = []
         var seen: Set<String> = []
         var outsideWindow = 0
@@ -2064,7 +2064,7 @@ public enum CostUsageScanner {
     /// 16 bytes per response plus the newest four rows.
     static let claudeLogStateIdleSeconds: TimeInterval = 86_400
 
-    private static func defaultClaudeProjectsRoots(options: Options) -> [URL] {
+    static func defaultClaudeProjectsRoots(options: Options) -> [URL] {
         if let override = options.claudeProjectsRoots { return override }
         let home = URL(fileURLWithPath: realUserHome())
         return [

@@ -51,6 +51,20 @@ final class SessionLogTailTests: XCTestCase {
         XCTAssertEqual(try backwardLines(try file(Data("partial".utf8))).0, [])
     }
 
+    func test_backward_says_where_a_read_of_what_comes_next_starts() throws {
+        // Ends with a newline: the end of the file. Small chunks, so the
+        // newline is found in a later block than the first one read.
+        let whole = try file(Data("a\nbb\nccc\n".utf8))
+        XCTAssertEqual(try SessionLogTail.backward(url: whole, chunk: 2) { _ in false }.completeEnd, 9)
+        // A line still being written: just after the newline before it, also
+        // when the read stops early.
+        let partial = try file(Data("a\nbb\ncc".utf8))
+        XCTAssertEqual(try SessionLogTail.backward(url: partial, chunk: 3) { _ in false }.completeEnd, 5)
+        XCTAssertEqual(try SessionLogTail.backward(url: partial) { _ in true }.completeEnd, 5)
+        // No newline at all.
+        XCTAssertNil(try SessionLogTail.backward(url: try file(Data("abc".utf8))) { _ in false }.completeEnd)
+    }
+
     func test_backward_skips_a_line_longer_than_the_limit_and_keeps_the_rest() throws {
         let long = String(repeating: "x", count: 200)
         let url = try file(Data("before\n\(long)\nafter\n".utf8))

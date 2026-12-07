@@ -30,6 +30,10 @@ enum SessionLogTail {
         var stoppedByVisitor: Bool
         /// Whether the read reached the first byte of the file.
         var reachedStart: Bool
+        /// The offset just after the file's last newline: where a read of
+        /// what is appended later starts (`forward`). nil when no newline was
+        /// read, or the file changed under the read.
+        var completeEnd: UInt64? = nil
     }
 
     /// Complete lines from the end of the file towards its start, newest
@@ -61,6 +65,7 @@ enum SessionLogTail {
         // Whether the line in `head` grew past `maxLine`: its bytes are
         // dropped and the line is skipped when its start is found.
         var headIsOverlong = false
+        var completeEnd: UInt64?
 
         while position > 0, bytesRead < cap {
             let count = Int(min(UInt64(min(chunk, cap - bytesRead)), position))
@@ -83,6 +88,9 @@ enum SessionLogTail {
                 index -= 1
                 guard buffer[index] == 0x0A else { continue }
                 let lineStart = index + 1
+                if headIsUnterminated {
+                    completeEnd = position + UInt64(lineStart - buffer.startIndex)
+                }
                 if headIsUnterminated || headIsOverlong {
                     // The first is the line still being written, the second
                     // the tail of a line too long to keep: neither counts.
@@ -90,7 +98,7 @@ enum SessionLogTail {
                     headIsOverlong = false
                 } else if lineStart < lineEnd, lineEnd - lineStart <= maxLine {
                     if visit(Data(buffer[lineStart..<lineEnd])) {
-                        return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: true, reachedStart: false)
+                        return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: true, reachedStart: false, completeEnd: completeEnd)
                     }
                 }
                 lineEnd = index
@@ -107,10 +115,10 @@ enum SessionLogTail {
         // sides unless it is also the unterminated last one.
         if reachedStart, !headIsUnterminated, !headIsOverlong, !head.isEmpty, head.count <= maxLine {
             if visit(head) {
-                return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: true, reachedStart: true)
+                return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: true, reachedStart: true, completeEnd: completeEnd)
             }
         }
-        return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: false, reachedStart: reachedStart)
+        return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: false, reachedStart: reachedStart, completeEnd: completeEnd)
     }
 
     /// Every line of `reader`'s content, oldest first, without its newline:
