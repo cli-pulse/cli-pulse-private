@@ -243,6 +243,9 @@ final class SessionWorkbenchTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(folder(["/work/app/.claude/worktrees/x", "/work/app"])?.path, "/work/app/.claude/worktrees/x")
+        XCTAssertEqual(
+            folder(["/work/app/.claude/worktrees/x", "/work/app/.claude/worktrees/y", "/work/app"])?.path,
+            "/work/app/.claude/worktrees/x", "where it works now, before where it started")
         XCTAssertEqual(folder(["/work/app/.claude/worktrees/y", "/work/app"])?.path, "/work/app/.claude/worktrees/y")
         XCTAssertEqual(folder(["/work/app"])?.path, "/work/app")
         XCTAssertNil(folder([]))
@@ -398,6 +401,25 @@ final class SessionWorkbenchTests: XCTestCase {
     }
 
     // MARK: - Notes through a card
+
+    @MainActor
+    func testEachCardWriteTakesTheNotesOfItsEarlierLogs() throws {
+        let writes: [(String, (SessionNotebookStore, SessionWorkbench.Card) -> Void)] = [
+            ("next step", { $0.setNextStep("ship it", for: $1) }),
+            ("pin", { $0.setPinned(true, for: $1) }),
+            ("done", { $0.setDone(true, for: $1) }),
+        ]
+        for (name, write) in writes {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let store = SessionNotebookStore(directory: folder)
+            store.setNextStep("from before", for: "claude:old")
+            let workbench = SessionWorkbench.make(
+                digests: [digest("new", aliases: ["claude:old"])], options: .init(), store: store)
+            write(store, try XCTUnwrap(workbench.projects.first?.cards.first ?? workbench.projects.first?.done.first))
+            XCTAssertEqual(Array(store.notebook.sessions.keys), ["claude:new"], name)
+        }
+    }
 
     @MainActor
     func testACardWritesItsNoteUnderItsKeyAndTakesItsEarlierOnes() throws {
