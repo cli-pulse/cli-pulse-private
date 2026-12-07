@@ -43,6 +43,10 @@ public final class SessionDigestFeed: ObservableObject {
         return monitor
     }
     private(set) var mode: Mode?
+    /// Moved on by every change of mode: a start queued before the change is
+    /// dropped, or it would start the monitor ahead of a deletion queued
+    /// after it.
+    private var epoch = 0
     private var watching: Set<AnyCancellable> = []
     /// A sign-out before `start(state:)`: the first mode deletes the index.
     private var signedOutBeforeStart = false
@@ -104,13 +108,17 @@ public final class SessionDigestFeed: ObservableObject {
             signedOutBeforeStart = true
             return
         }
-        mode = .erased
-        erase()
+        set(.erased)
     }
 
     func apply(_ next: Mode) {
         guard next != mode else { return }
+        set(next)
+    }
+
+    private func set(_ next: Mode) {
         mode = next
+        epoch += 1
         switch next {
         case .running: run()
         case .stopped: stop()
@@ -121,11 +129,12 @@ public final class SessionDigestFeed: ObservableObject {
     private func run() {
         let monitor = self.monitor
         let role = self.role
+        let epoch = self.epoch
         enqueue { [weak self] in
-            guard self?.mode == .running else { return }
+            guard self?.epoch == epoch else { return }
             await monitor.start(role: role)
             let updates = await monitor.index.updates()
-            guard let self, self.mode == .running else { return }
+            guard let self, self.epoch == epoch else { return }
             self.reader?.cancel()
             self.reader = Task { [weak self] in
                 for await digests in updates {

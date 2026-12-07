@@ -143,7 +143,7 @@ final class SessionDigestFeedTests: XCTestCase {
             atPath: claudeRoot.appendingPathComponent("-tmp-demo-project/s-1.jsonl").path), "the logs are not touched")
     }
 
-    func test_a_stop_while_starting_leaves_nothing_shown() async throws {
+    func test_a_stop_right_after_a_start_leaves_nothing_shown() async throws {
         try writeLog("s-1")
         let feed = feed()
         feed.apply(.running)
@@ -152,6 +152,19 @@ final class SessionDigestFeedTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(feed.digests, [])
         XCTAssertFalse(feed.isWatching)
+    }
+
+    func test_on_off_and_on_again_before_anything_ran_ends_running() async throws {
+        try writeLog("s-1")
+        let feed = feed()
+        // The switch turned off and on while the first start waits in the queue.
+        feed.apply(.running)
+        feed.apply(.erased)
+        feed.apply(.running)
+        let shown = await until { self.sessionIds(feed) == ["s-1"] }
+        XCTAssertTrue(shown, "the index runs after the deletion, not under it")
+        XCTAssertTrue(feed.isWatching)
+        feed.apply(.stopped)
     }
 
     func test_a_start_after_an_erase_reads_everything_again() async throws {
@@ -208,26 +221,53 @@ final class SessionDigestFeedTests: XCTestCase {
         XCTAssertFalse(cacheExists)
     }
 
-    func test_it_watches_the_switch_and_the_sign_in() async {
+    func test_it_watches_the_switch_and_the_sign_in() async throws {
         let state = appState()
         state.isLocalMode = false
         state.isAuthenticated = false
+        let wasDemo = state.isDemoMode
+        defer { state.isDemoMode = wasDemo }
+        state.isDemoMode = false
         let privacy = privacy(notebook: false)
         let feed = feed()
         var wanted: SessionDigestFeed.Mode {
             SessionDigestFeed.mode(notebook: privacy.sessionNotebook, consent: state.localScanConsent,
                                    mayReadThisMac: state.mayReadThisMac)
         }
+        try XCTSkipIf(state.localScanConsent == .declined, "this test process declined reading this Mac")
         feed.start(state: state, privacy: privacy)
         XCTAssertEqual(feed.mode, .erased)
         privacy.sessionNotebook = true
-        let followed = await until { feed.mode == wanted && feed.mode != .erased || state.localScanConsent == .declined }
+        let followed = await until { feed.mode == .stopped }
         XCTAssertTrue(followed, "the switch")
         state.isAuthenticated = true
         let signedIn = await until { feed.mode == wanted }
         XCTAssertTrue(signedIn, "the sign-in")
+        XCTAssertEqual(wanted, .running)
         feed.apply(.stopped)
         await feed.settle()
+    }
+
+    func test_demo_mode_stops_it_and_shows_nothing() async throws {
+        try writeLog("s-1")
+        let state = appState()
+        state.isAuthenticated = true
+        try XCTSkipIf(state.localScanConsent == .declined, "this test process declined reading this Mac")
+        let wasDemo = state.isDemoMode
+        defer { state.isDemoMode = wasDemo }
+        state.isDemoMode = false
+        let feed = feed()
+        feed.start(state: state, privacy: privacy(notebook: true))
+        let running = await until { feed.mode == .running && self.sessionIds(feed) == ["s-1"] }
+        XCTAssertTrue(running)
+
+        state.isDemoMode = true
+        let stopped = await until { feed.mode == .stopped }
+        XCTAssertTrue(stopped, "Demo's screens show no real session")
+        XCTAssertEqual(feed.digests, [])
+        XCTAssertFalse(feed.isWatching)
+        await feed.settle()
+        XCTAssertTrue(cacheExists, "kept for after Demo")
     }
 
     func test_the_app_starts_it_after_the_grants_and_a_sign_out_deletes_it() throws {
@@ -236,6 +276,7 @@ final class SessionDigestFeedTests: XCTestCase {
         let app = try String(
             contentsOf: package.deletingLastPathComponent().appendingPathComponent("CLI Pulse Bar/CLIPulseBarApp.swift"),
             encoding: .utf8)
+        XCTAssertEqual(app.components(separatedBy: "resolveAllBookmarks()").count, 2, "the one launch-time restore")
         let grants = try XCTUnwrap(app.range(of: "await BookmarkManager.shared.resolveAllBookmarks()"))
         let start = try XCTUnwrap(app.range(of: "SessionDigestFeed.shared.start(state: state)"))
         XCTAssertLessThan(grants.lowerBound, start.lowerBound, "the App Store app reads only through the grants")
