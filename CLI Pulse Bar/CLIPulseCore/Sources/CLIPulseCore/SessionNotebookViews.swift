@@ -15,6 +15,9 @@ import SwiftUI
 /// and never answered the scan question counts as having said yes to it, so
 /// this card cannot leave the telling to that question.
 public struct SessionNotebookInviteCard: View {
+    /// Set by "Not now": the Sessions tab stops showing the invitation.
+    public static let dismissedKey = "session_notebook.invite_dismissed"
+
     private let onTurnOn: () -> Void
     private let onNotNow: () -> Void
 
@@ -77,11 +80,35 @@ public struct SessionNotebookInviteCard: View {
     }
 }
 
+// MARK: - Where it shows
+
+/// What the Sessions tab shows where its list of today's sessions was.
+public enum SessionNotebookSurface: Equatable, Sendable {
+    /// The workbench, in place of the list.
+    case board
+    /// The invitation, above the list.
+    case invite
+    /// The list alone, as before 1.66.
+    case list
+
+    /// The list alone whenever CLI Pulse may not read this Mac
+    /// (`AppState.mayReadThisMac`: "Not now", Demo, or signed out and not in
+    /// local mode), whatever the switch says, so Demo and screenshots never
+    /// show the notebook.
+    public static func forTab(notebookOn: Bool, mayReadThisMac: Bool, inviteDismissed: Bool) -> Self {
+        guard mayReadThisMac else { return .list }
+        if notebookOn { return .board }
+        return inviteDismissed ? .list : .invite
+    }
+}
+
 // MARK: - Workbench
 
 /// The workbench for this Mac's sessions, as the feed and the notes have them
 /// now. The filters are kept between launches and shared with the window.
 public struct SessionWorkbenchView: View {
+    /// The notebook's window (`Window` in the app).
+    public static let windowID = "session-notebook"
     public static let onlyWaitingKey = "session_notebook.only_waiting"
     public static let showAutomatedKey = "session_notebook.show_automated"
 

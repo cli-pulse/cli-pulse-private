@@ -33,6 +33,9 @@ struct SessionsTab: View {
     /// only the banner disappearing.
     @State private var lastInstallHookResult: InstallClaudeHookResult?
     @State private var lastUninstallHookResult: UninstallClaudeHookResult?
+    /// 1.66: the session notebook's switch, and "Not now" on its invitation.
+    @ObservedObject private var privacy = PrivacySettings.shared
+    @AppStorage(SessionNotebookInviteCard.dismissedKey) private var notebookInviteDismissed = false
     /// Remote-routed start ids that may disappear from the active
     /// sessions RPC if the helper immediately marks them errored.
     /// Keep them long enough to fetch and render the helper's info
@@ -45,7 +48,7 @@ struct SessionsTab: View {
                 managedBody
                 Divider().padding(.vertical, 4)
                 analyticsHeader
-                analyticsBody
+                notebookOrList
             }
             .padding(12)
         }
@@ -764,6 +767,37 @@ struct SessionsTab: View {
             if runningCount > 0 {
                 StatusBadge(text: L10n.sessions.countRunning(runningCount), color: .green)
             }
+        }
+    }
+
+    /// 1.66: the session notebook takes the list's place once it is on, and
+    /// invites the user above the list until it is on or they say "Not now".
+    @ViewBuilder
+    private var notebookOrList: some View {
+        switch SessionNotebookSurface.forTab(
+            notebookOn: privacy.sessionNotebook,
+            mayReadThisMac: state.mayReadThisMac,
+            inviteDismissed: notebookInviteDismissed
+        ) {
+        case .board:
+            SessionWorkbenchView(
+                hidePersonalInfo: hidePersonalInfo,
+                numbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo),
+                usage: state.costUsageScanResult?.sessions ?? [],
+                showsCost: state.showCost,
+                onOpenWindow: {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: SessionWorkbenchView.windowID)
+                }
+            )
+        case .invite:
+            SessionNotebookInviteCard(
+                onTurnOn: { privacy.sessionNotebook = true },
+                onNotNow: { notebookInviteDismissed = true }
+            )
+            analyticsBody
+        case .list:
+            analyticsBody
         }
     }
 
@@ -2242,6 +2276,46 @@ struct SessionRow: View {
         case .activeJsonl:   return .blue
         case .recentJsonl:   return .secondary
         case .hidden:        return .clear
+        }
+    }
+}
+
+
+/// 1.66: the session notebook's own window (`SessionWorkbenchView.windowID`).
+/// It shows the workbench under the same rule as the Sessions tab; while the
+/// notebook is off it offers the invitation again, and while CLI Pulse may not
+/// read this Mac it says so.
+struct SessionNotebookWindowContent: View {
+    @EnvironmentObject var state: AppState
+    @ObservedObject private var privacy = PrivacySettings.shared
+    @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
+    @AppStorage(SessionNotebookInviteCard.dismissedKey) private var inviteDismissed = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SessionNotebookWindow {
+            if !state.mayReadThisMac {
+                EmptyStateView(
+                    icon: "note.text",
+                    title: L10n.sessionNotebook.title,
+                    subtitle: L10n.sessionNotebook.settingsNeedsScan
+                )
+            } else if privacy.sessionNotebook {
+                SessionWorkbenchView(
+                    hidePersonalInfo: hidePersonalInfo,
+                    numbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo),
+                    usage: state.costUsageScanResult?.sessions ?? [],
+                    showsCost: state.showCost
+                )
+            } else {
+                SessionNotebookInviteCard(
+                    onTurnOn: { privacy.sessionNotebook = true },
+                    onNotNow: {
+                        inviteDismissed = true
+                        dismiss()
+                    }
+                )
+            }
         }
     }
 }

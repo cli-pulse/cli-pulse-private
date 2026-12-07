@@ -505,7 +505,8 @@ public extension SessionWorkbench.Card {
         let provider = (tool == .claude ? ProviderKind.claude : ProviderKind.codex).rawValue
         let keys = Set([key] + aliasKeys)
         let mine = entries.compactMap { entry -> CostUsageScanResult.SessionEntry? in
-            guard entry.provider == provider, keys.contains(entry.session) else { return nil }
+            // `SessionUsageRanking.rows` keeps the tool's own rows.
+            guard keys.contains(entry.session) else { return nil }
             return CostUsageScanResult.SessionEntry(
                 provider: entry.provider, session: key, date: entry.date, model: entry.model,
                 inputTokens: entry.inputTokens, cachedTokens: entry.cachedTokens,

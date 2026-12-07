@@ -210,13 +210,14 @@ final class MacSettingsCopyTests: XCTestCase {
 
     /// Settings paths were written with "›" in some strings and "→" in others,
     /// in every language. They all use "›" now, the separator the popover's
-    /// own telemetry and scan-consent copy used, with two exceptions: the
-    /// version badge's arrow is not a path, and the English Claude quota hint
+    /// own telemetry and scan-consent copy used, with these exceptions: the
+    /// version badge's arrow and the session notebook's "prompt → answer" line
+    /// (1.66) are not paths, and the English Claude quota hint
     /// is also the sentinel the collector writes as data
     /// (`ClaudeStatusSentinel.quotaUnavailable`), which status text already
     /// stored and other devices' apps match on.
     func test_settingsPaths_useOneSeparator() throws {
-        let notPaths: Set<String> = ["app_updater.update_available_badge"]
+        let notPaths: Set<String> = ["app_updater.update_available_badge", "session_notebook.exchange"]
         for localization in LocaleOverrideStore.shippedLocalizations {
             let entries = try values(localization)
             XCTAssertTrue(entries.contains { $0.value.contains(" › ") }, "\(localization): no path found, the scan reads nothing")

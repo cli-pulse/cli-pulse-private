@@ -26,9 +26,13 @@ import Foundation
 // keeps a session's rows of the scan's days only, and a list keeps those of its
 // window, as the panel's total does.
 //
-// Privacy: a row names the project a session ran in (its folder's last
-// component, or "Project N" with "Hide personal information" on), never
-// anything taken from the conversation, and no session id.
+// Privacy: a row of this list names the project a session ran in (its folder's
+// last component, or "Project N" with "Hide personal information" on), never
+// anything taken from the conversation, and no session id. From 1.66 the
+// Session Notebook, once the user turns it on, shows a session's usage from
+// these rows on its card (`SessionWorkbench.Card.usage`), next to the title and
+// text it reads from the conversation itself (`SessionDigest`); its "Copy
+// Session ID" and resume command put the id on the clipboard.
 
 extension CostUsageScanResult {
 

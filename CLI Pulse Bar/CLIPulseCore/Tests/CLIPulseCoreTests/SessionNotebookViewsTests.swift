@@ -97,6 +97,42 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertEqual(checks, SessionFolderChecks.limit + 2, "forgotten past it")
     }
 
+    // MARK: - Where it shows
+
+    func testTheTabShowsTheNotebookOnlyWhileThisMacMayBeRead() {
+        for on in [false, true] {
+            for dismissed in [false, true] {
+                XCTAssertEqual(
+                    SessionNotebookSurface.forTab(notebookOn: on, mayReadThisMac: false, inviteDismissed: dismissed),
+                    .list, "on \(on), dismissed \(dismissed)")
+            }
+        }
+        XCTAssertEqual(SessionNotebookSurface.forTab(notebookOn: true, mayReadThisMac: true, inviteDismissed: false), .board)
+        XCTAssertEqual(SessionNotebookSurface.forTab(notebookOn: true, mayReadThisMac: true, inviteDismissed: true), .board)
+        XCTAssertEqual(SessionNotebookSurface.forTab(notebookOn: false, mayReadThisMac: true, inviteDismissed: false), .invite)
+        XCTAssertEqual(SessionNotebookSurface.forTab(notebookOn: false, mayReadThisMac: true, inviteDismissed: true), .list)
+    }
+
+    /// The Sessions tab and the window ask the same question before they show
+    /// anything: whether CLI Pulse may read this Mac now.
+    func testTheTabAndTheWindowGoByWhetherThisMacMayBeRead() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("CLI Pulse Bar")
+        let tab = try String(contentsOf: app.appendingPathComponent("SessionsTab.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(tab.contains("switch SessionNotebookSurface.forTab( notebookOn: privacy.sessionNotebook, "
+            + "mayReadThisMac: state.mayReadThisMac, inviteDismissed: notebookInviteDismissed )"))
+        XCTAssertEqual(tab.components(separatedBy: "SessionWorkbenchView(").count - 1, 2, "the tab and the window")
+        let window = try XCTUnwrap(tab.range(of: "struct SessionNotebookWindowContent: View {"))
+        XCTAssertTrue(tab[window.upperBound...].contains(
+            "SessionNotebookWindow { if !state.mayReadThisMac { EmptyStateView("))
+        let scenes = try String(contentsOf: app.appendingPathComponent("CLIPulseBarApp.swift"), encoding: .utf8)
+        XCTAssertTrue(scenes.contains("Window(L10n.sessionNotebook.windowTitle, id: SessionWorkbenchView.windowID)"))
+        let privacy = try String(contentsOf: app.appendingPathComponent("PrivacySettingsSection.swift"), encoding: .utf8)
+        XCTAssertTrue(privacy.contains("SessionNotebookSettingsRows(mayReadThisMac: state.mayReadThisMac)"))
+    }
+
     // MARK: - QA sample
 
     @MainActor
