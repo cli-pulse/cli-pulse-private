@@ -67,7 +67,11 @@ enum SessionLogTail {
             position -= UInt64(count)
             try handle.seek(toOffset: position)
             let block = try handle.read(upToCount: count) ?? Data()
-            if block.isEmpty { break }
+            // A short read means the file shrank or was replaced while it was
+            // read: stitching it in would join unrelated bytes.
+            guard block.count == count else {
+                return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: false, reachedStart: false)
+            }
             bytesRead += block.count
 
             var buffer = block
@@ -114,6 +118,11 @@ enum SessionLogTail {
     /// last newline read, so a line still being written is read whole later.
     /// A line longer than `maxLine` is skipped; when one is still unterminated
     /// at the end of the file, the next read starts at it again.
+    ///
+    /// Reads everything after `offset`: the caller bounds it, reading the
+    /// tail with `backward` instead when much more was appended. A file now
+    /// shorter than `offset` was truncated or replaced, which the caller finds
+    /// by its size; this then reads nothing and returns the size.
     static func forward(
         url: URL,
         from offset: UInt64,

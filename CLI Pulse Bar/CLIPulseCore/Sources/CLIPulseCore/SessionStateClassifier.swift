@@ -92,8 +92,9 @@ public enum SessionStateClassifier {
     ///   - subagentLast: the time of the last event in any of its subagents'
     ///     logs.
     ///   - process: what is known about the process that runs the session.
-    ///   - lastWrite: when the session's logs were last written, for a
-    ///     session with no event at all.
+    ///   - lastWrite: when the session's logs were last written: the state of
+    ///     a session with no event at all, and the latest an event can be (a
+    ///     corrupt or skewed timestamp in the future is read as this).
     public static func classify(
         last: SessionEventAt?,
         subagentLast: Date?,
@@ -101,6 +102,8 @@ public enum SessionStateClassifier {
         lastWrite: Date,
         now: Date
     ) -> Result {
+        let last = last.map { SessionEventAt($0.event, at: min($0.at, lastWrite, now)) }
+        let subagentLast = subagentLast.flatMap { $0 <= now ? $0 : nil }
         if case .running(let live) = process {
             switch live.status {
             case .busy:
@@ -111,7 +114,8 @@ public enum SessionStateClassifier {
                 // Idle says the model is not working. A log event newer than
                 // the status means the status has not caught up yet: the logs
                 // decide. Otherwise the logs say what it is waiting for.
-                if let last, last.at > live.since {
+                guard let last else { return Result(state: .idle, since: live.since) }
+                if last.at > live.since {
                     return fromLog(last: last, subagentLast: subagentLast, processGone: false, now: now)
                 }
                 let settled = fromLog(last: last, subagentLast: nil, processGone: false, now: now)
@@ -121,7 +125,7 @@ public enum SessionStateClassifier {
                 return settled
             }
         }
-        guard last != nil else {
+        guard let last else {
             if now.timeIntervalSince(lastWrite) >= endedAfter {
                 return Result(state: .ended, since: lastWrite.addingTimeInterval(endedAfter))
             }
@@ -135,8 +139,7 @@ public enum SessionStateClassifier {
     /// - Parameter processGone: no process runs the session, so only a fresh
     ///   event means work: a run that keeps no live record still shows as
     ///   working while it writes, and one that died stops showing so soon.
-    private static func fromLog(last: SessionEventAt?, subagentLast: Date?, processGone: Bool, now: Date) -> Result {
-        guard let last else { return Result(state: .idle, since: now) }
+    private static func fromLog(last: SessionEventAt, subagentLast: Date?, processGone: Bool, now: Date) -> Result {
         let age = now.timeIntervalSince(last.at)
         if age >= endedAfter {
             return Result(state: .ended, since: last.at.addingTimeInterval(endedAfter))

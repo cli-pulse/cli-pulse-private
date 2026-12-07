@@ -103,6 +103,22 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(state(.toolCall, ago: 5 * 3600, lastWrite: 1), .idle)
     }
 
+    func test_a_time_in_the_future_is_not_activity() {
+        // A corrupt or skewed timestamp: the event is no later than the file's
+        // last write.
+        XCTAssertEqual(state(.userInput, ago: -3600, lastWrite: 5 * 3600), .idle)
+        XCTAssertEqual(state(.turnEnded, ago: -365 * 86400, lastWrite: 25 * 3600), .ended)
+        // A subagent time in the future says nothing.
+        XCTAssertEqual(state(.toolCall, ago: 600, subagent: -100), .toolOrApproval)
+    }
+
+    func test_live_idle_with_no_event_is_idle_since_the_status() {
+        let idle = ClaudeLiveStatus(status: .idle, since: ago(300))
+        let result = SessionStateClassifier.classify(last: nil, subagentLast: nil, process: .running(idle), lastWrite: ago(300), now: now)
+        XCTAssertEqual(result.state, .idle)
+        XCTAssertEqual(result.since, ago(300))
+    }
+
     func test_no_event_at_all_goes_by_the_last_write() {
         XCTAssertEqual(state(nil, lastWrite: 60), .idle)
         XCTAssertEqual(state(nil, lastWrite: SessionStateClassifier.endedAfter), .ended)

@@ -55,7 +55,8 @@ enum ClaudeLiveSessions {
     static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: ClaudeLiveSession] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
         var out: [String: ClaudeLiveSession] = [:]
-        for name in names {
+        // Sorted, so that the result never depends on the directory's order.
+        for name in names.sorted() {
             guard name.hasSuffix(".json") else { continue }
             let stem = String(name.dropLast(".json".count))
             guard !stem.isEmpty, stem.allSatisfy(\.isASCIIDigit), let pid = Int32(stem) else { continue }
@@ -64,6 +65,9 @@ enum ClaudeLiveSessions {
                   data.count < 64 * 1024,
                   let session = parse(data, pid: pid, processStart: processStart)
             else { continue }
+            // Two running processes can name one session (it was opened again
+            // while the first still runs): the newer status wins.
+            if let kept = out[session.sessionId], kept.status.since >= session.status.since { continue }
             out[session.sessionId] = session
         }
         return out
@@ -72,7 +76,7 @@ enum ClaudeLiveSessions {
     static func parse(_ data: Data, pid: Int32, processStart: ProcessStart) -> ClaudeLiveSession? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (object["pid"] as? NSNumber)?.int32Value == pid,
-              let sessionId = object["sessionId"] as? String, !sessionId.isEmpty,
+              let sessionId = SessionDigestText.field(object["sessionId"] as? String, max: SessionDigestText.idLimit),
               let text = object["procStart"] as? String,
               let running = processStart(pid),
               let procStart = procStartCandidates(text).first(where: { $0 == running })
@@ -83,15 +87,19 @@ enum ClaudeLiveSessions {
         switch object["status"] as? String {
         case "busy": status = .busy
         case "idle", nil: status = .idle
-        case "waiting": status = .waiting(for: object["waitingFor"] as? String)
-        case let other?: status = .other(other)
+        case "waiting":
+            status = .waiting(for: (object["waitingFor"] as? String).flatMap {
+                SessionDigestText.snippet($0, limit: SessionDigest.titleLimit)
+            })
+        case let other?: status = .other(SessionDigestText.snippet(other, limit: 40) ?? "")
         }
-        let host = (object["hostSessionId"] as? String).flatMap { $0.hasPrefix("local_") ? $0 : nil }
+        let host = SessionDigestText.field(object["hostSessionId"] as? String, max: SessionDigestText.idLimit)
+            .flatMap { $0.hasPrefix("local_") ? $0 : nil }
         return ClaudeLiveSession(
             pid: pid, sessionId: sessionId,
-            cwd: object["cwd"] as? String,
-            entrypoint: object["entrypoint"] as? String,
-            kind: object["kind"] as? String,
+            cwd: SessionDigestText.field(object["cwd"] as? String, max: SessionDigestText.pathLimit),
+            entrypoint: SessionDigestText.field(object["entrypoint"] as? String, max: SessionDigestText.idLimit),
+            kind: SessionDigestText.field(object["kind"] as? String, max: SessionDigestText.idLimit),
             hostSessionId: host,
             name: (object["name"] as? String).flatMap { SessionDigestText.snippet($0, limit: SessionDigest.titleLimit) },
             status: ClaudeLiveStatus(status: status, since: since))

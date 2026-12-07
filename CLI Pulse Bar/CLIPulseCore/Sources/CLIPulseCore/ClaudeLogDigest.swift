@@ -74,12 +74,13 @@ struct ClaudeLogDigestParser {
             && (!needsPrompt || digest.lastPrompt != nil)
     }
 
-    private mutating func set<T>(_ path: WritableKeyPath<ClaudeLogDigest, T?>, _ value: T?) {
-        guard let value else { return }
-        switch order {
-        case .newestFirst: if digest[keyPath: path] == nil { digest[keyPath: path] = value }
-        case .oldestFirst: digest[keyPath: path] = value
-        }
+    /// Keeps the newest value. `value` is worked out only when it is kept:
+    /// reading newest first, most lines would otherwise redact text for a
+    /// field already found.
+    private mutating func set<T>(_ path: WritableKeyPath<ClaudeLogDigest, T?>, _ value: @autoclosure () -> T?) {
+        if order == .newestFirst, digest[keyPath: path] != nil { return }
+        guard let value = value() else { return }
+        digest[keyPath: path] = value
     }
 
     mutating func consume(_ line: Data) {
@@ -88,11 +89,13 @@ struct ClaudeLogDigestParser {
         else { return }
         let at = (object["timestamp"] as? String).flatMap(CostUsageScanner.instantFromTimestamp)
         if let at { set(\.lastRecordAt, at) }
-        if let cwd = object["cwd"] as? String, !cwd.isEmpty { set(\.cwd, cwd) }
+        if let cwd = object["cwd"] as? String { set(\.cwd, SessionDigestText.field(cwd, max: SessionDigestText.pathLimit)) }
         if let branch = object["gitBranch"] as? String {
             set(\.branch, SessionDigestText.snippet(branch, limit: SessionDigest.titleLimit))
         }
-        if let entrypoint = object["entrypoint"] as? String, !entrypoint.isEmpty { set(\.entrypoint, entrypoint) }
+        if let entrypoint = object["entrypoint"] as? String {
+            set(\.entrypoint, SessionDigestText.field(entrypoint, max: SessionDigestText.idLimit))
+        }
 
         switch type {
         case "custom-title":
@@ -100,8 +103,12 @@ struct ClaudeLogDigestParser {
                 set(\.title, SessionDigestText.snippet(title, limit: SessionDigest.titleLimit))
             }
         case "last-prompt":
-            if let prompt = object["lastPrompt"] as? String {
-                set(\.lastPrompt, SessionDigestText.snippet(prompt, limit: SessionDigest.userInputLimit))
+            // Has no origin: only wrappers and scheduled tasks are told apart.
+            if let raw = object["lastPrompt"] as? String {
+                let prompt = Self.promptText(raw)
+                if !prompt.hasPrefix("<") {
+                    set(\.lastPrompt, SessionDigestText.snippet(prompt, limit: SessionDigest.userInputLimit))
+                }
             }
         case "pr-link":
             if let url = object["prUrl"] as? String {
@@ -279,12 +286,11 @@ extension ClaudeLogHead {
             if index == 0, (object["type"] as? String) == "derived-from",
                let sessions = object["sessions"] as? [[String: Any]] {
                 head.derivedFrom = sessions.compactMap { element in
-                    guard let id = element["id"] as? String, !id.isEmpty else { return nil }
-                    return id
+                    SessionDigestText.field(element["id"] as? String, max: SessionDigestText.idLimit)
                 }
             }
-            if head.firstCwd == nil, let cwd = object["cwd"] as? String, !cwd.isEmpty {
-                head.firstCwd = cwd
+            if head.firstCwd == nil {
+                head.firstCwd = SessionDigestText.field(object["cwd"] as? String, max: SessionDigestText.pathLimit)
             }
             if head.startedBy == nil, (object["type"] as? String) == "user",
                (object["isMeta"] as? Bool) != true, (object["isCompactSummary"] as? Bool) != true,

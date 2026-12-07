@@ -38,6 +38,24 @@ final class SessionDigestTextTests: XCTestCase {
         }
     }
 
+    func test_a_word_the_window_cuts_is_dropped_even_after_long_whitespace() {
+        // Whitespace collapses, so a key the window cuts through can end up
+        // inside the limit, too short for the redactor to know.
+        let key = "sk-ant-" + String(repeating: "E", count: 30)
+        let window = 40 + SessionDigestText.redactionMargin
+        for keep in [1, 4, 9, 13] {
+            let text = "hi" + String(repeating: " ", count: window - 2 - keep) + key + " tail"
+            XCTAssertEqual(SessionDigestText.snippet(text, limit: 40), "hi…", "keep \(keep)")
+        }
+    }
+
+    func test_fields_are_kept_whole_or_not_at_all() {
+        XCTAssertEqual(SessionDigestText.field("/tmp/demo", max: 20), "/tmp/demo")
+        XCTAssertNil(SessionDigestText.field(String(repeating: "a", count: 21), max: 20))
+        XCTAssertNil(SessionDigestText.field("", max: 20))
+        XCTAssertNil(SessionDigestText.field(nil, max: 20))
+    }
+
     func test_text_far_past_the_limit_is_not_redacted_but_still_marks_the_cut() {
         let text = "short start " + String(repeating: " ", count: 10_000) + "end"
         XCTAssertEqual(SessionDigestText.snippet(text, limit: 100), "short start…")

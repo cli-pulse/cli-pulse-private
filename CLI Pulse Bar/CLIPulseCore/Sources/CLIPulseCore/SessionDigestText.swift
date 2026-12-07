@@ -21,15 +21,34 @@ enum SessionDigestText {
     static func snippet(_ raw: String, limit: Int) -> String? {
         guard limit > 0 else { return nil }
         // Only the part that can still be shown is redacted, with a margin.
-        let window = String(raw.prefix(limit + redactionMargin))
-        let redacted = LANEgressRedactor.redact(window)
-        let oneLine = redacted
+        let windowEnd = raw.index(raw.startIndex, offsetBy: limit + redactionMargin, limitedBy: raw.endIndex) ?? raw.endIndex
+        let window = raw[..<windowEnd]
+        let cutByWindow = windowEnd < raw.endIndex
+        var oneLine = LANEgressRedactor.redact(String(window))
             .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
             .joined(separator: " ")
+        // A window that ends inside a word leaves its start, which could be
+        // the start of a secret too short for the redactor to know: drop it.
+        // (After a long run of whitespace that word can be within the limit.)
+        if cutByWindow, let last = window.last, !last.isWhitespace {
+            oneLine = oneLine.lastIndex(of: " ").map { String(oneLine[..<$0]) } ?? ""
+        }
         guard !oneLine.isEmpty else { return nil }
-        let cutByWindow = raw.count > window.count
         if oneLine.count <= limit, !cutByWindow { return oneLine }
         return String(oneLine.prefix(max(0, limit - 1))) + "…"
     }
+
+    /// An identifier, path or enum value kept whole: nil when empty or
+    /// longer than `max` characters, so that a corrupt or hostile record
+    /// cannot put a large blob into the digest under a short field's name.
+    static func field(_ raw: String?, max: Int) -> String? {
+        guard let raw, !raw.isEmpty, raw.count <= max else { return nil }
+        return raw
+    }
+
+    /// The longest path kept (`PATH_MAX`).
+    static let pathLimit = 1024
+    /// The longest session id, host id or enum value kept.
+    static let idLimit = 128
 }
 #endif

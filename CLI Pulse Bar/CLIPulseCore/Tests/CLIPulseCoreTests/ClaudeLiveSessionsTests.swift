@@ -79,6 +79,30 @@ final class ClaudeLiveSessionsTests: XCTestCase {
         XCTAssertNil(live["s-x"]?.hostSessionId)
     }
 
+    func test_what_a_process_says_is_kept_short() throws {
+        let long = String(repeating: "word ", count: 1000)
+        try write("501.json", record(pid: 501, session: "s-long", status: "waiting",
+                                     extra: ["waitingFor": long, "cwd": "/" + String(repeating: "d", count: 2000)]))
+        try write("502.json", record(pid: 502, session: "s-odd", status: String(repeating: "x", count: 500)))
+        let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
+        guard case .waiting(let reason)? = live["s-long"]?.status.status else { return XCTFail("waiting") }
+        XCTAssertLessThanOrEqual(reason?.count ?? .max, SessionDigest.titleLimit)
+        XCTAssertNil(live["s-long"]?.cwd, "a path longer than PATH_MAX is not kept")
+        guard case .other(let odd)? = live["s-odd"]?.status.status else { return XCTFail("other") }
+        XCTAssertLessThanOrEqual(odd.count, 40)
+    }
+
+    func test_two_processes_for_one_session_the_newer_status_wins() throws {
+        // Either order of pid, so the directory's order cannot decide.
+        try write("601.json", record(pid: 601, session: "s-a", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
+        try write("602.json", record(pid: 602, session: "s-a", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
+        try write("603.json", record(pid: 603, session: "s-b", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
+        try write("604.json", record(pid: 604, session: "s-b", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
+        let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
+        XCTAssertEqual(live["s-a"]?.pid, 602)
+        XCTAssertEqual(live["s-b"]?.pid, 603)
+    }
+
     func test_proc_start_is_read_in_utc() {
         XCTAssertTrue(ClaudeLiveSessions.procStartCandidates("Mon Dec  7 17:10:26 2026").contains(started))
         XCTAssertTrue(ClaudeLiveSessions.procStartCandidates("garbage").isEmpty)

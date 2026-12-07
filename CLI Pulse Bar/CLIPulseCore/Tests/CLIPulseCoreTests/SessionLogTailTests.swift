@@ -118,6 +118,31 @@ final class SessionLogTailTests: XCTestCase {
         XCTAssertTrue(result.reachedStart)
     }
 
+    func test_a_line_of_exactly_the_limit_is_kept_and_one_byte_more_is_not() throws {
+        let url = try file(Data("123456789\n12345678\nend\n".utf8))
+        let (lines, _) = try backwardLines(url, chunk: 3, maxLine: 8)
+        XCTAssertEqual(lines, ["end", "12345678"])
+        var forward: [String] = []
+        _ = try SessionLogTail.forward(url: url, from: 0, chunk: 3, maxLine: 8) { forward.append(String(decoding: $0, as: UTF8.self)) }
+        XCTAssertEqual(forward, ["12345678", "end"])
+    }
+
+    func test_characters_split_across_chunks_come_out_whole() throws {
+        let url = try file(Data("aé\n漢字\n😀x\n".utf8))
+        let (lines, _) = try backwardLines(url, chunk: 1)
+        XCTAssertEqual(lines, ["😀x", "漢字", "aé"])
+        var forward: [String] = []
+        _ = try SessionLogTail.forward(url: url, from: 0, chunk: 1) { forward.append(String(decoding: $0, as: UTF8.self)) }
+        XCTAssertEqual(forward, ["aé", "漢字", "😀x"])
+    }
+
+    func test_forward_past_the_end_of_a_shorter_file_reads_nothing_and_returns_its_size() throws {
+        let url = try file(Data("abc\n".utf8))
+        var lines: [String] = []
+        XCTAssertEqual(try SessionLogTail.forward(url: url, from: 100) { lines.append(String(decoding: $0, as: UTF8.self)) }, 4)
+        XCTAssertEqual(lines, [])
+    }
+
     func test_forward_reads_appended_lines_and_resumes_after_a_partial_one() throws {
         let url = try file(Data("one\ntwo\nthr".utf8))
         var lines: [String] = []

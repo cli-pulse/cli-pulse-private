@@ -154,6 +154,19 @@ final class ClaudeLogDigestTests: XCTestCase {
         XCTAssertEqual(d.lastEvent?.event, .userInput)
     }
 
+    func test_the_last_prompt_record_is_cleaned_like_a_prompt() {
+        XCTAssertEqual(digest([Self.lastPrompt("<system-reminder>context</system-reminder>\ntyped words")]).lastPrompt, "typed words")
+        XCTAssertNil(digest([Self.lastPrompt(Self.scheduled)]).lastPrompt)
+    }
+
+    func test_an_oversized_path_or_id_is_not_kept() throws {
+        var o = Self.common("user", 1)
+        o["cwd"] = "/" + String(repeating: "p", count: 2000)
+        o["message"] = ["role": "user", "content": "go"]
+        XCTAssertNil(digest([Self.json(o)]).cwd)
+        XCTAssertEqual(digest([Self.json(o), Self.user("again", at: 2)]).cwd, "/tmp/demo-project")
+    }
+
     func test_compaction_summary() {
         var o = Self.common("user", 1)
         o["isCompactSummary"] = true
