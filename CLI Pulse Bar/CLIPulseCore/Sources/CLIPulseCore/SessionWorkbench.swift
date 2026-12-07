@@ -416,16 +416,52 @@ public extension SessionWorkbench {
         store: SessionNotebookStore = .shared,
         options: Options
     ) -> SessionWorkbench {
-        make(digests: feed.digests, options: options, store: store)
+        make(digests: feed.digests, options: options, store: store,
+             folderExists: { SessionFolderChecks.shared.exists($0) })
     }
 }
 
 @MainActor
 extension SessionWorkbench {
-    static func make(digests: [SessionDigest], options: Options, store: SessionNotebookStore) -> SessionWorkbench {
+    static func make(
+        digests: [SessionDigest], options: Options, store: SessionNotebookStore,
+        folderExists: (String) -> Bool = SessionWorkbench.folderExists
+    ) -> SessionWorkbench {
         make(digests: digests, options: options,
              note: { store.note(for: $0, aliases: $1) },
-             projectNote: { store.projectNote(for: $0) })
+             projectNote: { store.projectNote(for: $0) },
+             folderExists: folderExists)
+    }
+}
+
+/// The workbench's folder checks, each kept for `lifetime`: the views make the
+/// workbench again whenever a session changes, up to once a second, and each
+/// card looks for up to three folders.
+@MainActor
+final class SessionFolderChecks {
+    static let shared = SessionFolderChecks()
+    static let lifetime: TimeInterval = 30
+    /// More than this many folders known: they are all forgotten.
+    static let limit = 2_000
+
+    private var known: [String: (exists: Bool, at: Date)] = [:]
+    private let check: (String) -> Bool
+    private let now: () -> Date
+
+    init(check: @escaping (String) -> Bool = SessionWorkbench.folderExists, now: @escaping () -> Date = Date.init) {
+        self.check = check
+        self.now = now
+    }
+
+    func exists(_ path: String) -> Bool {
+        let time = now()
+        if let entry = known[path], time.timeIntervalSince(entry.at) < Self.lifetime, entry.at <= time {
+            return entry.exists
+        }
+        let exists = check(path)
+        if known.count >= Self.limit { known.removeAll() }
+        known[path] = (exists, time)
+        return exists
     }
 }
 
@@ -445,6 +481,45 @@ public extension SessionNotebookStore {
 
     func setProjectNote(_ text: String, for project: SessionWorkbench.Project) {
         setProjectNote(text, for: project.noteKey)
+    }
+}
+
+public extension SessionWorkbench.Card {
+    /// A card's tokens and cost, as the usage panel's Sessions card words them.
+    struct Usage: Equatable, Sendable {
+        /// "claude-sonnet-4-5 · 1.2M I/O · 9.8M cached".
+        public let text: String
+        /// "$12.40", marked as the panel marks it; nil while costs are hidden.
+        public let costText: String?
+        /// Why the cost is marked; empty when it is not.
+        public let costHelp: String
+    }
+
+    /// The session's usage over the usage panel's last 30 days
+    /// (`SessionUsageRanking.rows`), its earlier logs' (`aliasKeys`)
+    /// included. nil: none in that window.
+    func usage(
+        in entries: [CostUsageScanResult.SessionEntry], todayKey: String, showsCost: Bool,
+        timeZone: TimeZone = .current) -> Usage?
+    {
+        let provider = (tool == .claude ? ProviderKind.claude : ProviderKind.codex).rawValue
+        let keys = Set([key] + aliasKeys)
+        let mine = entries.compactMap { entry -> CostUsageScanResult.SessionEntry? in
+            guard entry.provider == provider, keys.contains(entry.session) else { return nil }
+            return CostUsageScanResult.SessionEntry(
+                provider: entry.provider, session: key, date: entry.date, model: entry.model,
+                inputTokens: entry.inputTokens, cachedTokens: entry.cachedTokens,
+                outputTokens: entry.outputTokens, costUSD: entry.costUSD,
+                priceIsApproximate: entry.priceIsApproximate)
+        }
+        guard let row = SessionUsageRanking.rows(
+            mine, details: [], provider: provider, todayKey: todayKey, timeZone: timeZone,
+            showsCost: showsCost).first
+        else { return nil }
+        return Usage(
+            text: SessionUsageList.usageText(row),
+            costText: showsCost ? row.costText : nil,
+            costHelp: showsCost ? row.costHelp : "")
     }
 }
 #endif
