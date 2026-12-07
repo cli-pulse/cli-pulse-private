@@ -1,0 +1,153 @@
+#if os(macOS)
+import Foundation
+
+/// The last thing in a session's log that says where the session stands
+/// (1.66). Bookkeeping lines (`stop_hook_summary`, `cost-state`,
+/// `file-history-snapshot`, Codex `token_count`…) are not events: Claude Code
+/// writes several of them after a turn has ended, and reading them as activity
+/// would show a finished session as working.
+public enum SessionEvent: String, Codable, Equatable, Sendable {
+    /// A prompt from the user: the model's turn.
+    case userInput
+    /// The start of a Codex turn: the model's turn.
+    case turnStarted
+    /// A tool call whose result has not been written yet.
+    case toolCall
+    /// A tool's result: the model's turn again.
+    case toolResult
+    /// The context was compacted: the model's turn.
+    case compaction
+    /// The model finished its turn (`end_turn`, Codex `task_complete`).
+    case turnEnded
+    /// The model asked the user something and waits (`AskUserQuestion`,
+    /// Codex `request_user_input_async`).
+    case askedUser
+    /// The user interrupted the turn.
+    case interrupted
+    /// The turn ended in an error or a refusal.
+    case failed
+}
+
+public struct SessionEventAt: Codable, Equatable, Sendable {
+    public var event: SessionEvent
+    public var at: Date
+    public init(_ event: SessionEvent, at: Date) {
+        self.event = event
+        self.at = at
+    }
+}
+
+/// What a running Claude Code process says about its session
+/// (`~/.claude/sessions/<pid>.json`), already checked to be alive.
+public struct ClaudeLiveStatus: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        case busy
+        case waiting(for: String?)
+        case idle
+        case other(String)
+    }
+    public var status: Status
+    public var since: Date
+    public init(status: Status, since: Date) {
+        self.status = status
+        self.since = since
+    }
+}
+
+/// Decides a session's state from its last event (1.66). A pure function of
+/// its inputs, so every rule has a test (`SessionStateClassifierTests`).
+public enum SessionStateClassifier {
+    /// How long a tool call may go without a result before the session is
+    /// shown as running a tool or waiting for approval.
+    public static let toolQuiet: TimeInterval = 20
+    /// How long the model's turn (after a prompt, a tool result, a
+    /// compaction) counts as working with nothing new written. Long thinking
+    /// writes nothing for minutes; past this the process is most likely gone.
+    public static let modelTurnLimit: TimeInterval = 30 * 60
+    /// How long a finished turn, a question or an error is shown before the
+    /// session counts as idle.
+    public static let waitingLimit: TimeInterval = 4 * 3600
+    /// A session with no event for this long has ended.
+    public static let endedAfter: TimeInterval = 24 * 3600
+
+    public struct Result: Equatable, Sendable {
+        public var state: SessionDigestState
+        public var since: Date
+    }
+
+    /// - Parameters:
+    ///   - last: the session's last event, from its own log.
+    ///   - subagentLast: the time of the last event in any of its subagents'
+    ///     logs.
+    ///   - live: what a running Claude process says, if one runs this session.
+    ///   - lastWrite: when the session's logs were last written, for a
+    ///     session with no event at all.
+    public static func classify(
+        last: SessionEventAt?,
+        subagentLast: Date?,
+        live: ClaudeLiveStatus?,
+        lastWrite: Date,
+        now: Date
+    ) -> Result {
+        if let live {
+            switch live.status {
+            case .busy:
+                return Result(state: .working, since: live.since)
+            case .waiting:
+                return Result(state: .needsYou, since: live.since)
+            case .idle, .other:
+                // Idle says the model is not working. A log event newer than
+                // the status means the status has not caught up yet: the logs
+                // decide. Otherwise the logs say what it is waiting for.
+                if let last, last.at > live.since {
+                    return fromLog(last: last, subagentLast: subagentLast, now: now)
+                }
+                let settled = fromLog(last: last, subagentLast: nil, now: now)
+                if settled.state == .working || settled.state == .toolOrApproval {
+                    return Result(state: .idle, since: live.since)
+                }
+                return settled
+            }
+        }
+        guard last != nil else {
+            if now.timeIntervalSince(lastWrite) >= endedAfter {
+                return Result(state: .ended, since: lastWrite.addingTimeInterval(endedAfter))
+            }
+            return Result(state: .idle, since: lastWrite)
+        }
+        return fromLog(last: last, subagentLast: subagentLast, now: now)
+    }
+
+    private static func fromLog(last: SessionEventAt?, subagentLast: Date?, now: Date) -> Result {
+        guard let last else { return Result(state: .idle, since: now) }
+        let age = now.timeIntervalSince(last.at)
+        if age >= endedAfter {
+            return Result(state: .ended, since: last.at.addingTimeInterval(endedAfter))
+        }
+        // A subagent still writing keeps the session working, whatever its
+        // own log last said (its Agent call has no result until the end).
+        if let subagentLast, now.timeIntervalSince(subagentLast) < toolQuiet, subagentLast >= last.at {
+            return Result(state: .working, since: last.at)
+        }
+        switch last.event {
+        case .failed:
+            return waiting(.errored, at: last.at, age: age)
+        case .turnEnded, .askedUser, .interrupted:
+            return waiting(.needsYou, at: last.at, age: age)
+        case .toolCall:
+            if age < toolQuiet { return Result(state: .working, since: last.at) }
+            // An approval prompt waits as long as a question does.
+            if age < waitingLimit { return Result(state: .toolOrApproval, since: last.at.addingTimeInterval(toolQuiet)) }
+            return Result(state: .idle, since: last.at.addingTimeInterval(waitingLimit))
+        case .userInput, .turnStarted, .toolResult, .compaction:
+            if age < modelTurnLimit { return Result(state: .working, since: last.at) }
+            return Result(state: .idle, since: last.at.addingTimeInterval(modelTurnLimit))
+        }
+    }
+
+    private static func waiting(_ state: SessionDigestState, at: Date, age: TimeInterval) -> Result {
+        if age < waitingLimit { return Result(state: state, since: at) }
+        return Result(state: .idle, since: at.addingTimeInterval(waitingLimit))
+    }
+}
+#endif

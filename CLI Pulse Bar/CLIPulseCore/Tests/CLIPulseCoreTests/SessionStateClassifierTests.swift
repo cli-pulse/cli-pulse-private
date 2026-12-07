@@ -1,0 +1,100 @@
+import XCTest
+@testable import CLIPulseCore
+
+#if os(macOS)
+
+/// 1.66 (A1): every rule of `SessionStateClassifier`, at and around its
+/// thresholds.
+final class SessionStateClassifierTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
+
+    private func state(
+        _ event: SessionEvent?, ago seconds: TimeInterval = 0,
+        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, lastWrite: TimeInterval = 0
+    ) -> SessionDigestState {
+        SessionStateClassifier.classify(
+            last: event.map { SessionEventAt($0, at: ago(seconds)) },
+            subagentLast: subagent.map(ago),
+            live: live, lastWrite: ago(lastWrite), now: now
+        ).state
+    }
+
+    private struct Row {
+        let event: SessionEvent
+        let age: TimeInterval
+        let expected: SessionDigestState
+        let line: UInt
+        init(_ event: SessionEvent, _ age: TimeInterval, _ expected: SessionDigestState, line: UInt = #line) {
+            self.event = event; self.age = age; self.expected = expected; self.line = line
+        }
+    }
+
+    func test_log_rules_at_their_thresholds() {
+        let quiet = SessionStateClassifier.toolQuiet
+        let turn = SessionStateClassifier.modelTurnLimit
+        let wait = SessionStateClassifier.waitingLimit
+        let ended = SessionStateClassifier.endedAfter
+        let rows: [Row] = [
+            // The model's turn: working for up to 30 minutes of silence.
+            Row(.userInput, 0, .working), Row(.userInput, turn - 1, .working), Row(.userInput, turn, .idle),
+            Row(.toolResult, 300, .working), Row(.compaction, 300, .working), Row(.turnStarted, 300, .working),
+            // A tool call: working for 20 s, then a tool or an approval.
+            Row(.toolCall, quiet - 1, .working), Row(.toolCall, quiet, .toolOrApproval),
+            Row(.toolCall, wait - 1, .toolOrApproval), Row(.toolCall, wait, .idle),
+            // Waiting for the user: shown for 4 hours.
+            Row(.turnEnded, 0, .needsYou), Row(.turnEnded, wait - 1, .needsYou), Row(.turnEnded, wait, .idle),
+            Row(.askedUser, 60, .needsYou), Row(.interrupted, 60, .needsYou),
+            Row(.failed, 60, .errored), Row(.failed, wait, .idle),
+            // A day of nothing has ended, whatever came last.
+            Row(.toolCall, ended, .ended), Row(.userInput, ended, .ended), Row(.turnEnded, ended, .ended),
+        ]
+        for row in rows {
+            XCTAssertEqual(state(row.event, ago: row.age), row.expected, "\(row.event) \(row.age)s", line: row.line)
+        }
+    }
+
+    func test_a_subagent_still_writing_keeps_the_session_working() {
+        // The parent's Agent call has no result until the subagent is done.
+        XCTAssertEqual(state(.toolCall, ago: 600, subagent: 5), .working)
+        XCTAssertEqual(state(.toolCall, ago: 600, subagent: SessionStateClassifier.toolQuiet), .toolOrApproval)
+        // A subagent from before the parent's last event says nothing.
+        XCTAssertEqual(state(.turnEnded, ago: 2, subagent: 5), .needsYou)
+    }
+
+    func test_the_live_status_comes_first() {
+        let busy = ClaudeLiveStatus(status: .busy, since: ago(900))
+        XCTAssertEqual(state(.turnEnded, ago: 10, live: busy), .working)
+        let waiting = ClaudeLiveStatus(status: .waiting(for: "approve Bash"), since: ago(30))
+        XCTAssertEqual(state(.toolCall, ago: 5, live: waiting), .needsYou)
+    }
+
+    func test_live_idle_ends_the_working_states_unless_the_log_is_newer() {
+        let idle = ClaudeLiveStatus(status: .idle, since: ago(10))
+        // The status changed after the last event: the model is not working.
+        XCTAssertEqual(state(.userInput, ago: 60, live: idle), .idle)
+        XCTAssertEqual(state(.toolCall, ago: 60, live: idle), .idle)
+        // …and the log still says what the session waits for.
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: idle), .needsYou)
+        XCTAssertEqual(state(.failed, ago: 60, live: idle), .errored)
+        // An event newer than the status: the status has not caught up.
+        XCTAssertEqual(state(.userInput, ago: 2, live: idle), .working)
+    }
+
+    func test_no_event_at_all_goes_by_the_last_write() {
+        XCTAssertEqual(state(nil, lastWrite: 60), .idle)
+        XCTAssertEqual(state(nil, lastWrite: SessionStateClassifier.endedAfter), .ended)
+    }
+
+    func test_since_is_when_the_state_began() {
+        let result = SessionStateClassifier.classify(
+            last: SessionEventAt(.toolCall, at: ago(100)), subagentLast: nil, live: nil, lastWrite: ago(100), now: now)
+        XCTAssertEqual(result.state, .toolOrApproval)
+        XCTAssertEqual(result.since, ago(100 - SessionStateClassifier.toolQuiet))
+        let ended = SessionStateClassifier.classify(
+            last: SessionEventAt(.turnEnded, at: ago(30 * 3600)), subagentLast: nil, live: nil, lastWrite: ago(1), now: now)
+        XCTAssertEqual(ended.since, ago(30 * 3600 - SessionStateClassifier.endedAfter))
+    }
+}
+
+#endif

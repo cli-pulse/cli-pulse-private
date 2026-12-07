@@ -1,0 +1,228 @@
+#if os(macOS)
+import Foundation
+
+/// What one Claude Code log says about its session (1.66): the newest of each
+/// field the session digest shows. Built by `ClaudeLogDigestParser` from the
+/// log's tail and then from what is appended to it.
+struct ClaudeLogDigest: Codable, Equatable {
+    var title: String?
+    var lastPrompt: String?
+    var lastAssistantText: String?
+    var compactSummaryHead: String?
+    var prURL: String?
+    var cwd: String?
+    var branch: String?
+    var entrypoint: String?
+    var lastEvent: SessionEventAt?
+    /// Tokens in the context at the last request: input, cache read and cache
+    /// creation of the last response.
+    var contextTokens: Int?
+    /// When the last record with a timestamp was written.
+    var lastRecordAt: Date?
+}
+
+/// What the start of a Claude Code log says: read once per file.
+struct ClaudeLogHead: Codable, Equatable {
+    /// The logs this one continued (`derived-from` elements with an id): a
+    /// `/clear`, or a session opened again. Measured 2026-12-08: most
+    /// `derived-from` records carry no id and continue nothing.
+    var derivedFrom: [String] = []
+    var firstCwd: String?
+    var firstPrompt: String?
+}
+
+/// Reads Claude Code log lines into a `ClaudeLogDigest` (1.66).
+///
+/// Lines come either newest first (the tail, read backwards) or oldest first
+/// (bytes appended since the last read). Either way each field ends up as the
+/// newest value: going backwards the first value found is kept, going forwards
+/// every value replaces the one before.
+struct ClaudeLogDigestParser {
+    enum Order { case newestFirst, oldestFirst }
+
+    private(set) var digest: ClaudeLogDigest
+    let order: Order
+
+    init(order: Order, digest: ClaudeLogDigest = ClaudeLogDigest()) {
+        self.order = order
+        self.digest = digest
+    }
+
+    /// Whether a backward read has what it needs and may stop. The title is
+    /// the field furthest from the end (2026-12-08: 94% within 256 KB, all
+    /// within 2 MB); the rest are near it.
+    var isSatisfied: Bool {
+        digest.title != nil && digest.lastEvent != nil && digest.cwd != nil
+            && digest.lastPrompt != nil && digest.lastAssistantText != nil
+    }
+
+    private mutating func set<T>(_ path: WritableKeyPath<ClaudeLogDigest, T?>, _ value: T?) {
+        guard let value else { return }
+        switch order {
+        case .newestFirst: if digest[keyPath: path] == nil { digest[keyPath: path] = value }
+        case .oldestFirst: digest[keyPath: path] = value
+        }
+    }
+
+    mutating func consume(_ line: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let type = object["type"] as? String
+        else { return }
+        let at = (object["timestamp"] as? String).flatMap(CostUsageScanner.instantFromTimestamp)
+        if let at { set(\.lastRecordAt, at) }
+        if let cwd = object["cwd"] as? String, !cwd.isEmpty { set(\.cwd, cwd) }
+        if let branch = object["gitBranch"] as? String, !branch.isEmpty { set(\.branch, branch) }
+        if let entrypoint = object["entrypoint"] as? String, !entrypoint.isEmpty { set(\.entrypoint, entrypoint) }
+
+        switch type {
+        case "custom-title":
+            if let title = object["customTitle"] as? String {
+                set(\.title, SessionDigestText.snippet(title, limit: SessionDigest.titleLimit))
+            }
+        case "last-prompt":
+            if let prompt = object["lastPrompt"] as? String {
+                set(\.lastPrompt, SessionDigestText.snippet(prompt, limit: SessionDigest.userInputLimit))
+            }
+        case "pr-link":
+            if let url = object["prUrl"] as? String, url.hasPrefix("https://") {
+                set(\.prURL, url)
+            }
+        case "assistant":
+            consumeAssistant(object, at: at)
+        case "user":
+            consumeUser(object, at: at)
+        case "system":
+            switch object["subtype"] as? String {
+            case "compact_boundary":
+                setEvent(.compaction, at: at)
+            case "api_error", "model_refusal_fallback":
+                // Retried by Claude Code; a final failure is written as an
+                // assistant line with `isApiErrorMessage`.
+                setEvent(.toolResult, at: at)
+            default:
+                break // stop_hook_summary, informational, local_command…
+            }
+        default:
+            break // agent-name, mode, cost-state, queue-operation, file-history-snapshot…
+        }
+    }
+
+    private mutating func setEvent(_ event: SessionEvent, at: Date?) {
+        guard let at else { return }
+        set(\.lastEvent, SessionEventAt(event, at: at))
+    }
+
+    private mutating func consumeAssistant(_ object: [String: Any], at: Date?) {
+        let message = object["message"] as? [String: Any] ?? [:]
+        let blocks = message["content"] as? [[String: Any]] ?? []
+        if let text = blocks.last(where: { ($0["type"] as? String) == "text" })?["text"] as? String {
+            set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
+        }
+        if let usage = message["usage"] as? [String: Any] {
+            let parts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+                .compactMap { (usage[$0] as? NSNumber)?.intValue }
+            if !parts.isEmpty { set(\.contextTokens, parts.reduce(0, +)) }
+        }
+        let error = object["error"].flatMap { $0 is NSNull ? nil : $0 }
+        if (object["isApiErrorMessage"] as? Bool) == true || error != nil {
+            setEvent(.failed, at: at)
+            return
+        }
+        let asksUser = blocks.contains {
+            ($0["type"] as? String) == "tool_use" && ($0["name"] as? String) == "AskUserQuestion"
+        }
+        switch message["stop_reason"] as? String {
+        case "end_turn", "stop_sequence":
+            setEvent(.turnEnded, at: at)
+        case "refusal":
+            setEvent(.failed, at: at)
+        case "tool_use":
+            setEvent(asksUser ? .askedUser : .toolCall, at: at)
+        default:
+            break
+        }
+    }
+
+    private mutating func consumeUser(_ object: [String: Any], at: Date?) {
+        if (object["isMeta"] as? Bool) == true { return }
+        let message = object["message"] as? [String: Any] ?? [:]
+        if (object["isCompactSummary"] as? Bool) == true {
+            if let text = Self.text(of: message["content"]) {
+                set(\.compactSummaryHead, SessionDigestText.snippet(text, limit: SessionDigest.summaryLimit))
+            }
+            setEvent(.compaction, at: at)
+            return
+        }
+        if let blocks = message["content"] as? [[String: Any]],
+           blocks.contains(where: { ($0["type"] as? String) == "tool_result" }) {
+            setEvent(.toolResult, at: at)
+            return
+        }
+        guard let text = Self.text(of: message["content"]) else { return }
+        if text.hasPrefix("[Request interrupted") {
+            setEvent(.interrupted, at: at)
+            return
+        }
+        // A slash command's own lines (`<command-name>`, `<local-command-
+        // stdout>`) start no turn of the model.
+        if text.hasPrefix("<command-") || text.hasPrefix("<local-command") { return }
+        setEvent(.userInput, at: at)
+        // Only what a person typed is shown as the last prompt; a scheduled
+        // task or another session's message also starts a turn.
+        let kind = (object["origin"] as? [String: Any])?["kind"] as? String
+        if (kind == nil || kind == "human"), !text.hasPrefix("<") {
+            set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
+        }
+    }
+
+    /// The text of a message's content: the string itself, or its text
+    /// blocks joined.
+    static func text(of content: Any?) -> String? {
+        if let string = content as? String { return string.isEmpty ? nil : string }
+        guard let blocks = content as? [[String: Any]] else { return nil }
+        let texts = blocks.compactMap { block -> String? in
+            guard (block["type"] as? String) == "text" else { return nil }
+            return block["text"] as? String
+        }
+        let joined = texts.joined(separator: "\n")
+        return joined.isEmpty ? nil : joined
+    }
+}
+
+extension ClaudeLogHead {
+    /// How far into a log its head is read.
+    static let readLimit = 64 * 1024
+
+    /// The head of a log: its `derived-from` record, its first `cwd`, and its
+    /// first prompt, from at most `readLimit` bytes.
+    static func read(fileURL: URL) -> ClaudeLogHead {
+        var head = ClaudeLogHead()
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return head }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: readLimit), !data.isEmpty else { return head }
+        // A line the cap cuts through does not parse; nothing else is lost.
+        for (index, line) in data.split(separator: 0x0A, omittingEmptySubsequences: true).enumerated() {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+            if index == 0, (object["type"] as? String) == "derived-from",
+               let sessions = object["sessions"] as? [[String: Any]] {
+                head.derivedFrom = sessions.compactMap { element in
+                    guard let id = element["id"] as? String, !id.isEmpty else { return nil }
+                    return id
+                }
+            }
+            if head.firstCwd == nil, let cwd = object["cwd"] as? String, !cwd.isEmpty {
+                head.firstCwd = cwd
+            }
+            if head.firstPrompt == nil, (object["type"] as? String) == "user",
+               (object["isMeta"] as? Bool) != true,
+               ((object["origin"] as? [String: Any])?["kind"] as? String).map({ $0 == "human" }) ?? true,
+               let text = ClaudeLogDigestParser.text(of: (object["message"] as? [String: Any])?["content"]),
+               !text.hasPrefix("<"), !text.hasPrefix("[Request interrupted") {
+                head.firstPrompt = SessionDigestText.snippet(text, limit: SessionDigest.titleLimit)
+            }
+            if head.firstCwd != nil, head.firstPrompt != nil { break }
+        }
+        return head
+    }
+}
+#endif
