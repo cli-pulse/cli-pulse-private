@@ -5,24 +5,27 @@ import Foundation
 /// The folders the session digest reads (1.66).
 struct SessionDigestSources: Equatable, Sendable {
     var claudeProjectsRoots: [URL]
-    /// `~/.claude/sessions/`: the live records of running Claude processes.
-    var claudeLiveFolder: URL
     /// Codex's `sessions/` and `archived_sessions/`.
     var codexSessionsRoots: [URL]
     /// Codex's `session_index.jsonl`: its names for threads.
     var codexSessionIndex: URL?
 
-    /// The folders the usage panel reads (`$CODEX_HOME` included), and
-    /// Claude's live records.
+    /// The folders the usage panel reads (`$CODEX_HOME` and
+    /// `$CLAUDE_CONFIG_DIR` included).
     static func standard() -> SessionDigestSources {
         let options = CostUsageScanner.Options()
         let codex = CostUsageScanner.codexSessionsRoots(options: options)
         return SessionDigestSources(
             claudeProjectsRoots: CostUsageScanner.defaultClaudeProjectsRoots(options: options),
-            claudeLiveFolder: ClaudeLiveSessions.defaultFolder(),
             codexSessionsRoots: codex,
             codexSessionIndex: codex.first?.deletingLastPathComponent()
                 .appendingPathComponent("session_index.jsonl", isDirectory: false))
+    }
+
+    /// `<config>/sessions/`, beside `<config>/projects/`: the live records of
+    /// the Claude processes that write to that projects folder.
+    static func claudeLiveFolder(forProjectsRoot root: URL) -> URL {
+        root.deletingLastPathComponent().appendingPathComponent("sessions", isDirectory: true)
     }
 }
 
@@ -71,6 +74,7 @@ struct SessionDigestScanStats: Equatable, Sendable {
     /// Lines read by the append reads.
     var appendedLines = 0
     var readErrors = 0
+    var codexIndexReads = 0
 }
 
 /// Keeps a digest of every recent Claude Code and Codex session on this Mac
@@ -89,8 +93,10 @@ struct SessionDigestScanStats: Equatable, Sendable {
 /// * What it read is kept in `cacheDirectory` between launches: the directory
 ///   is 0700 and not backed up, the file 0600. It is written when something
 ///   changed, at most every `saveInterval` (a month of logs is megabytes);
-///   what a launch finds older is read on from where the cache stops.
-///   `clear()` removes it.
+///   what a launch finds older is read on from where the cache stops. A
+///   build of the app that is not the one that wrote it reads every log
+///   again, so a fixed reader is not undone by what it cached. `clear()`
+///   removes it.
 ///
 /// Reads nothing until `start()`, which does nothing outside the main app
 /// (`BookmarkManager.Role`). Still dark in 1.66's first PRs: nothing starts
@@ -104,6 +110,7 @@ actor SessionDigestIndex {
     static let saveInterval: TimeInterval = 30
     static let cacheVersion = 1
     static var cacheFileName: String { "v\(cacheVersion).json" }
+    static var appBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
 
     /// `<Caches>/CLIPulse/session-digests/`: inside the container in the App
     /// Store app.
@@ -120,6 +127,7 @@ actor SessionDigestIndex {
         var maxSessions = SessionDigestIndex.maxSessions
         var growLimit = SessionDigestIndex.growLimit
         var saveInterval = SessionDigestIndex.saveInterval
+        var build = SessionDigestIndex.appBuild
         var now: @Sendable () -> Date = { Date() }
         var processStart: @Sendable (Int32) -> Int? = { ClaudeLiveSessions.systemProcessStart($0) }
     }
@@ -128,11 +136,16 @@ actor SessionDigestIndex {
     private(set) var digests: [SessionDigest] = []
     private(set) var lastScanStats = SessionDigestScanStats()
     private var files: [String: SessionDigestFile] = [:]
+    private var codexNames: SessionDigestScan.CodexNames?
+    /// Folders whose grant was taken back (`canonicalKey`): nothing under
+    /// them is read.
+    private var forgotten: Set<String> = []
     /// Whether `files` changed since the cache was written, and when it was.
     private var unsaved = false
     private var savedAt: Date?
     private var isActive = false
-    /// Raised by `clear()`: a scan that began before it is thrown away.
+    /// Raised by `clear()` and `forget(root:)`: a scan that began before it
+    /// is thrown away.
     private var generation = 0
     private var isScanning = false
     private var scanAgain = false
@@ -148,7 +161,7 @@ actor SessionDigestIndex {
     func start(role: BookmarkManager.Role = .of(bundleIdentifier: Bundle.main.bundleIdentifier)) {
         guard role == .owner, !isActive else { return }
         isActive = true
-        files = settings.cacheDirectory.flatMap(Self.loadCache) ?? [:]
+        files = settings.cacheDirectory.flatMap { Self.loadCache(in: $0, build: settings.build) } ?? [:]
     }
 
     /// Every digest, each time they change.
@@ -170,6 +183,9 @@ actor SessionDigestIndex {
 
     /// Reads what changed and builds the digests again. A call while a scan
     /// runs makes that scan run once more when it ends.
+    ///
+    /// States also change with time alone (`SessionStateClassifier`): the
+    /// caller refreshes on a timer too, not only when a log changes.
     func refresh() async {
         guard isActive else { return }
         if isScanning {
@@ -180,7 +196,7 @@ actor SessionDigestIndex {
         repeat {
             scanAgain = false
             let started = generation
-            let input = SessionDigestScan.Input(settings: settings, files: files)
+            let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, forgotten: forgotten)
             let output = await Task.detached(priority: .utility) { SessionDigestScan.run(input) }.value
             if let beforeCommit { await beforeCommit() }
             // Cleared while it ran: what it read is not kept.
@@ -189,6 +205,7 @@ actor SessionDigestIndex {
                 files = output.files
                 unsaved = true
             }
+            codexNames = output.codexNames
             lastScanStats = output.stats
             if output.digests != digests { publish(output.digests) }
             saveIfDue()
@@ -204,6 +221,7 @@ actor SessionDigestIndex {
         isActive = false
         scanAgain = false
         files = [:]
+        codexNames = nil
         unsaved = false
         savedAt = nil
         publish([])
@@ -212,12 +230,19 @@ actor SessionDigestIndex {
         }
     }
 
-    /// Forgets the sessions under `root`, whose folder grant was taken back.
-    /// Paths are compared with their links resolved (`canonicalKey`, as grants
-    /// are stored): a log may have been found through a linked folder
-    /// (`$CODEX_HOME`), or as `/private/var/…`.
+    /// Forgets the sessions under `root`, whose folder grant was taken back,
+    /// and reads nothing under it until `allow(root:)`. Paths are compared
+    /// with their links resolved (`canonicalKey`, as grants are stored): a
+    /// log may have been found through a linked folder (`$CODEX_HOME`), or
+    /// as `/private/var/…`.
     func forget(root: URL) {
-        let prefix = BookmarkManager.canonicalKey(forPath: root.path) + "/"
+        let key = BookmarkManager.canonicalKey(forPath: root.path)
+        forgotten.insert(key)
+        // A scan running now may have read it: it is not kept, and runs again.
+        generation += 1
+        if isScanning { scanAgain = true }
+        codexNames = nil
+        let prefix = key + "/"
         func under(_ path: String) -> Bool { BookmarkManager.canonicalKey(forPath: path).hasPrefix(prefix) }
         let before = files.count
         files = files.filter { !under($0.key) }
@@ -229,11 +254,16 @@ actor SessionDigestIndex {
         saveIfDue()
     }
 
+    /// A folder granted again: it is read from the next scan.
+    func allow(root: URL) {
+        forgotten.remove(BookmarkManager.canonicalKey(forPath: root.path))
+    }
+
     private func saveIfDue() {
         guard unsaved, isActive, let directory = settings.cacheDirectory else { return }
         let now = settings.now()
         if let savedAt, now.timeIntervalSince(savedAt) < settings.saveInterval, now >= savedAt { return }
-        Self.saveCache(files, in: directory)
+        Self.saveCache(files, in: directory, build: settings.build)
         unsaved = false
         savedAt = now
     }
@@ -247,22 +277,25 @@ actor SessionDigestIndex {
 
     private struct CacheFile: Codable {
         var version: Int
+        /// The app build that wrote it (`CFBundleVersion`).
+        var build: String
         var files: [String: SessionDigestFile]
     }
 
-    /// The cached files, after removing every other file in `directory` (an
-    /// older version's, a temporary file left by a crash). nil when there is
-    /// none or it cannot be read.
-    static func loadCache(in directory: URL) -> [String: SessionDigestFile]? {
+    /// The cached files, after removing the cache's other files in
+    /// `directory` (an older version's, a temporary file left by a crash).
+    /// nil when there is none, it cannot be read, or another build wrote it.
+    static func loadCache(in directory: URL, build: String = appBuild) -> [String: SessionDigestFile]? {
         let fm = FileManager.default
         if let names = try? fm.contentsOfDirectory(atPath: directory.path) {
-            for name in names where name != cacheFileName {
+            for name in names where name != cacheFileName
+                && (name.hasPrefix("v") || name.hasPrefix(".v")) && name.contains(".json") {
                 try? fm.removeItem(at: directory.appendingPathComponent(name))
             }
         }
         guard let data = try? Data(contentsOf: directory.appendingPathComponent(cacheFileName)),
               let cache = try? JSONDecoder().decode(CacheFile.self, from: data),
-              cache.version == cacheVersion
+              cache.version == cacheVersion, cache.build == build
         else { return nil }
         return cache.files
     }
@@ -270,7 +303,7 @@ actor SessionDigestIndex {
     /// Writes the cache: a 0600 temporary file in the same directory, renamed
     /// over the old one. (`Data.write(options: .atomic)` creates its file
     /// with the process's umask, 0644.)
-    static func saveCache(_ files: [String: SessionDigestFile], in directory: URL) {
+    static func saveCache(_ files: [String: SessionDigestFile], in directory: URL, build: String = appBuild) {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -280,7 +313,7 @@ actor SessionDigestIndex {
             values.isExcludedFromBackup = true
             try url.setResourceValues(values)
 
-            let data = try JSONEncoder().encode(CacheFile(version: cacheVersion, files: files))
+            let data = try JSONEncoder().encode(CacheFile(version: cacheVersion, build: build, files: files))
             let temporary = directory.appendingPathComponent(".\(cacheFileName).\(UUID().uuidString)")
             let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             guard descriptor >= 0 else { return }
@@ -310,19 +343,29 @@ actor SessionDigestIndex {
 /// One scan: what changed is read, then every digest is built. Runs off the
 /// index's actor.
 enum SessionDigestScan {
+    /// Codex's names for its threads, and the index file they were read from.
+    struct CodexNames: Equatable, Sendable {
+        var stamp: FileStamp
+        var names: [String: String]
+    }
+
     struct Input: Sendable {
         var settings: SessionDigestIndex.Settings
         var files: [String: SessionDigestFile]
+        var codexNames: CodexNames?
+        var forgotten: Set<String> = []
     }
 
     struct Output: Sendable {
         var files: [String: SessionDigestFile]
+        var codexNames: CodexNames?
         var digests: [SessionDigest]
         var stats: SessionDigestScanStats
     }
 
     /// A Claude transcript found: the session's key and folder.
     private struct ClaudeLog {
+        var root: URL
         var path: String
         var stamp: FileStamp
         var key: String
@@ -360,11 +403,18 @@ enum SessionDigestScan {
             lastWrite[path] = max(after, stamp.modified)
         }
 
-        let claudeLogs = findClaudeLogs(settings.sources.claudeProjectsRoots, since: since)
+        // Nothing under a folder whose grant was taken back is read.
+        func allowed(_ url: URL) -> Bool {
+            guard !input.forgotten.isEmpty else { return true }
+            let key = BookmarkManager.canonicalKey(forPath: url.path)
+            return !input.forgotten.contains { key == $0 || key.hasPrefix($0 + "/") }
+        }
+
+        let claudeLogs = findClaudeLogs(settings.sources.claudeProjectsRoots.filter(allowed), since: since, now: now)
         for log in claudeLogs { update(log.path, kind: .claude, stamp: log.stamp) }
         let range = CostUsageScanner.DayRange(since: since, until: now)
         var codexPaths: [String] = []
-        for root in settings.sources.codexSessionsRoots {
+        for root in settings.sources.codexSessionsRoots where allowed(root) {
             for url in CostUsageScanner.listCodexSessionFiles(root: root, range: range).files {
                 guard let stamp = FileStamp.of(url.path), stamp.modified >= since else { continue }
                 update(url.path, kind: .codex, stamp: stamp)
@@ -372,8 +422,19 @@ enum SessionDigestScan {
             }
         }
 
+        var codexNames: CodexNames?
+        if let index = settings.sources.codexSessionIndex, allowed(index), let stamp = FileStamp.of(index.path) {
+            if let old = input.codexNames, old.stamp == stamp {
+                codexNames = old
+            } else {
+                codexNames = CodexNames(stamp: stamp, names: CodexSessionIndex.read(fileURL: index))
+                stats.codexIndexReads += 1
+            }
+        }
+
         var digests = claudeDigests(claudeLogs, files: files, lastWrite: lastWrite, settings: settings, now: now)
-        digests += codexDigests(codexPaths.sorted(), files: files, lastWrite: lastWrite, settings: settings, now: now)
+        digests += codexDigests(codexPaths.sorted(), files: files, lastWrite: lastWrite,
+                                names: codexNames?.names ?? [:], now: now)
         digests.sort { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
         var kept: [SessionDigest] = []
         var counts: [Bool: Int] = [:]
@@ -383,7 +444,7 @@ enum SessionDigestScan {
             counts[automated, default: 0] += 1
             kept.append(digest)
         }
-        return Output(files: files, digests: kept, stats: stats)
+        return Output(files: files, codexNames: codexNames, digests: kept, stats: stats)
     }
 
     // MARK: - Reading a file
@@ -394,8 +455,13 @@ enum SessionDigestScan {
     ) throws -> SessionDigestFile {
         let url = URL(fileURLWithPath: path)
         var entry = SessionDigestFile(kind: kind, stamp: stamp)
-        // The same file, only longer: what came before is still true.
-        let sameFile = old.map { $0.stamp.inode == stamp.inode && stamp.size >= $0.stamp.size } ?? false
+        // The same file, only longer: what came before is still true. A file
+        // rewritten in place, as long or longer, no longer ends a line where
+        // the last read stopped.
+        let sameFile = old.map { old in
+            old.stamp.inode == stamp.inode && stamp.size >= old.stamp.size
+                && (old.readTo.map { endsLine(path, at: $0) } ?? true)
+        } ?? false
         let appendFrom: UInt64? = sameFile ? old?.readTo.flatMap { from in
             stamp.size >= from && stamp.size - from <= growLimit ? from : nil
         } : nil
@@ -469,12 +535,24 @@ enum SessionDigestScan {
         return entry
     }
 
+    /// Whether the byte before `offset` is a newline.
+    private static func endsLine(_ path: String, at offset: UInt64) -> Bool {
+        guard offset > 0 else { return true }
+        let descriptor = open(path, O_RDONLY)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var byte: UInt8 = 0
+        return pread(descriptor, &byte, 1, off_t(offset - 1)) == 1 && byte == 0x0A
+    }
+
     // MARK: - Claude
 
     /// Every transcript written since `since`, with its subagents' logs:
     /// `<root>/<directory>/<id>.jsonl`, and the `.jsonl` files under
-    /// `<root>/<directory>/<id>/`.
-    private static func findClaudeLogs(_ roots: [URL], since: Date) -> [ClaudeLog] {
+    /// `<root>/<directory>/<id>/`. Those are looked for only in a transcript
+    /// written in the last `endedAfter`: an older one is ended whatever its
+    /// subagents do.
+    private static func findClaudeLogs(_ roots: [URL], since: Date, now: Date) -> [ClaudeLog] {
         let fm = FileManager.default
         var logs: [ClaudeLog] = []
         var seen: Set<String> = []
@@ -491,14 +569,14 @@ enum SessionDigestScan {
                     let id = String(name.dropLast(".jsonl".count))
                     let key = CostUsageScanner.claudeSession(path: path, place: (directory, 2, root, name)).key
                     var subagents: [String] = []
-                    if nameSet.contains(id),
+                    if nameSet.contains(id), now.timeIntervalSince(stamp.modified) < SessionStateClassifier.endedAfter,
                        let walker = fm.enumerator(atPath: folder.appendingPathComponent(id, isDirectory: true).path) {
                         for case let relative as String in walker where relative.hasSuffix(".jsonl") {
                             subagents.append(folder.appendingPathComponent(id, isDirectory: true)
                                 .appendingPathComponent(relative, isDirectory: false).path)
                         }
                     }
-                    logs.append(ClaudeLog(path: path, stamp: stamp, key: key, sessionId: id, directory: directory,
+                    logs.append(ClaudeLog(root: root, path: path, stamp: stamp, key: key, sessionId: id, directory: directory,
                                           subagentPaths: subagents.sorted()))
                 }
             }
@@ -510,11 +588,15 @@ enum SessionDigestScan {
         _ logs: [ClaudeLog], files: [String: SessionDigestFile], lastWrite: [String: Date],
         settings: SessionDigestIndex.Settings, now: Date
     ) -> [SessionDigest] {
-        let liveFolder = settings.sources.claudeLiveFolder
-        // The folder can be listed: a session with no live record has no
+        // The live records of each projects folder's processes, when their
+        // folder can be listed: a session with no record there has no
         // process. Otherwise nothing is known.
-        let liveListed = (try? FileManager.default.contentsOfDirectory(atPath: liveFolder.path)) != nil
-        let live = liveListed ? ClaudeLiveSessions.read(folder: liveFolder, processStart: settings.processStart) : [:]
+        var live: [URL: [String: ClaudeLiveSession]] = [:]
+        for root in Set(logs.map(\.root)) {
+            let folder = SessionDigestSources.claudeLiveFolder(forProjectsRoot: root)
+            guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil else { continue }
+            live[root] = ClaudeLiveSessions.read(folder: folder, processStart: settings.processStart)
+        }
 
         var digests: [SessionDigest] = []
         var heads: [ClaudeLogHead?] = []
@@ -534,8 +616,8 @@ enum SessionDigestScan {
                 let clamped = min(at, stamp.modified)
                 subagentLast = max(subagentLast ?? clamped, clamped)
             }
-            let liveSession = live[log.sessionId]
-            let process: SessionProcess = liveSession.map { .running($0.status) } ?? (liveListed ? .gone : .unknown)
+            let liveSession = live[log.root]?[log.sessionId]
+            let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process, lastWrite: written, now: now)
 
@@ -635,7 +717,7 @@ enum SessionDigestScan {
 
     private static func codexDigests(
         _ paths: [String], files: [String: SessionDigestFile], lastWrite: [String: Date],
-        settings: SessionDigestIndex.Settings, now: Date
+        names: [String: String], now: Date
     ) -> [SessionDigest] {
         var groups: [String: [String]] = [:]
         for path in paths {
@@ -643,7 +725,6 @@ enum SessionDigestScan {
             let key = (head.sessionId ?? head.threadId).map { "codex:" + $0 } ?? "codex-file:" + path
             groups[key, default: []].append(path)
         }
-        let names = settings.sources.codexSessionIndex.map(CodexSessionIndex.read) ?? [:]
 
         var digests: [SessionDigest] = []
         for (key, members) in groups {

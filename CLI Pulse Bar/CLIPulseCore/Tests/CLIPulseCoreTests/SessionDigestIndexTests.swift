@@ -43,7 +43,7 @@ final class SessionDigestIndexTests: XCTestCase {
                           processStart: @escaping @Sendable (Int32) -> Int? = { _ in nil }) -> SessionDigestIndex.Settings {
         let clock = clock
         var settings = SessionDigestIndex.Settings(
-            sources: SessionDigestSources(claudeProjectsRoots: [claudeRoot], claudeLiveFolder: liveFolder,
+            sources: SessionDigestSources(claudeProjectsRoots: [claudeRoot],
                                           codexSessionsRoots: [codexRoot], codexSessionIndex: codexIndex),
             cacheDirectory: cacheFolder)
         settings.growLimit = growLimit
@@ -238,10 +238,17 @@ final class SessionDigestIndexTests: XCTestCase {
         let v10 = await index.digests
         XCTAssertEqual(v10.first?.lastAssistantText, "Short.")
 
-        // Another file in its place, longer: its own name or none.
+        // Another file in its place, longer: its own name or none. A line
+        // ends where the last read stopped, so only the inode tells them apart.
+        let shortSize = Int(try XCTUnwrap(FileStamp.of(url.path)).size)
+        let first = C.user("new file", at: 7)
+        let padding = shortSize - first.utf8.count - #"{"type":"progress","pad":""}"#.utf8.count - 2
+        XCTAssertGreaterThan(padding, 0)
+        let filler = #"{"type":"progress","pad":""# + String(repeating: "x", count: padding) + #""}"#
         let other = folder.appendingPathComponent("other.jsonl")
-        try write(lines([C.user("new file", at: 7)] + Array(repeating: C.toolResult(at: 7), count: 5)
+        try write(lines([first, filler] + Array(repeating: C.toolResult(at: 7), count: 5)
                         + [C.assistant([C.text("Replaced.")], stop: "end_turn", at: 8)]), to: other, at: 8)
+        XCTAssertEqual(try Data(contentsOf: other)[shortSize - 1], UInt8(ascii: "\n"))
         XCTAssertEqual(rename(other.path, url.path), 0)
         await index.refresh()
         let v11 = await index.lastScanStats
@@ -253,6 +260,60 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digest.lastAssistantText, "Replaced.")
         XCTAssertEqual(digest.title, "new file", "the old file's name is not kept")
         XCTAssertEqual(digest.titleSource, .firstPrompt)
+    }
+
+    func test_a_file_written_over_in_place_and_longer_is_read_again() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        let before = try XCTUnwrap(FileStamp.of(url.path))
+
+        // The same file, written over from its start.
+        let rewritten = Data(lines([C.title("other name"), C.user("written over", at: 5)]
+                                   + Array(repeating: C.toolResult(at: 5), count: 6)
+                                   + [C.assistant([C.text("Written over.")], stop: "end_turn", at: 6)]).utf8)
+        XCTAssertNotEqual(rewritten[Int(before.size) - 1], UInt8(ascii: "\n"), "no line ends where the last read stopped")
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: rewritten)
+        try handle.close()
+        try date(url, 6)
+        let after = try XCTUnwrap(FileStamp.of(url.path))
+        XCTAssertEqual(after.inode, before.inode)
+        XCTAssertGreaterThan(after.size, before.size)
+
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.appendReads, 0)
+        XCTAssertEqual(stats.tailReads, 1)
+        let digests = await index.digests
+        let digest = try XCTUnwrap(digests.first)
+        XCTAssertEqual(digest.lastUserInput, "written over")
+        XCTAssertEqual(digest.title, "other name")
+    }
+
+    func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
+        try write(lines([X.meta(), X.event("task_complete", at: 6)]),
+                  to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
+        try write(X.json(["id": "t-1", "thread_name": "first name"]) + "\n", to: codexIndex, at: 3606)
+        let index = await started(settings())
+        await index.refresh()
+        var stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 1)
+        var digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "first name")
+
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 0)
+
+        try write(X.json(["id": "t-1", "thread_name": "second name"]) + "\n", to: codexIndex, at: 3700)
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 1)
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "second name")
     }
 
     // MARK: - Sessions
@@ -332,6 +393,33 @@ final class SessionDigestIndexTests: XCTestCase {
         await unknown.refresh()
         let v20 = await unknown.digests
         XCTAssertEqual(v20.first?.state, .toolOrApproval, "nothing is known about its process")
+    }
+
+    func test_each_projects_folder_has_its_own_live_records() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        let toolCall = lines([C.user("go", at: 1), C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 30)])
+        // Another config folder ($CLAUDE_CONFIG_DIR): its process's record is
+        // beside its own projects folder.
+        let otherRoot = folder.appendingPathComponent("other-config/projects", isDirectory: true)
+        let otherLive = folder.appendingPathComponent("other-config/sessions", isDirectory: true)
+        try write(toolCall, to: otherRoot.appendingPathComponent("-tmp-demo-project/s-2.jsonl"), at: 30)
+        try FileManager.default.createDirectory(at: otherLive, withIntermediateDirectories: true)
+        let record: [String: Any] = ["pid": 102, "sessionId": "s-2", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "cli", "status": "busy", "statusUpdatedAt": 1_796_691_650_000,
+                                     "kind": "interactive", "startedAt": 1_796_663_427_737]
+        try JSONSerialization.data(withJSONObject: record).write(to: otherLive.appendingPathComponent("102.json"))
+        // One with no live folder: nothing is known about its processes.
+        let thirdRoot = folder.appendingPathComponent("third-config/projects", isDirectory: true)
+        try write(toolCall, to: thirdRoot.appendingPathComponent("-tmp-demo-project/s-3.jsonl"), at: 30)
+        var settings = settings(processStart: { $0 == 102 ? 1_796_663_426 : nil })
+        settings.sources.claudeProjectsRoots += [otherRoot, thirdRoot]
+
+        let index = await started(settings)
+        await index.refresh()
+        let digests = await index.digests
+        let states = Dictionary(uniqueKeysWithValues: digests.map { ($0.sessionId, $0.state) })
+        XCTAssertEqual(states["s-2"], .working, "its process is busy")
+        XCTAssertEqual(states["s-3"], .toolOrApproval, "nothing is known about its process")
     }
 
     func test_a_running_process_names_and_drives_its_session() async throws {
@@ -447,8 +535,17 @@ final class SessionDigestIndexTests: XCTestCase {
         try Data("{}".utf8).write(to: cacheFolder.appendingPathComponent("v0.json"))
         try Data("x".utf8).write(to: cacheFolder.appendingPathComponent(".v1.json.stale"))
         try Data("not json".utf8).write(to: cacheFolder.appendingPathComponent(SessionDigestIndex.cacheFileName))
+        try Data("x".utf8).write(to: cacheFolder.appendingPathComponent("notes.txt"))
         XCTAssertNil(SessionDigestIndex.loadCache(in: cacheFolder))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cacheFolder.path), [SessionDigestIndex.cacheFileName])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cacheFolder.path).sorted(),
+                       ["notes.txt", SessionDigestIndex.cacheFileName], "only the cache's own files")
+    }
+
+    func test_a_cache_another_build_wrote_is_not_used() throws {
+        let entry = SessionDigestFile(kind: .claude, stamp: FileStamp(inode: 1, size: 2, modified: Self.base))
+        SessionDigestIndex.saveCache(["/tmp/demo.jsonl": entry], in: cacheFolder, build: "100")
+        XCTAssertEqual(SessionDigestIndex.loadCache(in: cacheFolder, build: "100"), ["/tmp/demo.jsonl": entry])
+        XCTAssertNil(SessionDigestIndex.loadCache(in: cacheFolder, build: "101"))
     }
 
     func test_clear_forgets_everything_and_reads_nothing_until_started() async throws {
@@ -521,6 +618,34 @@ final class SessionDigestIndexTests: XCTestCase {
         let remaining = await index.digests
         XCTAssertEqual(remaining, [])
         XCTAssertEqual(SessionDigestIndex.loadCache(in: cacheFolder), [:])
+
+        // Nor read by a later scan.
+        await index.refresh()
+        let later = await index.digests
+        XCTAssertEqual(later, [])
+    }
+
+    func test_a_root_taken_back_during_a_scan_stays_forgotten_until_allowed() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        let root = claudeRoot
+        await index.setBeforeCommit { [index] in
+            await index.setBeforeCommit(nil)
+            await index.forget(root: root)
+        }
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertEqual(digests, [], "what the scan read is not kept")
+        XCTAssertTrue((SessionDigestIndex.loadCache(in: cacheFolder) ?? [:]).isEmpty)
+
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests, [])
+
+        await index.allow(root: root)
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests.map(\.sessionId), ["s-1"])
     }
 
     func test_the_helper_reads_nothing() async throws {
