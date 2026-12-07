@@ -11,8 +11,8 @@ struct CodexLogDigest: Codable, Equatable {
     /// them), and the window.
     var contextTokens: Int?
     var contextWindow: Int?
-    /// The newest timestamp of the records decoded (events; the rest of a
-    /// rollout is skipped unread, `CodexLogDigestParser.mayMatter`).
+    /// The newest timestamp of an event record (`event_msg`, `compacted`),
+    /// whether or not it was an event the digest shows.
     var lastRecordAt: Date?
 }
 
@@ -34,12 +34,25 @@ struct CodexLogHead: Codable, Equatable {
     var startedBy: SessionStarter
 }
 
+/// What reading a rollout's first line found.
+enum CodexLogHeadRead: Equatable {
+    case head(CodexLogHead)
+    /// The first line is still being written, or the file cannot be opened
+    /// now: read it again later.
+    case notYet
+    /// The first line is not a `session_meta`, or is too long to read: it
+    /// never will be.
+    case notARollout
+}
+
 extension CodexLogHead {
-    /// The head of `fileURL`, plain or compressed; nil when its first line is
-    /// not a `session_meta` (still being written, too long, not a rollout).
-    static func read(fileURL: URL) -> CodexLogHead? {
-        guard case .line(let line) = CostUsageScanner.readCodexFirstLine(fileURL: fileURL) else { return nil }
-        return parse(line)
+    /// The head of `fileURL`, plain or compressed.
+    static func read(fileURL: URL) -> CodexLogHeadRead {
+        switch CostUsageScanner.readCodexFirstLine(fileURL: fileURL) {
+        case .line(let line): return parse(line).map(CodexLogHeadRead.head) ?? .notARollout
+        case .tooLong: return .notARollout
+        case .incomplete, .unreadable: return .notYet
+        }
     }
 
     static func parse(_ line: Data) -> CodexLogHead? {
@@ -52,26 +65,30 @@ extension CodexLogHead {
         let branch = ((payload["git"] as? [String: Any])?["branch"] as? String)
             .flatMap { SessionDigestText.snippet($0, limit: SessionDigest.titleLimit) }
         return CodexLogHead(
-            sessionId: SessionDigestText.field(payload["session_id"] as? String, max: SessionDigestText.idLimit) ?? id,
+            sessionId: SessionDigestText.field(CostUsageScanner.codexSessionId(sessionMeta: object), max: SessionDigestText.idLimit),
             threadId: id,
             cwd: SessionDigestText.field(payload["cwd"] as? String, max: SessionDigestText.pathLimit),
             branch: branch,
             originator: originator,
             source: SessionDigestText.field(payload["source"] as? String, max: SessionDigestText.idLimit),
             contextWindow: (payload["context_window"] as? NSNumber)?.intValue,
-            startedBy: starter(originator: originator, source: payload["source"]))
+            startedBy: starter(originator: originator, payload: payload))
     }
 
-    /// Automation: `codex exec`, a structured `source` (a subagent, a
-    /// review), or a client that is not Codex's own (measured 2026-12-08:
-    /// "Claude Code" starts Codex sessions). Codex's own clients
-    /// (`codex_cli_rs`, `Codex Desktop`, `codex_vscode`) are a person.
-    static func starter(originator: String?, source: Any?) -> SessionStarter {
+    /// Automation: `codex exec`, Codex as an MCP server, a subagent (`source`
+    /// "subagent" or a structured `source`, a thread with a
+    /// `parent_thread_id`), or a client that is not Codex's own (measured
+    /// 2026-12-08: "Claude Code" starts Codex sessions). Codex's own clients
+    /// (`codex_cli_rs`, `codex-tui`, `Codex Desktop`, `codex_vscode`) with
+    /// `source` "cli", "vscode" or "unknown" are a person.
+    static func starter(originator: String?, payload: [String: Any]) -> SessionStarter {
+        let source = payload["source"]
         if let source = source as? String {
-            if source == "exec" { return .automation }
+            if ["exec", "mcp", "subagent"].contains(source.lowercased()) { return .automation }
         } else if source != nil, !(source is NSNull) {
             return .automation
         }
+        if let parent = payload["parent_thread_id"] as? String, !parent.isEmpty { return .automation }
         if let originator, originator == "codex_exec" || !originator.lowercased().hasPrefix("codex") {
             return .automation
         }
@@ -136,16 +153,13 @@ struct CodexLogDigestParser {
               let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let type = object["type"] as? String
         else { return }
+        guard type == "event_msg" || type == "compacted" else { return }
         let at = (object["timestamp"] as? String).flatMap(CostUsageScanner.instantFromTimestamp)
         if let at { set(\.lastRecordAt, at) }
-        let payload = object["payload"] as? [String: Any] ?? [:]
-        switch type {
-        case "event_msg":
-            consumeEvent(payload, at: at)
-        case "compacted":
+        if type == "compacted" {
             setEvent(.compaction, at: at)
-        default:
-            break
+        } else {
+            consumeEvent(object["payload"] as? [String: Any] ?? [:], at: at)
         }
     }
 
@@ -162,7 +176,8 @@ struct CodexLogDigestParser {
                 set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
             }
         case "turn_aborted":
-            setEvent(.interrupted, at: at)
+            // The person stopped the turn; any other reason is a failure.
+            setEvent((payload["reason"] as? String) == "interrupted" ? .interrupted : .failed, at: at)
         case "token_count":
             guard let info = payload["info"] as? [String: Any] else { return }
             set(\.contextTokens, ((info["last_token_usage"] as? [String: Any])?["input_tokens"] as? NSNumber)?.intValue)
@@ -216,13 +231,25 @@ struct CodexLogDigestParser {
 extension CodexLogDigest {
     /// The digest of one rollout. A plain `.jsonl` is read from its tail
     /// backwards and stops when the parser has what it needs; a compressed
-    /// one (`.jsonl.zst`, a finished session) is decoded front to back.
+    /// one (`.jsonl.zst`, a finished session) is decoded front to back, and
+    /// when it is damaged part way, what was read before the damage is kept.
+    ///
+    /// A line longer than `SessionLogTail.maxLineLength` is skipped unread
+    /// (measured 2026-12-08: 494 of them in 1336 rollouts, up to 6 MB, mostly
+    /// items holding images). None was a rollout's newest event, and a turn's
+    /// items come after its `task_started`, so the state stays right; when the
+    /// newest prompt is one (2 of 184 sessions a person started), the prompt
+    /// shown is the one before.
     static func read(fileURL: URL, needsPrompt: Bool) throws -> CodexLogDigest {
         if LogByteReader.isCompressed(fileURL) {
             let reader = try LogByteReader(fileURL: fileURL)
             defer { reader.close() }
             var parser = CodexLogDigestParser(order: .oldestFirst)
-            try SessionLogTail.all(reader) { parser.consume($0) }
+            do {
+                try SessionLogTail.all(reader) { parser.consume($0) }
+            } catch where parser.digest.lastEvent != nil {
+                return parser.digest
+            }
             return parser.digest
         }
         var parser = CodexLogDigestParser(order: .newestFirst, needsPrompt: needsPrompt)
@@ -237,23 +264,23 @@ extension CodexLogDigest {
 /// Codex's names for its threads (`session_index.jsonl` in Codex's home: one
 /// `{id, thread_name, updated_at}` per line; a later line renames).
 enum CodexSessionIndex {
-    /// The most of the file read: a name per thread is small.
+    /// The most of the file read, from its end: a name per thread is small.
     static let readLimit = 8 * 1024 * 1024
 
-    /// Thread id → name, redacted and cut like a title.
+    /// Thread id → name, redacted and cut like a title. Read from the end,
+    /// where the newest names and renames are; past `readLimit` only the
+    /// oldest threads' names are left out.
     static func read(fileURL: URL) -> [String: String] {
-        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return [:] }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: readLimit), !data.isEmpty else { return [:] }
         var names: [String: String] = [:]
-        // A line the limit cuts through does not parse; nothing else is lost.
-        for line in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
-            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+        _ = try? SessionLogTail.backward(url: fileURL, cap: readLimit) { line in
+            guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                   let id = SessionDigestText.field(object["id"] as? String, max: SessionDigestText.idLimit),
+                  names[id] == nil,
                   let raw = object["thread_name"] as? String,
                   let name = SessionDigestText.snippet(raw, limit: SessionDigest.titleLimit)
-            else { continue }
+            else { return false }
             names[id] = name
+            return false
         }
         return names
     }

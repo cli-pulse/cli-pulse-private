@@ -27,11 +27,13 @@ final class CodexLogDigestTests: XCTestCase {
         String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
     }
 
-    static func meta(originator: String = "codex_cli_rs", source: Any = "cli", sessionId: String? = nil) -> String {
+    static func meta(originator: String = "codex_cli_rs", source: Any = "cli", sessionId: String? = nil,
+                     _ extra: [String: Any] = [:]) -> String {
         var payload: [String: Any] = ["id": "t-1", "cwd": "/tmp/demo-project", "originator": originator, "source": source,
                                       "cli_version": "0.130.0", "context_window": 258_400,
                                       "git": ["branch": "main", "commit_hash": "abc"]]
         if let sessionId { payload["session_id"] = sessionId }
+        payload.merge(extra) { _, new in new }
         return json(["type": "session_meta", "timestamp": stamp(0), "payload": payload])
     }
 
@@ -115,6 +117,14 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(digest([Self.item("ContextCompaction", at: 1)]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.json(["type": "compacted", "timestamp": Self.stamp(1), "payload": ["message": "m"]])]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.event("turn_aborted", at: 1, ["reason": "interrupted"])]).lastEvent?.event, .interrupted)
+        XCTAssertEqual(digest([Self.event("turn_aborted", at: 1, ["reason": "review_ended"])]).lastEvent?.event, .failed,
+                       "only the person stopping the turn is an interruption")
+        XCTAssertEqual(digest([Self.event("turn_aborted", at: 1)]).lastEvent?.event, .failed)
+        // Spaced JSON is still read.
+        let spaced = "{\"timestamp\": \"\(Self.stamp(1))\", \"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}"
+        XCTAssertEqual(digest([spaced]).lastEvent?.event, .turnStarted)
+        let spacedCompaction = "{\"timestamp\": \"\(Self.stamp(1))\", \"type\": \"compacted\", \"payload\": {}}"
+        XCTAssertEqual(digest([spacedCompaction]).lastEvent?.event, .compaction)
         // A turn that failed, and one whose error is null.
         let failed = Self.event("task_complete", at: 1, ["error": ["codex_error_info": "usage_limit_exceeded", "message": "made-up text"],
                                                          "last_agent_message": NSNull()])
@@ -141,6 +151,14 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(d.lastRecordAt, CostUsageScanner.instantFromTimestamp(Self.stamp(1)))
     }
 
+    func test_a_record_that_only_mentions_an_event_is_not_one() {
+        for order in [SessionLogOrder.oldestFirst, .newestFirst] {
+            let d = digest(turn + [Self.responseItem("quoting \"event_msg\" and \"compacted\"", at: 9)], order: order)
+            XCTAssertEqual(d.lastEvent?.event, .turnEnded, "\(order)")
+            XCTAssertEqual(d.lastRecordAt, CostUsageScanner.instantFromTimestamp(Self.stamp(6)), "\(order)")
+        }
+    }
+
     func test_only_a_session_a_person_started_waits_for_a_prompt() {
         let lines = [Self.agentMessage("Done.", at: 1), Self.tokenCount(input: 9, at: 1), Self.event("task_complete", at: 2)]
         for needsPrompt in [false, true] {
@@ -159,17 +177,38 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(head.contextWindow, 258_400)
         XCTAssertEqual(head.startedBy, .person)
         XCTAssertEqual(CodexLogHead.parse(Data(Self.meta().utf8))?.sessionId, "t-1")
+        // The spellings the usage panel reads, so both name the same session.
+        let camel = Self.meta(["sessionId": "parent-2"])
+        XCTAssertEqual(CodexLogHead.parse(Data(camel.utf8))?.sessionId, "parent-2")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(camel.utf8)) as? [String: Any])
+        XCTAssertEqual(CostUsageScanner.codexSessionId(sessionMeta: object), "parent-2")
 
         let cases: [(String, Any, SessionStarter)] = [
             ("codex_cli_rs", "cli", .person), ("Codex Desktop", "vscode", .person), ("codex_vscode", "vscode", .person),
+            ("codex-tui", "cli", .person), ("codex_cli_rs", "unknown", .person),
             ("codex_exec", "exec", .automation), ("codex_cli_rs", "exec", .automation),
+            ("codex_cli_rs", "subagent", .automation), ("codex_cli_rs", "mcp", .automation),
             ("Claude Code", "cli", .automation), ("codex_cli_rs", ["subagent": "review"], .automation),
         ]
         for (originator, source, expected) in cases {
             XCTAssertEqual(CodexLogHead.parse(Data(Self.meta(originator: originator, source: source).utf8))?.startedBy,
                            expected, "\(originator) \(source)")
         }
+        let spawned = Self.meta(["parent_thread_id": "t-0"])
+        XCTAssertEqual(CodexLogHead.parse(Data(spawned.utf8))?.startedBy, .automation, "a spawned thread")
         XCTAssertNil(CodexLogHead.parse(Data(Self.event("task_started", at: 1).utf8)), "not a session_meta")
+    }
+
+    func test_reading_a_head_says_whether_to_try_again() throws {
+        let url = folder.appendingPathComponent("rollout-head.jsonl")
+        XCTAssertEqual(CodexLogHead.read(fileURL: url), .notYet, "not there yet")
+        try Data(Self.meta().utf8).write(to: url)
+        XCTAssertEqual(CodexLogHead.read(fileURL: url), .notYet, "the first line is still being written")
+        try Data((Self.meta() + "\n").utf8).write(to: url)
+        guard case .head(let head) = CodexLogHead.read(fileURL: url) else { return XCTFail("no head") }
+        XCTAssertEqual(head.threadId, "t-1")
+        try Data((Self.event("task_started", at: 1) + "\n").utf8).write(to: url)
+        XCTAssertEqual(CodexLogHead.read(fileURL: url), .notARollout)
     }
 
     func test_reads_a_plain_rollout_backwards_and_a_compressed_one_whole() throws {
@@ -183,8 +222,64 @@ final class CodexLogDigestTests: XCTestCase {
         let fromCompressed = try CodexLogDigest.read(fileURL: compressed, needsPrompt: true)
         XCTAssertEqual(fromPlain, fromCompressed)
         XCTAssertEqual(fromCompressed.lastAssistantText, "Fixed it.")
-        XCTAssertEqual(CodexLogHead.read(fileURL: compressed)?.threadId, "t-1")
-        XCTAssertEqual(CodexLogHead.read(fileURL: plain)?.threadId, "t-1")
+        for url in [compressed, plain] {
+            guard case .head(let head) = CodexLogHead.read(fileURL: url) else { return XCTFail("no head \(url.lastPathComponent)") }
+            XCTAssertEqual(head.threadId, "t-1")
+        }
+
+        // Blocks far smaller than a line: lines are put back together.
+        let small = folder.appendingPathComponent("rollout-small.jsonl.zst")
+        try ZstdTestFrames.raw(content, blockSize: 7).write(to: small)
+        XCTAssertEqual(try CodexLogDigest.read(fileURL: small, needsPrompt: true), fromPlain)
+    }
+
+    func test_a_damaged_archive_keeps_what_was_read_before_the_damage() throws {
+        let content = Data((turn.joined(separator: "\n") + "\n").utf8)
+        let frame = ZstdTestFrames.raw(content, blockSize: 64)
+        // Cut inside the last turn's task_complete: what came before it is kept.
+        let cutAt = content.range(of: Data("task_complete".utf8))!.lowerBound
+        let cut = folder.appendingPathComponent("rollout-cut.jsonl.zst")
+        try frame.prefix(6 + cutAt / 64 * 67).write(to: cut)
+        let partial = try CodexLogDigest.read(fileURL: cut, needsPrompt: true)
+        XCTAssertEqual(partial.lastEvent?.event, .toolResult)
+        XCTAssertEqual(partial.lastPrompt, "please fix the parser")
+        // Damaged before any event: nothing to keep.
+        let early = folder.appendingPathComponent("rollout-early.jsonl.zst")
+        try frame.prefix(6 + 3 + 10).write(to: early)
+        XCTAssertThrowsError(try CodexLogDigest.read(fileURL: early, needsPrompt: true))
+    }
+
+    func test_an_overlong_line_is_skipped_and_the_state_stays_right() throws {
+        // A prompt holding an image: longer than a line is read.
+        let image = Self.item("UserMessage", at: 8, ["content": [["type": "text", "text": "see this"],
+                                                                 ["type": "image", "data": String(repeating: "A", count: SessionLogTail.maxLineLength)]]])
+        let lines = turn + [Self.event("task_started", at: 7), image]
+        let content = Data((lines.joined(separator: "\n") + "\n").utf8)
+        let plain = folder.appendingPathComponent("rollout-image.jsonl")
+        try content.write(to: plain)
+        let compressed = folder.appendingPathComponent("rollout-image.jsonl.zst")
+        try ZstdTestFrames.write(content, to: compressed)
+        for url in [plain, compressed] {
+            let d = try CodexLogDigest.read(fileURL: url, needsPrompt: true)
+            XCTAssertEqual(d.lastEvent?.event, .turnStarted, url.lastPathComponent)
+            XCTAssertEqual(d.lastPrompt, "please fix the parser", "the prompt before it")
+        }
+    }
+
+    func test_a_finished_turn_stops_a_backward_read_early() throws {
+        // Many older turns, then the newest: the read stops inside the newest.
+        let older = (0..<400).flatMap { _ in turn.dropFirst() }
+        let content = Data(((turn.prefix(1) + older + turn.dropFirst()).joined(separator: "\n") + "\n").utf8)
+        let url = folder.appendingPathComponent("rollout-long.jsonl")
+        try content.write(to: url)
+        var parser = CodexLogDigestParser(order: .newestFirst, needsPrompt: true)
+        let result = try SessionLogTail.backward(url: url, chunk: 4096) { line in
+            parser.consume(line)
+            return parser.isSatisfied
+        }
+        XCTAssertTrue(result.stoppedByVisitor)
+        XCTAssertLessThan(result.bytesRead, content.count / 10)
+        XCTAssertEqual(try CodexLogDigest.read(fileURL: url, needsPrompt: true), parser.digest)
     }
 
     func test_session_index_names_threads_and_a_later_line_renames() throws {
@@ -196,11 +291,13 @@ final class CodexLogDigestTests: XCTestCase {
             Self.json(["id": "t-1", "thread_name": "second name", "updated_at": "2026-12-08T02:00:00Z"]),
             Self.json(["id": "t-3", "thread_name": "key ghp_" + String(repeating: "F", count: 36)]),
         ]
-        try Data(lines.joined(separator: "\n").utf8).write(to: url)
+        // The last line is still being written: not read yet.
+        try Data((lines.joined(separator: "\n") + "\n" + #"{"id":"t-4","thread_na"#).utf8).write(to: url)
         let names = CodexSessionIndex.read(fileURL: url)
         XCTAssertEqual(names["t-1"], "second name")
         XCTAssertEqual(names["t-2"], "other thread")
         XCTAssertFalse(names["t-3"]?.contains("ghp_") ?? true)
+        XCTAssertNil(names["t-4"])
         XCTAssertEqual(CodexSessionIndex.read(fileURL: folder.appendingPathComponent("missing.jsonl")), [:])
     }
 }

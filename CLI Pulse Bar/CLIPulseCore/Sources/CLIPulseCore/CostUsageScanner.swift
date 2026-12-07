@@ -1460,6 +1460,14 @@ public enum CostUsageScanner {
     /// other line keeps the 32 KB cap: token and turn lines are far smaller.
     static let codexFirstLineMaxBytes = 1 << 20
 
+    /// The session a Codex `session_meta` line names, in every spelling
+    /// read: a subagent's names its parent's, else the rollout's own id.
+    static func codexSessionId(sessionMeta object: [String: Any]) -> String? {
+        let payload = object["payload"] as? [String: Any]
+        return payload?["session_id"] as? String ?? payload?["sessionId"] as? String
+            ?? payload?["id"] as? String ?? object["session_id"] as? String
+    }
+
     enum CodexFirstLine: Equatable {
         case line(Data)
         /// Longer than `codexFirstLineMaxBytes`.
@@ -1545,7 +1553,7 @@ public enum CostUsageScanner {
                    let obj = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
                    (obj["type"] as? String) == "session_meta" {
                     let payload = obj["payload"] as? [String: Any]
-                    sessionId = payload?["session_id"] as? String ?? payload?["sessionId"] as? String ?? payload?["id"] as? String ?? obj["session_id"] as? String
+                    sessionId = codexSessionId(sessionMeta: obj)
                     project = codexFileProject(sessionMeta: obj)
                     hasCreatorAccountId = (payload?["creator_account_id"] as? String)
                         .map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
