@@ -39,10 +39,7 @@ final class SessionLogWatcher: @unchecked Sendable {
     /// Watches those of `folders` that exist, until `stop()`. false: none
     /// exists, or the stream did not start; the caller scans on a timer instead.
     func start(folders: [URL], latency: TimeInterval = 0.5) -> Bool {
-        let paths = folders.map(\.path).filter { path in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
-        }
+        let paths = Self.existing(folders).map(\.path)
         guard !paths.isEmpty else { return false }
         return onQueue {
             stopStream()
@@ -98,6 +95,14 @@ final class SessionLogWatcher: @unchecked Sendable {
 
     private func onQueue<T>(_ work: () -> T) -> T {
         DispatchQueue.getSpecific(key: queueKey) != nil ? work() : queue.sync(execute: work)
+    }
+
+    /// Those of `folders` that exist as folders.
+    static func existing(_ folders: [URL]) -> [URL] {
+        folders.filter { url in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
     }
 
     /// What one batch of events means for the index.

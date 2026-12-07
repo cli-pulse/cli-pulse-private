@@ -449,6 +449,24 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digests.first?.lastAssistantText, "Fixed it.")
     }
 
+    func test_a_known_codex_log_reported_through_the_real_folder_is_the_only_one_read() async throws {
+        let first = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        let second = codexRoot.appendingPathComponent("2026/12/08/rollout-t-2.jsonl")
+        try write(lines([X.meta(), X.event("task_started", at: 1)]), to: first, at: 3601)
+        try write(lines([X.meta(["id": "t-2"]), X.event("task_complete", at: 6)]), to: second, at: 3606)
+        let index = await started(settings())
+        await index.refresh()
+
+        try append(lines([X.event("task_complete", at: 9)]), to: first, at: 3609)
+        let reported = try XCTUnwrap(realpath(first.path, nil))
+        defer { free(reported) }
+        let path = String(cString: reported)
+        XCTAssertTrue(path.hasPrefix("/private/"), path)
+        await index.refresh(changed: [path])
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.files, 1, "found in the listing, not listed again")
+    }
+
     func test_a_refresh_of_changed_paths_drops_what_left_the_window() async throws {
         try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
         let index = await started(settings())
@@ -507,6 +525,140 @@ final class SessionDigestIndexTests: XCTestCase {
         await index.refresh(changed: [one.path])
         let digests = await index.digests
         XCTAssertEqual(digests.first?.lastAssistantText, "Fixed it.")
+    }
+
+    func test_forgetting_a_folder_again_keeps_the_scan() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        await index.forget(root: codexRoot)
+        // Grants are applied again at every change: the same folder again
+        // must not throw the running scan away.
+        let commits = HookCounter()
+        let root = codexRoot
+        await index.setBeforeCommit { [index] in
+            guard commits.increment() <= 3 else { return }
+            await index.forget(root: root)
+        }
+        await index.refresh()
+        XCTAssertEqual(commits.value, 1)
+        let ids = await index.digests.map(\.sessionId)
+        XCTAssertEqual(ids, ["s-1"])
+    }
+
+    func test_a_folder_named_twice_is_read_once() async throws {
+        let one = claudeLog("s-1")
+        try write(lines(Array(finishedTurn.prefix(3))), to: one, at: 2)
+        let alias = folder.appendingPathComponent("config-link", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: claudeRoot)
+        var settings = settings()
+        settings.sources.claudeProjectsRoots = [claudeRoot, alias]
+        let index = await started(settings)
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertEqual(digests.map(\.logPaths), [[one.path]])
+
+        try append(lines(Array(finishedTurn.suffix(2))), to: one, at: 4)
+        await index.refresh(changed: [one.path])
+        digests = await index.digests
+        XCTAssertEqual(digests.map(\.logPaths), [[one.path]])
+        XCTAssertEqual(digests.first?.lastAssistantText, "Fixed it.")
+    }
+
+    func test_a_log_removed_with_its_folder_is_dropped() async throws {
+        let one = claudeLog("s-1", project: "-tmp-gone-project")
+        try write(lines(finishedTurn), to: one, at: 4)
+        try write(lines(finishedTurn), to: claudeLog("s-2"), at: 5)
+        let index = await started(settings())
+        await index.refresh()
+        // FSEvents names it with `/private`, which nothing can resolve now.
+        let reported = try XCTUnwrap(realpath(one.path, nil))
+        defer { free(reported) }
+        let path = String(cString: reported)
+        XCTAssertTrue(path.hasPrefix("/private/"), path)
+        try FileManager.default.removeItem(at: one.deletingLastPathComponent())
+        await index.refresh(changed: [path])
+        let ids = await index.digests.map(\.sessionId)
+        XCTAssertEqual(ids, ["s-2"])
+    }
+
+    func test_a_forgotten_folder_stays_forgotten_in_scans_of_changed_paths() async throws {
+        let one = claudeLog("s-1")
+        try write(lines(Array(finishedTurn.prefix(3))), to: one, at: 2)
+        let index = await started(settings())
+        await index.refresh()
+        await index.forget(root: claudeRoot)
+        try append(lines(Array(finishedTurn.suffix(2))), to: one, at: 4)
+        await index.refresh(changed: [one.path])
+        let digests = await index.digests
+        XCTAssertEqual(digests, [])
+    }
+
+    func test_scans_of_changed_paths_end_where_a_full_scan_would() async throws {
+        var random = SeededRandom(seed: 1208)
+        let index = await started(settings())
+        await index.refresh()
+        var fresh = settings()
+        fresh.cacheDirectory = nil
+        var claude: [URL] = []
+        var codex: [URL] = []
+        var second = 10
+        for step in 0..<80 {
+            var changed: [URL] = []
+            for _ in 0..<(1 + Int(random.next() % 2)) {
+                second += 1
+                switch random.next() % 7 {
+                case 0:
+                    let project = ["-tmp-demo-project", "-tmp-other-project"][Int(random.next() % 2)]
+                    let url = claudeLog("s-\(step)-\(second)", project: project)
+                    try write(lines(Array(finishedTurn.prefix(3))), to: url, at: second)
+                    claude.append(url)
+                    changed.append(url)
+                case 1:
+                    guard let url = claude.randomElement(using: &random) else { continue }
+                    try append(lines([C.assistant([C.text("step \(step)")], stop: "end_turn", at: second)]), to: url, at: second)
+                    changed.append(url)
+                case 2:
+                    guard !claude.isEmpty else { continue }
+                    let url = claude.remove(at: Int(random.next() % UInt64(claude.count)))
+                    try FileManager.default.removeItem(at: url)
+                    changed.append(url)
+                case 3:
+                    let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-\(step)-\(second).jsonl")
+                    try write(lines([X.meta(["id": "t-\(step)-\(second)"]), X.event("task_started", at: second)]), to: url, at: second)
+                    codex.append(url)
+                    changed.append(url)
+                case 4:
+                    guard let url = codex.randomElement(using: &random), url.pathExtension == "jsonl" else { continue }
+                    try append(lines([X.event("task_complete", at: second, ["last_agent_message": "step \(step)"])]), to: url, at: second)
+                    changed.append(url)
+                case 5:
+                    // Codex compresses a finished rollout next to it.
+                    guard let index = codex.firstIndex(where: { $0.pathExtension == "jsonl" }) else { continue }
+                    let plain = codex[index]
+                    let archived = plain.appendingPathExtension("zst")
+                    try ZstdTestFrames.write(Data(contentsOf: plain), to: archived)
+                    try date(archived, second)
+                    try FileManager.default.removeItem(at: plain)
+                    codex[index] = archived
+                    changed += [plain, archived]
+                default:
+                    // Out of the window.
+                    guard let url = (claude + codex).randomElement(using: &random) else { continue }
+                    try date(url, -Int(SessionDigestIndex.window) - 60)
+                    changed.append(url)
+                }
+            }
+            await index.refresh(changed: Set(changed.map(\.path)))
+            let full = SessionDigestIndex(settings: fresh)
+            await full.start(role: .owner)
+            await full.refresh()
+            let targeted = await index.digests
+            let expected = await full.digests
+            XCTAssertEqual(targeted, expected, "step \(step)")
+            if targeted != expected { return }
+        }
+        let count = await index.digests.count
+        XCTAssertGreaterThan(count, 10, "the run kept enough sessions to mean something")
     }
 
     // MARK: - Sessions
@@ -903,4 +1055,24 @@ final class SessionDigestIndexTests: XCTestCase {
     }
 }
 
+/// A count shared with a `@Sendable` hook.
+private final class HookCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() -> Int { lock.withLock { count += 1; return count } }
+}
+
+/// A seeded generator, so a failing run can be repeated.
+private struct SeededRandom: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
 #endif

@@ -220,10 +220,13 @@ actor SessionDigestIndex {
             let output = await Task.detached(priority: .utility) { SessionDigestScan.run(input) }.value
             if let beforeCommit { await beforeCommit() }
             // Cleared, or a grant taken back, while it ran: what it read is
-            // not kept, and what it was asked to read goes to the next scan.
+            // not kept, and after a grant taken back what it was asked to
+            // read goes to the next scan.
             guard started == generation, isActive else {
-                pendingChanged.formUnion(changed)
-                if full { pendingFull = true }
+                if isActive {
+                    pendingChanged.formUnion(changed)
+                    if full { pendingFull = true }
+                }
                 continue
             }
             if output.files != files {
@@ -266,7 +269,8 @@ actor SessionDigestIndex {
     /// as `/private/var/…`.
     func forget(root: URL) {
         let key = BookmarkManager.canonicalKey(forPath: root.path)
-        forgotten.insert(key)
+        // Already forgotten (grants are applied again at each change).
+        guard forgotten.insert(key).inserted else { return }
         // A scan running now may have read it: it is not kept, and runs again.
         generation += 1
         if isScanning { scanAgain = true }
@@ -453,8 +457,13 @@ enum SessionDigestScan {
             return !input.forgotten.contains { key == $0 || key.hasPrefix($0 + "/") }
         }
 
-        let claudeRoots = settings.sources.claudeProjectsRoots.filter(allowed)
-        let codexRoots = settings.sources.codexSessionsRoots.filter(allowed)
+        // A folder named twice (a linked config folder) is read once.
+        func distinct(_ roots: [URL]) -> [URL] {
+            var seen: Set<String> = []
+            return roots.filter { seen.insert(BookmarkManager.canonicalKey(forPath: $0.path)).inserted }
+        }
+        let claudeRoots = distinct(settings.sources.claudeProjectsRoots.filter(allowed))
+        let codexRoots = distinct(settings.sources.codexSessionsRoots.filter(allowed))
         var claudeLogs: [ClaudeLog]
         var codexPaths: [String] = []
         func listCodex() {
@@ -672,8 +681,12 @@ enum SessionDigestScan {
         let key = canonicalPath(path)
         func parts(under root: URL) -> [String]? {
             let prefix = BookmarkManager.canonicalKey(forPath: root.path) + "/"
-            guard key.hasPrefix(prefix) else { return nil }
-            return key.dropFirst(prefix.count).split(separator: "/").map(String.init)
+            // A folder removed with its log keeps `/private`: links are
+            // resolved only on paths that exist.
+            let found = key.hasPrefix(prefix) ? key
+                : key.hasPrefix("/private" + prefix) ? String(key.dropFirst("/private".count)) : nil
+            guard let found else { return nil }
+            return found.dropFirst(prefix.count).split(separator: "/").map(String.init)
         }
         for root in claudeRoots {
             guard let parts = parts(under: root) else { continue }

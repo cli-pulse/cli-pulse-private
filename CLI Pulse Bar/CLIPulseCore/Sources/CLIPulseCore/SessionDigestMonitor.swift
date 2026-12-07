@@ -10,6 +10,7 @@ import Foundation
 ///   every `busyTick` while a session is working, else every `quietTick`.
 /// * Lists every folder again every `fullScanEvery`, for what the watcher
 ///   missed; without a watcher every `quietTick`, trying to start one again.
+///   A folder made or removed after the start is watched from the next tick.
 /// * In the App Store app, reads only granted folders: at the start and at
 ///   each `BookmarkManager.grantsDidChange` the index forgets the roots
 ///   without a grant and reads those granted again, and the watcher starts
@@ -32,10 +33,19 @@ final class SessionDigestMonitor {
     private let hasGrant: @Sendable (String) -> Bool
 
     private var isRunning = false
+    /// Which `start()` is current: one that `stop()` overtook while it
+    /// awaited goes no further.
+    private var runID = 0
     private var watcher: SessionLogWatcher?
+    /// The folders `watcher` was asked to watch that existed then.
+    private var watched: [URL] = []
     private var grantObserver: NSObjectProtocol?
     private var ticker: Task<Void, Never>?
     private var scheduled: Task<Void, Never>?
+    /// The current `scheduled`: one that `stop()` cancelled runs nothing.
+    private var scheduleID = 0
+    /// A refresh is running: the next waits for it, then for `throttle`.
+    private var refreshing = false
     private var pending: Set<String> = []
     private var pendingFull = false
     private var lastRun: Date?
@@ -56,17 +66,29 @@ final class SessionDigestMonitor {
     func start(role: BookmarkManager.Role = .of(bundleIdentifier: Bundle.main.bundleIdentifier)) async {
         guard !isRunning, role == .owner else { return }
         isRunning = true
+        runID += 1
+        let id = runID
         await index.start(role: role)
+        guard isRunning, id == runID else { return }
         grantObserver = NotificationCenter.default.addObserver(
             forName: BookmarkManager.grantsDidChange, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.grantsChanged() }
         }
         await applyGrants()
+        guard isRunning, id == runID else { return }
         watch()
         pendingFull = true
         schedule()
-        ticker = Task { [weak self] in await self?.tick() }
+        // Holds the monitor only while it looks, not while it sleeps.
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let delay = await self?.tickDelay() else { return }
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.tick()
+            }
+        }
     }
 
     /// Stops watching and refreshing. What the index holds stays: `clear()`
@@ -75,6 +97,7 @@ final class SessionDigestMonitor {
         isRunning = false
         watcher?.stop()
         watcher = nil
+        watched = []
         ticker?.cancel()
         ticker = nil
         scheduled?.cancel()
@@ -87,9 +110,10 @@ final class SessionDigestMonitor {
 
     private func grantsChanged() {
         guard isRunning else { return }
+        let id = runID
         Task {
             await applyGrants()
-            guard isRunning else { return }
+            guard isRunning, id == runID else { return }
             watch()
             pendingFull = true
             schedule()
@@ -105,26 +129,36 @@ final class SessionDigestMonitor {
 
     // MARK: - Watching
 
-    private func watch() {
-        watcher?.stop()
-        watcher = nil
+    /// The folders to watch that exist now; in the App Store app, only
+    /// granted ones.
+    private func folders() -> [URL] {
         let readable = { (folder: URL) in !self.isSandboxed || self.hasGrant(folder.path) }
         var folders: [URL] = []
         for root in sources.claudeProjectsRoots {
             folders += [root, SessionDigestSources.claudeLiveFolder(forProjectsRoot: root)].filter(readable)
         }
         folders += sources.codexSessionsRoots.filter(readable)
+        return SessionLogWatcher.existing(folders)
+    }
+
+    private func watch() {
+        watcher?.stop()
+        watcher = nil
+        watched = folders()
         let watcher = SessionLogWatcher { [weak self] change in
             Task { @MainActor in self?.receive(change) }
         }
-        if watcher.start(folders: folders) { self.watcher = watcher }
+        if watcher.start(folders: watched) { self.watcher = watcher }
     }
 
     private func receive(_ change: SessionLogWatcher.Change) {
         guard isRunning else { return }
         switch change {
         case .paths(let paths): pending.formUnion(paths)
-        case .rescan: pendingFull = true
+        case .rescan:
+            pendingFull = true
+            // A watched folder moved or was removed.
+            if folders() != watched { watch() }
         }
         schedule()
     }
@@ -133,42 +167,54 @@ final class SessionDigestMonitor {
 
     /// Refreshes now, or when `throttle` has passed since the last one;
     /// everything that comes in meanwhile goes with it.
+    /// Refreshes now, or when `throttle` has passed since the last one
+    /// ended; everything that comes in meanwhile goes with it.
     private func schedule() {
-        guard isRunning, scheduled == nil else { return }
+        guard isRunning, scheduled == nil, !refreshing else { return }
         let wait = lastRun.map { timing.throttle - Date().timeIntervalSince($0) } ?? 0
+        scheduleID += 1
+        let id = scheduleID
         scheduled = Task { [weak self] in
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-            await self?.run()
+            await self?.run(id)
         }
     }
 
-    private func run() async {
+    private func run(_ id: Int) async {
+        guard id == scheduleID, isRunning else { return }
         scheduled = nil
-        guard isRunning else { return }
         let full = pendingFull
         let paths = pending
         pendingFull = false
         pending = []
-        let now = Date()
-        lastRun = now
-        if full { lastFull = now }
+        if full { lastFull = Date() }
+        refreshing = true
         await index.refresh(changed: full ? nil : paths)
+        refreshing = false
+        lastRun = Date()
+        if pendingFull || !pending.isEmpty { schedule() }
     }
 
-    private func tick() async {
-        while isRunning, !Task.isCancelled {
-            let busy = await index.digests.contains { $0.state == .working }
-            try? await Task.sleep(nanoseconds: UInt64((busy ? timing.busyTick : timing.quietTick) * 1_000_000_000))
-            guard isRunning, !Task.isCancelled else { return }
-            let sinceFull = Date().timeIntervalSince(lastFull)
-            if watcher == nil, sinceFull >= timing.quietTick {
-                watch()
-                pendingFull = true
-            } else if sinceFull >= timing.fullScanEvery {
-                pendingFull = true
-            }
-            schedule()
-        }
+    private func tickDelay() async -> TimeInterval {
+        let busy = await index.digests.contains { $0.state == .working }
+        return busy ? timing.busyTick : timing.quietTick
     }
+
+    private func tick() {
+        guard isRunning else { return }
+        let sinceFull = Date().timeIntervalSince(lastFull)
+        if folders() != watched || (watcher == nil && sinceFull >= timing.quietTick) {
+            // A folder came or went, or no watcher runs: what was written
+            // meanwhile is found by listing everything.
+            watch()
+            pendingFull = true
+        } else if sinceFull >= timing.fullScanEvery {
+            pendingFull = true
+        }
+        schedule()
+    }
+
+    /// Whether a watcher runs (tests).
+    var isWatching: Bool { watcher != nil }
 }
 #endif

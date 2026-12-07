@@ -120,15 +120,37 @@ final class SessionDigestMonitorTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func monitor(isSandboxed: Bool = false, grants: Grants = Grants()) -> SessionDigestMonitor {
+    /// Grant lookups, by path; the first one can run something.
+    final class GrantCalls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var paths: [String] = []
+        private var first: (@Sendable () -> Void)?
+        init(first: (@Sendable () -> Void)? = nil) { self.first = first }
+        func record(_ path: String) {
+            let run: (@Sendable () -> Void)? = lock.withLock {
+                paths.append(path)
+                defer { first = nil }
+                return first
+            }
+            run?()
+        }
+        func count(of path: String) -> Int { lock.withLock { paths.filter { $0 == path }.count } }
+    }
+
+    final class MonitorBox: @unchecked Sendable {
+        var monitor: SessionDigestMonitor?
+    }
+
+    // By default only the watcher can bring a change in time: the timers are long.
+    private func monitor(isSandboxed: Bool = false, grants: Grants = Grants(),
+                         timing: SessionDigestMonitor.Timing = .init(throttle: 0.1, busyTick: 60, quietTick: 60, fullScanEvery: 600),
+                         hasGrant: (@Sendable (String) -> Bool)? = nil) -> SessionDigestMonitor {
         let sources = SessionDigestSources(claudeProjectsRoots: [claudeRoot], codexSessionsRoots: [codexRoot], codexSessionIndex: nil)
         var settings = SessionDigestIndex.Settings(sources: sources, cacheDirectory: folder.appendingPathComponent("cache"))
         settings.saveInterval = 0
-        // Only the watcher can bring a change in time: the timers are long.
         return SessionDigestMonitor(
-            index: SessionDigestIndex(settings: settings), sources: sources,
-            timing: .init(throttle: 0.1, busyTick: 60, quietTick: 60, fullScanEvery: 600),
-            isSandboxed: isSandboxed, hasGrant: { _ in grants.granted })
+            index: SessionDigestIndex(settings: settings), sources: sources, timing: timing,
+            isSandboxed: isSandboxed, hasGrant: hasGrant ?? { _ in grants.granted })
     }
 
     private func writeLog(_ id: String) throws {
@@ -181,6 +203,49 @@ final class SessionDigestMonitorTests: XCTestCase {
         NotificationCenter.default.post(name: BookmarkManager.grantsDidChange, object: nil)
         let back = await sessionIds(of: monitor, becoming: ["s-1"])
         XCTAssertTrue(back)
+    }
+
+    func test_stop_while_starting_leaves_nothing_running() async throws {
+        try writeLog("s-1")
+        let box = MonitorBox()
+        // Stopped while it applies the grants, as when the notebook is
+        // switched off as it starts.
+        let calls = GrantCalls { MainActor.assumeIsolated { box.monitor?.stop() } }
+        let live = SessionDigestSources.claudeLiveFolder(forProjectsRoot: claudeRoot).path
+        let monitor = monitor(isSandboxed: true, hasGrant: { calls.record($0); return true })
+        box.monitor = monitor
+        await monitor.start(role: .owner)
+        XCTAssertFalse(monitor.isWatching)
+        NotificationCenter.default.post(name: BookmarkManager.grantsDidChange, object: nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(calls.count(of: live), 0, "nothing watched, and a grant change heard by no one")
+
+        await monitor.start(role: .owner)
+        defer { monitor.stop() }
+        XCTAssertTrue(monitor.isWatching)
+        XCTAssertEqual(calls.count(of: live), 1)
+        NotificationCenter.default.post(name: BookmarkManager.grantsDidChange, object: nil)
+        let end = Date().addingTimeInterval(5)
+        while calls.count(of: live) < 2, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(calls.count(of: live), 2, "one observer: the grants are looked at once per change")
+        let ids = await sessionIds(of: monitor, becoming: ["s-1"])
+        XCTAssertTrue(ids)
+    }
+
+    func test_a_folder_made_after_the_start_is_watched() async throws {
+        try FileManager.default.removeItem(at: claudeRoot)
+        let monitor = monitor(timing: .init(throttle: 0.1, busyTick: 0.2, quietTick: 0.2, fullScanEvery: 600))
+        await monitor.start(role: .owner)
+        defer { monitor.stop() }
+        try writeLog("s-1")
+        let first = await sessionIds(of: monitor, becoming: ["s-1"])
+        XCTAssertTrue(first, "listed once the folder is there")
+        // The timers list nothing again for 600 s: only a watcher on the new
+        // folder brings this one.
+        try writeLog("s-2")
+        let second = await sessionIds(of: monitor, becoming: ["s-1", "s-2"])
+        XCTAssertTrue(second)
     }
 
     func test_the_helper_starts_nothing() async throws {
