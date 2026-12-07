@@ -29,6 +29,20 @@ final class ClaudeLogDigestTests: XCTestCase {
         return json(o)
     }
 
+    /// A typed prompt the way Claude Code sends it with context: a
+    /// `<system-reminder>` text block, then the prompt.
+    static func userWithReminder(_ text: String, at second: Int) -> String {
+        var o = common("user", second)
+        o["message"] = ["role": "user", "content": [
+            ["type": "text", "text": "<system-reminder>\nmade-up context\n</system-reminder>"],
+            ["type": "text", "text": text],
+        ]]
+        o["origin"] = ["kind": "human"]
+        return json(o)
+    }
+
+    static let scheduled = "<scheduled-task name=\"demo-task\">run the demo check</scheduled-task>"
+
     static func toolResult(at second: Int) -> String {
         var o = common("user", second)
         o["message"] = ["role": "user", "content": [["type": "tool_result", "tool_use_id": "t1", "content": "ok"]]]
@@ -117,10 +131,27 @@ final class ClaudeLogDigestTests: XCTestCase {
             Self.user("typed by me", at: 1),
             Self.user("scheduled task fired", at: 2, origin: "task-notification"),
             Self.user("message from another session", at: 3, origin: "peer"),
+            Self.user(Self.scheduled, at: 4),
         ])
         XCTAssertEqual(d.lastPrompt, "typed by me")
         XCTAssertEqual(d.lastEvent?.event, .userInput, "an injected prompt still starts a turn")
-        XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(3)))
+        XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(4)))
+    }
+
+    func test_system_reminders_are_not_part_of_the_prompt() {
+        for order in [ClaudeLogDigestParser.Order.oldestFirst, .newestFirst] {
+            let d = digest([Self.user("older", at: 1), Self.userWithReminder("typed after context", at: 2)], order: order)
+            XCTAssertEqual(d.lastPrompt, "typed after context", "\(order)")
+        }
+        XCTAssertEqual(ClaudeLogDigestParser.promptText("a <system-reminder>x</system-reminder> b"), "a  b")
+        XCTAssertEqual(ClaudeLogDigestParser.promptText("keep <system-reminder>never closed"), "keep")
+        XCTAssertEqual(ClaudeLogDigestParser.promptText("<system-reminder>only</system-reminder>"), "")
+        // A prompt that is only a reminder still starts a turn but is no prompt.
+        var o = Self.common("user", 1)
+        o["message"] = ["role": "user", "content": "<system-reminder>only</system-reminder>"]
+        let d = digest([Self.json(o)])
+        XCTAssertNil(d.lastPrompt)
+        XCTAssertEqual(d.lastEvent?.event, .userInput)
     }
 
     func test_compaction_summary() {
@@ -159,6 +190,27 @@ final class ClaudeLogDigestTests: XCTestCase {
         XCTAssertEqual(parser.digest.title, "second name")
     }
 
+    func test_a_paste_is_the_prompt_only_when_nothing_was_typed_around_it() {
+        let paste = "<pasted_content id=\"p1\">\npasted words\n</pasted_content>"
+        XCTAssertEqual(ClaudeLogDigestParser.promptText(paste), "pasted words")
+        XCTAssertEqual(ClaudeLogDigestParser.promptText(paste + "\nwhat does this mean?"), "what does this mean?")
+        XCTAssertEqual(ClaudeLogDigestParser.promptText("<system-reminder>r</system-reminder>" + paste), "pasted words")
+        XCTAssertEqual(ClaudeLogDigestParser.promptText("<pasted_content id=\"p1\">cut off"), "cut off")
+        XCTAssertEqual(digest([Self.user(paste, at: 1)]).lastPrompt, "pasted words")
+    }
+
+    func test_only_a_session_a_person_started_waits_for_a_prompt() {
+        // A scheduled run: everything but a typed prompt.
+        let lines = [Self.title("nightly"), Self.user(Self.scheduled, at: 1),
+                     Self.assistant([Self.text("Done.")], stop: "end_turn", at: 2)]
+        for needsPrompt in [false, true] {
+            var parser = ClaudeLogDigestParser(order: .newestFirst, needsPrompt: needsPrompt)
+            for line in lines.reversed() { parser.consume(Data(line.utf8)) }
+            XCTAssertNil(parser.digest.lastPrompt)
+            XCTAssertEqual(parser.isSatisfied, !needsPrompt, "needsPrompt \(needsPrompt)")
+        }
+    }
+
     func test_head_reads_derived_from_ids_first_cwd_and_first_prompt() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ClaudeLogHead-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -168,14 +220,33 @@ final class ClaudeLogDigestTests: XCTestCase {
             ["type": "claude_code_session", "via": "clear", "id": "s-1"],
         ]])
         let lines = [derived, Self.user("<command-name>/clear</command-name>", at: 1),
-                     Self.user("scheduled", at: 2, origin: "task-notification"),
-                     Self.user("the real first prompt", at: 3), Self.user("second prompt", at: 4)]
+                     Self.user("[Request interrupted by user]", at: 2),
+                     Self.userWithReminder("the real first prompt", at: 3), Self.user("second prompt", at: 4)]
         let url = folder.appendingPathComponent("s-2.jsonl")
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
         let head = ClaudeLogHead.read(fileURL: url)
         XCTAssertEqual(head.derivedFrom, ["s-1"], "only elements with an id continue a log")
         XCTAssertEqual(head.firstCwd, "/tmp/demo-project")
         XCTAssertEqual(head.firstPrompt, "the real first prompt")
+        XCTAssertEqual(head.startedBy, .person)
+    }
+
+    func test_head_knows_a_session_automation_started() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ClaudeLogHead-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let starts: [(String, String)] = [
+            ("scheduled", Self.user(Self.scheduled, at: 1)),
+            ("scheduled, notification origin", Self.user(Self.scheduled, at: 1, origin: "task-notification")),
+            ("another session", Self.user("look at this", at: 1, origin: "peer")),
+        ]
+        for (name, first) in starts {
+            let url = folder.appendingPathComponent("\(UUID().uuidString).jsonl")
+            try Data([first, Self.user("typed later", at: 2)].joined(separator: "\n").utf8).write(to: url)
+            let head = ClaudeLogHead.read(fileURL: url)
+            XCTAssertEqual(head.startedBy, .automation, name)
+            XCTAssertNil(head.firstPrompt, name)
+        }
     }
 }
 

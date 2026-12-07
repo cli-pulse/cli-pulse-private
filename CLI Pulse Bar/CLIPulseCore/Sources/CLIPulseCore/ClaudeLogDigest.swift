@@ -29,6 +29,16 @@ struct ClaudeLogHead: Codable, Equatable {
     var derivedFrom: [String] = []
     var firstCwd: String?
     var firstPrompt: String?
+    /// Who wrote the log's first prompt. Measured 2026-12-08: 94% of 30 days'
+    /// logs were started by a scheduled task, not by a person.
+    var startedBy: ClaudeSessionStarter?
+}
+
+enum ClaudeSessionStarter: String, Codable, Equatable {
+    case person
+    /// A scheduled task (`<scheduled-task>` prompt) or a prompt whose origin is
+    /// not a person (`task-notification`, `peer`).
+    case automation
 }
 
 /// Reads Claude Code log lines into a `ClaudeLogDigest` (1.66).
@@ -43,17 +53,25 @@ struct ClaudeLogDigestParser {
     private(set) var digest: ClaudeLogDigest
     let order: Order
 
-    init(order: Order, digest: ClaudeLogDigest = ClaudeLogDigest()) {
+    /// Whether a backward read keeps going until it finds the last prompt a
+    /// person typed. Only for sessions a person started: a scheduled run has
+    /// none, and looking for one would read every such log to the cap.
+    let needsPrompt: Bool
+
+    init(order: Order, digest: ClaudeLogDigest = ClaudeLogDigest(), needsPrompt: Bool = true) {
         self.order = order
         self.digest = digest
+        self.needsPrompt = needsPrompt
     }
 
     /// Whether a backward read has what it needs and may stop. The title is
-    /// the field furthest from the end (2026-12-08: 94% within 256 KB, all
-    /// within 2 MB); the rest are near it.
+    /// usually the field furthest from the end (2026-12-08: 94% within
+    /// 256 KB, all within 2 MB). A person's last prompt can be further: of
+    /// 103 such sessions, 82 had it within 2 MB.
     var isSatisfied: Bool {
         digest.title != nil && digest.lastEvent != nil && digest.cwd != nil
-            && digest.lastPrompt != nil && digest.lastAssistantText != nil
+            && digest.lastAssistantText != nil
+            && (!needsPrompt || digest.lastPrompt != nil)
     }
 
     private mutating func set<T>(_ path: WritableKeyPath<ClaudeLogDigest, T?>, _ value: T?) {
@@ -158,7 +176,8 @@ struct ClaudeLogDigestParser {
             setEvent(.toolResult, at: at)
             return
         }
-        guard let text = Self.text(of: message["content"]) else { return }
+        guard let raw = Self.text(of: message["content"]) else { return }
+        let text = Self.promptText(raw)
         if text.hasPrefix("[Request interrupted") {
             setEvent(.interrupted, at: at)
             return
@@ -169,10 +188,51 @@ struct ClaudeLogDigestParser {
         setEvent(.userInput, at: at)
         // Only what a person typed is shown as the last prompt; a scheduled
         // task or another session's message also starts a turn.
-        let kind = (object["origin"] as? [String: Any])?["kind"] as? String
-        if (kind == nil || kind == "human"), !text.hasPrefix("<") {
+        if Self.starter(of: object, text: text) == .person, !text.isEmpty, !text.hasPrefix("<") {
             set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
         }
+    }
+
+    /// Who wrote a prompt: automation when its origin is not a person or it is
+    /// a scheduled task's prompt.
+    static func starter(of object: [String: Any], text: String) -> ClaudeSessionStarter {
+        let kind = (object["origin"] as? [String: Any])?["kind"] as? String
+        if let kind, kind != "human" { return .automation }
+        return text.hasPrefix("<scheduled-task") ? .automation : .person
+    }
+
+    /// The text of a prompt as the digest shows it: without the
+    /// `<system-reminder>` blocks Claude Code adds, and with text pasted into
+    /// the desktop app (`<pasted_content …>…</pasted_content>`) only when the
+    /// person wrote nothing around it. Measured 2026-12-08: of 110 sessions a
+    /// person started, 19 began with a reminder and 23 with a paste.
+    static func promptText(_ raw: String) -> String {
+        let text = split(raw, open: "<system-reminder>", close: "</system-reminder>").outside
+        guard text.contains("<pasted_content") else { return text }
+        let paste = split(text, open: "<pasted_content", close: "</pasted_content>")
+        return paste.outside.isEmpty ? paste.inside : paste.outside
+    }
+
+    /// `text` as what lies outside the blocks from `open` to `close` and what
+    /// lies inside them, after the end of the opening tag; each trimmed. An
+    /// unclosed block runs to the end.
+    static func split(_ text: String, open: String, close: String) -> (outside: String, inside: String) {
+        var rest = Substring(text)
+        var outside = "", inside = ""
+        while let start = rest.range(of: open) {
+            outside += rest[..<start.lowerBound]
+            guard let tagEnd = rest[start.lowerBound...].firstIndex(of: ">") else { rest = rest[rest.endIndex...]; break }
+            let body = rest[rest.index(after: tagEnd)...]
+            guard let end = body.range(of: close) else {
+                inside += body
+                rest = rest[rest.endIndex...]
+                break
+            }
+            inside += body[..<end.lowerBound] + "\n"
+            rest = rest[end.upperBound...]
+        }
+        outside += rest
+        return (outside.trimmingCharacters(in: .whitespacesAndNewlines), inside.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// The text of a message's content: the string itself, or its text
@@ -213,14 +273,21 @@ extension ClaudeLogHead {
             if head.firstCwd == nil, let cwd = object["cwd"] as? String, !cwd.isEmpty {
                 head.firstCwd = cwd
             }
-            if head.firstPrompt == nil, (object["type"] as? String) == "user",
-               (object["isMeta"] as? Bool) != true,
-               ((object["origin"] as? [String: Any])?["kind"] as? String).map({ $0 == "human" }) ?? true,
-               let text = ClaudeLogDigestParser.text(of: (object["message"] as? [String: Any])?["content"]),
-               !text.hasPrefix("<"), !text.hasPrefix("[Request interrupted") {
-                head.firstPrompt = SessionDigestText.snippet(text, limit: SessionDigest.titleLimit)
+            if head.startedBy == nil, (object["type"] as? String) == "user",
+               (object["isMeta"] as? Bool) != true, (object["isCompactSummary"] as? Bool) != true,
+               let raw = ClaudeLogDigestParser.text(of: (object["message"] as? [String: Any])?["content"]) {
+                let text = ClaudeLogDigestParser.promptText(raw)
+                // Slash commands and interruptions are not the first prompt.
+                if !text.isEmpty, !text.hasPrefix("[Request interrupted"),
+                   !text.hasPrefix("<command-"), !text.hasPrefix("<local-command") {
+                    let starter = ClaudeLogDigestParser.starter(of: object, text: text)
+                    head.startedBy = starter
+                    if starter == .person, !text.hasPrefix("<") {
+                        head.firstPrompt = SessionDigestText.snippet(text, limit: SessionDigest.titleLimit)
+                    }
+                }
             }
-            if head.firstCwd != nil, head.firstPrompt != nil { break }
+            if head.firstCwd != nil, head.startedBy != nil { break }
         }
         return head
     }
