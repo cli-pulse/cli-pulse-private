@@ -85,7 +85,8 @@ public enum SessionDigestState: String, Codable, Sendable, CaseIterable {
     /// A tool call has had no result for a while: a long command, or an
     /// approval prompt. The log does not say which.
     case toolOrApproval
-    /// The last turn ended in an error, a refusal or an interruption.
+    /// The last turn ended in an error or a refusal. (An interruption is the
+    /// user's doing: the session then waits for them, `needsYou`.)
     case errored
     case idle
     /// Nothing for a day.

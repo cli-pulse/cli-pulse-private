@@ -113,6 +113,42 @@ enum SessionLogTail {
         return BackwardResult(bytesRead: bytesRead, stoppedByVisitor: false, reachedStart: reachedStart)
     }
 
+    /// Every line of `reader`'s content, oldest first, without its newline:
+    /// for a compressed log, which can only be read front to back. The log is
+    /// finished, so a last line without a newline counts. A line longer than
+    /// `maxLine` is skipped.
+    static func all(
+        _ reader: LogByteReader,
+        chunk: Int = chunkSize,
+        maxLine: Int = maxLineLength,
+        _ visit: (Data) -> Void
+    ) throws {
+        var pending = Data()
+        var skipping = false
+        while true {
+            let block = try reader.read(upToCount: chunk)
+            if block.isEmpty { break }
+            var start = block.startIndex
+            while let newline = block[start...].firstIndex(of: 0x0A) {
+                if !skipping {
+                    pending.append(block[start..<newline])
+                    if !pending.isEmpty, pending.count <= maxLine { visit(pending) }
+                }
+                skipping = false
+                pending = Data()
+                start = newline + 1
+            }
+            if !skipping {
+                pending.append(block[start...])
+                if pending.count > maxLine {
+                    pending = Data()
+                    skipping = true
+                }
+            }
+        }
+        if !skipping, !pending.isEmpty { visit(pending) }
+    }
+
     /// Complete lines appended after `offset`, oldest first, without their
     /// newline. Returns the offset to start from next time: just after the
     /// last newline read, so a line still being written is read whole later.

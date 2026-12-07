@@ -143,6 +143,24 @@ final class SessionLogTailTests: XCTestCase {
         XCTAssertEqual(lines, [])
     }
 
+    func test_all_reads_every_line_of_a_finished_log_front_to_back() throws {
+        func lines(_ text: String, chunk: Int, maxLine: Int = 64) throws -> [String] {
+            var out: [String] = []
+            try SessionLogTail.all(LogByteReader(data: Data(text.utf8)), chunk: chunk, maxLine: maxLine) {
+                out.append(String(decoding: $0, as: UTF8.self))
+            }
+            return out
+        }
+        for chunk in [1, 2, 3, 7, 64] {
+            XCTAssertEqual(try lines("one\ntwo\n\nthree", chunk: chunk), ["one", "two", "three"], "chunk \(chunk)")
+            XCTAssertEqual(try lines("aé\n漢字\n", chunk: chunk), ["aé", "漢字"], "chunk \(chunk)")
+            // A line over the limit is skipped, the ones around it kept, and
+            // an overlong last line without a newline is skipped too.
+            XCTAssertEqual(try lines("ok\n123456789\n12345678\n123456789", chunk: chunk, maxLine: 8), ["ok", "12345678"], "chunk \(chunk)")
+        }
+        XCTAssertEqual(try lines("", chunk: 4), [])
+    }
+
     func test_forward_reads_appended_lines_and_resumes_after_a_partial_one() throws {
         let url = try file(Data("one\ntwo\nthr".utf8))
         var lines: [String] = []

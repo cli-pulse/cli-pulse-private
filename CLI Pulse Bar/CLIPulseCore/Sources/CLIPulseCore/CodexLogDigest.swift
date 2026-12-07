@@ -1,0 +1,288 @@
+#if os(macOS)
+import Foundation
+
+/// What a Codex rollout says about its session (1.66): the newest of each
+/// field the session digest shows. Built by `CodexLogDigestParser`.
+struct CodexLogDigest: Codable, Equatable {
+    var lastPrompt: String?
+    var lastAssistantText: String?
+    var lastEvent: SessionEventAt?
+    /// Input tokens of the last request (`cached_input_tokens` is part of
+    /// them), and the window.
+    var contextTokens: Int?
+    var contextWindow: Int?
+    /// The newest timestamp of an event record (`event_msg`, `compacted`),
+    /// whether or not it was an event the digest shows.
+    var lastRecordAt: Date?
+}
+
+/// What a rollout's first line (`session_meta`) says: read once per file.
+struct CodexLogHead: Codable, Equatable {
+    /// The conversation: `session_id` (a subagent's rollout names its
+    /// parent's), else the rollout's own `id`. The usage panel's key is
+    /// `codex:` and this (`codexSessionKey`).
+    var sessionId: String?
+    /// The rollout's own thread id: the key of its name in
+    /// `session_index.jsonl`.
+    var threadId: String?
+    var cwd: String?
+    var branch: String?
+    var originator: String?
+    /// `source` when it is a plain value (`exec`, `cli`, `vscode`).
+    var source: String?
+    var contextWindow: Int?
+    var startedBy: SessionStarter
+}
+
+/// What reading a rollout's first line found.
+enum CodexLogHeadRead: Equatable {
+    case head(CodexLogHead)
+    /// The first line is still being written, or the file cannot be opened
+    /// now: read it again later.
+    case notYet
+    /// The first line is not a `session_meta`, or is too long to read: it
+    /// never will be.
+    case notARollout
+}
+
+extension CodexLogHead {
+    /// The head of `fileURL`, plain or compressed.
+    static func read(fileURL: URL) -> CodexLogHeadRead {
+        switch CostUsageScanner.readCodexFirstLine(fileURL: fileURL) {
+        case .line(let line): return parse(line).map(CodexLogHeadRead.head) ?? .notARollout
+        case .tooLong: return .notARollout
+        case .incomplete, .unreadable: return .notYet
+        }
+    }
+
+    static func parse(_ line: Data) -> CodexLogHead? {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              (object["type"] as? String) == "session_meta",
+              let payload = object["payload"] as? [String: Any]
+        else { return nil }
+        let id = SessionDigestText.field(payload["id"] as? String, max: SessionDigestText.idLimit)
+        let originator = SessionDigestText.field(payload["originator"] as? String, max: SessionDigestText.idLimit)
+        let branch = ((payload["git"] as? [String: Any])?["branch"] as? String)
+            .flatMap { SessionDigestText.snippet($0, limit: SessionDigest.titleLimit) }
+        return CodexLogHead(
+            sessionId: SessionDigestText.field(CostUsageScanner.codexSessionId(sessionMeta: object), max: SessionDigestText.idLimit),
+            threadId: id,
+            cwd: SessionDigestText.field(payload["cwd"] as? String, max: SessionDigestText.pathLimit),
+            branch: branch,
+            originator: originator,
+            source: SessionDigestText.field(payload["source"] as? String, max: SessionDigestText.idLimit),
+            contextWindow: (payload["context_window"] as? NSNumber)?.intValue,
+            startedBy: starter(originator: originator, payload: payload))
+    }
+
+    /// Automation: `codex exec`, Codex as an MCP server, a subagent (`source`
+    /// "subagent" or a structured `source`, a thread with a
+    /// `parent_thread_id`), or a client that is not Codex's own (measured
+    /// 2026-12-08: "Claude Code" starts Codex sessions). Codex's own clients
+    /// (`codex_cli_rs`, `codex-tui`, `Codex Desktop`, `codex_vscode`) with
+    /// `source` "cli", "vscode" or "unknown" are a person.
+    static func starter(originator: String?, payload: [String: Any]) -> SessionStarter {
+        let source = payload["source"]
+        if let source = source as? String {
+            if ["exec", "mcp", "subagent"].contains(source.lowercased()) { return .automation }
+        } else if source != nil, !(source is NSNull) {
+            return .automation
+        }
+        if let parent = payload["parent_thread_id"] as? String, !parent.isEmpty { return .automation }
+        if let originator, originator == "codex_exec" || !originator.lowercased().hasPrefix("codex") {
+            return .automation
+        }
+        return .person
+    }
+}
+
+/// Reads Codex rollout lines into a `CodexLogDigest` (1.66). Record shapes
+/// from Codex CLI 0.13x, surveyed 2026-12-08 (key names and counts only):
+///
+/// * a turn is `event_msg` `task_started` … `task_complete` (with
+///   `last_agent_message`, and `error` when it failed);
+/// * everything in between is an `event_msg` `item_completed`: the user's
+///   `UserMessage`, the model's `AgentMessage` (a question to the user when
+///   it carries `questions`), `Reasoning`, `CommandExecution`,
+///   `McpToolCall`, `FileChange`… There is no record of a tool starting, so a
+///   running tool cannot be told from thinking: both are the model's turn;
+/// * `token_count`, `response_item`, `turn_context`, `world_state`,
+///   `token_usage_record` are bookkeeping, not events.
+struct CodexLogDigestParser {
+    typealias Order = SessionLogOrder
+
+    private(set) var digest: CodexLogDigest
+    let order: Order
+    /// Whether a backward read keeps going until it finds the last prompt a
+    /// person typed: only for sessions a person started.
+    let needsPrompt: Bool
+
+    init(order: Order, digest: CodexLogDigest = CodexLogDigest(), needsPrompt: Bool = true) {
+        self.order = order
+        self.digest = digest
+        self.needsPrompt = needsPrompt
+    }
+
+    /// Whether a backward read has what it needs and may stop.
+    var isSatisfied: Bool {
+        digest.lastEvent != nil && digest.lastAssistantText != nil && digest.contextTokens != nil
+            && (!needsPrompt || digest.lastPrompt != nil)
+    }
+
+    /// Lines worth decoding: the rest (`response_item`, most of a rollout's
+    /// bytes) are skipped without parsing them.
+    static func mayMatter(_ line: Data) -> Bool {
+        line.range(of: eventMarker) != nil || line.range(of: compactedMarker) != nil
+    }
+    private static let eventMarker = Data("event_msg".utf8)
+    private static let compactedMarker = Data("\"compacted\"".utf8)
+
+    private mutating func set<T>(_ path: WritableKeyPath<CodexLogDigest, T?>, _ value: @autoclosure () -> T?) {
+        if order == .newestFirst, digest[keyPath: path] != nil { return }
+        guard let value = value() else { return }
+        digest[keyPath: path] = value
+    }
+
+    private mutating func setEvent(_ event: SessionEvent, at: Date?) {
+        guard let at else { return }
+        set(\.lastEvent, SessionEventAt(event, at: at))
+    }
+
+    mutating func consume(_ line: Data) {
+        guard Self.mayMatter(line),
+              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let type = object["type"] as? String
+        else { return }
+        guard type == "event_msg" || type == "compacted" else { return }
+        let at = (object["timestamp"] as? String).flatMap(CostUsageScanner.instantFromTimestamp)
+        if let at { set(\.lastRecordAt, at) }
+        if type == "compacted" {
+            setEvent(.compaction, at: at)
+        } else {
+            consumeEvent(object["payload"] as? [String: Any] ?? [:], at: at)
+        }
+    }
+
+    private mutating func consumeEvent(_ payload: [String: Any], at: Date?) {
+        switch payload["type"] as? String {
+        case "task_started":
+            set(\.contextWindow, (payload["model_context_window"] as? NSNumber)?.intValue)
+            setEvent(.turnStarted, at: at)
+        case "task_complete":
+            let error = payload["error"].flatMap { $0 is NSNull ? nil : $0 }
+            setEvent(error == nil ? .turnEnded : .failed, at: at)
+            // The error's own text is not kept.
+            if let text = payload["last_agent_message"] as? String {
+                set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
+            }
+        case "turn_aborted":
+            // The person stopped the turn; any other reason is a failure.
+            setEvent((payload["reason"] as? String) == "interrupted" ? .interrupted : .failed, at: at)
+        case "token_count":
+            guard let info = payload["info"] as? [String: Any] else { return }
+            set(\.contextTokens, ((info["last_token_usage"] as? [String: Any])?["input_tokens"] as? NSNumber)?.intValue)
+            set(\.contextWindow, (info["model_context_window"] as? NSNumber)?.intValue)
+        case "item_completed":
+            consumeItem(payload["item"] as? [String: Any] ?? [:], at: at)
+        default:
+            break // thread_settings_applied…
+        }
+    }
+
+    private mutating func consumeItem(_ item: [String: Any], at: Date?) {
+        switch item["type"] as? String {
+        case "UserMessage":
+            setEvent(.userInput, at: at)
+            // A wrapped message (an answer to the model's question,
+            // `<send_user_message_question_reply>`) is not shown as a prompt.
+            if let text = Self.text(of: item["content"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !text.isEmpty, !text.hasPrefix("<") {
+                set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
+            }
+        case "AgentMessage":
+            let questions = item["questions"] as? [Any] ?? []
+            // Commentary mid-turn is the model's turn going on.
+            setEvent(questions.isEmpty ? .toolResult : .askedUser, at: at)
+            if let text = Self.text(of: item["content"]) {
+                set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
+            }
+        case "ContextCompaction":
+            setEvent(.compaction, at: at)
+        case nil:
+            break
+        default:
+            // Reasoning, CommandExecution, McpToolCall, FileChange…: the
+            // model's turn goes on.
+            setEvent(.toolResult, at: at)
+        }
+    }
+
+    /// The text of a message's content: a string, or its blocks' `text`
+    /// joined (blocks are `text` in a UserMessage, `Text` in an
+    /// AgentMessage).
+    static func text(of content: Any?) -> String? {
+        if let string = content as? String { return string.isEmpty ? nil : string }
+        guard let blocks = content as? [[String: Any]] else { return nil }
+        let joined = blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        return joined.isEmpty ? nil : joined
+    }
+}
+
+extension CodexLogDigest {
+    /// The digest of one rollout. A plain `.jsonl` is read from its tail
+    /// backwards and stops when the parser has what it needs; a compressed
+    /// one (`.jsonl.zst`, a finished session) is decoded front to back, and
+    /// when it is damaged part way, what was read before the damage is kept.
+    ///
+    /// A line longer than `SessionLogTail.maxLineLength` is skipped unread
+    /// (measured 2026-12-08: 494 of them in 1336 rollouts, up to 6 MB, mostly
+    /// items holding images). None was a rollout's newest event, and a turn's
+    /// items come after its `task_started`, so the state stays right; when the
+    /// newest prompt is one (2 of 184 sessions a person started), the prompt
+    /// shown is the one before.
+    static func read(fileURL: URL, needsPrompt: Bool) throws -> CodexLogDigest {
+        if LogByteReader.isCompressed(fileURL) {
+            let reader = try LogByteReader(fileURL: fileURL)
+            defer { reader.close() }
+            var parser = CodexLogDigestParser(order: .oldestFirst)
+            do {
+                try SessionLogTail.all(reader) { parser.consume($0) }
+            } catch where parser.digest.lastEvent != nil {
+                return parser.digest
+            }
+            return parser.digest
+        }
+        var parser = CodexLogDigestParser(order: .newestFirst, needsPrompt: needsPrompt)
+        try SessionLogTail.backward(url: fileURL) { line in
+            parser.consume(line)
+            return parser.isSatisfied
+        }
+        return parser.digest
+    }
+}
+
+/// Codex's names for its threads (`session_index.jsonl` in Codex's home: one
+/// `{id, thread_name, updated_at}` per line; a later line renames).
+enum CodexSessionIndex {
+    /// The most of the file read, from its end: a name per thread is small.
+    static let readLimit = 8 * 1024 * 1024
+
+    /// Thread id → name, redacted and cut like a title. Read from the end,
+    /// where the newest names and renames are; past `readLimit` only the
+    /// oldest threads' names are left out.
+    static func read(fileURL: URL) -> [String: String] {
+        var names: [String: String] = [:]
+        _ = try? SessionLogTail.backward(url: fileURL, cap: readLimit) { line in
+            guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let id = SessionDigestText.field(object["id"] as? String, max: SessionDigestText.idLimit),
+                  names[id] == nil,
+                  let raw = object["thread_name"] as? String,
+                  let name = SessionDigestText.snippet(raw, limit: SessionDigest.titleLimit)
+            else { return false }
+            names[id] = name
+            return false
+        }
+        return names
+    }
+}
+#endif

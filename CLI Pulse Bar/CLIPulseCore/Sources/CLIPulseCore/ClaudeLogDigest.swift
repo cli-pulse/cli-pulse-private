@@ -31,15 +31,23 @@ struct ClaudeLogHead: Codable, Equatable {
     var firstPrompt: String?
     /// Who wrote the log's first prompt. Measured 2026-12-08: 94% of 30 days'
     /// logs were started by a scheduled task, not by a person.
-    var startedBy: ClaudeSessionStarter?
+    var startedBy: SessionStarter?
 }
 
-enum ClaudeSessionStarter: String, Codable, Equatable {
+/// Who started a session, from the start of its log.
+enum SessionStarter: String, Codable, Equatable {
     case person
-    /// A scheduled task (`<scheduled-task>` prompt) or a prompt whose origin is
-    /// not a person (`task-notification`, `peer`).
+    /// Claude: a scheduled task (`<scheduled-task>` prompt) or a prompt whose
+    /// origin is not a person (`task-notification`, `peer`). Codex: `codex
+    /// exec`, or another tool that drives Codex.
     case automation
 }
+
+/// The order a log parser gets lines in: newest first (a tail read
+/// backwards) or oldest first (bytes appended since the last read, or a
+/// compressed log read whole). Either way each field ends up as the newest
+/// value.
+enum SessionLogOrder { case newestFirst, oldestFirst }
 
 /// Reads Claude Code log lines into a `ClaudeLogDigest` (1.66).
 ///
@@ -48,7 +56,7 @@ enum ClaudeSessionStarter: String, Codable, Equatable {
 /// newest value: going backwards the first value found is kept, going forwards
 /// every value replaces the one before.
 struct ClaudeLogDigestParser {
-    enum Order { case newestFirst, oldestFirst }
+    typealias Order = SessionLogOrder
 
     private(set) var digest: ClaudeLogDigest
     let order: Order
@@ -215,7 +223,7 @@ struct ClaudeLogDigestParser {
 
     /// Who wrote a prompt: automation when its origin is not a person or it is
     /// a scheduled task's prompt.
-    static func starter(of object: [String: Any], text: String) -> ClaudeSessionStarter {
+    static func starter(of object: [String: Any], text: String) -> SessionStarter {
         let kind = (object["origin"] as? [String: Any])?["kind"] as? String
         if let kind, kind != "human" { return .automation }
         return text.hasPrefix("<scheduled-task") ? .automation : .person
