@@ -102,6 +102,7 @@ final class SessionDigestMonitor {
         ticker = nil
         scheduled?.cancel()
         scheduled = nil
+        scheduleID += 1
         if let grantObserver { NotificationCenter.default.removeObserver(grantObserver) }
         grantObserver = nil
     }
@@ -165,8 +166,6 @@ final class SessionDigestMonitor {
 
     // MARK: - Refreshing
 
-    /// Refreshes now, or when `throttle` has passed since the last one;
-    /// everything that comes in meanwhile goes with it.
     /// Refreshes now, or when `throttle` has passed since the last one
     /// ended; everything that comes in meanwhile goes with it.
     private func schedule() {

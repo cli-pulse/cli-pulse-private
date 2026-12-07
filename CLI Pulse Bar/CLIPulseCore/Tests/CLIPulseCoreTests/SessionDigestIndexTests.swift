@@ -595,21 +595,41 @@ final class SessionDigestIndexTests: XCTestCase {
 
     func test_scans_of_changed_paths_end_where_a_full_scan_would() async throws {
         var random = SeededRandom(seed: 1208)
-        let index = await started(settings())
+        // Two Claude folders. No live records: nothing is known about the
+        // processes, so subagents still writing count.
+        let otherRoot = folder.appendingPathComponent("claude-other/projects", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRoot, withIntermediateDirectories: true)
+        try FileManager.default.removeItem(at: liveFolder)
+        // Past every step's writes (at most second 10 + 2 x 80).
+        clock.now = Self.base.addingTimeInterval(600)
+        var settings = settings()
+        settings.sources.claudeProjectsRoots = [claudeRoot, otherRoot]
+        let index = await started(settings)
         await index.refresh()
-        var fresh = settings()
+        var fresh = settings
         fresh.cacheDirectory = nil
         var claude: [URL] = []
         var codex: [URL] = []
+        var subagents: [URL] = []
+        var sawWorking = false
+        var most = 0
         var second = 10
+        // Half the time as FSEvents names it: `/private` kept.
+        func reported(_ url: URL, _ random: inout SeededRandom) -> String {
+            random.next() % 2 == 0 && url.path.hasPrefix("/var/") ? "/private" + url.path : url.path
+        }
         for step in 0..<80 {
             var changed: [URL] = []
             for _ in 0..<(1 + Int(random.next() % 2)) {
                 second += 1
-                switch random.next() % 7 {
+                // New sessions most often, so the run holds enough of them.
+                let kinds = [0, 0, 0, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8]
+                switch kinds[Int(random.next() % UInt64(kinds.count))] {
                 case 0:
                     let project = ["-tmp-demo-project", "-tmp-other-project"][Int(random.next() % 2)]
-                    let url = claudeLog("s-\(step)-\(second)", project: project)
+                    let root = [claudeRoot, otherRoot][Int(random.next() % 2)]
+                    let url = root.appendingPathComponent(project, isDirectory: true)
+                        .appendingPathComponent("s-\(step)-\(second).jsonl")
                     try write(lines(Array(finishedTurn.prefix(3))), to: url, at: second)
                     claude.append(url)
                     changed.append(url)
@@ -641,6 +661,18 @@ final class SessionDigestIndexTests: XCTestCase {
                     try FileManager.default.removeItem(at: plain)
                     codex[index] = archived
                     changed += [plain, archived]
+                case 6:
+                    // A subagent of a session, still writing.
+                    guard let log = claude.randomElement(using: &random) else { continue }
+                    let url = log.deletingPathExtension().appendingPathComponent("subagents/agent-\(second).jsonl")
+                    try write(lines([C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 595)]), to: url, at: 595)
+                    subagents.append(url)
+                    changed.append(url)
+                case 7:
+                    guard !subagents.isEmpty else { continue }
+                    let url = subagents.remove(at: Int(random.next() % UInt64(subagents.count)))
+                    try? FileManager.default.removeItem(at: url)
+                    changed.append(url)
                 default:
                     // Out of the window.
                     guard let url = (claude + codex).randomElement(using: &random) else { continue }
@@ -648,7 +680,7 @@ final class SessionDigestIndexTests: XCTestCase {
                     changed.append(url)
                 }
             }
-            await index.refresh(changed: Set(changed.map(\.path)))
+            await index.refresh(changed: Set(changed.map { reported($0, &random) }))
             let full = SessionDigestIndex(settings: fresh)
             await full.start(role: .owner)
             await full.refresh()
@@ -656,9 +688,11 @@ final class SessionDigestIndexTests: XCTestCase {
             let expected = await full.digests
             XCTAssertEqual(targeted, expected, "step \(step)")
             if targeted != expected { return }
+            if targeted.contains(where: { $0.state == .working }) { sawWorking = true }
+            most = max(most, targeted.count)
         }
-        let count = await index.digests.count
-        XCTAssertGreaterThan(count, 10, "the run kept enough sessions to mean something")
+        XCTAssertGreaterThan(most, 10, "the run held enough sessions to mean something")
+        XCTAssertTrue(sawWorking, "a subagent still writing kept a session working at some step")
     }
 
     // MARK: - Sessions
