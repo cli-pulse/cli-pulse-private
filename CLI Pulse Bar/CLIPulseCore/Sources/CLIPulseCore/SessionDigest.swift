@@ -9,6 +9,11 @@ import Foundation
 /// Never uploaded and never part of `SessionRecord` (which syncs): the text in
 /// it comes from conversations. Every text field is redacted and cut short
 /// (`SessionDigestText`); every field may be nil, independently of the others.
+///
+/// What it read from a conversation or a folder, and the ids, are internal to
+/// CLIPulseCore: an app shows them only through `SessionWorkbench`, which
+/// leaves them out while "Hide personal information" is on.
+/// scripts/check_personal_info_mask.py keeps them internal.
 public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     public enum Tool: String, Codable, Sendable { case claude, codex }
 
@@ -37,26 +42,26 @@ public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
 
     /// The usage panel's key for the same session: `claude:<dir>/<id>` or
     /// `codex:<session id>`, so its tokens and cost can be looked up.
-    public var key: String
+    var key: String
     /// Keys of earlier logs this session continued from (`derived-from`).
-    public var aliasKeys: [String]
+    var aliasKeys: [String]
     public var tool: Tool
     /// The tool's own id for the session.
-    public var sessionId: String
+    var sessionId: String
     /// The Claude desktop app's id (`local_…`) while the session's process
     /// runs; nil otherwise.
-    public var hostSessionId: String?
-    public var title: String?
-    public var titleSource: TitleSource?
+    var hostSessionId: String?
+    var title: String?
+    var titleSource: TitleSource?
     /// The folder the session works in now.
-    public var cwd: String?
+    var cwd: String?
     /// The folder it started in (Claude files its log under that one).
-    public var originalCwd: String?
-    public var branch: String?
-    public var lastUserInput: String?
-    public var lastAssistantText: String?
-    public var compactSummaryHead: String?
-    public var prURL: String?
+    var originalCwd: String?
+    var branch: String?
+    var lastUserInput: String?
+    var lastAssistantText: String?
+    var compactSummaryHead: String?
+    var prURL: String?
     public var state: SessionDigestState
     public var stateSince: Date
     public var lastActivity: Date
@@ -65,7 +70,7 @@ public struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     public var contextWindow: Int?
     public var origin: Origin
     /// The log files of the session, its own first.
-    public var logPaths: [String]
+    var logPaths: [String]
 
     public var id: String { key }
 

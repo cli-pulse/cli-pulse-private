@@ -1,0 +1,405 @@
+#if os(macOS)
+import Foundation
+
+/// The Sessions page's workbench (1.66, the session notebook): this Mac's
+/// sessions by project, each with the user's note, what it is doing and how
+/// to get back to it. Built from the digests (`SessionDigestFeed`) and the
+/// notes (`SessionNotebookStore`).
+///
+/// "Hide personal information": with the switch on, everything read from a
+/// conversation or a folder (title, branch, progress, last prompt and answer)
+/// and the user's notes are nil, and a project is named as everywhere else
+/// ("Project N" or "Hidden project", `PersonalInfoMask.projectName`). A
+/// digest's text fields are internal to CLIPulseCore, so an app shows them
+/// only through this type. The actions still carry the folder and the
+/// session id: they go to the clipboard or to Finder, never on screen.
+public struct SessionWorkbench: Equatable, Sendable {
+    public struct Options: Equatable, Sendable {
+        /// Show the sessions a script or another tool started (`codex exec`,
+        /// a scheduled task). Off by default.
+        public var showAutomated: Bool
+        /// Only the sessions that wait for the user (`Card.waitsForUser`)
+        /// and are not marked done.
+        public var onlyWaiting: Bool
+        public var hidePersonalInfo: Bool
+        /// The numbers Projects gives this Mac's projects, for "Project N".
+        public var numbers: ProjectNameNumbers
+
+        public init(
+            showAutomated: Bool = false,
+            onlyWaiting: Bool = false,
+            hidePersonalInfo: Bool = false,
+            numbers: ProjectNameNumbers = .none
+        ) {
+            self.showAutomated = showAutomated
+            self.onlyWaiting = onlyWaiting
+            self.hidePersonalInfo = hidePersonalInfo
+            self.numbers = numbers
+        }
+    }
+
+    public struct Project: Identifiable, Equatable, Sendable {
+        /// The key of the project's note: its folder, `name:<folder name>`
+        /// for a worktree or copy whose project is not on the list, or ""
+        /// for the sessions with no folder.
+        public let id: String
+        /// The folder's name, masked; nil for the sessions with no folder.
+        public let name: String?
+        /// The user's note on the project; nil while personal information is
+        /// hidden.
+        public let note: String?
+        /// The sessions not marked done: pinned first, then the latest.
+        public let cards: [Card]
+        /// The sessions marked done, the latest first.
+        public let done: [Card]
+        public let lastActivity: Date
+    }
+
+    public struct Card: Identifiable, Equatable, Sendable {
+        /// The session's key, which is also the usage panel's key for it
+        /// (tokens and cost).
+        public let id: String
+        public let tool: SessionDigest.Tool
+        public let origin: SessionDigest.Origin
+        public let state: SessionDigestState
+        public let stateSince: Date
+        public let lastActivity: Date
+        /// nil while personal information is hidden, or when the log has none.
+        public let title: String?
+        public let branch: String?
+        public let progress: Progress?
+        public let lastPrompt: String?
+        public let lastAnswer: String?
+        /// The session works in a worktree or a temporary copy of its project.
+        public let isWorktree: Bool
+        public let contextTokens: Int?
+        public let contextWindow: Int?
+        /// The user's "next step"; nil while personal information is hidden.
+        public let nextStep: String?
+        public let pinned: Bool
+        public let done: Bool
+        public let actions: [Action]
+        /// Where the session's notes are kept (`SessionNotebookStore`).
+        let aliasKeys: [String]
+
+        /// The session waits for the user: a finished turn or a question, a
+        /// tool call that may be an approval prompt, or an error.
+        public var waitsForUser: Bool { Self.waiting.contains(state) }
+        static let waiting: Set<SessionDigestState> = [.needsYou, .toolOrApproval, .errored]
+    }
+
+    /// The card's one line of progress, the first there is of these.
+    public enum Progress: Equatable, Sendable {
+        /// What the session last said, while it waits for the user.
+        case waiting(String)
+        /// The pull request it opened; the number when the link has one.
+        case pullRequest(URL, number: Int?)
+        /// The start of its last compaction summary.
+        case summary(String)
+        /// The last prompt and the answer to it (either may be missing, not
+        /// both).
+        case exchange(prompt: String?, answer: String?)
+    }
+
+    public enum Action: Equatable, Sendable {
+        /// A command that resumes a terminal session, for the clipboard.
+        case copyResumeCommand(String)
+        /// Opens a running session of the Claude desktop app in it.
+        case openInClaude(URL)
+        /// Opens a session of the Codex desktop app in it.
+        case openInCodex(URL)
+        /// The newest of the session's folders that is still there.
+        case openFolder(URL)
+        case openPullRequest(URL)
+        case copySessionID(String)
+    }
+
+    public let projects: [Project]
+    /// Sessions a script or another tool started, left out (`showAutomated`
+    /// off).
+    public let hiddenAutomated: Int
+    /// Sessions that wait for the user and are not marked done, among those
+    /// not left out as automated, whether or not `onlyWaiting` is on.
+    public let waiting: Int
+
+    public static let empty = SessionWorkbench(projects: [], hiddenAutomated: 0, waiting: 0)
+
+    /// The workbench for `digests`. `note` gives a session's note, merged
+    /// over its earlier keys (`SessionNotebookStore.note(for:aliases:)`);
+    /// `projectNote` a project's; `folderExists` says whether a folder is
+    /// still there.
+    public static func make(
+        digests: [SessionDigest],
+        options: Options,
+        note: (_ key: String, _ aliases: [String]) -> SessionNotebook.SessionNote,
+        projectNote: (_ key: String) -> String,
+        folderExists: (String) -> Bool = SessionWorkbench.folderExists
+    ) -> SessionWorkbench {
+        let shown = options.showAutomated ? digests : digests.filter { $0.origin != .automated }
+        let hiddenAutomated = digests.count - shown.count
+        let notes = shown.map { note($0.key, $0.aliasKeys) }
+        let waits = zip(shown, notes).map { Card.waiting.contains($0.state) && !$1.done }
+        let waiting = waits.filter { $0 }.count
+        let kept = shown.indices.filter { !options.onlyWaiting || waits[$0] }.map { (shown[$0], notes[$0]) }
+
+        // Only the shown sessions' folders name projects, so a worktree is
+        // not filed under a project that is not on the page.
+        let places = kept.map { place(of: $0.0) }
+        let roots = Set(places.compactMap(\.root))
+        var rootsByName: [String: [String]] = [:]
+        for root in roots { rootsByName[lastComponent(root), default: []].append(root) }
+
+        var cardsByProject: [String: [Card]] = [:]
+        var names: [String: String] = [:]
+        for ((digest, sessionNote), place) in zip(kept, places) {
+            let projectID: String
+            let folderName: String?
+            if let root = place.root {
+                (projectID, folderName) = (root, lastComponent(root))
+            } else if let name = place.nameOnly {
+                let matches = rootsByName[name] ?? []
+                (projectID, folderName) = matches.count == 1 ? (matches[0], name) : ("name:" + name, name)
+            } else {
+                (projectID, folderName) = ("", nil)
+            }
+            names[projectID] = folderName
+            let rootFolder = projectID.hasPrefix("/") ? projectID : nil
+            cardsByProject[projectID, default: []].append(card(
+                digest, isWorktree: place.isWorktree, root: rootFolder,
+                options: options, note: sessionNote, folderExists: folderExists))
+        }
+
+        var projects: [Project] = []
+        for (id, cards) in cardsByProject {
+            let open = cards.filter { !$0.done }.sorted {
+                ($0.pinned ? 1 : 0, $0.lastActivity, $1.id) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.id)
+            }
+            let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.id) > ($1.lastActivity, $0.id) }
+            let text = projectNote(id)
+            projects.append(Project(
+                id: id,
+                name: names[id].flatMap {
+                    PersonalInfoMask.projectName($0, numbers: options.numbers, hidePersonalInfo: options.hidePersonalInfo)
+                },
+                note: options.hidePersonalInfo || text.isEmpty ? nil : text,
+                cards: open, done: done,
+                lastActivity: cards.map(\.lastActivity).max() ?? .distantPast))
+        }
+        projects.sort { ($0.lastActivity, $1.id) > ($1.lastActivity, $0.id) }
+        return SessionWorkbench(projects: projects, hiddenAutomated: hiddenAutomated, waiting: waiting)
+    }
+
+    public static func folderExists(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    // MARK: - Projects
+
+    /// Where a session's project is: a folder, or only a folder's name for a
+    /// worktree or a temporary copy whose project the path does not give.
+    struct Place: Equatable {
+        var root: String?
+        var nameOnly: String?
+        var isWorktree = false
+    }
+
+    /// The folder a session started in (Claude files its log under that one;
+    /// Codex's is its only one), with a worktree filed under its project:
+    ///   * `<project>/.claude/worktrees/<name>` (Claude Code's) is `<project>`;
+    ///   * `…/.codex/worktrees/<id>/<name>` (Codex's) and a folder under a
+    ///     temporary directory are known only by their name, matched to the
+    ///     project of that name if exactly one is on the page.
+    static func place(of digest: SessionDigest) -> Place {
+        guard var path = digest.originalCwd ?? digest.cwd, path.hasPrefix("/") else { return Place() }
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        if let marker = path.range(of: "/.claude/worktrees/") {
+            let root = String(path[..<marker.lowerBound])
+            return root.isEmpty ? Place() : Place(root: root, isWorktree: true)
+        }
+        if let marker = path.range(of: "/.codex/worktrees/") {
+            // <id>/<name>/…
+            let rest = path[marker.upperBound...].split(separator: "/")
+            return rest.count >= 2 ? Place(nameOnly: String(rest[1]), isWorktree: true) : Place()
+        }
+        for temporary in temporaryFolders where path.hasPrefix(temporary) {
+            let name = lastComponent(path)
+            return name.isEmpty ? Place() : Place(nameOnly: name, isWorktree: true)
+        }
+        return Place(root: path)
+    }
+
+    static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+
+    static func lastComponent(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? ""
+    }
+
+    // MARK: - Cards
+
+    static func card(
+        _ digest: SessionDigest,
+        isWorktree: Bool,
+        root: String?,
+        options: Options,
+        note: SessionNotebook.SessionNote,
+        folderExists: (String) -> Bool
+    ) -> Card {
+        let hide = options.hidePersonalInfo
+        return Card(
+            id: digest.key,
+            tool: digest.tool,
+            origin: digest.origin,
+            state: digest.state,
+            stateSince: digest.stateSince,
+            lastActivity: digest.lastActivity,
+            title: hide ? nil : digest.title,
+            branch: hide ? nil : digest.branch,
+            progress: hide ? nil : progress(of: digest),
+            lastPrompt: hide ? nil : digest.lastUserInput,
+            lastAnswer: hide ? nil : digest.lastAssistantText,
+            isWorktree: isWorktree,
+            contextTokens: digest.contextTokens,
+            contextWindow: digest.contextWindow,
+            nextStep: hide ? nil : note.nextStep,
+            pinned: note.pinned,
+            done: note.done,
+            actions: actions(for: digest, root: root, folderExists: folderExists),
+            aliasKeys: digest.aliasKeys)
+    }
+
+    /// The first there is of: what the session said while it waits for the
+    /// user, its pull request, its compaction summary, its last exchange.
+    static func progress(of digest: SessionDigest) -> Progress? {
+        if Card.waiting.contains(digest.state), let text = digest.lastAssistantText {
+            return .waiting(text)
+        }
+        if let url = pullRequestURL(digest.prURL) {
+            return .pullRequest(url, number: pullRequestNumber(url))
+        }
+        if let summary = digest.compactSummaryHead {
+            return .summary(summary)
+        }
+        if digest.lastUserInput != nil || digest.lastAssistantText != nil {
+            return .exchange(prompt: digest.lastUserInput, answer: digest.lastAssistantText)
+        }
+        return nil
+    }
+
+    static func pullRequestURL(_ text: String?) -> URL? {
+        guard let text, let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    /// The number of a `…/pull/<n>` link.
+    static func pullRequestNumber(_ url: URL) -> Int? {
+        let parts = url.pathComponents
+        guard let at = parts.lastIndex(of: "pull"), at + 1 < parts.count else { return nil }
+        return Int(parts[at + 1])
+    }
+
+    // MARK: - Actions
+
+    /// How to get back to a session:
+    ///   * a terminal session: a command that resumes it in its folder
+    ///     (Claude: the folder it started in, under which its log is filed;
+    ///     Codex: `codex resume`);
+    ///   * a session of a desktop app: no terminal command, which would leave
+    ///     the app's tools behind. A running Claude desktop session opens in
+    ///     the app (`claude://code/continue?session=local_…`), a Codex desktop
+    ///     one too (`codex://threads/<id>`). Both are the apps' own links,
+    ///     not documented, and may change;
+    ///   * a session a script started: neither;
+    ///   * all: its folder, its pull request, its id.
+    static func actions(for digest: SessionDigest, root: String?, folderExists: (String) -> Bool) -> [Action] {
+        var actions: [Action] = []
+        let id = safeID(digest.sessionId)
+        switch digest.origin {
+        case .terminal, .unknown:
+            if let id, let command = resumeCommand(digest, id: id) {
+                actions.append(.copyResumeCommand(command))
+            }
+        case .desktop:
+            switch digest.tool {
+            case .claude:
+                if let host = digest.hostSessionId, host.hasPrefix("local_"), safeID(host) != nil,
+                   let url = URL(string: "claude://code/continue?session=" + host) {
+                    actions.append(.openInClaude(url))
+                }
+            case .codex:
+                if let id, let url = URL(string: "codex://threads/" + id) {
+                    actions.append(.openInCodex(url))
+                }
+            }
+        case .automated:
+            break
+        }
+        let folders = [digest.cwd, digest.originalCwd, root].compactMap { $0 }.filter { $0.hasPrefix("/") }
+        if let folder = folders.first(where: folderExists) {
+            actions.append(.openFolder(URL(fileURLWithPath: folder, isDirectory: true)))
+        }
+        if let url = pullRequestURL(digest.prURL) {
+            actions.append(.openPullRequest(url))
+        }
+        if let id {
+            actions.append(.copySessionID(id))
+        }
+        return actions
+    }
+
+    /// The command that resumes a terminal session, or nil when its folder
+    /// cannot be put in one line.
+    static func resumeCommand(_ digest: SessionDigest, id: String) -> String? {
+        let resume: String
+        let folder: String?
+        switch digest.tool {
+        case .claude: (resume, folder) = ("claude --resume " + id, digest.originalCwd ?? digest.cwd)
+        case .codex: (resume, folder) = ("codex resume " + id, digest.cwd)
+        }
+        guard let folder else { return resume }
+        guard !folder.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        return "cd " + shellQuoted(folder) + " && " + resume
+    }
+
+    /// `text` in single quotes, for a POSIX shell.
+    static func shellQuoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// An id made only of letters, digits, `-`, `_` and `.`, not starting
+    /// with `-`; nil for anything else, which no command or link carries.
+    static func safeID(_ id: String) -> String? {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+        guard !id.isEmpty, !id.hasPrefix("-"),
+              id.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return id
+    }
+}
+
+@MainActor
+public extension SessionWorkbench {
+    /// The workbench for `digests` with the notes in `store`.
+    static func make(digests: [SessionDigest], options: Options, store: SessionNotebookStore) -> SessionWorkbench {
+        make(digests: digests, options: options,
+             note: { store.note(for: $0, aliases: $1) },
+             projectNote: { store.projectNote(for: $0) })
+    }
+}
+
+@MainActor
+public extension SessionNotebookStore {
+    func setNextStep(_ text: String, for card: SessionWorkbench.Card) {
+        setNextStep(text, for: card.id, aliases: card.aliasKeys)
+    }
+
+    func setPinned(_ pinned: Bool, for card: SessionWorkbench.Card) {
+        setPinned(pinned, for: card.id, aliases: card.aliasKeys)
+    }
+
+    func setDone(_ done: Bool, for card: SessionWorkbench.Card) {
+        setDone(done, for: card.id, aliases: card.aliasKeys)
+    }
+}
+#endif

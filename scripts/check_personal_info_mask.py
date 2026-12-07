@@ -98,10 +98,21 @@ This reads the app targets' Swift (and one Core file) and checks five things:
      only send it are allowlisted. The real tree must make at least
      MIN_DEVICE_MASK_CALLS_REAL_TREE calls to the device mask.
 
+  7. A SESSION DIGEST'S TEXT STAYS IN CLIPULSECORE (v1.66, the session notebook).
+     `SessionDigest` carries what the session notebook read from a
+     conversation or a folder: its title, folders, branch, last prompt and
+     answer, summary, pull request, ids and log paths. None of them is
+     `public` (or `open`/`package`): an app shows a session only through
+     `SessionWorkbench`, which leaves them out while the switch is on, so the
+     compiler refuses a view that reads one. A field that goes missing from
+     SessionDigest.swift fails too, so a rename cannot slip past.
+
 WHAT IT CANNOT SEE
   A label, project or session name that reaches the screen under another name
   (a Core type that copies it into a field called something else) is invisible
-  here; today Core carries them only under the names above. An alert's title
+  here; today Core carries them only under the names above. A public
+  property on another Core type that hands out a digest's text is not seen
+  either: `SessionWorkbench` is the one that does, and its tests check it. An alert's title
   or message, or a session's or a top project's name, read through a receiver
   called something else (`item.title`, `$0.name`, a key path to it) is not
   seen: those words are on every other type too, so only the receiver names
@@ -132,6 +143,12 @@ PHONE = f"{APPLE}/CLI Pulse Bar iOS/PhoneSessionManager.swift"
 WATCH = f"{APPLE}/CLI Pulse Bar Watch/WatchSessionManager.swift"
 NOTIFY = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift"
 ALLOWLIST = "scripts/personal_info_mask_allowlist.json"
+# v1.66: what the session notebook read from a conversation or a folder.
+DIGEST = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/SessionDigest.swift"
+DIGEST_PRIVATE_FIELDS = [
+    "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "cwd", "originalCwd",
+    "branch", "lastUserInput", "lastAssistantText", "compactSummaryHead", "prURL", "logPaths",
+]
 # v1.60 (C9): views in CLIPulseCore that show a device's name, scanned like the
 # app targets' files.
 CORE_VIEWS = [
@@ -562,6 +579,24 @@ def check_notification(root: Path, errors: list[str]) -> None:
         )
 
 
+def check_digest(root: Path, real_tree: bool, errors: list[str]) -> None:
+    path = root / DIGEST
+    if not path.is_file():
+        if real_tree:
+            errors.append(f"{DIGEST} not found: the gate is not looking at the session digest's fields")
+        return
+    code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+    for field in DIGEST_PRIVATE_FIELDS:
+        decl = re.search(rf"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b(?:var|let)\s+{field}\s*:", code, re.M)
+        if decl is None:
+            errors.append(f"{DIGEST}: no `var {field}:` found: the gate is not looking at the digest's fields")
+        elif re.search(r"\b(public|open|package)\b", decl.group(1)):
+            errors.append(
+                f"{DIGEST}:{line_of(code, decl.start())}: SessionDigest.{field} is {decl.group(1).strip()};"
+                " it must stay internal to CLIPulseCore (show it through SessionWorkbench)"
+            )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     real_tree = "--root" not in sys.argv
@@ -650,6 +685,7 @@ def main() -> int:
     check_phone(root, errors)
     check_watch(root, errors)
     check_notification(root, errors)
+    check_digest(root, real_tree, errors)
 
     if real_tree and masked < MIN_MASKED_READS_REAL_TREE:
         errors.append(

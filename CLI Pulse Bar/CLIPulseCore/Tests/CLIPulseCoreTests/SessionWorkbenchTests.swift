@@ -1,0 +1,353 @@
+#if os(macOS)
+import XCTest
+@testable import CLIPulseCore
+
+/// The Sessions page's workbench (1.66). Every folder, title and text here is
+/// made up.
+final class SessionWorkbenchTests: XCTestCase {
+    private func digest(
+        _ id: String,
+        tool: SessionDigest.Tool = .claude,
+        cwd: String? = "/work/app",
+        originalCwd: String? = nil,
+        origin: SessionDigest.Origin = .terminal,
+        state: SessionDigestState = .idle,
+        at seconds: TimeInterval = 0,
+        aliases: [String] = []
+    ) -> SessionDigest {
+        SessionDigest(
+            key: "\(tool.rawValue):\(id)", aliasKeys: aliases, tool: tool, sessionId: id,
+            cwd: cwd, originalCwd: originalCwd,
+            state: state, stateSince: Date(timeIntervalSince1970: seconds),
+            lastActivity: Date(timeIntervalSince1970: seconds),
+            origin: origin, logPaths: [])
+    }
+
+    private func make(
+        _ digests: [SessionDigest],
+        _ options: SessionWorkbench.Options = .init(),
+        notes: [String: SessionNotebook.SessionNote] = [:],
+        projectNotes: [String: String] = [:],
+        folders: Set<String> = []
+    ) -> SessionWorkbench {
+        SessionWorkbench.make(
+            digests: digests, options: options,
+            note: { key, _ in notes[key] ?? .init() },
+            projectNote: { projectNotes[$0] ?? "" },
+            folderExists: { folders.contains($0) })
+    }
+
+    private func ids(_ workbench: SessionWorkbench) -> [String: [String]] {
+        Dictionary(uniqueKeysWithValues: workbench.projects.map { ($0.id, ($0.cards + $0.done).map(\.id)) })
+    }
+
+    // MARK: - Projects
+
+    func testSessionsAreGroupedByTheFolderTheyStartedIn() {
+        let workbench = make([
+            digest("a", cwd: "/work/app", at: 10),
+            digest("b", cwd: "/work/site", at: 30),
+            // Claude moved into a subfolder: filed under where it started.
+            digest("c", cwd: "/work/app/sub", originalCwd: "/work/app", at: 20),
+            digest("d", cwd: "/work/site/", at: 5),
+        ])
+        XCTAssertEqual(workbench.projects.map(\.id), ["/work/site", "/work/app"])
+        XCTAssertEqual(workbench.projects.map(\.name), ["site", "app"])
+        XCTAssertEqual(ids(workbench), ["/work/site": ["claude:b", "claude:d"], "/work/app": ["claude:c", "claude:a"]])
+        XCTAssertEqual(workbench.projects.map(\.lastActivity), [Date(timeIntervalSince1970: 30), Date(timeIntervalSince1970: 20)])
+    }
+
+    func testClaudeWorktreesAreFiledUnderTheirProject() {
+        let workbench = make([
+            digest("a", cwd: "/work/app"),
+            digest("b", cwd: "/work/app/.claude/worktrees/fix-login"),
+            digest("c", cwd: "/work/other/.claude/worktrees/x/deeper"),
+        ])
+        XCTAssertEqual(ids(workbench), ["/work/app": ["claude:a", "claude:b"], "/work/other": ["claude:c"]])
+        let cards = workbench.projects.flatMap(\.cards)
+        XCTAssertEqual(cards.filter(\.isWorktree).map(\.id).sorted(), ["claude:b", "claude:c"])
+    }
+
+    func testCodexWorktreesAndTemporaryCopiesGoToTheOnlyProjectOfTheirName() {
+        let workbench = make([
+            digest("a", cwd: "/work/app"),
+            digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app"),
+            digest("t", tool: .codex, cwd: "/private/tmp/app"),
+            digest("u", tool: .codex, cwd: "/Users/someone/.codex/worktrees/cd34/tool/src"),
+            digest("v", tool: .codex, cwd: "/var/folders/xy/T/scratch"),
+        ])
+        XCTAssertEqual(ids(workbench), [
+            "/work/app": ["claude:a", "codex:t", "codex:w"],
+            "name:tool": ["codex:u"],
+            "name:scratch": ["codex:v"],
+        ])
+        XCTAssertEqual(workbench.projects.first { $0.id == "name:tool" }?.name, "tool")
+        XCTAssertTrue(workbench.projects.flatMap(\.cards).filter { $0.tool == .codex }.allSatisfy(\.isWorktree))
+    }
+
+    func testAWorktreeOfANameTwoProjectsShareStaysApart() {
+        let workbench = make([
+            digest("a", cwd: "/one/app"),
+            digest("b", cwd: "/two/app"),
+            digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app"),
+        ])
+        XCTAssertEqual(ids(workbench), ["/one/app": ["claude:a"], "/two/app": ["claude:b"], "name:app": ["codex:w"]])
+    }
+
+    func testAProjectHiddenByAFilterDoesNotTakeAWorktree() {
+        let workbench = make([
+            digest("a", cwd: "/work/app", origin: .automated),
+            digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app"),
+        ])
+        XCTAssertEqual(ids(workbench), ["name:app": ["codex:w"]])
+    }
+
+    func testSessionsWithNoFolderShareOneGroupWithNoName() {
+        let workbench = make([digest("a", cwd: nil), digest("b", cwd: "relative/path"), digest("c", cwd: "/work/.claude/worktrees/x")])
+        XCTAssertEqual(ids(workbench), ["": ["claude:a", "claude:b"], "/work": ["claude:c"]])
+        XCTAssertNil(workbench.projects.first { $0.id == "" }?.name)
+    }
+
+    func testTheProjectNoteIsShownUnlessEmpty() {
+        let workbench = make(
+            [digest("a", cwd: "/work/app"), digest("b", cwd: "/work/site")],
+            projectNotes: ["/work/app": "Release on Friday."])
+        XCTAssertEqual(workbench.projects.first { $0.id == "/work/app" }?.note, "Release on Friday.")
+        XCTAssertNil(workbench.projects.first { $0.id == "/work/site" }?.note)
+    }
+
+    // MARK: - Filters and order
+
+    func testAutomatedSessionsAreLeftOutUntilAskedFor() {
+        let digests = [
+            digest("a"), digest("b", origin: .automated, state: .needsYou), digest("c", origin: .automated),
+        ]
+        let hidden = make(digests)
+        XCTAssertEqual(ids(hidden), ["/work/app": ["claude:a"]])
+        XCTAssertEqual(hidden.hiddenAutomated, 2)
+        XCTAssertEqual(hidden.waiting, 0)
+
+        let shown = make(digests, .init(showAutomated: true))
+        XCTAssertEqual(shown.projects.flatMap(\.cards).count, 3)
+        XCTAssertEqual(shown.hiddenAutomated, 0)
+        XCTAssertEqual(shown.waiting, 1)
+    }
+
+    func testOnlyWaitingKeepsTheSessionsThatWaitForTheUserAndAreNotDone() {
+        let digests = SessionDigestState.allCases.map { digest($0.rawValue, state: $0) }
+            + [digest("done", state: .needsYou), digest("bot", origin: .automated, state: .needsYou)]
+        let notes = ["claude:done": SessionNotebook.SessionNote(done: true)]
+        let all = make(digests, notes: notes)
+        XCTAssertEqual(all.waiting, 3)
+        XCTAssertEqual(all.projects.flatMap(\.cards).count, SessionDigestState.allCases.count)
+
+        let waiting = make(digests, .init(onlyWaiting: true), notes: notes)
+        XCTAssertEqual(waiting.projects.flatMap(\.cards).map(\.id).sorted(),
+                       ["claude:errored", "claude:needsYou", "claude:toolOrApproval"])
+        XCTAssertTrue(waiting.projects.allSatisfy(\.done.isEmpty))
+        XCTAssertEqual(waiting.waiting, 3)
+        XCTAssertTrue(waiting.projects.flatMap(\.cards).allSatisfy(\.waitsForUser))
+    }
+
+    func testPinnedSessionsComeFirstAndDoneOnesApart() {
+        let workbench = make(
+            [digest("old", at: 1), digest("pinned", at: 2), digest("new", at: 3), digest("done", at: 4)],
+            notes: ["claude:pinned": .init(pinned: true), "claude:done": .init(pinned: true, done: true)])
+        let project = workbench.projects[0]
+        XCTAssertEqual(project.cards.map(\.id), ["claude:pinned", "claude:new", "claude:old"])
+        XCTAssertEqual(project.done.map(\.id), ["claude:done"])
+        XCTAssertEqual(project.cards.map(\.pinned), [true, false, false])
+    }
+
+    // MARK: - Progress
+
+    func testProgressIsTheFirstThereIs() {
+        var d = digest("a", state: .needsYou)
+        d.lastUserInput = "Rename the field"
+        d.lastAssistantText = "Which one do you mean?"
+        d.prURL = "https://github.com/example/app/pull/42"
+        d.compactSummaryHead = "Worked on the login page"
+        XCTAssertEqual(SessionWorkbench.progress(of: d), .waiting("Which one do you mean?"))
+        d.state = .working
+        XCTAssertEqual(SessionWorkbench.progress(of: d),
+                       .pullRequest(URL(string: "https://github.com/example/app/pull/42")!, number: 42))
+        d.prURL = "http://github.com/example/app/pull/42"
+        XCTAssertEqual(SessionWorkbench.progress(of: d), .summary("Worked on the login page"))
+        d.compactSummaryHead = nil
+        XCTAssertEqual(SessionWorkbench.progress(of: d), .exchange(prompt: "Rename the field", answer: "Which one do you mean?"))
+        d.lastAssistantText = nil
+        d.state = .toolOrApproval
+        XCTAssertEqual(SessionWorkbench.progress(of: d), .exchange(prompt: "Rename the field", answer: nil))
+        d.lastUserInput = nil
+        XCTAssertNil(SessionWorkbench.progress(of: d))
+    }
+
+    func testAPullRequestLinkWithoutANumberHasNone() {
+        let url = URL(string: "https://example.com/merge/7")!
+        XCTAssertNil(SessionWorkbench.pullRequestNumber(url))
+        XCTAssertEqual(SessionWorkbench.pullRequestNumber(URL(string: "https://example.com/a/pull/7/files")!), 7)
+        XCTAssertNil(SessionWorkbench.pullRequestURL("not a link"))
+        XCTAssertNil(SessionWorkbench.pullRequestURL("javascript:alert(1)"))
+    }
+
+    // MARK: - Actions
+
+    private func actions(_ d: SessionDigest, root: String? = nil, folders: Set<String> = []) -> [SessionWorkbench.Action] {
+        SessionWorkbench.actions(for: d, root: root, folderExists: { folders.contains($0) })
+    }
+
+    func testATerminalClaudeSessionResumesInTheFolderItStartedIn() {
+        let d = digest("0a1b-2c", cwd: "/work/my app/sub", originalCwd: "/work/my app")
+        XCTAssertEqual(actions(d), [
+            .copyResumeCommand("cd '/work/my app' && claude --resume 0a1b-2c"),
+            .copySessionID("0a1b-2c"),
+        ])
+    }
+
+    func testATerminalCodexSessionResumesWithCodexResume() {
+        let d = digest("019a-ff", tool: .codex, cwd: "/work/it's here", origin: .unknown)
+        XCTAssertEqual(actions(d).first, .copyResumeCommand("cd '/work/it'\\''s here' && codex resume 019a-ff"))
+    }
+
+    func testNoCommandForAFolderWithALineBreakOrAnIdThatIsNotPlain() {
+        XCTAssertEqual(actions(digest("abc", cwd: "/work/a\nb")), [.copySessionID("abc")])
+        XCTAssertEqual(actions(digest("abc; rm -rf ~")), [])
+        XCTAssertEqual(actions(digest("-x")), [])
+        XCTAssertEqual(actions(digest("abc", cwd: nil)), [.copyResumeCommand("claude --resume abc"), .copySessionID("abc")])
+    }
+
+    func testDesktopSessionsOpenInTheirAppAndGetNoTerminalCommand() {
+        var claude = digest("abc", origin: .desktop)
+        XCTAssertEqual(actions(claude), [.copySessionID("abc")])
+        claude.hostSessionId = "local_0f2e-11"
+        XCTAssertEqual(actions(claude).first, .openInClaude(URL(string: "claude://code/continue?session=local_0f2e-11")!))
+        claude.hostSessionId = "local_x&y=1"
+        XCTAssertEqual(actions(claude), [.copySessionID("abc")])
+        claude.hostSessionId = "remote_1"
+        XCTAssertEqual(actions(claude), [.copySessionID("abc")])
+
+        let codex = digest("019a", tool: .codex, origin: .desktop)
+        XCTAssertEqual(actions(codex).first, .openInCodex(URL(string: "codex://threads/019a")!))
+    }
+
+    func testAnAutomatedSessionGetsNoWayToResume() {
+        XCTAssertEqual(actions(digest("abc", origin: .automated)), [.copySessionID("abc")])
+    }
+
+    func testTheFolderIsTheNewestThatIsStillThere() {
+        let d = digest("abc", cwd: "/work/app/.claude/worktrees/x", originalCwd: "/work/app/.claude/worktrees/y")
+        func folder(_ folders: Set<String>) -> URL? {
+            for case .openFolder(let url) in actions(d, root: "/work/app", folders: folders) { return url }
+            return nil
+        }
+        XCTAssertEqual(folder(["/work/app/.claude/worktrees/x", "/work/app"])?.path, "/work/app/.claude/worktrees/x")
+        XCTAssertEqual(folder(["/work/app/.claude/worktrees/y", "/work/app"])?.path, "/work/app/.claude/worktrees/y")
+        XCTAssertEqual(folder(["/work/app"])?.path, "/work/app")
+        XCTAssertNil(folder([]))
+    }
+
+    func testThePullRequestIsAnAction() {
+        var d = digest("abc")
+        d.prURL = "https://github.com/example/app/pull/3"
+        XCTAssertTrue(actions(d).contains(.openPullRequest(URL(string: "https://github.com/example/app/pull/3")!)))
+    }
+
+    func testTheWorkbenchUsesTheProjectFolderWhenTheSessionsAreGone() {
+        let workbench = make([digest("abc", cwd: "/work/app/.claude/worktrees/x")], folders: ["/work/app"])
+        XCTAssertTrue(workbench.projects[0].cards[0].actions.contains(.openFolder(URL(fileURLWithPath: "/work/app", isDirectory: true))))
+        let noRoot = make([digest("abc", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab/tool")], folders: ["/work/tool"])
+        XCTAssertFalse(noRoot.projects[0].cards[0].actions.contains { if case .openFolder = $0 { true } else { false } })
+    }
+
+    // MARK: - Hide personal information
+
+    func testHidingPersonalInformationLeavesNoTextFromTheLogsOrTheNotes() {
+        var d = digest("abc", cwd: "/work/secret-app/sub", originalCwd: "/work/secret-app", state: .needsYou)
+        d.title = "Fix the payroll export"
+        d.branch = "feature/payroll"
+        d.lastUserInput = "Look at payroll.csv"
+        d.lastAssistantText = "The payroll file has a bad row"
+        d.compactSummaryHead = "Payroll summary"
+        d.prURL = "https://github.com/example/secret-app/pull/9"
+        var other = digest("def", cwd: "/work/hush")
+        other.title = "Quiet"
+        let personal = ["secret-app", "payroll", "Payroll", "/work", "feature/", "hush", "Quiet", "Release"]
+        let notes = ["claude:abc": SessionNotebook.SessionNote(nextStep: "Tell payroll", pinned: true)]
+        let projectNotes = ["/work/secret-app": "Release payroll"]
+
+        let shown = make([d, other], notes: notes, projectNotes: projectNotes)
+        let card = shown.projects.flatMap(\.cards).first { $0.id == "claude:abc" }
+        XCTAssertEqual(card?.title, "Fix the payroll export")
+        XCTAssertEqual(card?.branch, "feature/payroll")
+        XCTAssertEqual(card?.nextStep, "Tell payroll")
+
+        let hidden = make(
+            [d, other],
+            .init(hidePersonalInfo: true, numbers: ProjectNameNumbers(numbersByName: ["secret-app": 2])),
+            notes: notes, projectNotes: projectNotes)
+        XCTAssertEqual(hidden.projects.compactMap(\.name).sorted(),
+                       [L10n.projects.anonymous(2), L10n.projects.hidden].sorted())
+        for project in hidden.projects {
+            XCTAssertNil(project.note)
+            for card in project.cards + project.done {
+                XCTAssertNil(card.title)
+                XCTAssertNil(card.branch)
+                XCTAssertNil(card.progress)
+                XCTAssertNil(card.lastPrompt)
+                XCTAssertNil(card.lastAnswer)
+                XCTAssertNil(card.nextStep)
+                // What is not personal stays.
+                XCTAssertFalse(card.actions.isEmpty)
+            }
+        }
+        XCTAssertEqual(hidden.projects.flatMap(\.cards).first { $0.id == "claude:abc" }?.pinned, true)
+        // Nothing on screen carries the text: every string in a project or
+        // a card but the id and the actions (clipboard and Finder only).
+        for text in shownText(hidden) {
+            for word in personal {
+                XCTAssertFalse(text.contains(word), "\(word) in \(text)")
+            }
+        }
+        // The same check sees the text when the switch is off.
+        XCTAssertTrue(shownText(shown).contains { $0.contains("payroll") })
+    }
+
+    /// Every string reachable from the workbench's projects and cards, but
+    /// their ids, the cards' actions and the note keys.
+    private func shownText(_ workbench: SessionWorkbench) -> [String] {
+        var found: [String] = []
+        func walk(_ value: Any, label: String?) {
+            if ["id", "actions", "aliasKeys"].contains(label) { return }
+            if let text = value as? String { found.append(text); return }
+            if let url = value as? URL { found.append(url.absoluteString); return }
+            for child in Mirror(reflecting: value).children { walk(child.value, label: child.label) }
+        }
+        walk(workbench.projects, label: nil)
+        return found
+    }
+
+    // MARK: - Notes through a card
+
+    @MainActor
+    func testACardWritesItsNoteUnderItsKeyAndTakesItsEarlierOnes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setNextStep("from before", for: "claude:old")
+        let d = digest("new", aliases: ["claude:old"])
+        let workbench = SessionWorkbench.make(digests: [d], options: .init(), store: store)
+        let card = try XCTUnwrap(workbench.projects.first?.cards.first)
+        XCTAssertEqual(card.nextStep, "from before")
+
+        store.setPinned(true, for: card)
+        XCTAssertEqual(store.notebook.sessions, ["claude:new": .init(nextStep: "from before", pinned: true)])
+        store.setNextStep("ship it", for: card)
+        store.setDone(true, for: card)
+        XCTAssertEqual(store.notebook.sessions, ["claude:new": .init(nextStep: "ship it", pinned: true, done: true)])
+        store.setProjectNote("Release on Friday.", for: "/work/app")
+        let again = SessionWorkbench.make(digests: [d], options: .init(), store: store)
+        XCTAssertEqual(again.projects.first?.note, "Release on Friday.")
+        XCTAssertEqual(again.projects.first?.done.map(\.id), ["claude:new"])
+    }
+}
+#endif
