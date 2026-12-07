@@ -95,12 +95,24 @@ final class SessionDigestFeedTests: XCTestCase {
     }
 
     func test_the_gate_is_the_one_finish_setup_uses() {
-        let state = appState()
-        state.isAuthenticated = true
-        XCTAssertEqual(state.mayReadThisMac, state.setupInputs().mayReadThisMac)
-        state.isAuthenticated = false
-        state.isLocalMode = false
-        XCTAssertFalse(state.mayReadThisMac, "neither signed in nor in local mode")
+        // A yes to the scan stays after a sign-out: the gate still says no
+        // while the Mac is neither signed in nor in local mode. (The answer is
+        // read at init, so no didSet runs.)
+        let before = LocalScanConsentStore.load()
+        defer { LocalScanConsentStore.save(before) }
+        for consent in [LocalScanConsent.granted, .undecided] {
+            LocalScanConsentStore.save(consent)
+            let state = appState()
+            state.isAuthenticated = true
+            XCTAssertTrue(state.mayReadThisMac, "signed in, \(consent)")
+            XCTAssertEqual(state.mayReadThisMac, state.setupInputs().mayReadThisMac)
+            state.isAuthenticated = false
+            state.isLocalMode = true
+            XCTAssertEqual(state.mayReadThisMac, consent == .granted, "local mode: only a yes counts")
+            state.isLocalMode = false
+            XCTAssertFalse(state.mayReadThisMac, "neither signed in nor in local mode, \(consent)")
+            XCTAssertEqual(state.mayReadThisMac, state.setupInputs().mayReadThisMac)
+        }
     }
 
     // MARK: - Running, stopping, deleting
