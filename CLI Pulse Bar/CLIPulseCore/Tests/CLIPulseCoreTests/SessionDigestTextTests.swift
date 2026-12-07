@@ -49,6 +49,16 @@ final class SessionDigestTextTests: XCTestCase {
         }
     }
 
+    func test_a_long_text_without_spaces_keeps_its_start() {
+        let chinese = String(repeating: "长", count: 5000)
+        XCTAssertEqual(SessionDigestText.snippet(chinese, limit: 40), String(repeating: "长", count: 39) + "…")
+        let blob = String(repeating: "Zm9v", count: 2000)
+        XCTAssertEqual(SessionDigestText.snippet("see " + blob, limit: 40), "see " + String(blob.prefix(35)) + "…")
+        // Only leading whitespace, then a short piece the window cuts: nothing.
+        let text = String(repeating: " ", count: 40 + SessionDigestText.redactionMargin - 9) + "sk-ant-abcdefghijk"
+        XCTAssertNil(SessionDigestText.snippet(text, limit: 40))
+    }
+
     func test_fields_are_kept_whole_or_not_at_all() {
         XCTAssertEqual(SessionDigestText.field("/tmp/demo", max: 20), "/tmp/demo")
         XCTAssertNil(SessionDigestText.field(String(repeating: "a", count: 21), max: 20))

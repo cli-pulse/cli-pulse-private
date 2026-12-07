@@ -94,7 +94,10 @@ public enum SessionStateClassifier {
     ///   - process: what is known about the process that runs the session.
     ///   - lastWrite: when the session's logs were last written: the state of
     ///     a session with no event at all, and the latest an event can be (a
-    ///     corrupt or skewed timestamp in the future is read as this).
+    ///     corrupt or skewed timestamp in the future is read as this). It must
+    ///     be the newest write across all the session's files, from a stat
+    ///     taken no earlier than the read that found `last`, or a real event
+    ///     is pulled back to a stale time.
     public static func classify(
         last: SessionEventAt?,
         subagentLast: Date?,
