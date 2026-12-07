@@ -1,5 +1,6 @@
 #if os(macOS)
 import Combine
+import CryptoKit
 import Foundation
 
 /// The user's own notes in the session notebook (1.66 D): one "next step"
@@ -10,7 +11,9 @@ import Foundation
 /// notes" in Settings removes them.
 public struct SessionNotebook: Codable, Equatable, Sendable {
     public static let currentVersion = 1
-    /// In characters.
+    /// In characters, for what the user types. A note merged from a
+    /// continued session's (`SessionNotebookStore.note(for:aliases:)`) may be
+    /// longer: nothing in it is cut.
     public static let nextStepLimit = 200
     public static let projectNoteLimit = 5000
 
@@ -26,6 +29,17 @@ public struct SessionNotebook: Codable, Equatable, Sendable {
         }
 
         public var isEmpty: Bool { nextStep.isEmpty && !pinned && !done }
+
+        private enum CodingKeys: String, CodingKey { case nextStep, pinned, done }
+
+        // A field added later without a new version must not make the file
+        // unreadable: every field may be missing.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            nextStep = try c.decodeIfPresent(String.self, forKey: .nextStep) ?? ""
+            pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+            done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        }
     }
 
     public var version = currentVersion
@@ -35,18 +49,32 @@ public struct SessionNotebook: Codable, Equatable, Sendable {
     public var projects: [String: String] = [:]
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case version, sessions, projects }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        sessions = try c.decodeIfPresent([String: SessionNote].self, forKey: .sessions) ?? [:]
+        projects = try c.decodeIfPresent([String: String].self, forKey: .projects) ?? [:]
+    }
 }
 
 /// Reads and writes the notebook file, `notebook-v1.json`: written whole to a
 /// 0600 temporary file, flushed, then renamed over the old one, so a process
-/// killed mid-write leaves the old file whole.
+/// killed mid-write leaves the last file whole. The app uses `shared`: two
+/// stores on one file would write over each other's edits.
 @MainActor
 public final class SessionNotebookStore: ObservableObject {
+    public static let shared = SessionNotebookStore()
     public static let fileName = "notebook-v1.json"
 
     @Published public private(set) var notebook = SessionNotebook()
-    /// A newer app wrote the file: it is shown but never written over.
-    public private(set) var isReadOnly = false
+    /// Nothing is written: a newer app wrote the file, or it is there but
+    /// could not be read, or could not be kept aside.
+    @Published public private(set) var isReadOnly = false
+    /// The last change was not written to disk.
+    @Published public private(set) var lastSaveFailed = false
 
     private let directory: URL
     private var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
@@ -65,14 +93,20 @@ public final class SessionNotebookStore: ObservableObject {
 
     // MARK: - Sessions
 
-    /// The note of a session; one kept under a key it continued from
-    /// (`SessionDigest.aliasKeys`) when it has none of its own.
+    /// The note of a session, with those kept under the keys it continued
+    /// from (`SessionDigest.aliasKeys`): the next steps joined, whole, pinned
+    /// or done if any is.
     public func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote {
-        if let note = notebook.sessions[key] { return note }
-        for alias in aliases {
-            if let note = notebook.sessions[alias] { return note }
+        var note = SessionNotebook.SessionNote()
+        var steps: [String] = []
+        for key in [key] + aliases {
+            guard let found = notebook.sessions[key] else { continue }
+            if !found.nextStep.isEmpty, !steps.contains(found.nextStep) { steps.append(found.nextStep) }
+            note.pinned = note.pinned || found.pinned
+            note.done = note.done || found.done
         }
-        return SessionNotebook.SessionNote()
+        note.nextStep = steps.joined(separator: " · ")
+        return note
     }
 
     public func note(for digest: SessionDigest) -> SessionNotebook.SessionNote {
@@ -81,9 +115,7 @@ public final class SessionNotebookStore: ObservableObject {
 
     /// One line, at most `nextStepLimit` characters.
     public func setNextStep(_ text: String, for key: String, aliases: [String] = []) {
-        let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-            .trimmingCharacters(in: .whitespaces)
-        update(key, aliases: aliases) { $0.nextStep = String(line.prefix(SessionNotebook.nextStepLimit)) }
+        update(key, aliases: aliases) { $0.nextStep = Self.line(text) }
     }
 
     public func setPinned(_ pinned: Bool, for key: String, aliases: [String] = []) {
@@ -94,8 +126,25 @@ public final class SessionNotebookStore: ObservableObject {
         update(key, aliases: aliases) { $0.done = done }
     }
 
-    /// Writes under the session's own key; a note kept under one it
-    /// continued from moves with it.
+    public func setNextStep(_ text: String, for digest: SessionDigest) {
+        setNextStep(text, for: digest.key, aliases: digest.aliasKeys)
+    }
+
+    public func setPinned(_ pinned: Bool, for digest: SessionDigest) {
+        setPinned(pinned, for: digest.key, aliases: digest.aliasKeys)
+    }
+
+    public func setDone(_ done: Bool, for digest: SessionDigest) {
+        setDone(done, for: digest.key, aliases: digest.aliasKeys)
+    }
+
+    private static func line(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return String(line.prefix(SessionNotebook.nextStepLimit)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Writes the merged note under the session's own key; the notes it was
+    /// merged from go, nothing of them lost.
     private func update(_ key: String, aliases: [String], _ change: (inout SessionNotebook.SessionNote) -> Void) {
         guard !isReadOnly else { return }
         var note = note(for: key, aliases: aliases)
@@ -127,19 +176,63 @@ public final class SessionNotebookStore: ObservableObject {
 
     // MARK: - All
 
-    /// "Delete all notes": the file too.
-    public func deleteAll() {
+    /// Reads the file again when it could not be read or kept aside at
+    /// launch: the notes page calls it when it opens. Nothing is unsaved
+    /// then, since nothing was written.
+    public func retryIfReadOnly() {
+        guard isReadOnly else { return }
+        isReadOnly = false
+        notebook = SessionNotebook()
+        load()
+    }
+
+    /// "Delete all notes": the file, copies kept aside and what a cut-short
+    /// write left. false: something could not be removed; what is left is
+    /// read again.
+    @discardableResult
+    public func deleteAll() -> Bool {
+        let fm = FileManager.default
+        var removed = true
+        for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where Self.isOurs(name) {
+            do { try fm.removeItem(at: directory.appendingPathComponent(name)) } catch { removed = false }
+        }
         notebook = SessionNotebook()
         isReadOnly = false
-        try? FileManager.default.removeItem(at: fileURL)
+        lastSaveFailed = false
+        load()
+        return removed
     }
 
     // MARK: - File
 
+    private static let asidePrefix = "notebook-v1.unreadable-"
+    /// `write`'s temporary files, for the notebook and for copies kept aside.
+    private static let temporaryPrefix = ".notebook-v1."
+    /// A temporary file younger than this may be another process's write
+    /// still under way (an app relaunched by an update): it stays.
+    static let temporaryAge: TimeInterval = 60
+
+    private static func isOurs(_ name: String) -> Bool {
+        name == fileName || name.hasPrefix(asidePrefix) || name.hasPrefix(temporaryPrefix)
+    }
+
     private struct Header: Decodable { var version: Int }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let fm = FileManager.default
+        // Left by a write that was cut short: the file itself is whole.
+        for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasPrefix(Self.temporaryPrefix) {
+            let url = directory.appendingPathComponent(name)
+            let written = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date ?? .distantPast
+            guard Date().timeIntervalSince(written) > Self.temporaryAge else { continue }
+            try? fm.removeItem(at: url)
+        }
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            // There, but not readable now: never written over.
+            isReadOnly = true
+            return
+        }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else {
             setAside(data)
             return
@@ -157,23 +250,32 @@ public final class SessionNotebookStore: ObservableObject {
         notebook = decoded
     }
 
-    /// A file that cannot be read is kept beside the new one, not lost.
+    /// A file that cannot be read is kept beside the new one, not lost: once
+    /// for the same content. When it cannot be kept, nothing is written.
     private func setAside(_ data: Data) {
-        Self.write(data, to: directory.appendingPathComponent("notebook-v1.unreadable-\(Int(Date().timeIntervalSince1970)).json"))
+        let hash = SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+        let url = directory.appendingPathComponent("\(Self.asidePrefix)\(hash).json")
+        if FileManager.default.fileExists(atPath: url.path) || Self.write(data, to: url) { return }
+        isReadOnly = true
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(notebook) else { return }
-        Self.write(data, to: fileURL)
+        guard let data = try? JSONEncoder().encode(notebook) else {
+            lastSaveFailed = true
+            return
+        }
+        lastSaveFailed = !Self.write(data, to: fileURL)
     }
 
-    private static func write(_ data: Data, to url: URL) {
+    private static func write(_ data: Data, to url: URL) -> Bool {
         let fm = FileManager.default
         let directory = url.deletingLastPathComponent()
-        guard (try? fm.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return }
+        guard (try? fm.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil
+        else { return false }
         let temporary = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
         let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {
             try handle.write(contentsOf: data)
@@ -181,11 +283,13 @@ public final class SessionNotebookStore: ObservableObject {
             try handle.close()
         } catch {
             try? fm.removeItem(at: temporary)
-            return
+            return false
         }
-        if rename(temporary.path, url.path) != 0 {
+        guard rename(temporary.path, url.path) == 0 else {
             try? fm.removeItem(at: temporary)
+            return false
         }
+        return true
     }
 }
 #endif
