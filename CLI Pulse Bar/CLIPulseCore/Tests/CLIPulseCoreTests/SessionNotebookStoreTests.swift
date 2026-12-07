@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import CLIPulseCore
 
@@ -124,10 +125,15 @@ final class SessionNotebookStoreTests: XCTestCase {
         // What a process killed while writing leaves behind: a partial temporary file.
         let dead = folder.appendingPathComponent(".\(SessionNotebookStore.fileName).dead")
         let deadAside = folder.appendingPathComponent(".notebook-v1.unreadable-0a1b2c.json.dead")
+        let ahead = folder.appendingPathComponent(".\(SessionNotebookStore.fileName).ahead")
         try Data("{\"version\":1,\"sess".utf8).write(to: dead)
         try Data("{".utf8).write(to: deadAside)
+        try Data("{".utf8).write(to: ahead)
         try age(dead)
         try age(deadAside)
+        // Written before the clock was set back.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(2 * SessionNotebookStore.temporaryAge)], ofItemAtPath: ahead.path)
         XCTAssertEqual(SessionNotebookStore(directory: folder).note(for: "k").nextStep, "kept")
         XCTAssertEqual(names(), [SessionNotebookStore.fileName], "what the cut-short writes left is gone")
     }
@@ -212,6 +218,9 @@ final class SessionNotebookStoreTests: XCTestCase {
         store.setNextStep("same words", for: "codex:older")
         XCTAssertEqual(store.note(for: "codex:new", aliases: ["codex:old", "codex:older"]).nextStep,
                        "own words · same words", "the same step once")
+        // A note merged before holds its steps joined.
+        store.setPinned(true, for: "codex:new", aliases: ["codex:old"])
+        XCTAssertEqual(store.note(for: "codex:new", aliases: ["codex:older"]).nextStep, "own words · same words")
     }
 
     func test_merged_steps_are_kept_whole() {
@@ -223,8 +232,11 @@ final class SessionNotebookStoreTests: XCTestCase {
         store.setPinned(true, for: "k1", aliases: ["k2"])
         XCTAssertEqual(SessionNotebookStore(directory: folder).note(for: "k1"),
                        .init(nextStep: own + " · buy milk", pinned: true), "the earlier note is not lost")
-        store.setNextStep(own + "more", for: "k1", aliases: ["k2"])
-        XCTAssertEqual(store.note(for: "k1").nextStep, own, "what the user types is cut")
+        // A typo fixed in the merged note: nothing of it is cut.
+        store.setNextStep(own + " · buy eggs", for: "k1")
+        XCTAssertEqual(store.note(for: "k1").nextStep, own + " · buy eggs")
+        store.setNextStep(String(repeating: "x", count: 300), for: "k1")
+        XCTAssertEqual(store.note(for: "k1").nextStep.count, (own + " · buy eggs").count, "as long as the merged note, no more")
     }
 
     func test_a_digest_carries_its_earlier_keys() {
@@ -272,6 +284,40 @@ final class SessionNotebookStoreTests: XCTestCase {
         XCTAssertEqual(store.note(for: "k").nextStep, "kept")
         store.setPinned(true, for: "k")
         XCTAssertEqual(SessionNotebookStore(directory: folder).note(for: "k"), .init(nextStep: "kept", pinned: true))
+    }
+
+    func test_retry_after_a_newer_apps_file_stays_read_only_without_flicker() throws {
+        try makeFolder()
+        let newer = Data(#"{"version":2,"sessions":{}}"#.utf8)
+        try newer.write(to: file)
+        let store = SessionNotebookStore(directory: folder)
+        XCTAssertTrue(store.isReadOnly)
+        var seen: [Bool] = []
+        let watch = store.$isReadOnly.dropFirst().sink { seen.append($0) }
+        var changed = 0
+        let notes = store.$notebook.dropFirst().sink { _ in changed += 1 }
+        store.retryIfReadOnly()
+        watch.cancel()
+        notes.cancel()
+        XCTAssertTrue(store.isReadOnly)
+        XCTAssertEqual(seen, [], "the banner neither goes nor comes back")
+        XCTAssertEqual(changed, 0)
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    func test_retry_after_a_copy_could_not_be_kept_aside() throws {
+        try makeFolder()
+        let damaged = Data(#"{"version":1,"sess"#.utf8)
+        try damaged.write(to: file)
+        try chmod(folder, 0o500)
+        let store = SessionNotebookStore(directory: folder)
+        XCTAssertTrue(store.isReadOnly)
+        try chmod(folder, 0o700)
+        store.retryIfReadOnly()
+        XCTAssertFalse(store.isReadOnly)
+        XCTAssertEqual(asideCopies().count, 1)
+        store.setNextStep("start again", for: "k")
+        XCTAssertEqual(SessionNotebookStore(directory: folder).note(for: "k").nextStep, "start again")
     }
 
     func test_retry_leaves_a_working_store_alone() {

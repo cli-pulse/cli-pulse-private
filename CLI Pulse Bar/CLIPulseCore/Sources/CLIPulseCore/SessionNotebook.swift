@@ -101,11 +101,14 @@ public final class SessionNotebookStore: ObservableObject {
         var steps: [String] = []
         for key in [key] + aliases {
             guard let found = notebook.sessions[key] else { continue }
-            if !found.nextStep.isEmpty, !steps.contains(found.nextStep) { steps.append(found.nextStep) }
+            // By fragment: a note merged before holds its steps joined.
+            for step in found.nextStep.components(separatedBy: Self.joiner) where !step.isEmpty && !steps.contains(step) {
+                steps.append(step)
+            }
             note.pinned = note.pinned || found.pinned
             note.done = note.done || found.done
         }
-        note.nextStep = steps.joined(separator: " · ")
+        note.nextStep = steps.joined(separator: Self.joiner)
         return note
     }
 
@@ -113,9 +116,11 @@ public final class SessionNotebookStore: ObservableObject {
         note(for: digest.key, aliases: digest.aliasKeys)
     }
 
-    /// One line, at most `nextStepLimit` characters.
+    /// One line, at most `nextStepLimit` characters, or as long as the note
+    /// merged from a continued session's is: editing it loses nothing.
     public func setNextStep(_ text: String, for key: String, aliases: [String] = []) {
-        update(key, aliases: aliases) { $0.nextStep = Self.line(text) }
+        let limit = max(SessionNotebook.nextStepLimit, note(for: key, aliases: aliases).nextStep.count)
+        update(key, aliases: aliases) { $0.nextStep = Self.line(text, limit: limit) }
     }
 
     public func setPinned(_ pinned: Bool, for key: String, aliases: [String] = []) {
@@ -138,9 +143,11 @@ public final class SessionNotebookStore: ObservableObject {
         setDone(done, for: digest.key, aliases: digest.aliasKeys)
     }
 
-    private static func line(_ text: String) -> String {
+    private static let joiner = " · "
+
+    private static func line(_ text: String, limit: Int) -> String {
         let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return String(line.prefix(SessionNotebook.nextStepLimit)).trimmingCharacters(in: .whitespaces)
+        return String(line.prefix(limit)).trimmingCharacters(in: .whitespaces)
     }
 
     /// Writes the merged note under the session's own key; the notes it was
@@ -181,8 +188,6 @@ public final class SessionNotebookStore: ObservableObject {
     /// then, since nothing was written.
     public func retryIfReadOnly() {
         guard isReadOnly else { return }
-        isReadOnly = false
-        notebook = SessionNotebook()
         load()
     }
 
@@ -196,9 +201,7 @@ public final class SessionNotebookStore: ObservableObject {
         for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where Self.isOurs(name) {
             do { try fm.removeItem(at: directory.appendingPathComponent(name)) } catch { removed = false }
         }
-        notebook = SessionNotebook()
-        isReadOnly = false
-        lastSaveFailed = false
+        if lastSaveFailed { lastSaveFailed = false }
         load()
         return removed
     }
@@ -218,45 +221,47 @@ public final class SessionNotebookStore: ObservableObject {
 
     private struct Header: Decodable { var version: Int }
 
+    /// Publishes only what changed: the notes page would see the read-only
+    /// banner go and come back on every retry.
     private func load() {
+        let (found, readOnly) = read()
+        if notebook != found { notebook = found }
+        if isReadOnly != readOnly { isReadOnly = readOnly }
+    }
+
+    /// What the file holds, and whether it may not be written over.
+    private func read() -> (SessionNotebook, readOnly: Bool) {
         let fm = FileManager.default
         // Left by a write that was cut short: the file itself is whole.
         for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasPrefix(Self.temporaryPrefix) {
             let url = directory.appendingPathComponent(name)
             let written = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date ?? .distantPast
-            guard Date().timeIntervalSince(written) > Self.temporaryAge else { continue }
+            // Either way: a clock set back leaves a time ahead.
+            guard abs(Date().timeIntervalSince(written)) > Self.temporaryAge else { continue }
             try? fm.removeItem(at: url)
         }
-        guard fm.fileExists(atPath: fileURL.path) else { return }
-        guard let data = try? Data(contentsOf: fileURL) else {
-            // There, but not readable now: never written over.
-            isReadOnly = true
-            return
-        }
+        guard fm.fileExists(atPath: fileURL.path) else { return (SessionNotebook(), false) }
+        // There, but not readable now: never written over.
+        guard let data = try? Data(contentsOf: fileURL) else { return (SessionNotebook(), true) }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else {
-            setAside(data)
-            return
+            return (SessionNotebook(), !setAside(data))
         }
-        if header.version > SessionNotebook.currentVersion {
-            isReadOnly = true
-            return
-        }
+        if header.version > SessionNotebook.currentVersion { return (SessionNotebook(), true) }
         // A later format will copy the file aside before writing over an
         // older version; there is only one so far.
         guard let decoded = try? JSONDecoder().decode(SessionNotebook.self, from: data) else {
-            setAside(data)
-            return
+            return (SessionNotebook(), !setAside(data))
         }
-        notebook = decoded
+        return (decoded, false)
     }
 
     /// A file that cannot be read is kept beside the new one, not lost: once
-    /// for the same content. When it cannot be kept, nothing is written.
-    private func setAside(_ data: Data) {
+    /// for the same content. false: it could not be kept, so nothing may be
+    /// written.
+    private func setAside(_ data: Data) -> Bool {
         let hash = SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
         let url = directory.appendingPathComponent("\(Self.asidePrefix)\(hash).json")
-        if FileManager.default.fileExists(atPath: url.path) || Self.write(data, to: url) { return }
-        isReadOnly = true
+        return FileManager.default.fileExists(atPath: url.path) || Self.write(data, to: url)
     }
 
     private func save() {
