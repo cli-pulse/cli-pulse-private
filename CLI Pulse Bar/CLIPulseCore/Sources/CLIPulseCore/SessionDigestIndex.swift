@@ -149,6 +149,11 @@ actor SessionDigestIndex {
     private var generation = 0
     private var isScanning = false
     private var scanAgain = false
+    /// The logs the last scan found. nil: the next scan lists every folder.
+    private var listing: SessionDigestScan.Listing?
+    /// What the next scan reads: everything, or only these paths.
+    private var pendingFull = false
+    private var pendingChanged: Set<String> = []
     private var subscribers: [UUID: AsyncStream<[SessionDigest]>.Continuation] = [:]
     private var beforeCommit: (@Sendable () async -> Void)?
 
@@ -181,13 +186,23 @@ actor SessionDigestIndex {
 
     private func unsubscribe(_ id: UUID) { subscribers[id] = nil }
 
-    /// Reads what changed and builds the digests again. A call while a scan
-    /// runs makes that scan run once more when it ends.
+    /// Lists every folder again, reads what changed and builds the digests
+    /// again. A call while a scan runs makes that scan run once more when it
+    /// ends.
     ///
     /// States also change with time alone (`SessionStateClassifier`): the
     /// caller refreshes on a timer too, not only when a log changes.
     func refresh() async {
+        await refresh(changed: nil)
+    }
+
+    /// Reads only `changed`, the paths a file watcher saw change, and builds
+    /// the digests again; every folder is listed again only when the last
+    /// scan's listing is gone. An empty set reads nothing: the states move on
+    /// with the time. nil: `refresh()`.
+    func refresh(changed: Set<String>?) async {
         guard isActive else { return }
+        if let changed { pendingChanged.formUnion(changed) } else { pendingFull = true }
         if isScanning {
             scanAgain = true
             return
@@ -195,16 +210,27 @@ actor SessionDigestIndex {
         isScanning = true
         repeat {
             scanAgain = false
+            let full = pendingFull || listing == nil
+            let changed = pendingChanged
+            pendingFull = false
+            pendingChanged = []
             let started = generation
-            let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, forgotten: forgotten)
+            let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, forgotten: forgotten,
+                                                listing: full ? nil : listing, changed: full ? nil : changed)
             let output = await Task.detached(priority: .utility) { SessionDigestScan.run(input) }.value
             if let beforeCommit { await beforeCommit() }
-            // Cleared while it ran: what it read is not kept.
-            guard started == generation, isActive else { continue }
+            // Cleared, or a grant taken back, while it ran: what it read is
+            // not kept, and what it was asked to read goes to the next scan.
+            guard started == generation, isActive else {
+                pendingChanged.formUnion(changed)
+                if full { pendingFull = true }
+                continue
+            }
             if output.files != files {
                 files = output.files
                 unsaved = true
             }
+            listing = output.listing
             codexNames = output.codexNames
             lastScanStats = output.stats
             if output.digests != digests { publish(output.digests) }
@@ -220,7 +246,10 @@ actor SessionDigestIndex {
         generation += 1
         isActive = false
         scanAgain = false
+        pendingFull = false
+        pendingChanged = []
         files = [:]
+        listing = nil
         codexNames = nil
         unsaved = false
         savedAt = nil
@@ -256,7 +285,8 @@ actor SessionDigestIndex {
 
     /// A folder granted again: it is read from the next scan.
     func allow(root: URL) {
-        forgotten.remove(BookmarkManager.canonicalKey(forPath: root.path))
+        guard forgotten.remove(BookmarkManager.canonicalKey(forPath: root.path)) != nil else { return }
+        listing = nil
     }
 
     private func saveIfDue() {
@@ -349,22 +379,35 @@ enum SessionDigestScan {
         var names: [String: String]
     }
 
+    /// The logs a scan found: where a scan of changed paths starts.
+    struct Listing: Sendable {
+        fileprivate var claude: [ClaudeLog]
+        fileprivate var codex: [String]
+        /// Each Codex log by its path with links resolved, as a file watcher
+        /// reports it.
+        fileprivate var codexByCanonicalPath: [String: String]
+    }
+
     struct Input: Sendable {
         var settings: SessionDigestIndex.Settings
         var files: [String: SessionDigestFile]
         var codexNames: CodexNames?
         var forgotten: Set<String> = []
+        /// With `changed`: only those paths are looked at.
+        var listing: Listing?
+        var changed: Set<String>?
     }
 
     struct Output: Sendable {
         var files: [String: SessionDigestFile]
+        var listing: Listing
         var codexNames: CodexNames?
         var digests: [SessionDigest]
         var stats: SessionDigestScanStats
     }
 
     /// A Claude transcript found: the session's key and folder.
-    private struct ClaudeLog {
+    fileprivate struct ClaudeLog {
         var root: URL
         var path: String
         var stamp: FileStamp
@@ -410,16 +453,75 @@ enum SessionDigestScan {
             return !input.forgotten.contains { key == $0 || key.hasPrefix($0 + "/") }
         }
 
-        let claudeLogs = findClaudeLogs(settings.sources.claudeProjectsRoots.filter(allowed), since: since, now: now)
-        for log in claudeLogs { update(log.path, kind: .claude, stamp: log.stamp) }
-        let range = CostUsageScanner.DayRange(since: since, until: now)
+        let claudeRoots = settings.sources.claudeProjectsRoots.filter(allowed)
+        let codexRoots = settings.sources.codexSessionsRoots.filter(allowed)
+        var claudeLogs: [ClaudeLog]
         var codexPaths: [String] = []
-        for root in settings.sources.codexSessionsRoots where allowed(root) {
-            for url in CostUsageScanner.listCodexSessionFiles(root: root, range: range).files {
-                guard let stamp = FileStamp.of(url.path), stamp.modified >= since else { continue }
-                update(url.path, kind: .codex, stamp: stamp)
-                codexPaths.append(url.path)
+        func listCodex() {
+            codexPaths = []
+            let range = CostUsageScanner.DayRange(since: since, until: now)
+            for root in codexRoots {
+                for url in CostUsageScanner.listCodexSessionFiles(root: root, range: range).files {
+                    guard let stamp = FileStamp.of(url.path), stamp.modified >= since else { continue }
+                    update(url.path, kind: .codex, stamp: stamp)
+                    codexPaths.append(url.path)
+                }
             }
+        }
+
+        if let changed = input.changed, let listing = input.listing {
+            // Only what changed is looked at; the rest is as the last scan
+            // left it.
+            claudeLogs = listing.claude
+            codexPaths = listing.codex
+            files = input.files
+            var relistCodex = false
+            for path in changed.sorted() {
+                switch locate(path, claudeRoots: claudeRoots, codexRoots: codexRoots) {
+                case .claudeLog(let root, let directory, let name):
+                    let log = claudeLog(root: root, directory: directory, name: name, since: since, now: now)
+                    let path = log?.path ?? root.appendingPathComponent(directory, isDirectory: true)
+                        .appendingPathComponent(name, isDirectory: false).path
+                    claudeLogs.removeAll { $0.path == path }
+                    files[path] = nil
+                    if let log {
+                        claudeLogs.append(log)
+                        update(log.path, kind: .claude, stamp: log.stamp)
+                    }
+                case .claudeSubagents(let root, let directory, let sessionId):
+                    guard let index = claudeLogs.firstIndex(where: {
+                        $0.root == root && $0.directory == directory && $0.sessionId == sessionId
+                    }) else { continue }
+                    let session = root.appendingPathComponent(directory, isDirectory: true)
+                        .appendingPathComponent(sessionId, isDirectory: true)
+                    claudeLogs[index].subagentPaths = subagentLogs(session, modified: claudeLogs[index].stamp.modified, now: now)
+                case .codex(let canonical):
+                    // A log not listed yet, or one archived (`.jsonl` to
+                    // `.jsonl.zst`): the folders are listed again.
+                    guard let known = listing.codexByCanonicalPath[canonical],
+                          let stamp = FileStamp.of(known), stamp.modified >= since
+                    else {
+                        relistCodex = true
+                        continue
+                    }
+                    update(known, kind: .codex, stamp: stamp)
+                case nil:
+                    continue
+                }
+            }
+            if relistCodex { listCodex() }
+            // What the window has left behind.
+            let rootOrder = Dictionary(claudeRoots.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            claudeLogs = claudeLogs
+                .filter { (files[$0.path]?.stamp.modified ?? .distantPast) >= since }
+                .sorted { (rootOrder[$0.root] ?? 0, $0.directory, $0.path) < (rootOrder[$1.root] ?? 0, $1.directory, $1.path) }
+            codexPaths = codexPaths.filter { (files[$0]?.stamp.modified ?? .distantPast) >= since }
+            let kept = Set(claudeLogs.map(\.path)).union(codexPaths)
+            files = files.filter { kept.contains($0.key) }
+        } else {
+            claudeLogs = findClaudeLogs(claudeRoots, since: since, now: now)
+            for log in claudeLogs { update(log.path, kind: .claude, stamp: log.stamp) }
+            listCodex()
         }
 
         var codexNames: CodexNames?
@@ -444,7 +546,14 @@ enum SessionDigestScan {
             counts[automated, default: 0] += 1
             kept.append(digest)
         }
-        return Output(files: files, codexNames: codexNames, digests: kept, stats: stats)
+        var codexByCanonicalPath: [String: String] = [:]
+        if let changed = input.changed, let listing = input.listing, changed.isEmpty || codexPaths == listing.codex {
+            codexByCanonicalPath = listing.codexByCanonicalPath
+        } else {
+            for path in codexPaths { codexByCanonicalPath[canonicalPath(path)] = path }
+        }
+        let listing = Listing(claude: claudeLogs, codex: codexPaths, codexByCanonicalPath: codexByCanonicalPath)
+        return Output(files: files, listing: listing, codexNames: codexNames, digests: kept, stats: stats)
     }
 
     // MARK: - Reading a file
@@ -545,13 +654,47 @@ enum SessionDigestScan {
         return pread(descriptor, &byte, 1, off_t(offset - 1)) == 1 && byte == 0x0A
     }
 
+    /// A path with its folder's links resolved (`canonicalKey`), also for a
+    /// file that is gone.
+    private static func canonicalPath(_ path: String) -> String {
+        let url = URL(fileURLWithPath: path)
+        return BookmarkManager.canonicalKey(forPath: url.deletingLastPathComponent().path) + "/" + url.lastPathComponent
+    }
+
+    /// What a changed path is, under the folders a scan reads.
+    private enum Change {
+        case claudeLog(root: URL, directory: String, name: String)
+        case claudeSubagents(root: URL, directory: String, sessionId: String)
+        case codex(canonicalPath: String)
+    }
+
+    private static func locate(_ path: String, claudeRoots: [URL], codexRoots: [URL]) -> Change? {
+        let key = canonicalPath(path)
+        func parts(under root: URL) -> [String]? {
+            let prefix = BookmarkManager.canonicalKey(forPath: root.path) + "/"
+            guard key.hasPrefix(prefix) else { return nil }
+            return key.dropFirst(prefix.count).split(separator: "/").map(String.init)
+        }
+        for root in claudeRoots {
+            guard let parts = parts(under: root) else { continue }
+            guard parts.count >= 2, !parts[0].hasPrefix("."), parts[parts.count - 1].hasSuffix(".jsonl") else { return nil }
+            if parts.count == 2 { return .claudeLog(root: root, directory: parts[0], name: parts[1]) }
+            if parts.count >= 4, parts[2] == "subagents" {
+                return .claudeSubagents(root: root, directory: parts[0], sessionId: parts[1])
+            }
+            return nil
+        }
+        for root in codexRoots {
+            guard let parts = parts(under: root), let name = parts.last?.lowercased() else { continue }
+            guard !name.hasPrefix("."), name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl.zst") else { return nil }
+            return .codex(canonicalPath: key)
+        }
+        return nil
+    }
+
     // MARK: - Claude
 
-    /// Every transcript written since `since`, with its subagents' logs:
-    /// `<root>/<directory>/<id>.jsonl`, and the `.jsonl` files under
-    /// `<root>/<directory>/<id>/`. Those are looked for only in a transcript
-    /// written in the last `endedAfter`: an older one is ended whatever its
-    /// subagents do.
+    /// Every transcript written since `since`, with its subagents' logs.
     private static func findClaudeLogs(_ roots: [URL], since: Date, now: Date) -> [ClaudeLog] {
         let fm = FileManager.default
         var logs: [ClaudeLog] = []
@@ -561,27 +704,43 @@ enum SessionDigestScan {
             for directory in directories.sorted() where !directory.hasPrefix(".") {
                 let folder = root.appendingPathComponent(directory, isDirectory: true)
                 guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
-                let nameSet = Set(names)
                 for name in names.sorted() where name.hasSuffix(".jsonl") {
-                    let path = folder.appendingPathComponent(name, isDirectory: false).path
-                    guard seen.insert(path).inserted,
-                          let stamp = FileStamp.of(path), stamp.modified >= since else { continue }
-                    let id = String(name.dropLast(".jsonl".count))
-                    let key = CostUsageScanner.claudeSession(path: path, place: (directory, 2, root, name)).key
-                    var subagents: [String] = []
-                    if nameSet.contains(id), now.timeIntervalSince(stamp.modified) < SessionStateClassifier.endedAfter,
-                       let walker = fm.enumerator(atPath: folder.appendingPathComponent(id, isDirectory: true).path) {
-                        for case let relative as String in walker where relative.hasSuffix(".jsonl") {
-                            subagents.append(folder.appendingPathComponent(id, isDirectory: true)
-                                .appendingPathComponent(relative, isDirectory: false).path)
-                        }
-                    }
-                    logs.append(ClaudeLog(root: root, path: path, stamp: stamp, key: key, sessionId: id, directory: directory,
-                                          subagentPaths: subagents.sorted()))
+                    guard let log = claudeLog(root: root, directory: directory, name: name, since: since, now: now),
+                          seen.insert(log.path).inserted else { continue }
+                    logs.append(log)
                 }
             }
         }
         return logs
+    }
+
+    /// The transcript `<root>/<directory>/<name>` when it was written since
+    /// `since`, with its subagents' logs.
+    private static func claudeLog(root: URL, directory: String, name: String, since: Date, now: Date) -> ClaudeLog? {
+        let folder = root.appendingPathComponent(directory, isDirectory: true)
+        let path = folder.appendingPathComponent(name, isDirectory: false).path
+        guard let stamp = FileStamp.of(path), stamp.modified >= since else { return nil }
+        let id = String(name.dropLast(".jsonl".count))
+        let key = CostUsageScanner.claudeSession(path: path, place: (directory, 2, root, name)).key
+        return ClaudeLog(root: root, path: path, stamp: stamp, key: key, sessionId: id, directory: directory,
+                         subagentPaths: subagentLogs(folder.appendingPathComponent(id, isDirectory: true),
+                                                     modified: stamp.modified, now: now))
+    }
+
+    /// The `.jsonl` files under `<session>/subagents/` (subagents' and
+    /// workflows' logs), looked for only when the transcript was written in
+    /// the last `endedAfter`: an older session is ended whatever its subagents
+    /// do. (The session folder also holds tool results, images and scripts,
+    /// thousands of files on a busy Mac.)
+    private static func subagentLogs(_ session: URL, modified: Date, now: Date) -> [String] {
+        guard now.timeIntervalSince(modified) < SessionStateClassifier.endedAfter else { return [] }
+        let folder = session.appendingPathComponent("subagents", isDirectory: true)
+        guard let walker = FileManager.default.enumerator(atPath: folder.path) else { return [] }
+        var paths: [String] = []
+        for case let relative as String in walker where relative.hasSuffix(".jsonl") {
+            paths.append(folder.appendingPathComponent(relative, isDirectory: false).path)
+        }
+        return paths.sorted()
     }
 
     private static func claudeDigests(
