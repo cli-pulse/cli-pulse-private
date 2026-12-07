@@ -169,6 +169,20 @@ final class ClaudeLogDigestTests: XCTestCase {
         XCTAssertEqual(d, ClaudeLogDigest())
     }
 
+    func test_pr_links_and_branches_carry_no_secrets() {
+        XCTAssertEqual(ClaudeLogDigestParser.prLink("https://github.com/example/demo/pull/7"), "https://github.com/example/demo/pull/7")
+        XCTAssertEqual(ClaudeLogDigestParser.prLink("https://github.com/example/demo/pull/7?token=abc#top"), "https://github.com/example/demo/pull/7")
+        XCTAssertNil(ClaudeLogDigestParser.prLink("https://user:secret@github.com/example/demo/pull/7"))
+        XCTAssertNil(ClaudeLogDigestParser.prLink("http://github.com/example/demo/pull/7"))
+        XCTAssertNil(ClaudeLogDigestParser.prLink("not a link"))
+        var o = Self.common("user", 1)
+        o["gitBranch"] = "fix/ghp_" + String(repeating: "D", count: 36)
+        o["message"] = ["role": "user", "content": "go"]
+        let branch = digest([Self.json(o)]).branch ?? ""
+        XCTAssertFalse(branch.contains("ghp_"), branch)
+        XCTAssertTrue(branch.hasPrefix("fix/"), branch)
+    }
+
     func test_text_is_redacted_before_it_is_cut() throws {
         // A key that starts inside the title's limit and ends past it.
         let key = "sk-ant-" + String(repeating: "A", count: 40)

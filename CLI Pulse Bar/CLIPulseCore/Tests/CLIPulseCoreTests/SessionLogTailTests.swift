@@ -102,6 +102,22 @@ final class SessionLogTailTests: XCTestCase {
         XCTAssertFalse(result.reachedStart)
     }
 
+    /// With the production sizes, a line past the line limit but inside the cap
+    /// is skipped across chunk boundaries and the line before it still found.
+    func test_backward_with_production_sizes_finds_the_only_title_before_a_1_MB_line() throws {
+        var data = Data("{\"type\":\"custom-title\",\"customTitle\":\"only\"}\n".utf8)
+        data.append(Data(repeating: 0x62, count: 1024 * 1024))
+        data.append(Data("\n{\"type\":\"x\"}\n".utf8))
+        let url = try file(data)
+        var lines: [String] = []
+        let result = try SessionLogTail.backward(url: url) { line in
+            lines.append(String(decoding: line, as: UTF8.self))
+            return false
+        }
+        XCTAssertEqual(lines, ["{\"type\":\"x\"}", "{\"type\":\"custom-title\",\"customTitle\":\"only\"}"])
+        XCTAssertTrue(result.reachedStart)
+    }
+
     func test_forward_reads_appended_lines_and_resumes_after_a_partial_one() throws {
         let url = try file(Data("one\ntwo\nthr".utf8))
         var lines: [String] = []

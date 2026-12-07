@@ -54,6 +54,18 @@ public struct ClaudeLiveStatus: Equatable, Sendable {
     }
 }
 
+/// What is known about the process that runs a session.
+public enum SessionProcess: Equatable, Sendable {
+    /// Nothing: a Codex session, or Claude's live records cannot be read.
+    case unknown
+    /// No process runs it: Claude Code keeps a live record for each session it
+    /// runs (`~/.claude/sessions/<pid>.json`), and none of the running ones is
+    /// this session.
+    case gone
+    /// A running Claude process, and what it says.
+    case running(ClaudeLiveStatus)
+}
+
 /// Decides a session's state from its last event (1.66). A pure function of
 /// its inputs, so every rule has a test (`SessionStateClassifierTests`).
 public enum SessionStateClassifier {
@@ -79,17 +91,17 @@ public enum SessionStateClassifier {
     ///   - last: the session's last event, from its own log.
     ///   - subagentLast: the time of the last event in any of its subagents'
     ///     logs.
-    ///   - live: what a running Claude process says, if one runs this session.
+    ///   - process: what is known about the process that runs the session.
     ///   - lastWrite: when the session's logs were last written, for a
     ///     session with no event at all.
     public static func classify(
         last: SessionEventAt?,
         subagentLast: Date?,
-        live: ClaudeLiveStatus?,
+        process: SessionProcess,
         lastWrite: Date,
         now: Date
     ) -> Result {
-        if let live {
+        if case .running(let live) = process {
             switch live.status {
             case .busy:
                 return Result(state: .working, since: live.since)
@@ -100,9 +112,9 @@ public enum SessionStateClassifier {
                 // the status means the status has not caught up yet: the logs
                 // decide. Otherwise the logs say what it is waiting for.
                 if let last, last.at > live.since {
-                    return fromLog(last: last, subagentLast: subagentLast, now: now)
+                    return fromLog(last: last, subagentLast: subagentLast, processGone: false, now: now)
                 }
-                let settled = fromLog(last: last, subagentLast: nil, now: now)
+                let settled = fromLog(last: last, subagentLast: nil, processGone: false, now: now)
                 if settled.state == .working || settled.state == .toolOrApproval {
                     return Result(state: .idle, since: live.since)
                 }
@@ -115,10 +127,15 @@ public enum SessionStateClassifier {
             }
             return Result(state: .idle, since: lastWrite)
         }
-        return fromLog(last: last, subagentLast: subagentLast, now: now)
+        // Subagents run in their parent's process.
+        let gone = process == .gone
+        return fromLog(last: last, subagentLast: gone ? nil : subagentLast, processGone: gone, now: now)
     }
 
-    private static func fromLog(last: SessionEventAt?, subagentLast: Date?, now: Date) -> Result {
+    /// - Parameter processGone: no process runs the session, so only a fresh
+    ///   event means work: a run that keeps no live record still shows as
+    ///   working while it writes, and one that died stops showing so soon.
+    private static func fromLog(last: SessionEventAt?, subagentLast: Date?, processGone: Bool, now: Date) -> Result {
         guard let last else { return Result(state: .idle, since: now) }
         let age = now.timeIntervalSince(last.at)
         if age >= endedAfter {
@@ -136,12 +153,14 @@ public enum SessionStateClassifier {
             return waiting(.needsYou, at: last.at, age: age)
         case .toolCall:
             if age < toolQuiet { return Result(state: .working, since: last.at) }
+            if processGone { return Result(state: .idle, since: last.at.addingTimeInterval(toolQuiet)) }
             // An approval prompt waits as long as a question does.
             if age < waitingLimit { return Result(state: .toolOrApproval, since: last.at.addingTimeInterval(toolQuiet)) }
             return Result(state: .idle, since: last.at.addingTimeInterval(waitingLimit))
         case .userInput, .turnStarted, .toolResult, .compaction:
-            if age < modelTurnLimit { return Result(state: .working, since: last.at) }
-            return Result(state: .idle, since: last.at.addingTimeInterval(modelTurnLimit))
+            let limit = processGone ? toolQuiet : modelTurnLimit
+            if age < limit { return Result(state: .working, since: last.at) }
+            return Result(state: .idle, since: last.at.addingTimeInterval(limit))
         }
     }
 

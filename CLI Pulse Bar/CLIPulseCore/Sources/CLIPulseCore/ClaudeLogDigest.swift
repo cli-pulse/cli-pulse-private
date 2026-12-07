@@ -89,7 +89,9 @@ struct ClaudeLogDigestParser {
         let at = (object["timestamp"] as? String).flatMap(CostUsageScanner.instantFromTimestamp)
         if let at { set(\.lastRecordAt, at) }
         if let cwd = object["cwd"] as? String, !cwd.isEmpty { set(\.cwd, cwd) }
-        if let branch = object["gitBranch"] as? String, !branch.isEmpty { set(\.branch, branch) }
+        if let branch = object["gitBranch"] as? String {
+            set(\.branch, SessionDigestText.snippet(branch, limit: SessionDigest.titleLimit))
+        }
         if let entrypoint = object["entrypoint"] as? String, !entrypoint.isEmpty { set(\.entrypoint, entrypoint) }
 
         switch type {
@@ -102,8 +104,8 @@ struct ClaudeLogDigestParser {
                 set(\.lastPrompt, SessionDigestText.snippet(prompt, limit: SessionDigest.userInputLimit))
             }
         case "pr-link":
-            if let url = object["prUrl"] as? String, url.hasPrefix("https://") {
-                set(\.prURL, url)
+            if let url = object["prUrl"] as? String {
+                set(\.prURL, Self.prLink(url))
             }
         case "assistant":
             consumeAssistant(object, at: at)
@@ -191,6 +193,17 @@ struct ClaudeLogDigestParser {
         if Self.starter(of: object, text: text) == .person, !text.isEmpty, !text.hasPrefix("<") {
             set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
         }
+    }
+
+    /// A PR link as the digest keeps it: https with a host and nothing that
+    /// could carry a secret (no user or password, no query, no fragment).
+    static func prLink(_ raw: String) -> String? {
+        guard var parts = URLComponents(string: raw), parts.scheme == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil
+        else { return nil }
+        parts.query = nil
+        parts.fragment = nil
+        return parts.string
     }
 
     /// Who wrote a prompt: automation when its origin is not a person or it is

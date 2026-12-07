@@ -11,12 +11,13 @@ final class SessionStateClassifierTests: XCTestCase {
 
     private func state(
         _ event: SessionEvent?, ago seconds: TimeInterval = 0,
-        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, lastWrite: TimeInterval = 0
+        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, lastWrite: TimeInterval = 0
     ) -> SessionDigestState {
         SessionStateClassifier.classify(
             last: event.map { SessionEventAt($0, at: ago(seconds)) },
             subagentLast: subagent.map(ago),
-            live: live, lastWrite: ago(lastWrite), now: now
+            process: live.map { .running($0) } ?? (gone ? .gone : .unknown),
+            lastWrite: ago(lastWrite), now: now
         ).state
     }
 
@@ -81,6 +82,27 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(state(.userInput, ago: 2, live: idle), .working)
     }
 
+    func test_with_no_process_only_a_fresh_event_is_work() {
+        let quiet = SessionStateClassifier.toolQuiet
+        // A run that keeps no live record, still writing.
+        XCTAssertEqual(state(.toolResult, ago: quiet - 1, gone: true), .working)
+        XCTAssertEqual(state(.toolCall, ago: quiet - 1, gone: true), .working)
+        // A process that died mid-turn or mid-tool.
+        XCTAssertEqual(state(.userInput, ago: quiet, gone: true), .idle)
+        XCTAssertEqual(state(.toolCall, ago: quiet, gone: true), .idle)
+        // A subagent cannot outlive its parent's process.
+        XCTAssertEqual(state(.toolCall, ago: 600, subagent: 5, gone: true), .idle)
+        // What the session waits for does not depend on the process.
+        XCTAssertEqual(state(.turnEnded, ago: 600, gone: true), .needsYou)
+        XCTAssertEqual(state(.failed, ago: 600, gone: true), .errored)
+    }
+
+    func test_writes_after_the_last_event_are_not_activity() {
+        // Bookkeeping written just now after a turn that ended 5 hours ago.
+        XCTAssertEqual(state(.turnEnded, ago: 5 * 3600, lastWrite: 1), .idle)
+        XCTAssertEqual(state(.toolCall, ago: 5 * 3600, lastWrite: 1), .idle)
+    }
+
     func test_no_event_at_all_goes_by_the_last_write() {
         XCTAssertEqual(state(nil, lastWrite: 60), .idle)
         XCTAssertEqual(state(nil, lastWrite: SessionStateClassifier.endedAfter), .ended)
@@ -88,11 +110,11 @@ final class SessionStateClassifierTests: XCTestCase {
 
     func test_since_is_when_the_state_began() {
         let result = SessionStateClassifier.classify(
-            last: SessionEventAt(.toolCall, at: ago(100)), subagentLast: nil, live: nil, lastWrite: ago(100), now: now)
+            last: SessionEventAt(.toolCall, at: ago(100)), subagentLast: nil, process: .unknown, lastWrite: ago(100), now: now)
         XCTAssertEqual(result.state, .toolOrApproval)
         XCTAssertEqual(result.since, ago(100 - SessionStateClassifier.toolQuiet))
         let ended = SessionStateClassifier.classify(
-            last: SessionEventAt(.turnEnded, at: ago(30 * 3600)), subagentLast: nil, live: nil, lastWrite: ago(1), now: now)
+            last: SessionEventAt(.turnEnded, at: ago(30 * 3600)), subagentLast: nil, process: .unknown, lastWrite: ago(1), now: now)
         XCTAssertEqual(ended.since, ago(30 * 3600 - SessionStateClassifier.endedAfter))
     }
 }
