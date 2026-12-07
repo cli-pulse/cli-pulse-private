@@ -1,0 +1,713 @@
+import XCTest
+@testable import CLIPulseCore
+
+#if os(macOS)
+
+/// 1.66 (A3): the session digest index over made-up Claude and Codex logs in
+/// a temporary folder. Every file's modification date is set, so the clock is
+/// the test's.
+final class SessionDigestIndexTests: XCTestCase {
+    private var folder: URL!
+    private var claudeRoot: URL { folder.appendingPathComponent("claude/projects", isDirectory: true) }
+    private var liveFolder: URL { folder.appendingPathComponent("claude/sessions", isDirectory: true) }
+    private var codexRoot: URL { folder.appendingPathComponent("codex/sessions", isDirectory: true) }
+    private var codexIndex: URL { folder.appendingPathComponent("codex/session_index.jsonl") }
+    private var cacheFolder: URL { folder.appendingPathComponent("cache/session-digests", isDirectory: true) }
+    private let clock = TestClock()
+
+    /// 2026-12-08T01:00:00Z, where `ClaudeLogDigestTests.stamp(0)` is.
+    static let base = CostUsageScanner.instantFromTimestamp("2026-12-08T01:00:00.000Z")!
+
+    final class TestClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = SessionDigestIndexTests.base.addingTimeInterval(2 * 3600)
+        var now: Date {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SessionDigestIndexTests-\(UUID().uuidString)", isDirectory: true)
+        for url in [claudeRoot, liveFolder, codexRoot] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func settings(growLimit: UInt64 = SessionDigestIndex.growLimit, maxSessions: Int = SessionDigestIndex.maxSessions,
+                          processStart: @escaping @Sendable (Int32) -> Int? = { _ in nil }) -> SessionDigestIndex.Settings {
+        let clock = clock
+        var settings = SessionDigestIndex.Settings(
+            sources: SessionDigestSources(claudeProjectsRoots: [claudeRoot],
+                                          codexSessionsRoots: [codexRoot], codexSessionIndex: codexIndex),
+            cacheDirectory: cacheFolder)
+        settings.growLimit = growLimit
+        settings.maxSessions = maxSessions
+        settings.saveInterval = 0
+        settings.now = { clock.now }
+        settings.processStart = processStart
+        return settings
+    }
+
+    private func started(_ settings: SessionDigestIndex.Settings) async -> SessionDigestIndex {
+        let index = SessionDigestIndex(settings: settings)
+        await index.start(role: .owner)
+        return index
+    }
+
+    /// Writes `text` and dates the file `second` seconds after `base`.
+    @discardableResult
+    private func write(_ text: String, to url: URL, at second: Int) throws -> URL {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+        try date(url, second)
+        return url
+    }
+
+    private func append(_ text: String, to url: URL, at second: Int) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+        try date(url, second)
+    }
+
+    private func date(_ url: URL, _ second: Int) throws {
+        try FileManager.default.setAttributes([.modificationDate: Self.base.addingTimeInterval(TimeInterval(second))],
+                                              ofItemAtPath: url.path)
+    }
+
+    private func claudeLog(_ id: String, project: String = "-tmp-demo-project") -> URL {
+        claudeRoot.appendingPathComponent(project, isDirectory: true).appendingPathComponent(id + ".jsonl")
+    }
+
+    private func lines(_ lines: [String]) -> String { lines.joined(separator: "\n") + "\n" }
+
+    private typealias C = ClaudeLogDigestTests
+    private typealias X = CodexLogDigestTests
+
+    private var finishedTurn: [String] {
+        [C.title("demo title"), C.user("please fix the parser", at: 1),
+         C.assistant([C.toolUse("Read")], stop: "tool_use", at: 2), C.toolResult(at: 3),
+         C.assistant([C.text("Fixed it.")], stop: "end_turn", at: 4)]
+    }
+
+    // MARK: - Reading
+
+    func test_reads_claude_and_codex_sessions_under_the_usage_panel_keys() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-2026-12-08T02-00-00-t-1.jsonl")
+        try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("add a test", at: 1),
+                         X.agentMessage("Added.", at: 5), X.tokenCount(input: 900, at: 5),
+                         X.event("task_complete", at: 6, ["last_agent_message": "Added."])]), to: rollout, at: 3606)
+        try write(X.json(["id": "t-1", "thread_name": "demo thread", "updated_at": "2026-12-08T02:00:00Z"]) + "\n",
+                  to: codexIndex, at: 3606)
+
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.map(\.key), ["codex:t-1", "claude:-tmp-demo-project/s-1"], "newest first")
+
+        let claude = try XCTUnwrap(digests.last)
+        XCTAssertEqual(claude.title, "demo title")
+        XCTAssertEqual(claude.titleSource, .customTitle)
+        XCTAssertEqual(claude.lastUserInput, "please fix the parser")
+        XCTAssertEqual(claude.lastAssistantText, "Fixed it.")
+        XCTAssertEqual(claude.state, .needsYou)
+        XCTAssertEqual(claude.origin, .terminal)
+        XCTAssertEqual(claude.cwd, "/tmp/demo-project")
+        XCTAssertEqual(claude.logPaths, [claudeLog("s-1").path])
+
+        let codex = try XCTUnwrap(digests.first)
+        XCTAssertEqual(codex.title, "demo thread")
+        XCTAssertEqual(codex.titleSource, .threadName)
+        XCTAssertEqual(codex.lastUserInput, "add a test")
+        XCTAssertEqual(codex.contextTokens, 900)
+        XCTAssertEqual(codex.contextWindow, 258_400)
+        XCTAssertEqual(codex.state, .needsYou)
+        XCTAssertEqual(codex.origin, .terminal)
+    }
+
+    func test_an_append_reads_only_the_new_bytes() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(Array(finishedTurn.prefix(3))), to: url, at: 2)
+        let index = await started(settings())
+        await index.refresh()
+        var stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads, 1)
+        let v1 = await index.digests
+        XCTAssertEqual(v1.first?.lastAssistantText, nil)
+
+        let added = lines(Array(finishedTurn.suffix(2)))
+        try append(added, to: url, at: 4)
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads, 0)
+        XCTAssertEqual(stats.headReads, 0)
+        XCTAssertEqual(stats.appendReads, 1)
+        XCTAssertEqual(stats.appendedLines, 2, "the two lines appended, nothing before them")
+        let v2 = await index.digests
+        XCTAssertEqual(v2.first?.lastAssistantText, "Fixed it.")
+        let v3 = await index.digests
+        XCTAssertEqual(v3.first?.title, "demo title", "kept from the first read")
+
+        // Nothing changed: nothing is read.
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads + stats.appendReads + stats.headReads, 0)
+    }
+
+    func test_a_codex_append_reads_only_the_new_lines() async throws {
+        let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("first", at: 1)]), to: url, at: 3601)
+        let index = await started(settings())
+        await index.refresh()
+        let added = [X.agentMessage("Done.", at: 5), X.tokenCount(input: 700, at: 5),
+                     X.event("task_complete", at: 6, ["last_agent_message": "Done."])]
+        try append(lines(added), to: url, at: 3606)
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.appendReads, 1)
+        XCTAssertEqual(stats.tailReads + stats.headReads, 0)
+        XCTAssertEqual(stats.appendedLines, 3)
+        let codexDigests = await index.digests
+        let digest = try XCTUnwrap(codexDigests.first)
+        XCTAssertEqual(digest.lastUserInput, "first")
+        XCTAssertEqual(digest.lastAssistantText, "Done.")
+        XCTAssertEqual(digest.contextTokens, 700)
+        XCTAssertEqual(digest.state, .needsYou)
+    }
+
+    func test_a_line_still_being_written_is_read_once_it_is_finished() async throws {
+        let url = claudeLog("s-1")
+        let last = finishedTurn.last!
+        let cut = last.index(last.startIndex, offsetBy: last.count / 2)
+        try write(lines(Array(finishedTurn.dropLast())) + last[..<cut], to: url, at: 4)
+        clock.now = Self.base.addingTimeInterval(10)
+        let index = await started(settings())
+        await index.refresh()
+        let v4 = await index.digests
+        XCTAssertEqual(v4.first?.state, .working, "the tool result is the last whole line")
+
+        try append(String(last[cut...]) + "\n", to: url, at: 5)
+        await index.refresh()
+        let v5 = await index.lastScanStats
+        XCTAssertEqual(v5.appendReads, 1)
+        let v6 = await index.digests
+        XCTAssertEqual(v6.first?.state, .needsYou)
+        let v7 = await index.digests
+        XCTAssertEqual(v7.first?.lastAssistantText, "Fixed it.")
+    }
+
+    func test_past_the_grow_limit_the_tail_is_read_again_and_the_name_kept() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+
+        // More than a tail read reaches: the name at the start is not seen.
+        let filler = (0..<2200).map { C.user("more \($0) " + String(repeating: "x", count: 1000), at: 5) }
+        try append(lines(filler + [C.assistant([C.text("Done again.")], stop: "end_turn", at: 6)]), to: url, at: 6)
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads, 1)
+        XCTAssertEqual(stats.appendReads, 0)
+        let v8 = await index.digests
+        let digest = try XCTUnwrap(v8.first)
+        XCTAssertEqual(digest.lastAssistantText, "Done again.")
+        XCTAssertEqual(digest.title, "demo title", "named before the tail read")
+    }
+
+    func test_a_shorter_or_replaced_file_is_read_again() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+
+        // Cut short.
+        try write(lines([C.title("short name"), C.user("again", at: 5), C.assistant([C.text("Short.")], stop: "end_turn", at: 6)]),
+                  to: url, at: 6)
+        await index.refresh()
+        let v9 = await index.lastScanStats
+        XCTAssertEqual(v9.tailReads, 1)
+        let v10 = await index.digests
+        XCTAssertEqual(v10.first?.lastAssistantText, "Short.")
+
+        // Another file in its place, longer: its own name or none. A line
+        // ends where the last read stopped, so only the inode tells them apart.
+        let shortSize = Int(try XCTUnwrap(FileStamp.of(url.path)).size)
+        let first = C.user("new file", at: 7)
+        let padding = shortSize - first.utf8.count - #"{"type":"progress","pad":""}"#.utf8.count - 2
+        XCTAssertGreaterThan(padding, 0)
+        let filler = #"{"type":"progress","pad":""# + String(repeating: "x", count: padding) + #""}"#
+        let other = folder.appendingPathComponent("other.jsonl")
+        try write(lines([first, filler] + Array(repeating: C.toolResult(at: 7), count: 5)
+                        + [C.assistant([C.text("Replaced.")], stop: "end_turn", at: 8)]), to: other, at: 8)
+        XCTAssertEqual(try Data(contentsOf: other)[shortSize - 1], UInt8(ascii: "\n"))
+        XCTAssertEqual(rename(other.path, url.path), 0)
+        await index.refresh()
+        let v11 = await index.lastScanStats
+        XCTAssertEqual(v11.tailReads, 1)
+        let v12 = await index.lastScanStats
+        XCTAssertEqual(v12.headReads, 1)
+        let v13 = await index.digests
+        let digest = try XCTUnwrap(v13.first)
+        XCTAssertEqual(digest.lastAssistantText, "Replaced.")
+        XCTAssertEqual(digest.title, "new file", "the old file's name is not kept")
+        XCTAssertEqual(digest.titleSource, .firstPrompt)
+    }
+
+    func test_a_file_written_over_in_place_and_longer_is_read_again() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        let before = try XCTUnwrap(FileStamp.of(url.path))
+
+        // The same file, written over from its start.
+        let rewritten = Data(lines([C.title("other name"), C.user("written over", at: 5)]
+                                   + Array(repeating: C.toolResult(at: 5), count: 6)
+                                   + [C.assistant([C.text("Written over.")], stop: "end_turn", at: 6)]).utf8)
+        XCTAssertNotEqual(rewritten[Int(before.size) - 1], UInt8(ascii: "\n"), "no line ends where the last read stopped")
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: rewritten)
+        try handle.close()
+        try date(url, 6)
+        let after = try XCTUnwrap(FileStamp.of(url.path))
+        XCTAssertEqual(after.inode, before.inode)
+        XCTAssertGreaterThan(after.size, before.size)
+
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.appendReads, 0)
+        XCTAssertEqual(stats.tailReads, 1)
+        let digests = await index.digests
+        let digest = try XCTUnwrap(digests.first)
+        XCTAssertEqual(digest.lastUserInput, "written over")
+        XCTAssertEqual(digest.title, "other name")
+    }
+
+    func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
+        try write(lines([X.meta(), X.event("task_complete", at: 6)]),
+                  to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
+        try write(X.json(["id": "t-1", "thread_name": "first name"]) + "\n", to: codexIndex, at: 3606)
+        let index = await started(settings())
+        await index.refresh()
+        var stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 1)
+        var digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "first name")
+
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 0)
+
+        try write(X.json(["id": "t-1", "thread_name": "second name"]) + "\n", to: codexIndex, at: 3700)
+        await index.refresh()
+        stats = await index.lastScanStats
+        XCTAssertEqual(stats.codexIndexReads, 1)
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "second name")
+    }
+
+    // MARK: - Sessions
+
+    func test_continued_logs_fold_into_the_newest() async throws {
+        func derived(_ id: String) -> String { C.json(["type": "derived-from", "sessions": [["id": id]]]) }
+        try write(lines([C.user("first", at: 1), C.assistant([C.text("one")], stop: "end_turn", at: 2)]), to: claudeLog("s-a"), at: 2)
+        try write(lines([derived("s-a"), C.user("second", at: 3), C.assistant([C.text("two")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("s-b"), at: 4)
+        try write(lines([derived("s-b"), C.user("third", at: 5), C.assistant([C.text("three")], stop: "end_turn", at: 6)]),
+                  to: claudeLog("s-c"), at: 6)
+        // Two logs that name each other are both kept.
+        try write(lines([derived("s-y"), C.user("x", at: 1)]), to: claudeLog("s-x"), at: 1)
+        try write(lines([derived("s-x"), C.user("y", at: 1)]), to: claudeLog("s-y"), at: 1)
+
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.map(\.key), ["claude:-tmp-demo-project/s-c", "claude:-tmp-demo-project/s-x", "claude:-tmp-demo-project/s-y"])
+        XCTAssertEqual(digests[0].aliasKeys, ["claude:-tmp-demo-project/s-a", "claude:-tmp-demo-project/s-b"])
+        XCTAssertEqual(digests[0].logPaths, [claudeLog("s-c").path, claudeLog("s-a").path, claudeLog("s-b").path])
+        XCTAssertEqual(digests[0].lastAssistantText, "three")
+    }
+
+    func test_only_the_window_and_the_newest_sessions_count() async throws {
+        for (offset, id) in ["s-1", "s-2", "s-3"].enumerated() {
+            try write(lines([C.user("hi", at: offset)]), to: claudeLog(id), at: offset)
+        }
+        // Newer scheduled runs do not push out what a person started.
+        for (offset, id) in ["a-1", "a-2", "a-3"].enumerated() {
+            try write(lines([C.user(C.scheduled, at: 10 + offset)]), to: claudeLog(id), at: 10 + offset)
+        }
+        try write(lines([C.user("old", at: 0)]), to: claudeLog("s-old"), at: -31 * 86_400)
+        let index = await started(settings(maxSessions: 2))
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.map(\.sessionId), ["a-3", "a-2", "s-3", "s-2"])
+        XCTAssertEqual(digests.map(\.origin), [.automated, .automated, .terminal, .terminal])
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.files, 6, "a file older than the window is not looked at")
+    }
+
+    func test_a_subagent_still_writing_keeps_its_session_working() async throws {
+        clock.now = Self.base.addingTimeInterval(600)
+        // Nothing is known about the process (with it gone, its subagents are too).
+        try FileManager.default.removeItem(at: liveFolder)
+        // The parent waits on its Agent call; its subagent wrote 5 s ago.
+        try write(lines([C.user("go", at: 1), C.assistant([C.toolUse("Agent")], stop: "tool_use", at: 2)]), to: claudeLog("s-1"), at: 2)
+        let subagent = claudeRoot.appendingPathComponent("-tmp-demo-project/s-1/subagents/agent-1.jsonl")
+        try write(lines([C.user("sub task", at: 3), C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 595)]), to: subagent, at: 595)
+        let index = await started(settings())
+        await index.refresh()
+        let v16 = await index.digests
+        let digest = try XCTUnwrap(v16.first)
+        XCTAssertEqual(digest.state, .working)
+        XCTAssertEqual(digest.key, "claude:-tmp-demo-project/s-1", "the subagent is not a session of its own")
+        let v17 = await index.digests
+        XCTAssertEqual(v17.count, 1)
+
+        // Quiet for longer than a tool may run unseen.
+        clock.now = Self.base.addingTimeInterval(640)
+        await index.refresh()
+        let v18 = await index.digests
+        XCTAssertEqual(v18.first?.state, .toolOrApproval)
+    }
+
+    func test_the_live_folder_decides_whether_a_session_has_a_process() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines([C.user("go", at: 1), C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 30)]), to: claudeLog("s-1"), at: 30)
+        let index = await started(settings())
+        await index.refresh()
+        let v19 = await index.digests
+        XCTAssertEqual(v19.first?.state, .idle, "the folder lists no process for it")
+
+        try FileManager.default.removeItem(at: liveFolder)
+        let unknown = await started(settings())
+        await unknown.refresh()
+        let v20 = await unknown.digests
+        XCTAssertEqual(v20.first?.state, .toolOrApproval, "nothing is known about its process")
+    }
+
+    func test_each_projects_folder_has_its_own_live_records() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        let toolCall = lines([C.user("go", at: 1), C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 30)])
+        // Another config folder ($CLAUDE_CONFIG_DIR): its process's record is
+        // beside its own projects folder.
+        let otherRoot = folder.appendingPathComponent("other-config/projects", isDirectory: true)
+        let otherLive = folder.appendingPathComponent("other-config/sessions", isDirectory: true)
+        try write(toolCall, to: otherRoot.appendingPathComponent("-tmp-demo-project/s-2.jsonl"), at: 30)
+        try FileManager.default.createDirectory(at: otherLive, withIntermediateDirectories: true)
+        let record: [String: Any] = ["pid": 102, "sessionId": "s-2", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "cli", "status": "busy", "statusUpdatedAt": 1_796_691_650_000,
+                                     "kind": "interactive", "startedAt": 1_796_663_427_737]
+        try JSONSerialization.data(withJSONObject: record).write(to: otherLive.appendingPathComponent("102.json"))
+        // One with no live folder: nothing is known about its processes.
+        let thirdRoot = folder.appendingPathComponent("third-config/projects", isDirectory: true)
+        try write(toolCall, to: thirdRoot.appendingPathComponent("-tmp-demo-project/s-3.jsonl"), at: 30)
+        var settings = settings(processStart: { $0 == 102 ? 1_796_663_426 : nil })
+        settings.sources.claudeProjectsRoots += [otherRoot, thirdRoot]
+
+        let index = await started(settings)
+        await index.refresh()
+        let digests = await index.digests
+        let states = Dictionary(uniqueKeysWithValues: digests.map { ($0.sessionId, $0.state) })
+        XCTAssertEqual(states["s-2"], .working, "its process is busy")
+        XCTAssertEqual(states["s-3"], .toolOrApproval, "nothing is known about its process")
+    }
+
+    func test_a_running_process_names_and_drives_its_session() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let record: [String: Any] = ["pid": 101, "sessionId": "s-1", "cwd": "/tmp/live-folder", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "claude-desktop", "hostSessionId": "local_0000-demo", "name": "live name",
+                                     "status": "busy", "statusUpdatedAt": 1_796_691_650_000, "kind": "interactive",
+                                     "startedAt": 1_796_663_427_737]
+        try JSONSerialization.data(withJSONObject: record).write(to: liveFolder.appendingPathComponent("101.json"))
+        let index = await started(settings(processStart: { $0 == 101 ? 1_796_663_426 : nil }))
+        await index.refresh()
+        let v21 = await index.digests
+        let digest = try XCTUnwrap(v21.first)
+        XCTAssertEqual(digest.state, .working)
+        XCTAssertEqual(digest.title, "live name")
+        XCTAssertEqual(digest.titleSource, .liveName)
+        XCTAssertEqual(digest.hostSessionId, "local_0000-demo")
+        XCTAssertEqual(digest.cwd, "/tmp/live-folder")
+        XCTAssertEqual(digest.origin, .desktop)
+    }
+
+    func test_codex_subagents_join_their_parent() async throws {
+        // The parent's last event is past the model's turn limit; its
+        // subagent wrote 5 s ago.
+        clock.now = Self.base.addingTimeInterval(3600 + 1860)
+        let day = codexRoot.appendingPathComponent("2026/12/08", isDirectory: true)
+        try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("review it", at: 1),
+                         X.item("CommandExecution", at: 2)]), to: day.appendingPathComponent("rollout-a-t-1.jsonl"), at: 3602)
+        // A subagent's rollout names its parent's session.
+        let subagent = X.meta(originator: "codex_cli_rs", source: ["subagent": ["thread_spawn": [:] as [String: Any]]],
+                              sessionId: "t-1", ["id": "t-2", "parent_thread_id": "t-1"])
+        try write(lines([subagent, X.event("task_started", at: 3), X.item("Reasoning", at: 1855)]),
+                  to: day.appendingPathComponent("rollout-b-t-2.jsonl"), at: 3600 + 1855)
+        // Not a rollout.
+        try write("{\"type\":\"other\"}\n", to: day.appendingPathComponent("rollout-c.jsonl"), at: 3600)
+
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.map(\.key), ["codex:t-1"])
+        XCTAssertEqual(digests.first?.lastUserInput, "review it")
+        XCTAssertEqual(digests.first?.logPaths.first.map { URL(fileURLWithPath: $0).lastPathComponent }, "rollout-a-t-1.jsonl", "the parent's own rollout first")
+        XCTAssertEqual(digests.first?.logPaths.count, 2)
+        XCTAssertEqual(digests.first?.state, .working)
+        clock.now = Self.base.addingTimeInterval(3600 + 1900)
+        await index.refresh()
+        let v22 = await index.digests
+        XCTAssertEqual(v22.first?.state, .idle, "the subagent went quiet too")
+    }
+
+    // MARK: - Cache, clearing, roles
+
+    func test_a_new_index_reads_nothing_that_did_not_change() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let first = await started(settings())
+        await first.refresh()
+        let before = await first.digests
+
+        let second = await started(settings())
+        await second.refresh()
+        let stats = await second.lastScanStats
+        XCTAssertEqual(stats.files, 1)
+        XCTAssertEqual(stats.headReads + stats.tailReads + stats.appendReads, 0)
+        let v23 = await second.digests
+        XCTAssertEqual(v23, before)
+    }
+
+    func test_the_cache_is_private_and_not_backed_up() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        for _ in 0..<2 {
+            await index.refresh()
+            try append(lines([C.user("more", at: 5)]), to: claudeLog("s-1"), at: 6)
+        }
+        let file = cacheFolder.appendingPathComponent(SessionDigestIndex.cacheFileName)
+        let fm = FileManager.default
+        XCTAssertEqual((try fm.attributesOfItem(atPath: cacheFolder.path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual((try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600,
+                       "still 0600 after being written over")
+        XCTAssertEqual(try cacheFolder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: cacheFolder.path), [SessionDigestIndex.cacheFileName], "no temporary file left")
+    }
+
+    func test_the_cache_is_written_when_something_changed_at_most_every_interval() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        var settings = settings()
+        settings.saveInterval = 30
+        let index = await started(settings)
+        let file = cacheFolder.appendingPathComponent(SessionDigestIndex.cacheFileName)
+        await index.refresh()
+        let first = try Data(contentsOf: file)
+
+        try append(lines([C.user("more", at: 5)]), to: url, at: 5)
+        clock.now = clock.now.addingTimeInterval(10)
+        await index.refresh()
+        XCTAssertEqual(try Data(contentsOf: file), first, "too soon")
+
+        clock.now = clock.now.addingTimeInterval(30)
+        await index.refresh()
+        XCTAssertNotEqual(try Data(contentsOf: file), first, "the change waiting since the last scan")
+
+        // Nothing changed: not written.
+        try FileManager.default.removeItem(at: file)
+        clock.now = clock.now.addingTimeInterval(60)
+        await index.refresh()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func test_loading_removes_every_other_cache_file() throws {
+        try FileManager.default.createDirectory(at: cacheFolder, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: cacheFolder.appendingPathComponent("v0.json"))
+        try Data("x".utf8).write(to: cacheFolder.appendingPathComponent(".v1.json.stale"))
+        try Data("not json".utf8).write(to: cacheFolder.appendingPathComponent(SessionDigestIndex.cacheFileName))
+        try Data("x".utf8).write(to: cacheFolder.appendingPathComponent("notes.txt"))
+        XCTAssertNil(SessionDigestIndex.loadCache(in: cacheFolder))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cacheFolder.path).sorted(),
+                       ["notes.txt", SessionDigestIndex.cacheFileName], "only the cache's own files")
+    }
+
+    func test_a_cache_another_build_wrote_is_not_used() throws {
+        let entry = SessionDigestFile(kind: .claude, stamp: FileStamp(inode: 1, size: 2, modified: Self.base))
+        SessionDigestIndex.saveCache(["/tmp/demo.jsonl": entry], in: cacheFolder, build: "100")
+        XCTAssertEqual(SessionDigestIndex.loadCache(in: cacheFolder, build: "100"), ["/tmp/demo.jsonl": entry])
+        XCTAssertNil(SessionDigestIndex.loadCache(in: cacheFolder, build: "101"))
+    }
+
+    func test_clear_forgets_everything_and_reads_nothing_until_started() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFolder.path))
+
+        await index.clear()
+        let v24 = await index.digests
+        XCTAssertEqual(v24, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+        await index.refresh()
+        let v25 = await index.digests
+        XCTAssertEqual(v25, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path), "not written back")
+
+        await index.start(role: .owner)
+        await index.refresh()
+        let v26 = await index.digests
+        XCTAssertEqual(v26.count, 1)
+    }
+
+    func test_a_scan_cleared_while_it_ran_keeps_nothing() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        await index.setBeforeCommit { [index] in await index.clear() }
+        await index.refresh()
+        let v27 = await index.digests
+        XCTAssertEqual(v27, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+    }
+
+    func test_a_scan_from_before_a_clear_is_not_kept_after_a_new_start() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        await index.setBeforeCommit { [index] in
+            await index.clear()
+            await index.start(role: .owner)
+        }
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests, [], "read before the clear")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+    }
+
+    func test_forgetting_a_root_drops_its_sessions() async throws {
+        // Claude's logs are found through a linked folder; the grant names
+        // the real one.
+        let realClaude = folder.appendingPathComponent("real-projects", isDirectory: true)
+        try FileManager.default.createDirectory(at: realClaude, withIntermediateDirectories: true)
+        try FileManager.default.removeItem(at: claudeRoot)
+        try FileManager.default.createSymbolicLink(at: claudeRoot, withDestinationURL: realClaude)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        try write(lines([X.meta(), X.event("task_complete", at: 6)]),
+                  to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
+        let index = await started(settings())
+        await index.refresh()
+        let both = await index.digests
+        XCTAssertEqual(both.count, 2)
+
+        await index.forget(root: realClaude.resolvingSymlinksInPath())
+        let codexOnly = await index.digests
+        XCTAssertEqual(codexOnly.map(\.tool), [.codex])
+        let cached = try XCTUnwrap(SessionDigestIndex.loadCache(in: cacheFolder))
+        XCTAssertEqual(cached.values.map(\.kind), [.codex])
+
+        // Codex's files are listed as /private/var/…, the root given as /var/….
+        await index.forget(root: codexRoot)
+        let remaining = await index.digests
+        XCTAssertEqual(remaining, [])
+        XCTAssertEqual(SessionDigestIndex.loadCache(in: cacheFolder), [:])
+
+        // Nor read by a later scan.
+        await index.refresh()
+        let later = await index.digests
+        XCTAssertEqual(later, [])
+    }
+
+    func test_a_root_taken_back_during_a_scan_stays_forgotten_until_allowed() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        let root = claudeRoot
+        await index.setBeforeCommit { [index] in
+            await index.setBeforeCommit(nil)
+            await index.forget(root: root)
+        }
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertEqual(digests, [], "what the scan read is not kept")
+        XCTAssertTrue((SessionDigestIndex.loadCache(in: cacheFolder) ?? [:]).isEmpty)
+
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests, [])
+
+        await index.allow(root: root)
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests.map(\.sessionId), ["s-1"])
+    }
+
+    func test_the_helper_reads_nothing() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = SessionDigestIndex(settings: settings())
+        await index.start(role: .reader)
+        await index.refresh()
+        let v30 = await index.digests
+        XCTAssertEqual(v30, [])
+        let v31 = await index.lastScanStats
+        XCTAssertEqual(v31.files, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+    }
+
+    func test_updates_follow_every_change() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        var iterator = await index.updates().makeAsyncIterator()
+        let v32 = await iterator.next()
+        XCTAssertEqual(v32?.count, 0)
+        await index.refresh()
+        let v33 = await iterator.next()
+        XCTAssertEqual(v33?.count, 1)
+        await index.clear()
+        let v34 = await iterator.next()
+        XCTAssertEqual(v34?.count, 0)
+    }
+
+    /// The digest never travels: what is uploaded keeps its fields.
+    func test_session_record_keeps_its_fields() throws {
+        let record = SessionRecord(
+            id: "r", name: "n", provider: "Claude", project: "p", device_name: "d",
+            started_at: "2026-12-08T01:00:00Z", last_active_at: "2026-12-08T01:00:00Z", status: "Running",
+            total_usage: 1, estimated_cost: 0, cost_status: "Estimated", requests: 1, error_count: 0,
+            collection_confidence: nil, project_hash: nil)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["id", "name", "provider", "project", "device_name", "started_at", "last_active_at",
+                                          "status", "total_usage", "estimated_cost", "cost_status", "requests", "error_count"])
+    }
+
+    // MARK: - Scale
+
+    func test_two_thousand_logs_are_indexed_quickly() async throws {
+        for n in 0..<2000 {
+            try write(lines([C.title("t\(n)"), C.user("prompt \(n)", at: 1), C.toolResult(at: 2),
+                             C.assistant([C.text("answer \(n)")], stop: "end_turn", at: 3)]),
+                      to: claudeLog(String(format: "s-%04d", n), project: "-tmp-p\(n % 40)"), at: 3)
+        }
+        let index = await started(settings())
+        let start = Date()
+        await index.refresh()
+        let cold = Date().timeIntervalSince(start)
+        let v35 = await index.digests
+        XCTAssertEqual(v35.count, SessionDigestIndex.maxSessions)
+        XCTAssertLessThan(cold, 15, "cold: \(cold) s")
+
+        let warmStart = Date()
+        await index.refresh()
+        XCTAssertLessThan(Date().timeIntervalSince(warmStart), 5)
+        let v36 = await index.lastScanStats
+        XCTAssertEqual(v36.tailReads, 0)
+    }
+}
+
+#endif
