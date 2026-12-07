@@ -257,7 +257,9 @@ final class SessionDigestFeedTests: XCTestCase {
         defer { state.isDemoMode = wasDemo }
         state.isDemoMode = false
         let feed = feed()
-        feed.start(state: state, privacy: privacy(notebook: true))
+        // The feed holds it weakly, as the app's `.shared`.
+        let privacy = privacy(notebook: true)
+        feed.start(state: state, privacy: privacy)
         let running = await until { feed.mode == .running && self.sessionIds(feed) == ["s-1"] }
         XCTAssertTrue(running)
 
