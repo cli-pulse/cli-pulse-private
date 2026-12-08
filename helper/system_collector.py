@@ -1199,24 +1199,26 @@ def _fetch_claude_oauth_api(token: str, plan_type: str | None) -> dict | None:
 
 # Everything the `claude /usage` fallback passes after the binary.
 #
-# `--settings {"remoteControlAtStartup":false}` keeps this probe out of Claude
-# Code's own Remote Control (unrelated to CLI Pulse's LAN Remote Control). A
+# `--settings {"remoteControlAtStartup":false,"disableAllHooks":true}` keeps
+# this probe out of Claude Code's own Remote Control (unrelated to CLI Pulse's
+# LAN Remote Control), and runs none of the user's hooks for it. A
 # user who turned Remote Control on for all sessions, or whose account has it
 # on by default, could otherwise find an empty session in claude.ai and the
-# Claude app for every refresh that reaches this fallback. It is the same
-# setting the app's own probe passes (`ClaudeCLIPTYStrategy.probeLaunchArguments`)
-# and the one CodexBar used for the same problem (steipete/CodexBar#3651). A
-# flag-scope setting applies to this one process and leaves the user's saved
-# settings alone.
+# Claude app for every refresh that reaches this fallback; the Remote Control
+# setting is the one CodexBar used for the same problem (steipete/CodexBar#3651).
+# A hook would run the user's own commands (SessionStart, Stop, …) for a start
+# they did not make. Both are the settings the app's own probe passes
+# (`ClaudeCLIPTYStrategy.probeLaunchArguments`). A flag-scope setting applies
+# to this one process and leaves the user's saved settings alone.
 #
-# No `--bare`, unlike the app's probe. Measured with Claude Code 2.1.266:
+# No `--bare` (the app's probe dropped it too on 2026-12-08). Measured with Claude Code 2.1.266:
 # `claude --bare /usage` exits 0 and prints a cost summary ("Total cost:
 # $0.0000 …") instead of the plan limits, because bare mode never reads the
 # claude.ai login (`claude --help`: "OAuth and keychain are never read"). The
 # parser finds no percentages in that and returns None, so `--bare` would turn
 # a working fallback into one that never produces a bar.
 _CLAUDE_USAGE_PROBE_ARGS: tuple[str, ...] = (
-    "--settings", '{"remoteControlAtStartup":false}',
+    "--settings", '{"remoteControlAtStartup":false,"disableAllHooks":true}',
     "/usage",
 )
 
