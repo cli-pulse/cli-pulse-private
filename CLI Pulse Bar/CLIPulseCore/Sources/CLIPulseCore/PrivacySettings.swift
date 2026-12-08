@@ -49,6 +49,8 @@ public final class PrivacySettings: ObservableObject {
         // 2026-11-24: the app's own, never copied to the helpers: only the
         // app starts Claude Code (`ClaudeSignInRenewal`).
         static let renewClaudeCodeSignIn = "privacy.renewClaudeCodeSignIn"
+        // 1.66: the app's own, like the one above (`SessionDigestFeed`).
+        static let sessionNotebook = "privacy.sessionNotebook"
     }
 
     @Published public var skipClaudeKeychain: Bool {
@@ -105,6 +107,17 @@ public final class PrivacySettings: ObservableObject {
         }
     }
 
+    /// 1.66: the session notebook. While on, and while CLI Pulse may read this
+    /// Mac's logs, the app keeps an index of the recent Claude Code and Codex
+    /// sessions from their logs, on this Mac only (`SessionDigestFeed`). Off
+    /// unless turned on; turned off, the index is deleted. The user's own
+    /// notes stay (`SessionNotebookStore`).
+    @Published public var sessionNotebook: Bool {
+        didSet {
+            defaults.set(sessionNotebook, forKey: Keys.sessionNotebook)
+        }
+    }
+
     /// Whether `ClaudeSignInRenewal` may start Claude Code: the switch is on,
     /// and neither Strict privacy mode nor "Skip Claude Code keychain access"
     /// keeps CLI Pulse away from the item.
@@ -131,6 +144,7 @@ public final class PrivacySettings: ObservableObject {
         self.anonymousTelemetryEnabled =
             (defaults.object(forKey: Keys.anonymousTelemetryEnabled) as? Bool) ?? true
         self.renewClaudeCodeSignIn = defaults.bool(forKey: Keys.renewClaudeCodeSignIn)
+        self.sessionNotebook = defaults.bool(forKey: Keys.sessionNotebook)
     }
 
     // MARK: - The helpers (v1.55)

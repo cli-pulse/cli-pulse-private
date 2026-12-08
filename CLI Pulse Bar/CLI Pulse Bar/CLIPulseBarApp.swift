@@ -188,6 +188,7 @@ struct CLIPulseBarApp: App {
         // thread; the deferred, yielding async version keeps launch responsive.
         if runtimeEnvironment.capabilities.allowsBookmarkRestoration
             || runtimeEnvironment.capabilities.allowsPetRestoration
+            || runtimeEnvironment.capabilities.allowsLiveCollection
         {
             Task { @MainActor in
                 if runtimeEnvironment.capabilities.allowsBookmarkRestoration {
@@ -199,6 +200,11 @@ struct CLIPulseBarApp: App {
                 // user had it on + Pulse Cat is enabled (startup bootstrap, Codex M2b#6).
                 if runtimeEnvironment.capabilities.allowsPetRestoration {
                     PetPanelController.shared.restoreIfNeeded()
+                }
+                // 1.66: the session notebook's index, once the grants above
+                // are open: in the App Store app it reads only through them.
+                if runtimeEnvironment.capabilities.allowsLiveCollection {
+                    SessionDigestFeed.shared.start(state: state)
                 }
             }
         }

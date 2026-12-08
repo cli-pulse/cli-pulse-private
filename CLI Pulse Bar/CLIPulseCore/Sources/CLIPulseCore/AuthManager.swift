@@ -1571,6 +1571,11 @@ extension AppState {
         // this list was written, and it was missed): without this, the next
         // account to sign in saw the previous one's heatmap until the cache aged.
         resetUsageArchive()
+        #if os(macOS)
+        // 1.66: the session notebook's index of this Mac's logs goes too; the
+        // user's notes stay.
+        SessionDigestFeed.shared.signedOut()
+        #endif
         // Yield Score is account data as well: the rows and the account's
         // `track_git_activity`. Left set, a sign-out into local mode kept the
         // card up on "No commits attributed yet" until relaunch, because the

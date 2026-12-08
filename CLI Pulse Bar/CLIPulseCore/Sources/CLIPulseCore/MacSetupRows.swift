@@ -167,6 +167,12 @@ public enum MacSetupWindowPhase: Equatable, Sendable {
 }
 
 extension AppState {
+    /// Whether CLI Pulse may read this Mac's logs now: signed in or in local
+    /// mode, reading them not declined, and not in Demo.
+    public var mayReadThisMac: Bool {
+        !isDemoMode && (isAuthenticated || isLocalMode) && mayScanThisMac
+    }
+
     /// Reads published values only: no bookmark, no keychain. `settled` is the
     /// app's one controller's, unless the caller has another.
     public func setupInputs(
@@ -174,7 +180,7 @@ extension AppState {
     ) -> MacSetupChecklist.Inputs {
         let enabled = Set(providerConfigs.filter(\.isEnabled).map(\.kind))
         return MacSetupChecklist.Inputs(
-            mayReadThisMac: !isDemoMode && (isAuthenticated || isLocalMode) && mayScanThisMac,
+            mayReadThisMac: mayReadThisMac,
             lacksEveryLogFolder: needsScannerFolderAccess,
             outcomes: collectorOutcomes,
             enabledKinds: enabled,
