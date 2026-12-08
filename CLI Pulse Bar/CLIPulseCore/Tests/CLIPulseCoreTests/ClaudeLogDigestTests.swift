@@ -138,20 +138,6 @@ final class ClaudeLogDigestTests: XCTestCase {
         XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(4)))
     }
 
-    func test_who_wrote_the_newest_prompt() {
-        let reply = [Self.user(Self.scheduled, at: 1), Self.assistant([Self.text("Checked.")], stop: "end_turn", at: 2),
-                     Self.user("now check the docs too", at: 3), Self.assistant([Self.text("Done.")], stop: "end_turn", at: 4)]
-        let notified = [Self.user("typed by me", at: 1), Self.assistant([Self.text("Started.")], stop: "end_turn", at: 2),
-                        Self.user("a background task finished", at: 3, origin: "task-notification"),
-                        Self.assistant([Self.text("It passed.")], stop: "end_turn", at: 4)]
-        for order in [ClaudeLogDigestParser.Order.oldestFirst, .newestFirst] {
-            XCTAssertEqual(digest(reply, order: order).lastInputBy, .person, "\(order)")
-            XCTAssertEqual(digest(notified, order: order).lastInputBy, .automation, "\(order)")
-            XCTAssertEqual(digest(Array(reply.prefix(2)), order: order).lastInputBy, .automation, "\(order)")
-            XCTAssertNil(digest([Self.assistant([Self.text("Done.")], stop: "end_turn", at: 4)], order: order).lastInputBy)
-        }
-    }
-
     func test_system_reminders_are_not_part_of_the_prompt() {
         for order in [ClaudeLogDigestParser.Order.oldestFirst, .newestFirst] {
             let d = digest([Self.user("older", at: 1), Self.userWithReminder("typed after context", at: 2)], order: order)

@@ -808,10 +808,16 @@ enum SessionDigestScan {
             }
             let liveSession = live[log.root]?[log.sessionId]
             let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
-            // Unattended: started by automation, the newest prompt read was
-            // not a person's, and Claude's live records say no process runs
-            // it. With those records unreadable, a person may still be in it.
-            let unattended = head?.startedBy == .automation && digest.lastInputBy != .person && process == .gone
+            // Unattended: started by automation, no sign of a person in what
+            // was read (`lastPrompt`: a prompt they typed, or the
+            // `last-prompt` record Claude Code writes for one), and Claude's
+            // live records say no process runs it. With those records unreadable, a person may
+            // still be in it. Measured 2026-12-08: no automated log had a
+            // `last-prompt` record, and the short read automated logs get saw
+            // a person's prompt or that record in 91 of 107 sessions a person
+            // started. Reading back to the newest prompt instead would read
+            // about 1 MB of each automated log.
+            let unattended = head?.startedBy == .automation && digest.lastPrompt == nil && process == .gone
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process,
                 unattendedRun: unattended, lastWrite: written, now: now)

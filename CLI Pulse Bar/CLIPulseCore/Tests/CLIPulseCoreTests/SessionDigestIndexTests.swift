@@ -147,6 +147,21 @@ final class SessionDigestIndexTests: XCTestCase {
                          C.user("a background task finished", at: 3, origin: "task-notification"),
                          C.assistant([C.text("It passed.")], stop: "end_turn", at: 4)]),
                   to: claudeLog("a-3"), at: 4)
+        // A reply further back than the read goes: the `last-prompt` record
+        // near the end says a person typed. And a notification after a
+        // person's reply.
+        let work = (0..<40).flatMap { _ in [C.assistant([C.toolUse("Read")], stop: "tool_use", at: 3), C.toolResult(at: 3)] }
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3)] + work
+                        + [C.title("demo title"), C.lastPrompt("now check the docs too"),
+                           C.assistant([C.text("Done.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-4"), at: 4)
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.lastPrompt("now check the docs too"),
+                         C.assistant([C.text("Started.")], stop: "end_turn", at: 3),
+                         C.user("a background task finished", at: 4, origin: "task-notification"),
+                         C.assistant([C.text("It passed.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-5"), at: 4)
         try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
         let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-2026-12-08T01-00-00-t-2.jsonl")
         try write(lines([X.meta(originator: "codex_exec", source: "exec", ["id": "t-2"]),
@@ -173,6 +188,8 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(replied.state, .needsYou, "a person is in it")
         let notified = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-3"])
         XCTAssertEqual(notified.state, .ended)
+        XCTAssertEqual(byKey["claude:-tmp-demo-project/a-4"]?.state, .needsYou, "a reply further back than the read")
+        XCTAssertEqual(byKey["claude:-tmp-demo-project/a-5"]?.state, .needsYou, "a notification after a person's reply")
 
         // With Claude's live records unreadable, nothing says the scheduled
         // run's process is gone. Codex is the same as before.
