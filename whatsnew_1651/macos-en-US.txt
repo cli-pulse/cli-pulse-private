@@ -1,0 +1,4 @@
+The Gemini card shows your Antigravity limits.
+
+• If you use Antigravity, the Gemini card now shows the limits Antigravity shows you: one for Gemini models and one for Claude and GPT models, each over five hours and over a week, with the name of your Google plan. Before, an account that Google had moved from Gemini CLI to Antigravity saw "Ended for personal accounts" instead.
+• CLI Pulse only reads Antigravity's sign-in file and never writes to it.

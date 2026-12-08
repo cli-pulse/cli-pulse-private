@@ -1,0 +1,4 @@
+La tarjeta de Gemini muestra tus límites de Antigravity.
+
+• Si usas Antigravity, la tarjeta de Gemini ahora muestra los límites que te muestra Antigravity: uno para los modelos de Gemini y otro para los modelos de Claude y GPT, cada uno para cinco horas y para una semana, junto con el nombre de tu plan de Google. Antes, una cuenta que Google había pasado de Gemini CLI a Antigravity veía «Ya no disponible para cuentas personales» en su lugar.
+• CLI Pulse solo lee el archivo de inicio de sesión de Antigravity y nunca escribe en él.
