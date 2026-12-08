@@ -370,6 +370,20 @@ Starting the scan turns on:
   attempt, how many attempts in a row failed, and a one-way fingerprint of the
   expired sign-in token, and it uses a lock file while an attempt runs. Claude
   Code may ask macOS for keychain access.
+* **Starting Claude Code to read your Claude usage** (direct-download build,
+  from 1.66). When Anthropic refuses the sign-in that Claude Code keeps in your
+  Keychain, CLI Pulse starts Claude Code on your Mac, in a temporary folder of
+  its own, with your plugins, hooks, MCP servers, skills and CLAUDE.md files
+  turned off. It types `/usage`, reads the usage Claude Code shows, and sends
+  Claude no prompt. Claude Code uses its sign-in as it does whenever it starts:
+  if that sign-in has expired, Claude Code renews it, which rewrites its
+  Keychain item; CLI Pulse never uses the renewal token itself. This happens
+  whether or not "Renew Claude Code's sign-in when it expires" is on. It does
+  not happen while your screen is locked, or while Strict privacy mode or
+  "Skip Claude Code keychain access" is on, and after a failed attempt CLI
+  Pulse waits at least two minutes before the next. Claude Code may ask macOS
+  for keychain access. Before 1.66 this step started Claude Code in a mode
+  that never reads its sign-in, so it showed no usage and renewed nothing.
 * **macOS Keychain prompts, which macOS shows you itself**: once for Claude
   Code's token; in the direct-download build, possibly once for Zed's own
   credential, if you use Zed; and, for a provider whose cookie source is
