@@ -53,6 +53,21 @@ final class BookmarkManagerRoleTests: XCTestCase {
         return dict
     }
 
+    /// 1.66: the session notebook watches the granted folders again when
+    /// the grants change.
+    func testOnlyTheAppAnnouncesAChangedGrant() {
+        final class Count { var value = 0 }
+        let posted = Count()
+        let observer = NotificationCenter.default.addObserver(
+            forName: BookmarkManager.grantsDidChange, object: nil, queue: nil) { _ in posted.value += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        manager(.reader) { _ in throw WillNotOpen() }.storeBookmark(for: URL(fileURLWithPath: home))
+        XCTAssertEqual(posted.value, 0)
+        _ = grantHome()
+        XCTAssertEqual(posted.value, 1)
+    }
+
     /// The bug. Without the role check the helper's first Codex or Gemini
     /// readiness question empties the store.
     func testTheHelperNeverRemovesAGrantItCannotOpen() {

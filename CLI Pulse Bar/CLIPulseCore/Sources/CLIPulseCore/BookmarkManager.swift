@@ -68,6 +68,9 @@ public final class BookmarkManager {
     private let logger = Logger(subsystem: "yyh.CLI-Pulse", category: "BookmarkManager")
     nonisolated private static let suiteName = "group.yyh.CLI-Pulse"
     nonisolated static let bookmarksKey = "security_scoped_bookmarks"
+    /// Posted on the main actor when the app changes its folder grants: one
+    /// given, one taken back or pruned, one written again.
+    public static let grantsDidChange = Notification.Name("BookmarkManager.grantsDidChange")
 
     /// Currently active security-scoped resource URLs (need to be stopped when done)
     private var activeResources: [String: URL] = [:]
@@ -210,6 +213,7 @@ public final class BookmarkManager {
         guard let defaults = store(),
               let jsonData = try? JSONSerialization.data(withJSONObject: dict) else { return }
         defaults.set(jsonData, forKey: Self.bookmarksKey)
+        NotificationCenter.default.post(name: Self.grantsDidChange, object: self)
         // No `defaults.synchronize()`: it's deprecated and forces a synchronous
         // cfprefsd XPC flush. saveBookmarks() is reachable on the launch/main
         // path (resolveAllBookmarks → stale re-store / prune), so the sync
