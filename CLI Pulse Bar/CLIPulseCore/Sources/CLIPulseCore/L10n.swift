@@ -3007,6 +3007,10 @@ public enum L10n {
         public static var credits: String { tr("quota_tier.credits") }
         public static var daily: String { tr("quota_tier.daily") }
         public static var `default`: String { tr("quota_tier.default") }
+        public static var gemini5h: String { tr("quota_tier.gemini_5h") }
+        public static var geminiWeekly: String { tr("quota_tier.gemini_weekly") }
+        public static var claudeGPT5h: String { tr("quota_tier.claude_gpt_5h") }
+        public static var claudeGPTWeekly: String { tr("quota_tier.claude_gpt_weekly") }
         public static var extraUsage: String { tr("quota_tier.extra_usage") }
         public static var hours4: String { tr("quota_tier.hours_4") }
         public static var hours5: String { tr("quota_tier.hours_5") }
@@ -3077,6 +3081,10 @@ public enum L10n {
             case "bonus": return bonus
             case "bonus credits": return bonusCredits
             case "cash": return cashBalance
+            case "gemini (5h)": return gemini5h
+            case "gemini (weekly)": return geminiWeekly
+            case "claude & gpt (5h)": return claudeGPT5h
+            case "claude & gpt (weekly)": return claudeGPTWeekly
             case "characters": return characters
             case "credits": return credits
             case "daily": return daily

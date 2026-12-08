@@ -1762,6 +1762,10 @@
 "quota_tier.credits_left_one" = "%@ 크레딧 남음";
 "quota_tier.daily" = "일간";
 "quota_tier.default" = "기본";
+"quota_tier.gemini_5h" = "Gemini(5h)";
+"quota_tier.gemini_weekly" = "Gemini(주간)";
+"quota_tier.claude_gpt_5h" = "Claude·GPT(5h)";
+"quota_tier.claude_gpt_weekly" = "Claude·GPT(주간)";
 "quota_tier.extra_usage" = "추가 사용량";
 "quota_tier.hours_4" = "4h";
 "quota_tier.hours_5" = "5h";

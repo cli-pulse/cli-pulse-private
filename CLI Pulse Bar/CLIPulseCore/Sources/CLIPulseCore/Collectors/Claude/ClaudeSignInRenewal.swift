@@ -722,8 +722,9 @@ final class ClaudeSignInRenewalProcess: ClaudeSignInRenewalChild {
     ///   used as usual. Measured: no MCP server starts, the bootstrap request
     ///   still goes out. A Claude Code without it refuses the option and
     ///   exits, which reads as "not renewed".
-    /// - No `--bare`, unlike the `/usage` probe: bare mode never reads the
-    ///   claude.ai login, so it would renew nothing.
+    /// - No `--bare`: bare mode never reads the claude.ai login, so it would
+    ///   renew nothing. (The `/usage` probe passed it until 2026-12-08, and
+    ///   read nothing for the same reason.)
     /// - `--tools ""`: no built-in tools. Nothing is typed anyway.
     /// - `disableAllHooks`, `remoteControlAtStartup:false` (both also passed by
     ///   CodexBar): no hooks from managed settings, and no Remote Control

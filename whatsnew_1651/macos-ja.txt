@@ -1,0 +1,4 @@
+Gemini のカードに Antigravity の使用上限を表示。
+
+• Antigravity をお使いの場合、Gemini のカードに Antigravity で表示されるのと同じ使用上限が表示されるようになりました。Gemini のモデルと、Claude と GPT のモデルのそれぞれについて、5 時間と 1 週間の上限を、Google のプラン名とともに表示します。これまでは、Google によって Gemini CLI から Antigravity に移行されたアカウントでは「個人アカウント向けの提供は終了」と表示されていました。
+• CLI Pulse は Antigravity のサインイン情報のファイルを読み取るだけで、書き込むことはありません。

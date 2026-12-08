@@ -75,7 +75,8 @@ enum GeminiOAuthClient {
     // gemini-cli — refreshes `~/.gemini/oauth_creds.json`
     static let cliId = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
     static var cliSecret: String { "GOCSPX-4uHgMPm" + "-1o7Sk-geV6Cu5clXFsxl" }
-    // Antigravity (`agy`) — refreshes `~/.gemini/antigravity-cli/antigravity-oauth-token`
+    // Antigravity (`agy`) — renews the login in `~/.gemini/antigravity-cli/antigravity-oauth-token`
+    // (in memory; that file is never written)
     static let agId = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
     static var agSecret: String { "GOCSPX-K58FWR486" + "LdLJ1mLB8sXC4z6qDAf" }
 }
@@ -84,12 +85,15 @@ enum GeminiOAuthClient {
 ///
 /// Auth priority:
 ///   1. Keychain — CLI Pulse's own OAuth tokens (via GeminiOAuthManager)
-///   2. File — `~/.gemini/oauth_creds.json` (Gemini CLI compatibility fallback)
-///   3. File — `~/.gemini/antigravity-cli/antigravity-oauth-token` (Antigravity
-///      `agy` consumer token; same Google account / project / quota)
+///   2. File — `~/.gemini/antigravity-cli/antigravity-oauth-token` (Antigravity
+///      `agy` consumer token). Read, never written.
+///   3. File — `~/.gemini/oauth_creds.json` (Gemini CLI compatibility fallback)
 ///
 /// Quota: `POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota`
 /// Tier:  `POST https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist`
+/// With Antigravity's login: `loadCodeAssist`, then
+/// `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`
+/// (`fetchAntigravityQuota`).
 public struct GeminiCollector: ProviderCollector, Sendable {
     public let kind = ProviderKind.gemini
 
@@ -207,12 +211,34 @@ public struct GeminiCollector: ProviderCollector, Sendable {
             )
         }
 
+        if creds.source == .antigravity {
+            let quota = try await Self.fetchAntigravityQuota(token: token, load: Self.liveLoader)
+            if !quota.buckets.isEmpty { return Self.buildAntigravityResult(quota) }
+            // No limit Antigravity measures for this account: the Gemini
+            // CLI's login, if there is one, as before.
+            guard let file = await geminiCLIFallback(config: config), let fileToken = file.accessToken else {
+                throw CollectorError.parseFailed("Antigravity quota: no limits measured")
+            }
+            let fetched = try await Self.fetchQuota(token: fileToken, idToken: file.idToken, load: Self.liveLoader)
+            return buildResult(buckets: fetched.buckets, tierInfo: fetched.tierInfo)
+        }
         let fetched = try await Self.fetchQuota(
             token: token,
             idToken: creds.idToken,
             load: Self.liveLoader
         )
         return buildResult(buckets: fetched.buckets, tierInfo: fetched.tierInfo)
+    }
+
+    /// The Gemini CLI's login with a live token, for an account Antigravity
+    /// measures no limit for.
+    private func geminiCLIFallback(config: ProviderConfig) async -> GeminiCreds? {
+        guard config.sharedCredentialFallbackDisabled != true,
+              ProviderSharedCredentialOwner.isOwner(kind: .gemini, accountID: config.accountID),
+              let file = readFileCredentials(),
+              file.accessToken != nil || file.refreshToken != nil
+        else { return nil }
+        return await resolveUsableToken(initial: file, accountID: config.accountID, allowSharedFallback: false)
     }
 
     /// What to tell the user when no source yields a live token, by the source
@@ -235,8 +261,9 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     /// Resolve creds whose access token is valid (refreshing in place if
     /// expired), trying `initial`'s source first and then the remaining
     /// file-based sources — gemini-cli, then Antigravity. Returns nil only
-    /// when no source can produce a live token. Refreshed file/Antigravity
-    /// tokens are persisted back so later ticks short-circuit the refresh.
+    /// when no source can produce a live token. A refreshed Gemini CLI token
+    /// is written back so later ticks short-circuit the refresh; a refreshed
+    /// Antigravity token is kept in memory (`AntigravityTokenCache`).
     private func resolveUsableToken(
         initial: GeminiCreds,
         accountID: UUID,
@@ -360,22 +387,26 @@ public struct GeminiCollector: ProviderCollector, Sendable {
             )
         }
 
-        // Priority 2: Gemini CLI's credential file (compatibility fallback)
+        // Priority 2: Antigravity (`agy`). Google stopped serving the Gemini
+        // CLI to personal Google accounts in June 2026 and moved them to
+        // Antigravity, so for those accounts the Gemini CLI's login below
+        // only answers "no longer offered", and the limits they work under
+        // are Antigravity's (`fetchAntigravityQuota`).
         if config.sharedCredentialFallbackDisabled != true,
-           let file = readFileCredentials(),
-           file.accessToken != nil,
+           let antigravity = readAntigravityCredentials(),
+           antigravity.accessToken != nil || antigravity.refreshToken != nil,
            ProviderSharedCredentialOwner.claim(
                kind: .gemini,
                accountID: config.accountID
            ) {
-            return file
+            return antigravity
         }
 
-        // Priority 3: Antigravity (`agy`) consumer token — same Google
-        // account / cloudaicompanion project / quota, different login surface.
+        // Priority 3: Gemini CLI's credential file (compatibility fallback)
         guard
             config.sharedCredentialFallbackDisabled != true,
-            let antigravity = readAntigravityCredentials(),
+            let file = readFileCredentials(),
+            file.accessToken != nil,
             ProviderSharedCredentialOwner.claim(
                 kind: .gemini,
                 accountID: config.accountID
@@ -383,7 +414,7 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         else {
             return nil
         }
-        return antigravity
+        return file
     }
 
     /// Read credentials from `~/.gemini/oauth_creds.json` only.
@@ -414,8 +445,9 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     /// `agy` itself uses for `retrieveUserQuota`; it maps to the same Google
     /// account / cloudaicompanion project / quota as the Gemini CLI token.
     private func readAntigravityCredentials() -> GeminiCreds? {
-        guard let data = SandboxFileAccess.read(path: antigravityCredsPath()) else { return nil }
-        return GeminiCollector.parseAntigravityCreds(data)
+        guard let data = SandboxFileAccess.read(path: antigravityCredsPath()),
+              let creds = GeminiCollector.parseAntigravityCreds(data) else { return nil }
+        return AntigravityTokenCache.shared.newest(creds)
     }
 
     /// Pure parser for the nested Antigravity token format:
@@ -456,7 +488,7 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         case .file:
             persistFileCredentials(creds)
         case .antigravity:
-            persistAntigravityCredentials(creds)
+            return  // kept in memory by `refreshToken`, never written into agy's file
         }
     }
 
@@ -471,29 +503,6 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         if let rt = creds.refreshToken { json["refresh_token"] = rt }  // keep in sync if rotated
         if let exp = creds.expiryDate { json["expiry_date"] = Int64(exp.timeIntervalSince1970 * 1000) }
         if let data = try? JSONSerialization.data(withJSONObject: json, options: .prettyPrinted) {
-            _ = SandboxFileAccess.write(data: data, to: path)
-        }
-    }
-
-    /// Write a refreshed token back into Antigravity's nested token file,
-    /// mutating only `token.access_token` + `token.expiry` and preserving the
-    /// rest (refresh_token, token_type, auth_method). `agy` re-reads the file
-    /// on demand and tolerates an externally-refreshed access token, so this
-    /// keeps both clients on a live token without invalidating the other.
-    private func persistAntigravityCredentials(_ creds: GeminiCreds) {
-        let path = antigravityCredsPath()
-        guard let existingData = SandboxFileAccess.read(path: path),
-              var root = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any],
-              var token = root["token"] as? [String: Any] else { return }
-        if let at = creds.accessToken { token["access_token"] = at }
-        if let rt = creds.refreshToken { token["refresh_token"] = rt }  // keep in sync if rotated
-        if let exp = creds.expiryDate {
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            token["expiry"] = f.string(from: exp)
-        }
-        root["token"] = token
-        if let data = try? JSONSerialization.data(withJSONObject: root, options: .prettyPrinted) {
             _ = SandboxFileAccess.write(data: data, to: path)
         }
     }
@@ -536,10 +545,14 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         case .antigravity:
             // Antigravity consumer token — refresh with Antigravity's public
             // installed-app client credentials (extracted from the `agy` binary).
-            return try await refreshViaGoogle(
+            // 2026-12-08: kept in memory, under the login it renews, and no
+            // longer written into agy's own token file (`AntigravityTokenCache`).
+            let refreshed = try await refreshViaGoogle(
                 creds: creds,
                 clientId: GeminiOAuthClient.agId,
                 clientSecret: GeminiOAuthClient.agSecret)
+            AntigravityTokenCache.shared.keep(refreshed, renewing: creds)
+            return refreshed
         }
     }
 

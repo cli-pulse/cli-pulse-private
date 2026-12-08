@@ -1803,6 +1803,10 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "quota_tier.credits_left_one" = "%@ credit left";
 "quota_tier.daily" = "Daily";
 "quota_tier.default" = "Default";
+"quota_tier.gemini_5h" = "Gemini (5h)";
+"quota_tier.gemini_weekly" = "Gemini (Weekly)";
+"quota_tier.claude_gpt_5h" = "Claude & GPT (5h)";
+"quota_tier.claude_gpt_weekly" = "Claude & GPT (Weekly)";
 "quota_tier.extra_usage" = "Extra Usage";
 "quota_tier.hours_4" = "4-hour";
 "quota_tier.hours_5" = "5-hour";

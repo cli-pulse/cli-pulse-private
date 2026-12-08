@@ -1,0 +1,4 @@
+Gemini 卡片显示你的 Antigravity 用量上限。
+
+• 如果你在使用 Antigravity，Gemini 卡片现在会显示与 Antigravity 中相同的用量上限：Gemini 模型，以及 Claude 和 GPT 模型，各自的 5 小时上限和每周上限，并附上你的 Google 方案名称。以前，被 Google 从 Gemini CLI 转到 Antigravity 的账户看到的是「已停止支持个人账户」。
+• CLI Pulse 只读取 Antigravity 的登录信息文件，从不写入。
