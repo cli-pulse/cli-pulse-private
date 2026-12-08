@@ -133,6 +133,99 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(codex.origin, .terminal)
     }
 
+    func test_a_finished_unattended_run_has_ended() async throws {
+        // A scheduled task and a `codex exec` run, both finished two hours ago,
+        // beside a person's session finished at the same time.
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-1"), at: 4)
+        // A scheduled task a person then replied to, and one a background
+        // task's notification continued.
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.assistant([C.text("Done.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-2"), at: 4)
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Started.")], stop: "end_turn", at: 2),
+                         C.user("a background task finished", at: 3, origin: "task-notification"),
+                         C.assistant([C.text("It passed.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-3"), at: 4)
+        // A reply further back than the read goes: the `last-prompt` record
+        // near the end says a person typed. And a notification after a
+        // person's reply.
+        let work = (0..<40).flatMap { _ in [C.assistant([C.toolUse("Read")], stop: "tool_use", at: 3), C.toolResult(at: 3)] }
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3)] + work
+                        + [C.title("demo title"), C.lastPrompt("now check the docs too"),
+                           C.assistant([C.text("Done.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-4"), at: 4)
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.lastPrompt("now check the docs too"),
+                         C.assistant([C.text("Started.")], stop: "end_turn", at: 3),
+                         C.user("a background task finished", at: 4, origin: "task-notification"),
+                         C.assistant([C.text("It passed.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-5"), at: 4)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-2026-12-08T01-00-00-t-2.jsonl")
+        try write(lines([X.meta(originator: "codex_exec", source: "exec", ["id": "t-2"]),
+                         X.event("task_started", at: 1), X.userMessage("run the check", at: 1),
+                         X.agentMessage("Checked.", at: 5), X.event("task_complete", at: 6, ["last_agent_message": "Checked."])]),
+                  to: rollout, at: 6)
+
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        let byKey = Dictionary(uniqueKeysWithValues: digests.map { ($0.key, $0) })
+        let scheduled = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-1"])
+        XCTAssertEqual(scheduled.origin, .automated)
+        XCTAssertEqual(scheduled.state, .ended)
+        XCTAssertEqual(scheduled.stateSince, Self.base.addingTimeInterval(4))
+        let exec = try XCTUnwrap(byKey["codex:t-2"])
+        XCTAssertEqual(exec.origin, .automated)
+        XCTAssertEqual(exec.state, .ended)
+        let person = try XCTUnwrap(byKey["claude:-tmp-demo-project/s-1"])
+        XCTAssertEqual(person.origin, .terminal)
+        XCTAssertEqual(person.state, .needsYou)
+        let replied = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-2"])
+        XCTAssertEqual(replied.origin, .automated)
+        XCTAssertEqual(replied.state, .needsYou, "a person is in it")
+        let notified = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-3"])
+        XCTAssertEqual(notified.state, .ended)
+        XCTAssertEqual(byKey["claude:-tmp-demo-project/a-4"]?.state, .needsYou, "a reply further back than the read")
+        XCTAssertEqual(byKey["claude:-tmp-demo-project/a-5"]?.state, .needsYou, "a notification after a person's reply")
+
+        // With Claude's live records unreadable, nothing says the scheduled
+        // run's process is gone. Codex is the same as before.
+        try FileManager.default.removeItem(at: liveFolder)
+        let unknown = await started(settings())
+        await unknown.refresh()
+        let unknownDigests = await unknown.digests
+        let unknownByKey = Dictionary(uniqueKeysWithValues: unknownDigests.map { ($0.key, $0) })
+        XCTAssertEqual(unknownByKey["claude:-tmp-demo-project/a-1"]?.state, .needsYou)
+        XCTAssertEqual(unknownByKey["codex:t-2"]?.state, .ended)
+    }
+
+    func test_a_sign_of_a_person_outlives_a_full_read_again() async throws {
+        // A scheduled run a person replied to, read once.
+        let url = claudeLog("a-1")
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.lastPrompt("now check the docs too"),
+                         C.assistant([C.text("Done.")], stop: "end_turn", at: 3)]), to: url, at: 3)
+        let index = await started(settings(growLimit: 64))
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertEqual(digests.first?.state, .needsYou)
+
+        // It grows past the append limit: read again from the end, and the read
+        // stops before the reply.
+        let work = (0..<40).flatMap { _ in [C.assistant([C.toolUse("Read")], stop: "tool_use", at: 4), C.toolResult(at: 4)] }
+        try append(lines(work + [C.title("demo title"), C.assistant([C.text("Done again.")], stop: "end_turn", at: 5)]),
+                   to: url, at: 5)
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads, 1, "read again from the end")
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.lastAssistantText, "Done again.")
+        XCTAssertEqual(digests.first?.state, .needsYou)
+    }
+
     func test_an_append_reads_only_the_new_bytes() async throws {
         let url = claudeLog("s-1")
         try write(lines(Array(finishedTurn.prefix(3))), to: url, at: 2)

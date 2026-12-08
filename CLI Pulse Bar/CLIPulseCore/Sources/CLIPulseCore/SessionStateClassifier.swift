@@ -92,6 +92,10 @@ public enum SessionStateClassifier {
     ///   - subagentLast: the time of the last event in any of its subagents'
     ///     logs.
     ///   - process: what is known about the process that runs the session.
+    ///   - unattendedRun: a run nobody is in (a scheduled task, `codex exec`,
+    ///     another tool) and nothing can be asked any more, so a turn that has
+    ///     ended ends the run, unless a running process says otherwise. The
+    ///     caller decides it (`SessionDigestIndex`).
     ///   - lastWrite: when the session's logs were last written: the state of
     ///     a session with no event at all, and the latest an event can be (a
     ///     corrupt or skewed timestamp in the future is read as this). It must
@@ -102,6 +106,7 @@ public enum SessionStateClassifier {
         last: SessionEventAt?,
         subagentLast: Date?,
         process: SessionProcess,
+        unattendedRun: Bool,
         lastWrite: Date,
         now: Date
     ) -> Result {
@@ -119,9 +124,9 @@ public enum SessionStateClassifier {
                 // decide. Otherwise the logs say what it is waiting for.
                 guard let last else { return Result(state: .idle, since: live.since) }
                 if last.at > live.since {
-                    return fromLog(last: last, subagentLast: subagentLast, processGone: false, now: now)
+                    return fromLog(last: last, subagentLast: subagentLast, processGone: false, finishedRun: false, now: now)
                 }
-                let settled = fromLog(last: last, subagentLast: nil, processGone: false, now: now)
+                let settled = fromLog(last: last, subagentLast: nil, processGone: false, finishedRun: false, now: now)
                 if settled.state == .working || settled.state == .toolOrApproval {
                     return Result(state: .idle, since: live.since)
                 }
@@ -136,13 +141,20 @@ public enum SessionStateClassifier {
         }
         // Subagents run in their parent's process.
         let gone = process == .gone
-        return fromLog(last: last, subagentLast: gone ? nil : subagentLast, processGone: gone, now: now)
+        return fromLog(
+            last: last, subagentLast: gone ? nil : subagentLast, processGone: gone,
+            finishedRun: unattendedRun, now: now)
     }
 
     /// - Parameter processGone: no process runs the session, so only a fresh
     ///   event means work: a run that keeps no live record still shows as
     ///   working while it writes, and one that died stops showing so soon.
-    private static func fromLog(last: SessionEventAt, subagentLast: Date?, processGone: Bool, now: Date) -> Result {
+    /// - Parameter finishedRun: an unattended run that no running process
+    ///   speaks for, so a turn that has ended ends the run: nobody is waiting
+    ///   to answer it.
+    private static func fromLog(
+        last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, now: Date
+    ) -> Result {
         let age = now.timeIntervalSince(last.at)
         if age >= endedAfter {
             return Result(state: .ended, since: last.at.addingTimeInterval(endedAfter))
@@ -156,6 +168,7 @@ public enum SessionStateClassifier {
         case .failed:
             return waiting(.errored, at: last.at, age: age)
         case .turnEnded, .askedUser, .interrupted:
+            if finishedRun { return Result(state: .ended, since: last.at) }
             return waiting(.needsYou, at: last.at, age: age)
         case .toolCall:
             if age < toolQuiet { return Result(state: .working, since: last.at) }
