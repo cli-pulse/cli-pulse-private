@@ -85,11 +85,16 @@ class ClaudeUsageProbeArgumentsTests(unittest.TestCase):
         # user's own setting, or the account default, which is what this guards against.
         self.assertIs(self._settings_passed().get("remoteControlAtStartup"), False)
 
+    def test_probe_runs_none_of_the_users_hooks(self):
+        self.assertIs(self._settings_passed().get("disableAllHooks"), True)
+
     def test_probe_settings_change_nothing_else(self):
         # A flag-scope setting overrides the user's for this process. Anything
-        # beyond the one key would quietly change how their Claude Code behaves
+        # beyond these keys would quietly change how their Claude Code behaves
         # inside the probe.
-        self.assertEqual(list(self._settings_passed()), ["remoteControlAtStartup"])
+        self.assertEqual(
+            sorted(self._settings_passed()), ["disableAllHooks", "remoteControlAtStartup"],
+        )
 
     def test_same_opt_out_as_the_app_probe(self):
         # The helper .pkg and the app ask Claude Code the same question and
@@ -109,7 +114,7 @@ class ClaudeUsageProbeArgumentsTests(unittest.TestCase):
         self.assertEqual(_CLAUDE_USAGE_PROBE_ARGS.count("/usage"), 1)
 
     def test_probe_does_not_pass_bare(self):
-        # The app's probe passes `--bare`; this one must not. Bare mode never
+        # Neither this probe nor the app's passes `--bare`. Bare mode never
         # reads the claude.ai login, so `/usage` prints a cost summary instead
         # of the plan limits (next test), and the fallback would never produce
         # a bar.

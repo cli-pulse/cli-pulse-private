@@ -26,6 +26,22 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
     /// OAuth is failing (the resolver order is OAuth → cli-pty → Web).
     static let throttle = ClaudePTYProbeThrottle()
 
+    /// Whether the probe may start Claude Code now. Claude Code reads its own
+    /// keychain item when it starts: "Skip Claude Code keychain access" and
+    /// Strict privacy mode keep CLI Pulse away from that item
+    /// (`PrivacySettings.skipsClaudeKeychainOnItsOwn`), so they keep it from starting Claude Code to
+    /// read it as well. On a locked screen, Claude Code's keychain call could
+    /// put up a password dialog with nobody there to answer it
+    /// (`ClaudeSignInRenewal` holds back for the same reason). An unknown
+    /// screen (`nil`, no console session to ask) does not hold it back.
+    ///
+    /// Never from the App Store build: Claude Code would run inside its
+    /// sandbox, where its own keychain and folder are not its own. (Until
+    /// 2026-12-08 the probe ran there too, in a mode that read neither.)
+    static func mayStartClaudeCode(sandboxed: Bool, skipsClaudeKeychain: Bool, screenLocked: Bool?) -> Bool {
+        !sandboxed && !skipsClaudeKeychain && screenLocked != true
+    }
+
     public func isAvailable(config: ProviderConfig) -> Bool {
         config.sharedCredentialFallbackDisabled != true
             && ProviderSharedCredentialOwner.claim(
@@ -43,6 +59,15 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
                 accountID: config.accountID
             )
         else {
+            throw ClaudeStrategyError.noToken
+        }
+        // In the LoginItem helper, `PrivacySettings.shared` follows the app's
+        // copy of the switches.
+        guard Self.mayStartClaudeCode(
+            sandboxed: MASSandboxGate.isSandboxed,
+            skipsClaudeKeychain: PrivacySettings.shared.skipsClaudeKeychainOnItsOwn,
+            screenLocked: ClaudeSignInRenewal.liveScreenLocked()
+        ) else {
             throw ClaudeStrategyError.noToken
         }
         switch await Self.throttle.decide() {
@@ -146,28 +171,34 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
 
     /// The probe's command line, minus the binary.
     ///
-    /// `--settings {"remoteControlAtStartup":false}` keeps this probe out of
-    /// Claude Code's own Remote Control (unrelated to CLI Pulse's LAN Remote
-    /// Control). Without it, a user who turned Remote Control on for all
-    /// sessions, or whose account has it on by default, could find an empty
-    /// session in claude.ai and the Claude app for every background refresh.
-    /// CodexBar hit exactly that (steipete/CodexBar#3651) and fixed it with
-    /// the same setting. Passing it as a flag leaves the user's saved
-    /// settings untouched, and flag scope is one of the scopes Claude Code
-    /// lets decide this setting; a folder's own settings can only turn it off.
+    /// 2026-12-08: no `--bare` any more. Until now the probe passed it, and
+    /// bare mode never reads the claude.ai login ("OAuth and keychain are
+    /// never read", `claude --help`, 2.1.330), so `/usage` never had a
+    /// subscription to show and this fallback never produced a number. For
+    /// someone who uses Claude Code only from the Claude desktop app, whose
+    /// sessions never renew the login in Claude Code's keychain item, every
+    /// Claude refresh failed once that login expired.
     ///
-    /// Measured with Claude Code 2.1.266: `--bare` alone already kept Remote
-    /// Control off, even with `remoteControlAtStartup:true` passed in. That
-    /// is a side effect, not a rule: bare mode never reads the claude.ai
-    /// login, so the bridge has nothing to sign in with. The day this probe
-    /// reads the login, or a Claude Code release changes what bare skips,
-    /// that protection disappears without anything here changing. The setting
-    /// says what we mean regardless.
+    /// With the login read, Claude Code renews an expired one when it starts
+    /// (under its own lock, as `ClaudeSignInRenewal` relies on), so the next
+    /// OAuth read works again. CodexBar's probe passes no `--bare` either.
+    ///
+    /// - `--safe-mode` (Claude Code 2.1.330): none of the user's plugins,
+    ///   hooks, MCP servers, skills or CLAUDE.md, while the stored login is
+    ///   used as usual. A Claude Code without it refuses the option and
+    ///   exits, which reads as a failed probe.
+    /// - `--allowed-tools ""`, `--strict-mcp-config`: no tools, no MCP server.
+    /// - `--settings {"remoteControlAtStartup":false,"disableAllHooks":true}`:
+    ///   no Claude Code Remote Control session for a start the user did not
+    ///   make (CodexBar hit exactly that, steipete/CodexBar#3651), and no
+    ///   hooks from managed settings. Passed as a flag, so the user's saved
+    ///   settings are untouched; flag scope is one of the scopes Claude Code
+    ///   lets decide these.
     static let probeLaunchArguments: [String] = [
-        "--bare",
+        "--safe-mode",
         "--allowed-tools", "",
         "--strict-mcp-config",
-        "--settings", #"{"remoteControlAtStartup":false}"#,
+        "--settings", #"{"remoteControlAtStartup":false,"disableAllHooks":true}"#,
     ]
 
     /// Prompts the PTY auto-responds to (matching CodexBar).
