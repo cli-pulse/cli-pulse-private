@@ -296,6 +296,10 @@
     <string name="quota_tier_monthly">每月</string>
     <string name="quota_tier_on_demand">按量付费</string>
     <string name="quota_tier_open_source">开源</string>
+    <string name="quota_tier_gemini_5h">Gemini（5h）</string>
+    <string name="quota_tier_gemini_weekly">Gemini（每周）</string>
+    <string name="quota_tier_claude_gpt_5h">Claude 和 GPT（5h）</string>
+    <string name="quota_tier_claude_gpt_weekly">Claude 和 GPT（每周）</string>
     <string name="quota_tier_opus_weekly">Opus（每周）</string>
     <string name="quota_tier_opus_only">仅 Opus</string>
     <string name="quota_tier_other_models">其他</string>

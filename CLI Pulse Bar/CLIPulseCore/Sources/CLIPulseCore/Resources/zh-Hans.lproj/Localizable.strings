@@ -1791,6 +1791,10 @@
 "quota_tier.credits_left_one" = "剩余 %@ 积分";
 "quota_tier.daily" = "每日";
 "quota_tier.default" = "默认";
+"quota_tier.gemini_5h" = "Gemini（5h）";
+"quota_tier.gemini_weekly" = "Gemini（每周）";
+"quota_tier.claude_gpt_5h" = "Claude 和 GPT（5h）";
+"quota_tier.claude_gpt_weekly" = "Claude 和 GPT（每周）";
 "quota_tier.extra_usage" = "额外用量";
 "quota_tier.hours_4" = "4h";
 "quota_tier.hours_5" = "5h";

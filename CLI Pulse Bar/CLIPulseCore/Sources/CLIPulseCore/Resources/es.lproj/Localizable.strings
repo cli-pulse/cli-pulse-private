@@ -1775,6 +1775,10 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "quota_tier.credits_left_one" = "%@ crédito restante";
 "quota_tier.daily" = "Diario";
 "quota_tier.default" = "Predeterminado";
+"quota_tier.gemini_5h" = "Gemini (5h)";
+"quota_tier.gemini_weekly" = "Gemini (semanal)";
+"quota_tier.claude_gpt_5h" = "Claude y GPT (5h)";
+"quota_tier.claude_gpt_weekly" = "Claude y GPT (semanal)";
 "quota_tier.extra_usage" = "Uso adicional";
 "quota_tier.hours_4" = "4h";
 "quota_tier.hours_5" = "5h";
