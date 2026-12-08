@@ -990,6 +990,7 @@ final class QARenderSnapshotTests: XCTestCase {
             "https://github.com/sample/demo-app/pull/128",
             "Split the billing module into three services; left to do: the webhook handler and its tests.",
             "Answer the cache question", "Release candidate on Friday. Keep the API frozen until then.",
+            "claude:sample-demo-app/a1", "codex:b1",
         ] {
             XCTAssertTrue(needles.contains(expected), expected)
         }

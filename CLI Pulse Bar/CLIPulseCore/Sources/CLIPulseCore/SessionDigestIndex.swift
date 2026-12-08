@@ -167,7 +167,11 @@ actor SessionDigestIndex {
     /// Starts keeping digests, from the disk cache first. Does nothing in the
     /// LoginItem helper, which may not open the folder grants.
     func start(role: BookmarkManager.Role = .of(bundleIdentifier: Bundle.main.bundleIdentifier)) {
-        guard role == .owner, !isActive else { return }
+        guard role == .owner else { return }
+        // Started again after a stop: what it holds was not watched since,
+        // so it counts as read only once the next scan is kept.
+        scanned = false
+        guard !isActive else { return }
         isActive = true
         files = settings.cacheDirectory.flatMap { Self.loadCache(in: $0, build: settings.build) } ?? [:]
     }

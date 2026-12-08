@@ -188,6 +188,9 @@ public struct SessionWorkbenchBoard: View {
     @State private var expanded: Set<String>
     @State private var openDone: Set<String>
     @State private var editingNote: String?
+    /// The project note being edited. Kept here, not in the editor: the
+    /// lazy list drops a section's state when it scrolls away.
+    @State private var noteDraft = ""
 
     /// `expanded` (card ids) and `openDone` (project ids) are where the view
     /// starts; QA renders open some. `reading`: the logs have not been read
@@ -325,6 +328,7 @@ public struct SessionWorkbenchBoard: View {
                 Spacer(minLength: 0)
                 if canEdit && editingNote != project.id {
                     Button {
+                        noteDraft = project.note ?? ""
                         editingNote = project.id
                     } label: {
                         Image(systemName: "square.and.pencil")
@@ -335,7 +339,7 @@ public struct SessionWorkbenchBoard: View {
                 }
             }
             if editingNote == project.id && canEdit {
-                ProjectNoteEditor(text: project.note ?? "") { text in
+                ProjectNoteEditor(text: $noteDraft) { text in
                     if let text { store.setProjectNote(text, for: project) }
                     editingNote = nil
                 }
@@ -547,10 +551,15 @@ struct SessionWorkbenchCardView: View {
         case .summary(let text):
             line(icon: "text.alignleft", text: text, color: .primary)
         case .exchange(let prompt, let answer):
-            let text = prompt.flatMap { prompt in answer.map { L10n.sessionNotebook.exchange(prompt, $0) } }
-                ?? prompt ?? answer ?? ""
-            line(icon: "bubble.left.and.bubble.right", text: text, color: .primary)
+            line(icon: "bubble.left.and.bubble.right", text: Self.exchangeText(prompt: prompt, answer: answer),
+                 color: .primary)
         }
+    }
+
+    /// "prompt → answer", or whichever of the two there is.
+    static func exchangeText(prompt: String?, answer: String?) -> String {
+        if let prompt, let answer { return L10n.sessionNotebook.exchange(prompt, answer) }
+        return prompt ?? answer ?? ""
     }
 
     private func line(icon: String, text: String, color: Color) -> some View {
@@ -741,11 +750,11 @@ extension SessionDigestState {
 /// A project's note being edited: Done keeps it, Cancel drops the edit
 /// (`onEnd(nil)`).
 struct ProjectNoteEditor: View {
-    @State private var text: String
+    @Binding private var text: String
     private let onEnd: (String?) -> Void
 
-    init(text: String, onEnd: @escaping (String?) -> Void) {
-        _text = State(initialValue: text)
+    init(text: Binding<String>, onEnd: @escaping (String?) -> Void) {
+        _text = text
         self.onEnd = onEnd
     }
 

@@ -1059,38 +1059,50 @@ final class SessionDigestIndexTests: XCTestCase {
     /// A first scan that finds nothing is still handed out, so a view can
     /// tell "no sessions" from "not read yet".
     func test_updates_say_when_a_scan_found_nothing() async throws {
-        actor Seen {
-            var updates: [SessionDigestIndex.Update] = []
-            func add(_ update: SessionDigestIndex.Update) { updates.append(update) }
-        }
-        let seen = Seen()
         let index = await started(settings())
-        let stream = await index.updates()
-        let reader = Task { for await update in stream { await seen.add(update) } }
+        let (log, reader) = await handedOut(by: index)
         defer { reader.cancel() }
         // The stream keeps only the newest value: each one is read before the
         // next step, and a value never handed out fails rather than hangs.
-        func handedOut(_ count: Int) async -> Bool {
-            for _ in 0..<500 {
-                if await seen.updates.count >= count { return true }
-                try? await Task.sleep(nanoseconds: 10_000_000)
-            }
-            return false
-        }
-        let subscribed = await handedOut(1)
+        let subscribed = await log.reach(1)
         XCTAssertTrue(subscribed)
         await index.refresh()
-        let scannedNothing = await handedOut(2)
+        let scannedNothing = await log.reach(2)
         XCTAssertTrue(scannedNothing, "the first scan is handed out though it found nothing")
         await index.clear()
-        let cleared = await handedOut(3)
+        let cleared = await log.reach(3)
         XCTAssertTrue(cleared)
-        let updates = await seen.updates
+        let updates = await log.updates
         XCTAssertEqual(updates, [
             SessionDigestIndex.Update(digests: [], scanned: false),
             SessionDigestIndex.Update(digests: [], scanned: true),
             SessionDigestIndex.Update(digests: [], scanned: false),
         ], "subscribed, the first scan found nothing, then cleared")
+    }
+
+    /// Started again after a stop, what the index holds was not watched in
+    /// between: it counts as read again only once the next scan is kept.
+    func test_a_restart_counts_as_read_only_after_its_next_scan() async throws {
+        let index = await started(settings())
+        await index.refresh()
+        await index.start(role: .owner)
+        let (log, reader) = await handedOut(by: index)
+        defer { reader.cancel() }
+        let subscribed = await log.reach(1)
+        XCTAssertTrue(subscribed)
+        await index.refresh()
+        let rescanned = await log.reach(2)
+        XCTAssertTrue(rescanned, "the scan after the restart is handed out though nothing changed")
+        let updates = await log.updates
+        XCTAssertEqual(updates.map(\.scanned), [false, true])
+    }
+
+    /// What `index` hands out, read as it comes, until the task is cancelled.
+    private func handedOut(by index: SessionDigestIndex) async -> (HandedOut, Task<Void, Never>) {
+        let log = HandedOut()
+        let stream = await index.updates()
+        let reader = Task { for await update in stream { await log.add(update) } }
+        return (log, reader)
     }
 
     /// The digest never travels: what is uploaded keeps its fields.
@@ -1147,6 +1159,22 @@ private struct SeededRandom: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+}
+
+/// The updates an index handed out, in order.
+private actor HandedOut {
+    private(set) var updates: [SessionDigestIndex.Update] = []
+
+    func add(_ update: SessionDigestIndex.Update) { updates.append(update) }
+
+    /// Waits up to five seconds for `count` updates; false if they never come.
+    func reach(_ count: Int) async -> Bool {
+        for _ in 0..<500 {
+            if updates.count >= count { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
     }
 }
 #endif

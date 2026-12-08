@@ -156,6 +156,34 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(views.contains("set: { on in privacy.sessionNotebook = on"))
         XCTAssertTrue(views.contains("if on { inviteDismissed = true }"))
         XCTAssertTrue(views.contains("reading: !feed.hasRead,"))
+        XCTAssertTrue(views.contains("lacksFolderAccess: workbench.projects.isEmpty && "
+            + "CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))"))
+    }
+
+    /// What is typed is not lost when its card or section scrolls away: the
+    /// next step is written as it goes, the project note's draft is kept on
+    /// the board.
+    func testTypedTextOutlivesTheLazyList() throws {
+        let views = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(views.contains(".onDisappear(perform: commit)"))
+        XCTAssertTrue(views.contains("noteDraft = project.note ?? \"\" editingNote = project.id"))
+        XCTAssertTrue(views.contains("ProjectNoteEditor(text: $noteDraft)"))
+        XCTAssertTrue(views.contains("struct ProjectNoteEditor: View { @Binding private var text: String"))
+    }
+
+    /// An exchange line with only one side shows that side, without an arrow.
+    @MainActor
+    func testTheExchangeLineShowsWhicheverSideThereIs() {
+        func text(_ prompt: String?, _ answer: String?) -> String {
+            SessionWorkbenchCardView.exchangeText(prompt: prompt, answer: answer)
+        }
+        XCTAssertEqual(text("Ask", "Answer"), L10n.sessionNotebook.exchange("Ask", "Answer"))
+        XCTAssertEqual(text("Ask", nil), "Ask")
+        XCTAssertEqual(text(nil, "Answer"), "Answer")
+        XCTAssertEqual(text(nil, nil), "")
     }
 
     /// The empty board says why: still reading, no folder it may read, then
