@@ -9,32 +9,36 @@ import Foundation
 /// Kept on this Mac only, in Application Support: never synced or uploaded.
 /// Kept on sign-out (they belong to the Mac, not the account); "Delete all
 /// notes" in Settings removes them.
-public struct SessionNotebook: Codable, Equatable, Sendable {
-    public static let currentVersion = 1
+///
+/// Internal to CLIPulseCore: an app reads the notes only through
+/// `SessionWorkbench`, which leaves them out while "Hide personal information"
+/// is on (scripts/check_personal_info_mask.py, rule 7).
+struct SessionNotebook: Codable, Equatable, Sendable {
+    static let currentVersion = 1
     /// In characters, for what the user types. A note merged from a
     /// continued session's (`SessionNotebookStore.note(for:aliases:)`) may be
     /// longer: nothing in it is cut.
-    public static let nextStepLimit = 200
-    public static let projectNoteLimit = 5000
+    static let nextStepLimit = 200
+    static let projectNoteLimit = 5000
 
-    public struct SessionNote: Codable, Equatable, Sendable {
-        public var nextStep = ""
-        public var pinned = false
-        public var done = false
+    struct SessionNote: Codable, Equatable, Sendable {
+        var nextStep = ""
+        var pinned = false
+        var done = false
 
-        public init(nextStep: String = "", pinned: Bool = false, done: Bool = false) {
+        init(nextStep: String = "", pinned: Bool = false, done: Bool = false) {
             self.nextStep = nextStep
             self.pinned = pinned
             self.done = done
         }
 
-        public var isEmpty: Bool { nextStep.isEmpty && !pinned && !done }
+        var isEmpty: Bool { nextStep.isEmpty && !pinned && !done }
 
         private enum CodingKeys: String, CodingKey { case nextStep, pinned, done }
 
         // A field added later without a new version must not make the file
         // unreadable: every field may be missing.
-        public init(from decoder: Decoder) throws {
+        init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             nextStep = try c.decodeIfPresent(String.self, forKey: .nextStep) ?? ""
             pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
@@ -42,17 +46,17 @@ public struct SessionNotebook: Codable, Equatable, Sendable {
         }
     }
 
-    public var version = currentVersion
+    var version = currentVersion
     /// By session key (`SessionDigest.key`).
-    public var sessions: [String: SessionNote] = [:]
+    var sessions: [String: SessionNote] = [:]
     /// By project key.
-    public var projects: [String: String] = [:]
+    var projects: [String: String] = [:]
 
-    public init() {}
+    init() {}
 
     private enum CodingKeys: String, CodingKey { case version, sessions, projects }
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decode(Int.self, forKey: .version)
         sessions = try c.decodeIfPresent([String: SessionNote].self, forKey: .sessions) ?? [:]
@@ -69,7 +73,9 @@ public final class SessionNotebookStore: ObservableObject {
     public static let shared = SessionNotebookStore()
     public static let fileName = "notebook-v1.json"
 
-    @Published public private(set) var notebook = SessionNotebook()
+    /// Internal: an app reads the notes only through `SessionWorkbench`,
+    /// which leaves them out while "Hide personal information" is on.
+    @Published private(set) var notebook = SessionNotebook()
     /// Nothing is written: a newer app wrote the file, or it is there but
     /// could not be read, or could not be kept aside.
     @Published public private(set) var isReadOnly = false
@@ -96,7 +102,7 @@ public final class SessionNotebookStore: ObservableObject {
     /// The note of a session, with those kept under the keys it continued
     /// from (`SessionDigest.aliasKeys`): the next steps joined, whole, pinned
     /// or done if any is.
-    public func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote {
+    func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote {
         var note = SessionNotebook.SessionNote()
         var steps: [String] = []
         for key in [key] + aliases {
@@ -112,7 +118,7 @@ public final class SessionNotebookStore: ObservableObject {
         return note
     }
 
-    public func note(for digest: SessionDigest) -> SessionNotebook.SessionNote {
+    func note(for digest: SessionDigest) -> SessionNotebook.SessionNote {
         note(for: digest.key, aliases: digest.aliasKeys)
     }
 
@@ -131,15 +137,15 @@ public final class SessionNotebookStore: ObservableObject {
         update(key, aliases: aliases) { $0.done = done }
     }
 
-    public func setNextStep(_ text: String, for digest: SessionDigest) {
+    func setNextStep(_ text: String, for digest: SessionDigest) {
         setNextStep(text, for: digest.key, aliases: digest.aliasKeys)
     }
 
-    public func setPinned(_ pinned: Bool, for digest: SessionDigest) {
+    func setPinned(_ pinned: Bool, for digest: SessionDigest) {
         setPinned(pinned, for: digest.key, aliases: digest.aliasKeys)
     }
 
-    public func setDone(_ done: Bool, for digest: SessionDigest) {
+    func setDone(_ done: Bool, for digest: SessionDigest) {
         setDone(done, for: digest.key, aliases: digest.aliasKeys)
     }
 
@@ -166,7 +172,7 @@ public final class SessionNotebookStore: ObservableObject {
 
     // MARK: - Projects
 
-    public func projectNote(for key: String) -> String {
+    func projectNote(for key: String) -> String {
         notebook.projects[key] ?? ""
     }
 

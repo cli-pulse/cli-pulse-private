@@ -22,7 +22,9 @@ public final class SessionDigestFeed: ObservableObject {
     public static let shared = SessionDigestFeed()
 
     /// The sessions of the last 30 days; empty while the index does not run.
-    @Published public private(set) var digests: [SessionDigest] = []
+    /// Internal: an app shows them only through `SessionWorkbench`
+    /// (`make(feed:store:options:)`).
+    @Published private(set) var digests: [SessionDigest] = []
 
     enum Mode: Equatable { case running, stopped, erased }
 

@@ -68,6 +68,28 @@ phone()     { printf '%s\n' "$1" > "$T/$IOS/PhoneSessionManager.swift"; }
 watch_mgr() { printf '%s\n' "$1" > "$T/$WATCH/WatchSessionManager.swift"; }
 notifier()  { printf '%s\n' "$1" > "$T/$CORE/DataRefreshManager.swift"; }
 allowlist() { printf '%s\n' "$1" > "$T/scripts/personal_info_mask_allowlist.json"; }
+digest()    { printf '%s\n' "$1" > "$T/$CORE/SessionDigest.swift"; }
+
+DIGEST_OK='struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
+    var key: String
+    var aliasKeys: [String]
+    public var tool: Tool
+    var sessionId: String
+    var hostSessionId: String?
+    var title: String?
+    var titleSource: TitleSource?
+    var cwd: String?
+    var originalCwd: String?
+    var branch: String?
+    var lastUserInput: String?
+    var lastAssistantText: String?
+    var compactSummaryHead: String?
+    var prURL: String?
+    public var state: SessionDigestState
+    // public var title: String? in a comment is not a declaration
+    var logPaths: [String]
+    public var id: String { key }
+}'
 
 expect() {  # expect <want-exit> <name>
   local want="$1" name="$2" out got
@@ -419,6 +441,52 @@ new_tree; view 'struct V: View {
     }
 }'
 expect 0 "device names and managed labels read inside the mask pass"
+
+new_tree; digest "$DIGEST_OK"
+expect 0 "an internal session digest whose text fields are internal passes"
+
+new_tree; digest "${DIGEST_OK/    var title: String?/    public var title: String?}"
+expect 1 "a public digest title fails"
+
+new_tree; digest "${DIGEST_OK/    var cwd: String?/    public private(set) var cwd: String?}"
+expect 1 "a digest folder readable outside CLIPulseCore fails"
+
+new_tree; digest "${DIGEST_OK/    var lastUserInput: String?/    @MainActor package var lastUserInput: String?}"
+expect 1 "a package-visible digest prompt fails"
+
+new_tree; digest "${DIGEST_OK/    var prURL: String?/    var pullRequestLink: String?}"
+expect 1 "a digest field that is renamed fails until the gate knows it"
+
+core_file() { printf '%s\n' "$2" > "$T/$CORE/$1"; }
+
+new_tree; digest "${DIGEST_OK/struct SessionDigest/@MainActor package struct SessionDigest}"
+expect 1 "a package-visible SessionDigest fails"
+
+NOTEBOOK_OK='struct SessionNotebook: Codable {
+    var sessions: [String: SessionNote] = [:]
+}
+public final class SessionNotebookStore {
+    @Published private(set) var notebook = SessionNotebook()
+    @Published public private(set) var isReadOnly = false
+    func note(for key: String, aliases: [String] = []) -> SessionNotebook.SessionNote { .init() }
+    func note(for digest: SessionDigest) -> SessionNotebook.SessionNote { .init() }
+    func projectNote(for key: String) -> String { "" }
+    public func setProjectNote(_ text: String, for key: String) {}
+}'
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "$NOTEBOOK_OK"
+expect 0 "an internal notebook with internal getters passes"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/struct SessionNotebook:/public struct SessionNotebook:}"
+expect 1 "a public SessionNotebook fails"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/    func note(for digest/    public func note(for digest}"
+expect 1 "a public second note getter fails"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/    func projectNote(for/    public func projectNote(for}"
+expect 1 "a public project note getter fails"
+
+new_tree; digest "$DIGEST_OK"; core_file SessionNotebook.swift "${NOTEBOOK_OK/    @Published private(set) var notebook/    @Published public private(set) var notebook}"
+expect 1 "public notes fail"
 
 echo "check_personal_info_mask: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

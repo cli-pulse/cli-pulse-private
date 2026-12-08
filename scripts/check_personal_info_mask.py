@@ -98,10 +98,31 @@ This reads the app targets' Swift (and one Core file) and checks five things:
      only send it are allowlisted. The real tree must make at least
      MIN_DEVICE_MASK_CALLS_REAL_TREE calls to the device mask.
 
+  7. A SESSION DIGEST'S TEXT STAYS IN CLIPULSECORE (v1.66, the session notebook).
+     `SessionDigest` carries what the session notebook read from a
+     conversation or a folder: its title, folders, branch, last prompt and
+     answer, summary, pull request, ids and log paths; the notebook store
+     carries the user's notes. An app shows them only through
+     `SessionWorkbench`, which leaves them out while the switch is on, so:
+       * `struct SessionDigest` and `struct SessionNotebook` are not `public`
+         (or `open`/`package`). The compiler then refuses every public
+         declaration that would hand one out, however it is written (a
+         property, a function, a closure, an enum case, an extension), so an
+         app never holds a digest or the notes to show, encode or reflect;
+       * none of the digest's text, folder and id fields is public either,
+         and one that goes missing from SessionDigest.swift fails, so a
+         rename cannot slip past;
+       * the notebook store's getters (`notebook`, every `note(for:)` and
+         `projectNote(for:)`) are not public: they return plain strings and
+         notes the compiler would not stop.
+
 WHAT IT CANNOT SEE
   A label, project or session name that reaches the screen under another name
   (a Core type that copies it into a field called something else) is invisible
-  here; today Core carries them only under the names above. An alert's title
+  here; today Core carries them only under the names above. A new public
+  getter on the notebook store, or a public property on another Core type
+  that copies a digest's text into a String, is not seen either:
+  `SessionWorkbench` is the one that does, and its tests check it. An alert's title
   or message, or a session's or a top project's name, read through a receiver
   called something else (`item.title`, `$0.name`, a key path to it) is not
   seen: those words are on every other type too, so only the receiver names
@@ -132,6 +153,18 @@ PHONE = f"{APPLE}/CLI Pulse Bar iOS/PhoneSessionManager.swift"
 WATCH = f"{APPLE}/CLI Pulse Bar Watch/WatchSessionManager.swift"
 NOTIFY = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift"
 ALLOWLIST = "scripts/personal_info_mask_allowlist.json"
+# v1.66: what the session notebook read from a conversation or a folder.
+DIGEST = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore/SessionDigest.swift"
+CORE_SOURCES = f"{APPLE}/CLIPulseCore/Sources/CLIPulseCore"
+NOTEBOOK = f"{CORE_SOURCES}/SessionNotebook.swift"
+VISIBLE = re.compile(r"\b(public|open|package)\b")
+# The types the compiler keeps in CLIPulseCore once they are internal.
+INTERNAL_TYPES = [(DIGEST, "SessionDigest"), (NOTEBOOK, "SessionNotebook")]
+NOTEBOOK_GETTERS = [r"var\s+notebook\b", r"func\s+note\s*\(", r"func\s+projectNote\s*\("]
+DIGEST_PRIVATE_FIELDS = [
+    "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "cwd", "originalCwd",
+    "branch", "lastUserInput", "lastAssistantText", "compactSummaryHead", "prURL", "logPaths",
+]
 # v1.60 (C9): views in CLIPulseCore that show a device's name, scanned like the
 # app targets' files.
 CORE_VIEWS = [
@@ -562,6 +595,63 @@ def check_notification(root: Path, errors: list[str]) -> None:
         )
 
 
+def check_digest(root: Path, real_tree: bool, errors: list[str]) -> None:
+    path = root / DIGEST
+    if not path.is_file():
+        if real_tree:
+            errors.append(f"{DIGEST} not found: the gate is not looking at the session digest's fields")
+        return
+    code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+    for field in DIGEST_PRIVATE_FIELDS:
+        decl = re.search(rf"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b(?:var|let)\s+{field}\s*:", code, re.M)
+        if decl is None:
+            errors.append(f"{DIGEST}: no `var {field}:` found: the gate is not looking at the digest's fields")
+        elif re.search(r"\b(public|open|package)\b", decl.group(1)):
+            errors.append(
+                f"{DIGEST}:{line_of(code, decl.start())}: SessionDigest.{field} is {decl.group(1).strip()};"
+                " it must stay internal to CLIPulseCore (show it through SessionWorkbench)"
+            )
+
+
+def declaration_prefix(code: str, pattern: str) -> list[tuple[int, str]]:
+    """Every declaration matching `pattern`: its offset and the modifiers before it."""
+    return [
+        (m.start(), m.group(1))
+        for m in re.finditer(r"^[ \t]*((?:@\w+(?:\([^)]*\))?\s+)*[\w() \t]*?)\b" + pattern, code, re.M)
+    ]
+
+
+def check_internal_types(root: Path, real_tree: bool, errors: list[str]) -> None:
+    for rel, name in INTERNAL_TYPES:
+        path = root / rel
+        if not path.is_file():
+            if real_tree:
+                errors.append(f"{rel} not found: the gate is not looking at {name}")
+            continue
+        code = code_only(path.read_text(encoding="utf-8", errors="replace"))
+        found = declaration_prefix(code, rf"struct\s+{name}\b(?!\w)")
+        if not found:
+            errors.append(f"{rel}: no `struct {name}` found: the gate is not looking at it")
+        for at, prefix in found:
+            if VISIBLE.search(prefix):
+                errors.append(
+                    f"{rel}:{line_of(code, at)}: {name} is {prefix.strip()}; it must stay internal to"
+                    " CLIPulseCore, so that no public declaration can hand it out (show it through SessionWorkbench)"
+                )
+        if rel != NOTEBOOK:
+            continue
+        for pattern in NOTEBOOK_GETTERS:
+            getters = declaration_prefix(code, pattern)
+            if not getters and real_tree:
+                errors.append(f"{rel}: no `{pattern}` found: the gate is not looking at the notebook store")
+            for at, prefix in getters:
+                if VISIBLE.search(prefix):
+                    errors.append(
+                        f"{rel}:{line_of(code, at)}: the notebook store's notes are public;"
+                        " an app must read them only through SessionWorkbench"
+                    )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     real_tree = "--root" not in sys.argv
@@ -650,6 +740,8 @@ def main() -> int:
     check_phone(root, errors)
     check_watch(root, errors)
     check_notification(root, errors)
+    check_digest(root, real_tree, errors)
+    check_internal_types(root, real_tree, errors)
 
     if real_tree and masked < MIN_MASKED_READS_REAL_TREE:
         errors.append(
