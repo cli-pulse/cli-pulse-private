@@ -202,6 +202,30 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(unknownByKey["codex:t-2"]?.state, .ended)
     }
 
+    func test_a_sign_of_a_person_outlives_a_full_read_again() async throws {
+        // A scheduled run a person replied to, read once.
+        let url = claudeLog("a-1")
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.lastPrompt("now check the docs too"),
+                         C.assistant([C.text("Done.")], stop: "end_turn", at: 3)]), to: url, at: 3)
+        let index = await started(settings(growLimit: 64))
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertEqual(digests.first?.state, .needsYou)
+
+        // It grows past the append limit: read again from the end, and the read
+        // stops before the reply.
+        let work = (0..<40).flatMap { _ in [C.assistant([C.toolUse("Read")], stop: "tool_use", at: 4), C.toolResult(at: 4)] }
+        try append(lines(work + [C.title("demo title"), C.assistant([C.text("Done again.")], stop: "end_turn", at: 5)]),
+                   to: url, at: 5)
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.tailReads, 1, "read again from the end")
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.lastAssistantText, "Done again.")
+        XCTAssertEqual(digests.first?.state, .needsYou)
+    }
+
     func test_an_append_reads_only_the_new_bytes() async throws {
         let url = claudeLog("s-1")
         try write(lines(Array(finishedTurn.prefix(3))), to: url, at: 2)

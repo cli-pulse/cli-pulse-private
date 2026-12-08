@@ -625,8 +625,11 @@ enum SessionDigestScan {
                     return parser.isSatisfied
                 }
                 var digest = parser.digest
-                // A name given further back than the tail still holds.
+                // A name given further back than the tail still holds, and so
+                // does a sign that a person typed in the session (`lastPrompt`,
+                // which decides whether a run is unattended).
                 if sameFile, digest.title == nil { digest.title = old?.claude?.title }
+                if sameFile, digest.lastPrompt == nil { digest.lastPrompt = old?.claude?.lastPrompt }
                 entry.claude = digest
                 entry.readTo = result.completeEnd
                 stats.tailReads += 1
