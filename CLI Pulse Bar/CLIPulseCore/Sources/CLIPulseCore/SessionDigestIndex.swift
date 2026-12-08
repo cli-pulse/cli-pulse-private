@@ -808,9 +808,13 @@ enum SessionDigestScan {
             }
             let liveSession = live[log.root]?[log.sessionId]
             let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
+            // Unattended: started by automation, the newest prompt read was
+            // not a person's, and Claude's live records say no process runs
+            // it. With those records unreadable, a person may still be in it.
+            let unattended = head?.startedBy == .automation && digest.lastInputBy != .person && process == .gone
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process,
-                startedByAutomation: head?.startedBy == .automation, lastWrite: written, now: now)
+                unattendedRun: unattended, lastWrite: written, now: now)
 
             var title: String?
             var titleSource: SessionDigest.TitleSource?
@@ -932,9 +936,11 @@ enum SessionDigestScan {
             let subagentLast = members.filter { head($0)?.threadId != mainHead.threadId }
                 .compactMap { path in files[path]?.codex?.lastEvent.map { min($0.at, written(path)) } }
                 .max()
+            // Codex logs don't say who wrote a prompt or whether a process
+            // still runs the session. `codex exec` exits when its task ends.
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: .unknown,
-                startedByAutomation: mainHead.startedBy == .automation, lastWrite: lastWritten, now: now)
+                unattendedRun: mainHead.startedBy == .automation, lastWrite: lastWritten, now: now)
 
             let origin: SessionDigest.Origin
             if mainHead.startedBy == .automation {

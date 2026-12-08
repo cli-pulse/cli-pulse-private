@@ -133,11 +133,20 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(codex.origin, .terminal)
     }
 
-    func test_a_finished_automated_run_has_ended() async throws {
+    func test_a_finished_unattended_run_has_ended() async throws {
         // A scheduled task and a `codex exec` run, both finished two hours ago,
         // beside a person's session finished at the same time.
         try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 4)]),
                   to: claudeLog("a-1"), at: 4)
+        // A scheduled task a person then replied to, and one a background
+        // task's notification continued.
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 2),
+                         C.user("now check the docs too", at: 3), C.assistant([C.text("Done.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-2"), at: 4)
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Started.")], stop: "end_turn", at: 2),
+                         C.user("a background task finished", at: 3, origin: "task-notification"),
+                         C.assistant([C.text("It passed.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-3"), at: 4)
         try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
         let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-2026-12-08T01-00-00-t-2.jsonl")
         try write(lines([X.meta(originator: "codex_exec", source: "exec", ["id": "t-2"]),
@@ -159,6 +168,21 @@ final class SessionDigestIndexTests: XCTestCase {
         let person = try XCTUnwrap(byKey["claude:-tmp-demo-project/s-1"])
         XCTAssertEqual(person.origin, .terminal)
         XCTAssertEqual(person.state, .needsYou)
+        let replied = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-2"])
+        XCTAssertEqual(replied.origin, .automated)
+        XCTAssertEqual(replied.state, .needsYou, "a person is in it")
+        let notified = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-3"])
+        XCTAssertEqual(notified.state, .ended)
+
+        // With Claude's live records unreadable, nothing says the scheduled
+        // run's process is gone. Codex is the same as before.
+        try FileManager.default.removeItem(at: liveFolder)
+        let unknown = await started(settings())
+        await unknown.refresh()
+        let unknownDigests = await unknown.digests
+        let unknownByKey = Dictionary(uniqueKeysWithValues: unknownDigests.map { ($0.key, $0) })
+        XCTAssertEqual(unknownByKey["claude:-tmp-demo-project/a-1"]?.state, .needsYou)
+        XCTAssertEqual(unknownByKey["codex:t-2"]?.state, .ended)
     }
 
     func test_an_append_reads_only_the_new_bytes() async throws {

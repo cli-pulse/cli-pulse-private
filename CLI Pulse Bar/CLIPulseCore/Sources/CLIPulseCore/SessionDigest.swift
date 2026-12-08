@@ -100,7 +100,8 @@ public enum SessionDigestState: String, Codable, Sendable, CaseIterable {
     /// user's doing: the session then waits for them, `needsYou`.)
     case errored
     case idle
-    /// Nothing for a day.
+    /// Nothing for a day, or an unattended run whose turn has ended
+    /// (`SessionStateClassifier.classify`).
     case ended
 }
 #endif

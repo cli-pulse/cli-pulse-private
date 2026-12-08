@@ -7,6 +7,9 @@ import Foundation
 struct ClaudeLogDigest: Codable, Equatable {
     var title: String?
     var lastPrompt: String?
+    /// Who wrote the newest prompt read: a person, or a scheduled task or
+    /// another session. nil when the read did not reach one.
+    var lastInputBy: SessionStarter?
     var lastAssistantText: String?
     var compactSummaryHead: String?
     var prURL: String?
@@ -203,9 +206,11 @@ struct ClaudeLogDigestParser {
         // stdout>`) start no turn of the model.
         if text.hasPrefix("<command-") || text.hasPrefix("<local-command") { return }
         setEvent(.userInput, at: at)
+        let starter = Self.starter(of: object, text: text)
+        set(\.lastInputBy, starter)
         // Only what a person typed is shown as the last prompt; a scheduled
         // task or another session's message also starts a turn.
-        if Self.starter(of: object, text: text) == .person, !text.isEmpty, !text.hasPrefix("<") {
+        if starter == .person, !text.isEmpty, !text.hasPrefix("<") {
             set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
         }
     }

@@ -92,8 +92,10 @@ public enum SessionStateClassifier {
     ///   - subagentLast: the time of the last event in any of its subagents'
     ///     logs.
     ///   - process: what is known about the process that runs the session.
-    ///   - startedByAutomation: the session was started by a scheduled task,
-    ///     `codex exec` or another tool, not by a person.
+    ///   - unattendedRun: a run nobody is in (a scheduled task, `codex exec`,
+    ///     another tool) and nothing can be asked any more, so a turn that has
+    ///     ended ends the run, unless a running process says otherwise. The
+    ///     caller decides it (`SessionDigestIndex`).
     ///   - lastWrite: when the session's logs were last written: the state of
     ///     a session with no event at all, and the latest an event can be (a
     ///     corrupt or skewed timestamp in the future is read as this). It must
@@ -104,7 +106,7 @@ public enum SessionStateClassifier {
         last: SessionEventAt?,
         subagentLast: Date?,
         process: SessionProcess,
-        startedByAutomation: Bool = false,
+        unattendedRun: Bool,
         lastWrite: Date,
         now: Date
     ) -> Result {
@@ -141,15 +143,15 @@ public enum SessionStateClassifier {
         let gone = process == .gone
         return fromLog(
             last: last, subagentLast: gone ? nil : subagentLast, processGone: gone,
-            finishedRun: startedByAutomation, now: now)
+            finishedRun: unattendedRun, now: now)
     }
 
     /// - Parameter processGone: no process runs the session, so only a fresh
     ///   event means work: a run that keeps no live record still shows as
     ///   working while it writes, and one that died stops showing so soon.
-    /// - Parameter finishedRun: the session was started by automation and no
-    ///   running process says otherwise, so a turn that has ended ends the run:
-    ///   nobody is waiting to answer it.
+    /// - Parameter finishedRun: an unattended run that no running process
+    ///   speaks for, so a turn that has ended ends the run: nobody is waiting
+    ///   to answer it.
     private static func fromLog(
         last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, now: Date
     ) -> Result {

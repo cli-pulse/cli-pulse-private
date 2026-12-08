@@ -11,14 +11,14 @@ final class SessionStateClassifierTests: XCTestCase {
 
     private func state(
         _ event: SessionEvent?, ago seconds: TimeInterval = 0,
-        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, automated: Bool = false,
+        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, unattended: Bool = false,
         lastWrite: TimeInterval = 0
     ) -> SessionDigestState {
         SessionStateClassifier.classify(
             last: event.map { SessionEventAt($0, at: ago(seconds)) },
             subagentLast: subagent.map(ago),
             process: live.map { .running($0) } ?? (gone ? .gone : .unknown),
-            startedByAutomation: automated,
+            unattendedRun: unattended,
             lastWrite: ago(lastWrite), now: now
         ).state
     }
@@ -99,29 +99,37 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(state(.failed, ago: 600, gone: true), .errored)
     }
 
-    func test_a_finished_automated_run_has_ended() {
+    func test_a_finished_unattended_run_has_ended() {
         // A scheduled task or `codex exec` whose turn is over: nobody is asked
         // to answer it, with or without a process known to be gone.
         for event in [SessionEvent.turnEnded, .askedUser, .interrupted] {
-            XCTAssertEqual(state(event, ago: 60, automated: true), .ended, "\(event)")
-            XCTAssertEqual(state(event, ago: 60, gone: true, automated: true), .ended, "\(event), gone")
-            // Started by a person, the same turn waits for them.
-            XCTAssertEqual(state(event, ago: 60, gone: true), .needsYou, "\(event), a person's")
+            XCTAssertEqual(state(event, ago: 60, unattended: true), .ended, "\(event)")
+            XCTAssertEqual(state(event, ago: 60, gone: true, unattended: true), .ended, "\(event), gone")
+            // Anyone else's waits for them.
+            XCTAssertEqual(state(event, ago: 60, gone: true), .needsYou, "\(event), not unattended")
         }
         let ended = SessionStateClassifier.classify(
             last: SessionEventAt(.turnEnded, at: ago(600)), subagentLast: nil, process: .gone,
-            startedByAutomation: true, lastWrite: ago(600), now: now)
+            unattendedRun: true, lastWrite: ago(600), now: now)
         XCTAssertEqual(ended.since, ago(600), "it ended when its turn did")
         // Until then it is shown like any other run.
-        XCTAssertEqual(state(.toolResult, ago: 5, automated: true), .working)
-        XCTAssertEqual(state(.turnEnded, ago: 60, subagent: 2, automated: true), .working, "a subagent still writing")
+        XCTAssertEqual(state(.toolResult, ago: 5, unattended: true), .working)
+        XCTAssertEqual(state(.turnEnded, ago: 60, subagent: 2, unattended: true), .working, "a subagent still writing")
+        XCTAssertEqual(state(.turnEnded, ago: 60, subagent: SessionStateClassifier.toolQuiet, unattended: true), .ended)
+        // With its process gone, its subagents are too.
+        XCTAssertEqual(state(.turnEnded, ago: 60, subagent: 2, gone: true, unattended: true), .ended)
         // A run that failed still says so.
-        XCTAssertEqual(state(.failed, ago: 60, automated: true), .errored)
-        // A process still running it decides, as for anyone's.
+        XCTAssertEqual(state(.failed, ago: 60, unattended: true), .errored)
+        // A process still running it decides, as for anyone's: the log is read
+        // as for anyone's, before and after the process's status changed.
         let idle = ClaudeLiveStatus(status: .idle, since: ago(30))
-        XCTAssertEqual(state(.turnEnded, ago: 60, live: idle, automated: true), .needsYou)
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: idle, unattended: true), .needsYou)
+        let idleLonger = ClaudeLiveStatus(status: .idle, since: ago(120))
+        XCTAssertEqual(state(.turnEnded, ago: 30, live: idleLonger, unattended: true), .needsYou)
         let busy = ClaudeLiveStatus(status: .busy, since: ago(30))
-        XCTAssertEqual(state(.turnEnded, ago: 60, live: busy, automated: true), .working)
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: busy, unattended: true), .working)
+        let waiting = ClaudeLiveStatus(status: .waiting(for: nil), since: ago(30))
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: waiting, unattended: true), .needsYou)
     }
 
     func test_writes_after_the_last_event_are_not_activity() {
@@ -141,7 +149,7 @@ final class SessionStateClassifierTests: XCTestCase {
 
     func test_live_idle_with_no_event_is_idle_since_the_status() {
         let idle = ClaudeLiveStatus(status: .idle, since: ago(300))
-        let result = SessionStateClassifier.classify(last: nil, subagentLast: nil, process: .running(idle), lastWrite: ago(300), now: now)
+        let result = SessionStateClassifier.classify(last: nil, subagentLast: nil, process: .running(idle), unattendedRun: false, lastWrite: ago(300), now: now)
         XCTAssertEqual(result.state, .idle)
         XCTAssertEqual(result.since, ago(300))
     }
@@ -153,11 +161,11 @@ final class SessionStateClassifierTests: XCTestCase {
 
     func test_since_is_when_the_state_began() {
         let result = SessionStateClassifier.classify(
-            last: SessionEventAt(.toolCall, at: ago(100)), subagentLast: nil, process: .unknown, lastWrite: ago(100), now: now)
+            last: SessionEventAt(.toolCall, at: ago(100)), subagentLast: nil, process: .unknown, unattendedRun: false, lastWrite: ago(100), now: now)
         XCTAssertEqual(result.state, .toolOrApproval)
         XCTAssertEqual(result.since, ago(100 - SessionStateClassifier.toolQuiet))
         let ended = SessionStateClassifier.classify(
-            last: SessionEventAt(.turnEnded, at: ago(30 * 3600)), subagentLast: nil, process: .unknown, lastWrite: ago(1), now: now)
+            last: SessionEventAt(.turnEnded, at: ago(30 * 3600)), subagentLast: nil, process: .unknown, unattendedRun: false, lastWrite: ago(1), now: now)
         XCTAssertEqual(ended.since, ago(30 * 3600 - SessionStateClassifier.endedAfter))
     }
 }
