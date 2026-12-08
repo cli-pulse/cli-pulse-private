@@ -233,8 +233,8 @@ final class HidePersonalInfoIPhoneLineTests: XCTestCase {
                 + "它还会查看正在运行的程序，以发现 AI CLI 会话；"
                 + "登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。"
                 // 1.66
-                + "「会话」标签页上的会话记事本在你打开之前一直是关着的；"
-                + "打开后它还会读取对话内容的一部分，打开前会先说明读取哪些。")
+                + "会话记事本在你于「会话」标签页或「设置 › 隐私」中打开之前一直是关着的；"
+                + "打开后它还会读取对话内容的一部分，这两处都会在你打开前说明读取哪些。")
     }
 
     /// The two lists it names, by the names the Mac gives them, in every

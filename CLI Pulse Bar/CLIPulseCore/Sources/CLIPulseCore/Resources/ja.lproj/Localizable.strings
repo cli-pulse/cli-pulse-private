@@ -1233,7 +1233,7 @@
 "local_scan_consent.files_detail" = "~/.codex/sessions/、~/.codex/archived_sessions/、~/.claude/projects/、~/.config/claude/projects/。更新のたびに直近 30 日分を読み取ります。許可した場合に限り、使用履歴を補完するため、最大 1 年分の古いログも読み取ります。読み取りは一度だけですが、CLI Pulse のアップデートで Codex の使用量の数え方が変わったときや、サインイン中のアカウントで、この Mac が以前同期した Codex の数値を修正する必要があるときは、Codex のログをもう一度読み取ります。CLI Pulse はこれらから使用量の記録を読み取り、結果をこの Mac にキャッシュします。";
 "local_scan_consent.files_folder_next" = "開始すると、ホームフォルダを選択する画面が表示されます。macOS の仕組みにより、App Store から入手したアプリは、ホームフォルダが選択されるまでこれらのフォルダを読み取れません。";
 "local_scan_consent.derived_title" = "割り出すものと、実行中のプログラム";
-"local_scan_consent.derived_detail" = "トークン数、推定コスト、モデル名、日付。さらに、各会話のファイルパス、プロジェクトフォルダ、セッション ID と、Codex の会話ではリポジトリのアドレスの一方向ハッシュ（アドレスそのものは保持しません）も使います。これらで、セッション一覧に会話の名前を表示し、「プロジェクト」でプロジェクトフォルダごとに使用量を集計し（Codex のワークツリーや一時的なクローンは元のチェックアウトに数えます）、「使用履歴」の「セッション」で過去 30 日をセッションごとに集計します。また、AI CLI セッションを見つけるために実行中のプログラムを確認します。サインイン中でバックグラウンド同期がオンのときは、各セッションのプログラム名とプロジェクトフォルダ名がアカウントに同期されます。「セッション」タブのセッションノートは、そこでオンにするまでオフのままです。オンにすると会話の内容の一部も読み取ります。何を読み取るかはオンにする前に表示されます。";
+"local_scan_consent.derived_detail" = "トークン数、推定コスト、モデル名、日付。さらに、各会話のファイルパス、プロジェクトフォルダ、セッション ID と、Codex の会話ではリポジトリのアドレスの一方向ハッシュ（アドレスそのものは保持しません）も使います。これらで、セッション一覧に会話の名前を表示し、「プロジェクト」でプロジェクトフォルダごとに使用量を集計し（Codex のワークツリーや一時的なクローンは元のチェックアウトに数えます）、「使用履歴」の「セッション」で過去 30 日をセッションごとに集計します。また、AI CLI セッションを見つけるために実行中のプログラムを確認します。サインイン中でバックグラウンド同期がオンのときは、各セッションのプログラム名とプロジェクトフォルダ名がアカウントに同期されます。セッションノートは、「セッション」タブか「設定 › プライバシー」でオンにするまでオフのままです。オンにすると会話の内容の一部も読み取ります。何を読み取るかは、どちらの場所でもオンにする前に表示されます。";
 "local_scan_consent.network_title" = "この Mac にすでにある認証情報でのプロバイダーへの接続";
 "local_scan_consent.network_detail" = "リアルタイムのクォータを表示するため、各 CLI がこの Mac に保存したトークンを使ってプロバイダーに問い合わせます。期限が切れたトークンを CLI Pulse が更新すると、その CLI の認証ファイルが書き換わります。";
 "local_scan_consent.keychain_title" = "キーチェーン内の Claude Code のトークンなど";
@@ -2236,11 +2236,15 @@
 "session_notebook.save_failed" = "メモへの最後の変更を保存できませんでした。";
 "session_notebook.empty" = "過去 30 日間、この Mac に Claude Code や Codex のセッションはありません。";
 "session_notebook.empty_waiting" = "あなたを待っているセッションはありません。";
+"session_notebook.reading" = "セッションのログを読み取っています…";
+"session_notebook.empty_only_automated" = "過去 30 日間、この Mac には自動実行のセッションしかありません。上の「自動実行」をオンにすると表示されます。";
+"session_notebook.all_sessions" = "アクティブ・最近のセッション（%d）";
+"session_notebook.pinned" = "ピン留め済み";
 "session_notebook.settings_toggle" = "セッションノート";
-"session_notebook.settings_detail" = "「セッション」タブに、各セッションの状況を表示します。そのために、各セッションのタイトル、ブランチと PR のリンク、最後のプロンプト・最後の回答・圧縮時の要約の冒頭、コンテキストの使用量を読み取ります。アップロードはしません。オフにすると読み取った内容は削除され、メモは残ります。";
+"session_notebook.settings_detail" = "「セッション」タブに、各セッションの状況を表示します。";
 "session_notebook.settings_needs_scan" = "CLI Pulse がこの Mac をスキャンできるときだけ動作します。";
 "session_notebook.delete_all" = "すべてのメモを削除…";
 "session_notebook.delete_title" = "すべてのメモを削除しますか？";
-"session_notebook.delete_body" = "この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。この操作は取り消せません。";
-"session_notebook.delete_body_read_only" = "新しいバージョンの CLI Pulse が書いたメモのファイルも含め、この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。この操作は取り消せません。";
+"session_notebook.delete_body" = "この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
+"session_notebook.delete_body_read_only" = "新しいバージョンの CLI Pulse が書いたメモのファイルも含め、この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
 "session_notebook.delete_failed" = "一部のメモを削除できませんでした。";

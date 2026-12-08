@@ -36,6 +36,8 @@ struct SessionsTab: View {
     /// 1.66: the session notebook's switch, and "Not now" on its invitation.
     @ObservedObject private var privacy = PrivacySettings.shared
     @AppStorage(SessionNotebookInviteCard.dismissedKey) private var notebookInviteDismissed = false
+    /// 1.66: the list below the notebook, closed until opened.
+    @State private var showsListBelowNotebook = false
     /// Remote-routed start ids that may disappear from the active
     /// sessions RPC if the helper immediately marks them errored.
     /// Keep them long enough to fetch and render the helper's info
@@ -790,9 +792,26 @@ struct SessionsTab: View {
                     openWindow(id: SessionWorkbenchView.windowID)
                 }
             )
+            // The notebook has only this Mac's Claude Code and Codex sessions;
+            // the list also has other Macs' and other tools'.
+            let shown = SessionFreshnessTierClassifier.partition(state.sessions, now: state.sessionsClock())
+            let count = shown.active.count + shown.recent.count
+            if count > 0 {
+                DisclosureGroup(isExpanded: $showsListBelowNotebook) {
+                    analyticsBody
+                        .padding(.top, 6)
+                } label: {
+                    Text(L10n.sessionNotebook.allSessions(count))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
         case .invite:
             SessionNotebookInviteCard(
-                onTurnOn: { privacy.sessionNotebook = true },
+                onTurnOn: {
+                    privacy.sessionNotebook = true
+                    notebookInviteDismissed = true
+                },
                 onNotNow: { notebookInviteDismissed = true }
             )
             analyticsBody
@@ -2309,7 +2328,10 @@ struct SessionNotebookWindowContent: View {
                 )
             } else {
                 SessionNotebookInviteCard(
-                    onTurnOn: { privacy.sessionNotebook = true },
+                    onTurnOn: {
+                        privacy.sessionNotebook = true
+                        inviteDismissed = true
+                    },
                     onNotNow: {
                         inviteDismissed = true
                         dismiss()

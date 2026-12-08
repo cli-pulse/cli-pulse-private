@@ -42,6 +42,28 @@ public extension QARenderSnapshot {
             inputTokens: 42_000, cachedTokens: 1_250_000, outputTokens: 18_400, costUSD: 3.42)]
     }
 
+    /// What `hide-personal-info-session-notebook` looks for: every title,
+    /// branch, prompt, answer, summary, pull-request link and folder of the
+    /// sample, each project's folder name, every note, and "/Users/". Not
+    /// anything shorter than five characters (the branch "main" is a word).
+    static func sessionNotebookPersonalStrings(now: Date) -> [String] {
+        var found: Set<String> = ["/Users/"]
+        func add(_ value: String?) {
+            guard let value, value.count >= 5 else { return }
+            found.insert(value)
+        }
+        for digest in sessionNotebookDigests(now: now) {
+            for value in [digest.title, digest.branch, digest.lastUserInput, digest.lastAssistantText,
+                          digest.compactSummaryHead, digest.prURL, digest.cwd] {
+                add(value)
+            }
+            add(digest.cwd.map { ($0 as NSString).lastPathComponent })
+        }
+        sessionNotebookNotes.values.forEach { add($0.nextStep) }
+        sessionNotebookProjectNotes.values.forEach { add($0) }
+        return found.sorted()
+    }
+
     private static let sessionNotebookNotes: [String: SessionNotebook.SessionNote] = [
         "claude:sample-demo-app/a1": .init(nextStep: "Answer the cache question", pinned: true),
         "claude:sample-demo-app/a2": .init(nextStep: "Wait for CI, then merge"),

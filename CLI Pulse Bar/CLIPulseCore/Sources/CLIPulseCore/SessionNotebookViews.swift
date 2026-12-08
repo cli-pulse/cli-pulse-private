@@ -147,10 +147,11 @@ public struct SessionWorkbenchView: View {
 
     public var body: some View {
         TimelineView(.periodic(from: Date(), by: 30)) { context in
+            let workbench = SessionWorkbench.make(feed: feed, store: store, options: .init(
+                showAutomated: showAutomated, onlyWaiting: onlyWaiting,
+                hidePersonalInfo: hidePersonalInfo, numbers: numbers))
             SessionWorkbenchBoard(
-                workbench: SessionWorkbench.make(feed: feed, store: store, options: .init(
-                    showAutomated: showAutomated, onlyWaiting: onlyWaiting,
-                    hidePersonalInfo: hidePersonalInfo, numbers: numbers)),
+                workbench: workbench,
                 store: store,
                 onlyWaiting: $onlyWaiting,
                 showAutomated: $showAutomated,
@@ -158,7 +159,11 @@ public struct SessionWorkbenchView: View {
                 usage: usage,
                 showsCost: showsCost,
                 now: context.date,
-                onOpenWindow: onOpenWindow)
+                onOpenWindow: onOpenWindow,
+                reading: !feed.hasRead,
+                // Asked only when there is nothing to show.
+                lacksFolderAccess: workbench.projects.isEmpty
+                    && CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))
         }
         // A file that could not be read when the store was made may be
         // readable now.
@@ -178,12 +183,16 @@ public struct SessionWorkbenchBoard: View {
     private let showsCost: Bool
     private let now: Date
     private let onOpenWindow: (() -> Void)?
+    private let reading: Bool
+    private let lacksFolderAccess: Bool
     @State private var expanded: Set<String>
     @State private var openDone: Set<String>
     @State private var editingNote: String?
 
     /// `expanded` (card ids) and `openDone` (project ids) are where the view
-    /// starts; QA renders open some.
+    /// starts; QA renders open some. `reading`: the logs have not been read
+    /// yet since the notebook started. `lacksFolderAccess`: the App Store
+    /// build may read none of the log folders.
     public init(
         workbench: SessionWorkbench,
         store: SessionNotebookStore,
@@ -194,6 +203,8 @@ public struct SessionWorkbenchBoard: View {
         showsCost: Bool,
         now: Date,
         onOpenWindow: (() -> Void)? = nil,
+        reading: Bool = false,
+        lacksFolderAccess: Bool = false,
         expanded: Set<String> = [],
         openDone: Set<String> = []
     ) {
@@ -206,6 +217,8 @@ public struct SessionWorkbenchBoard: View {
         self.showsCost = showsCost
         self.now = now
         self.onOpenWindow = onOpenWindow
+        self.reading = reading
+        self.lacksFolderAccess = lacksFolderAccess
         _expanded = State(initialValue: expanded)
         _openDone = State(initialValue: openDone)
     }
@@ -225,17 +238,38 @@ public struct SessionWorkbenchBoard: View {
                 banner(icon: "exclamationmark.triangle", text: L10n.sessionNotebook.saveFailed, color: .red)
             }
             if workbench.projects.isEmpty {
-                Text(onlyWaiting ? L10n.sessionNotebook.emptyWaiting : L10n.sessionNotebook.empty)
+                Text(emptyText)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
             } else {
-                ForEach(workbench.projects) { project in
-                    projectSection(project)
+                // Lazy: a Mac can have hundreds of sessions in 30 days.
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(workbench.projects) { project in
+                        projectSection(project)
+                    }
                 }
             }
         }
+    }
+
+    private var emptyText: String {
+        Self.emptyText(
+            reading: reading, lacksFolderAccess: lacksFolderAccess, onlyWaiting: onlyWaiting,
+            hiddenAutomated: workbench.hiddenAutomated)
+    }
+
+    /// Why there is nothing to show: not "no sessions" while the logs are
+    /// still being read or none of their folders may be.
+    static func emptyText(reading: Bool, lacksFolderAccess: Bool, onlyWaiting: Bool, hiddenAutomated: Int) -> String {
+        if reading { return L10n.sessionNotebook.reading }
+        if lacksFolderAccess { return L10n.providers.grantAccessBody }
+        if onlyWaiting { return L10n.sessionNotebook.emptyWaiting }
+        if hiddenAutomated > 0 { return L10n.sessionNotebook.emptyOnlyAutomated }
+        return L10n.sessionNotebook.empty
     }
 
     private var filters: some View {
@@ -353,6 +387,24 @@ public struct SessionWorkbenchBoard: View {
 
 // MARK: - Card
 
+/// When a card's next-step field writes, and when it takes a note changed
+/// elsewhere (the other window, Delete All Notes). `baseline` is the note the
+/// draft last matched.
+enum NextStepDraft {
+    /// What to write when the field is left or the card goes: nothing unless
+    /// the user typed something different from `baseline`, so a field left
+    /// open never writes an old note back over a newer one.
+    static func toWrite(draft: String, baseline: String, canEdit: Bool) -> String? {
+        guard canEdit, draft != baseline else { return nil }
+        return draft
+    }
+
+    /// Takes the stored note unless the user is typing something of their own.
+    static func follows(draft: String, baseline: String, editing: Bool) -> Bool {
+        !editing || draft == baseline
+    }
+}
+
 struct SessionWorkbenchCardView: View {
     let card: SessionWorkbench.Card
     @ObservedObject var store: SessionNotebookStore
@@ -362,6 +414,9 @@ struct SessionWorkbenchCardView: View {
     let now: Date
     @Binding var expanded: Bool
     @State private var draft = ""
+    /// The note the draft last matched: what is typed is written only when
+    /// it differs from this (`NextStepDraft`).
+    @State private var baseline = ""
     @State private var copied = false
     @FocusState private var editing: Bool
 
@@ -387,13 +442,22 @@ struct SessionWorkbenchCardView: View {
         .background(PulseTheme.cardBackground.opacity(card.done ? 0.3 : 0.5))
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 1))
-        .onAppear { draft = card.nextStep ?? "" }
+        .onAppear {
+            draft = card.nextStep ?? ""
+            baseline = draft
+        }
         .onChange(of: card.nextStep) { step in
-            if !editing { draft = step ?? "" }
+            if NextStepDraft.follows(draft: draft, baseline: baseline, editing: editing) {
+                draft = step ?? ""
+                baseline = draft
+            }
         }
         .onChange(of: editing) { isEditing in
             if !isEditing { commit() }
         }
+        // The card can go while its field still holds a step: marked done or
+        // continued from the other window, or the popover closed.
+        .onDisappear(perform: commit)
     }
 
     private var border: Color {
@@ -418,7 +482,7 @@ struct SessionWorkbenchCardView: View {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8))
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel(L10n.sessionNotebook.pin)
+                    .accessibilityLabel(L10n.sessionNotebook.pinned)
             }
             if card.isWorktree {
                 Text(L10n.sessionNotebook.worktree)
@@ -483,8 +547,9 @@ struct SessionWorkbenchCardView: View {
         case .summary(let text):
             line(icon: "text.alignleft", text: text, color: .primary)
         case .exchange(let prompt, let answer):
-            line(icon: "bubble.left.and.bubble.right",
-                 text: L10n.sessionNotebook.exchange(prompt ?? "", answer ?? ""), color: .primary)
+            let text = prompt.flatMap { prompt in answer.map { L10n.sessionNotebook.exchange(prompt, $0) } }
+                ?? prompt ?? answer ?? ""
+            line(icon: "bubble.left.and.bubble.right", text: text, color: .primary)
         }
     }
 
@@ -600,8 +665,9 @@ struct SessionWorkbenchCardView: View {
     }
 
     private func commit() {
-        guard canEdit, draft != (card.nextStep ?? "") else { return }
-        store.setNextStep(draft, for: card)
+        guard let text = NextStepDraft.toWrite(draft: draft, baseline: baseline, canEdit: canEdit) else { return }
+        store.setNextStep(text, for: card)
+        baseline = text
     }
 
     private var more: some View {
@@ -705,8 +771,9 @@ struct ProjectNoteEditor: View {
                 .accessibilityLabel(L10n.sessionNotebook.projectNote)
             HStack(spacing: 6) {
                 Button(L10n.common.cancel) { onEnd(nil) }
+                // Return starts a new line in the note; Command-Return saves.
                 Button(L10n.common.done) { onEnd(text) }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.return, modifiers: .command)
             }
             .controlSize(.small)
         }
@@ -749,11 +816,28 @@ public struct SessionNotebookWindow<Content: View>: View {
 private struct WindowLevelSetter: NSViewRepresentable {
     let floating: Bool
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> LevelView { LevelView() }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let level: NSWindow.Level = floating ? .floating : .normal
-        DispatchQueue.main.async { view.window?.level = level }
+    func updateNSView(_ view: LevelView, context: Context) {
+        view.floating = floating
+    }
+
+    /// Sets the level whenever it changes and whenever the view joins a
+    /// window: a window opened again with Keep on Top saved has no window yet
+    /// at the first update.
+    final class LevelView: NSView {
+        var floating = false {
+            didSet { apply() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        private func apply() {
+            window?.level = floating ? .floating : .normal
+        }
     }
 }
 
@@ -766,6 +850,7 @@ public struct SessionNotebookSettingsRows: View {
     private let mayReadThisMac: Bool
     @State private var confirmingDelete = false
     @State private var deleteFailed = false
+    @AppStorage(SessionNotebookInviteCard.dismissedKey) private var inviteDismissed = false
 
     /// `mayReadThisMac`: CLI Pulse may read this Mac's logs
     /// (`AppState.mayReadThisMac`); without it the switch does nothing yet.
@@ -782,7 +867,15 @@ public struct SessionNotebookSettingsRows: View {
     public var body: some View {
         // Styled as the rows of Settings › Privacy around it.
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: $privacy.sessionNotebook) {
+            Toggle(isOn: Binding(
+                get: { privacy.sessionNotebook },
+                set: { on in
+                    privacy.sessionNotebook = on
+                    // Turned on here: the Sessions tab need not invite again
+                    // once it is turned off.
+                    if on { inviteDismissed = true }
+                }
+            )) {
                 Text(L10n.sessionNotebook.settingsToggle)
                     .font(.system(size: 11))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -790,11 +883,19 @@ public struct SessionNotebookSettingsRows: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
-            Text(L10n.sessionNotebook.settingsDetail)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
-                .fixedSize(horizontal: false, vertical: true)
+            // The switch turns it on without the invitation, so it says
+            // everything the invitation says.
+            ForEach([
+                L10n.sessionNotebook.settingsDetail,
+                L10n.sessionNotebook.inviteReads,
+                L10n.sessionNotebook.inviteStays,
+            ], id: \.self) { text in
+                Text(text)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if privacy.sessionNotebook && !mayReadThisMac {
                 Text(L10n.sessionNotebook.settingsNeedsScan)
                     .font(.system(size: 10))

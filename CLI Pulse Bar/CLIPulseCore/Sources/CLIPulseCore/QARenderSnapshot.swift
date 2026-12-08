@@ -1150,6 +1150,11 @@ public enum QARenderPrivacySurface: String, CaseIterable, Sendable {
     /// The Export menu's files: the cost report, the sessions and alerts
     /// CSVs and the PDF report (its first page drawn).
     case exports
+    /// 1.66: the session notebook's workbench at its window's width, from its
+    /// made-up sample (`sessionWorkbenchSample`), a card opened and the
+    /// sessions marked done shown. Checked against
+    /// `sessionNotebookPersonalStrings`, not the Demo data the others draw.
+    case notebook = "session-notebook"
 }
 
 /// One view the renderer draws.
@@ -1340,6 +1345,7 @@ public enum QARenderSurface: Hashable {
             case .overview, .sessions, .alerts: return .popover
             case .panel: return .panel
             case .exports: return .document
+            case .notebook: return .window
             }
         default:
             return .popover

@@ -441,7 +441,8 @@ extension SessionWorkbench {
 final class SessionFolderChecks {
     static let shared = SessionFolderChecks()
     static let lifetime: TimeInterval = 30
-    /// More than this many folders known: they are all forgotten.
+    /// This many folders known: the expired ones are forgotten, and if that
+    /// is not enough, all of them.
     static let limit = 2_000
 
     private var known: [String: (exists: Bool, at: Date)] = [:]
@@ -459,7 +460,10 @@ final class SessionFolderChecks {
             return entry.exists
         }
         let exists = check(path)
-        if known.count >= Self.limit { known.removeAll() }
+        if known.count >= Self.limit {
+            known = known.filter { time.timeIntervalSince($0.value.at) < Self.lifetime && $0.value.at <= time }
+            if known.count >= Self.limit { known.removeAll() }
+        }
         known[path] = (exists, time)
         return exists
     }

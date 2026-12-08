@@ -151,10 +151,13 @@ actor SessionDigestIndex {
     private var scanAgain = false
     /// The logs the last scan found. nil: the next scan lists every folder.
     private var listing: SessionDigestScan.Listing?
+    /// A scan has been kept since `start()`: an empty list means no sessions,
+    /// not "not read yet".
+    private var scanned = false
     /// What the next scan reads: everything, or only these paths.
     private var pendingFull = false
     private var pendingChanged: Set<String> = []
-    private var subscribers: [UUID: AsyncStream<[SessionDigest]>.Continuation] = [:]
+    private var subscribers: [UUID: AsyncStream<Update>.Continuation] = [:]
     private var beforeCommit: (@Sendable () async -> Void)?
 
     init(settings: Settings) {
@@ -169,12 +172,20 @@ actor SessionDigestIndex {
         files = settings.cacheDirectory.flatMap { Self.loadCache(in: $0, build: settings.build) } ?? [:]
     }
 
-    /// Every digest, each time they change.
-    func updates() -> AsyncStream<[SessionDigest]> {
+    /// What `updates()` hands out.
+    struct Update: Equatable, Sendable {
+        var digests: [SessionDigest]
+        /// A scan has been kept since `start()`.
+        var scanned: Bool
+    }
+
+    /// Every digest, each time they change, and once when the first scan is
+    /// kept even if it found none.
+    func updates() -> AsyncStream<Update> {
         let id = UUID()
-        let (stream, continuation) = AsyncStream<[SessionDigest]>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (stream, continuation) = AsyncStream<Update>.makeStream(bufferingPolicy: .bufferingNewest(1))
         subscribers[id] = continuation
-        continuation.yield(digests)
+        continuation.yield(Update(digests: digests, scanned: scanned))
         continuation.onTermination = { [weak self] _ in
             Task { await self?.unsubscribe(id) }
         }
@@ -236,7 +247,9 @@ actor SessionDigestIndex {
             listing = output.listing
             codexNames = output.codexNames
             lastScanStats = output.stats
-            if output.digests != digests { publish(output.digests) }
+            let first = !scanned
+            scanned = true
+            if output.digests != digests || first { publish(output.digests) }
             saveIfDue()
         } while scanAgain && isActive
         isScanning = false
@@ -256,6 +269,7 @@ actor SessionDigestIndex {
         codexNames = nil
         unsaved = false
         savedAt = nil
+        scanned = false
         publish([])
         if let directory = settings.cacheDirectory {
             Self.removeCache(at: directory)
@@ -304,7 +318,7 @@ actor SessionDigestIndex {
 
     private func publish(_ new: [SessionDigest]) {
         digests = new
-        for continuation in subscribers.values { continuation.yield(new) }
+        for continuation in subscribers.values { continuation.yield(Update(digests: new, scanned: scanned)) }
     }
 
     // MARK: - Disk cache

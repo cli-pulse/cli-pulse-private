@@ -35,12 +35,13 @@ final class SessionNotebookViewsTests: XCTestCase {
         let card = try card(key: "claude:x/new", aliases: ["claude:x/old"])
         let entries = [
             entry(.claude, "claude:x/new", input: 100, output: 50, cost: 1.0),
-            entry(.claude, "claude:x/old", daysAgo: 3, input: 10, output: 5, cost: 0.5),
+            // The first day of the window: today and the 29 before.
+            entry(.claude, "claude:x/old", daysAgo: SessionUsageRanking.windowDays - 1, input: 10, output: 5, cost: 0.5),
             // Not the card's: another session, the same key under another
             // tool, and a day past the panel's window.
             entry(.claude, "claude:x/other", input: 9_000, output: 9_000, cost: 90),
             entry(.codex, "claude:x/new", input: 7_000, output: 7_000, cost: 70),
-            entry(.claude, "claude:x/new", daysAgo: SessionUsageRanking.windowDays + 1,
+            entry(.claude, "claude:x/new", daysAgo: SessionUsageRanking.windowDays,
                   input: 5_000, output: 5_000, cost: 50),
         ]
         let usage = try XCTUnwrap(card.usage(in: entries, todayKey: DayKey.string(from: now), showsCost: true))
@@ -124,13 +125,87 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(tab.contains("switch SessionNotebookSurface.forTab( notebookOn: privacy.sessionNotebook, "
             + "mayReadThisMac: state.mayReadThisMac, inviteDismissed: notebookInviteDismissed )"))
         XCTAssertEqual(tab.components(separatedBy: "SessionWorkbenchView(").count - 1, 2, "the tab and the window")
+        XCTAssertEqual(tab.components(separatedBy: "SessionWorkbenchView( hidePersonalInfo: hidePersonalInfo, "
+            + "numbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo),").count - 1, 2,
+            "both follow Hide personal information")
         let window = try XCTUnwrap(tab.range(of: "struct SessionNotebookWindowContent: View {"))
+        XCTAssertTrue(tab[window.upperBound...].contains(
+            "@AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false"))
         XCTAssertTrue(tab[window.upperBound...].contains(
             "SessionNotebookWindow { if !state.mayReadThisMac { EmptyStateView("))
         let scenes = try String(contentsOf: app.appendingPathComponent("CLIPulseBarApp.swift"), encoding: .utf8)
         XCTAssertTrue(scenes.contains("Window(L10n.sessionNotebook.windowTitle, id: SessionWorkbenchView.windowID)"))
         let privacy = try String(contentsOf: app.appendingPathComponent("PrivacySettingsSection.swift"), encoding: .utf8)
         XCTAssertTrue(privacy.contains("SessionNotebookSettingsRows(mayReadThisMac: state.mayReadThisMac)"))
+    }
+
+    /// Turned on anywhere, the notebook doesn't invite again once it is
+    /// turned off; and the live board knows when the logs are still being read.
+    func testTurningTheNotebookOnAnywhereEndsTheInvitation() throws {
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let app = tests.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("CLI Pulse Bar")
+        func read(_ url: URL) throws -> String {
+            try String(contentsOf: url, encoding: .utf8).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let tab = try read(app.appendingPathComponent("SessionsTab.swift"))
+        XCTAssertTrue(tab.contains("onTurnOn: { privacy.sessionNotebook = true notebookInviteDismissed = true }"))
+        XCTAssertTrue(tab.contains("onTurnOn: { privacy.sessionNotebook = true inviteDismissed = true }"))
+        let views = try read(tests.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"))
+        XCTAssertTrue(views.contains("set: { on in privacy.sessionNotebook = on"))
+        XCTAssertTrue(views.contains("if on { inviteDismissed = true }"))
+        XCTAssertTrue(views.contains("reading: !feed.hasRead,"))
+    }
+
+    /// The empty board says why: still reading, no folder it may read, then
+    /// the filters, before "no sessions".
+    @MainActor
+    func testTheEmptyBoardSaysWhyItIsEmpty() {
+        func text(_ reading: Bool, _ noAccess: Bool, _ waiting: Bool, _ automated: Int) -> String {
+            SessionWorkbenchBoard.emptyText(
+                reading: reading, lacksFolderAccess: noAccess, onlyWaiting: waiting, hiddenAutomated: automated)
+        }
+        XCTAssertEqual(text(true, true, true, 1), L10n.sessionNotebook.reading)
+        XCTAssertEqual(text(false, true, true, 1), L10n.providers.grantAccessBody)
+        XCTAssertEqual(text(false, false, true, 1), L10n.sessionNotebook.emptyWaiting)
+        XCTAssertEqual(text(false, false, false, 1), L10n.sessionNotebook.emptyOnlyAutomated)
+        XCTAssertEqual(text(false, false, false, 0), L10n.sessionNotebook.empty)
+        XCTAssertEqual(Set([text(true, false, false, 0), text(false, true, false, 0), text(false, false, true, 0),
+                            text(false, false, false, 1), text(false, false, false, 0)]).count, 5)
+    }
+
+    @MainActor
+    func testTheFolderChecksForgetTheExpiredOnesFirst() {
+        var clock = now
+        var checks: [String] = []
+        let cache = SessionFolderChecks(check: { checks.append($0); return true }, now: { clock })
+        for index in 0..<(SessionFolderChecks.limit - 1) { _ = cache.exists("/work/\(index)") }
+        clock = now.addingTimeInterval(SessionFolderChecks.lifetime - 1)
+        _ = cache.exists("/work/fresh")
+        clock = now.addingTimeInterval(SessionFolderChecks.lifetime + 0.5)
+        _ = cache.exists("/work/new")
+        checks = []
+        _ = cache.exists("/work/fresh")
+        XCTAssertEqual(checks, [], "a folder checked a moment ago is kept")
+    }
+
+    // MARK: - Next step
+
+    func testTheNextStepIsWrittenOnlyWhenTheUserTypedSomethingNew() {
+        XCTAssertEqual(NextStepDraft.toWrite(draft: "b", baseline: "a", canEdit: true), "b")
+        XCTAssertEqual(NextStepDraft.toWrite(draft: "", baseline: "a", canEdit: true), "", "cleared")
+        XCTAssertNil(NextStepDraft.toWrite(draft: "a", baseline: "a", canEdit: true),
+                     "unchanged: an old note is not written back over a newer one")
+        XCTAssertNil(NextStepDraft.toWrite(draft: "b", baseline: "a", canEdit: false), "hidden or read-only")
+    }
+
+    func testTheNextStepFieldFollowsTheNoteUntilTheUserTypes() {
+        XCTAssertTrue(NextStepDraft.follows(draft: "a", baseline: "a", editing: false))
+        XCTAssertTrue(NextStepDraft.follows(draft: "a", baseline: "a", editing: true),
+                      "focused but untouched: Delete All Notes empties it")
+        XCTAssertTrue(NextStepDraft.follows(draft: "b", baseline: "a", editing: false))
+        XCTAssertFalse(NextStepDraft.follows(draft: "b", baseline: "a", editing: true), "what is typed is kept")
     }
 
     // MARK: - QA sample

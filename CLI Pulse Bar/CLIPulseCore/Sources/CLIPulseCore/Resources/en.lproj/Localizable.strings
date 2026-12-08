@@ -1229,7 +1229,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "local_scan_consent.files_detail" = "~/.codex/sessions/, ~/.codex/archived_sessions/, ~/.claude/projects/, and ~/.config/claude/projects/. Each refresh reads the last 30 days. Only if you allow it, CLI Pulse also reads up to a year of older logs to fill in your usage history: once, and the Codex logs again whenever a CLI Pulse update changes how it counts Codex usage, or when the account you're signed in to has older Codex figures from this Mac to correct. It parses them for usage records and caches the results on this Mac.";
 "local_scan_consent.files_folder_next" = "After you start, CLI Pulse asks you to choose your home folder. macOS keeps App Store apps out of these folders until you do.";
 "local_scan_consent.derived_title" = "What it calculates, and which programs are running";
-"local_scan_consent.derived_detail" = "Token counts, cost estimates, model names, and dates — plus each conversation's file path, project folder, and session ID, and for a Codex conversation a one-way hash of its repository's address (the address itself is never kept). That is how the Sessions list can name your conversations, how Projects adds up usage by project folder (a Codex worktree or temporary clone counts toward the checkout it came from), and how the Sessions list in Usage history adds up the last 30 days by session. It also checks which programs are running, to spot AI CLI sessions; while you are signed in and background sync is on, each one's program name and project folder name sync to your account. The Session Notebook on the Sessions tab, off until you turn it on there, also reads parts of your conversations; it says which before you turn it on.";
+"local_scan_consent.derived_detail" = "Token counts, cost estimates, model names, and dates — plus each conversation's file path, project folder, and session ID, and for a Codex conversation a one-way hash of its repository's address (the address itself is never kept). That is how the Sessions list can name your conversations, how Projects adds up usage by project folder (a Codex worktree or temporary clone counts toward the checkout it came from), and how the Sessions list in Usage history adds up the last 30 days by session. It also checks which programs are running, to spot AI CLI sessions; while you are signed in and background sync is on, each one's program name and project folder name sync to your account. The Session Notebook, off until you turn it on on the Sessions tab or in Settings › Privacy, also reads parts of your conversations; both places say which before you turn it on.";
 "local_scan_consent.network_title" = "Provider websites, using credentials already on this Mac";
 "local_scan_consent.network_detail" = "For live quota, CLI Pulse calls the providers you use with the tokens their own CLIs stored here. Renewing an expired token rewrites that CLI's credential file.";
 "local_scan_consent.keychain_title" = "Your keychain, for Claude Code's token and a few others";
@@ -2235,11 +2235,15 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.save_failed" = "Your last change to the notes couldn't be saved.";
 "session_notebook.empty" = "No Claude Code or Codex sessions on this Mac in the last 30 days.";
 "session_notebook.empty_waiting" = "No session is waiting for you.";
+"session_notebook.reading" = "Reading your session logs…";
+"session_notebook.empty_only_automated" = "In the last 30 days this Mac has only automated sessions. Turn on “Automated” above to see them.";
+"session_notebook.all_sessions" = "Active and recent sessions (%d)";
+"session_notebook.pinned" = "Pinned";
 "session_notebook.settings_toggle" = "Session notebook";
-"session_notebook.settings_detail" = "Lists your sessions on the Sessions tab with where each one stands. To do that it reads each session's title, branch and pull-request links, the start of your last prompt, of the last answer and of a compaction summary, and how full the context is. Nothing is uploaded. Turning it off deletes what it read; your notes stay.";
+"session_notebook.settings_detail" = "Lists your sessions on the Sessions tab with where each one stands.";
 "session_notebook.settings_needs_scan" = "Works only while CLI Pulse may scan this Mac.";
 "session_notebook.delete_all" = "Delete All Notes…";
 "session_notebook.delete_title" = "Delete all notes?";
-"session_notebook.delete_body" = "This deletes every next step, project note, pin and done mark on this Mac. It can't be undone.";
-"session_notebook.delete_body_read_only" = "This deletes every next step, project note, pin and done mark on this Mac, including the notes file a newer version of CLI Pulse wrote. It can't be undone.";
+"session_notebook.delete_body" = "This deletes every next step, project note, pin and done mark on this Mac. If you also have the other version of CLI Pulse (App Store or direct download), its notes stay. It can't be undone.";
+"session_notebook.delete_body_read_only" = "This deletes every next step, project note, pin and done mark on this Mac, including the notes file a newer version of CLI Pulse wrote. If you also have the other version of CLI Pulse (App Store or direct download), its notes stay. It can't be undone.";
 "session_notebook.delete_failed" = "Some notes couldn't be deleted.";

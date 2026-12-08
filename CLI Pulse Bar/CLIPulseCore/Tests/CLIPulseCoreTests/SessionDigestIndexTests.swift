@@ -1044,13 +1044,53 @@ final class SessionDigestIndexTests: XCTestCase {
         let index = await started(settings())
         var iterator = await index.updates().makeAsyncIterator()
         let v32 = await iterator.next()
-        XCTAssertEqual(v32?.count, 0)
+        XCTAssertEqual(v32?.digests.count, 0)
+        XCTAssertEqual(v32?.scanned, false, "not read yet")
         await index.refresh()
         let v33 = await iterator.next()
-        XCTAssertEqual(v33?.count, 1)
+        XCTAssertEqual(v33?.digests.count, 1)
+        XCTAssertEqual(v33?.scanned, true)
         await index.clear()
         let v34 = await iterator.next()
-        XCTAssertEqual(v34?.count, 0)
+        XCTAssertEqual(v34?.digests.count, 0)
+        XCTAssertEqual(v34?.scanned, false, "cleared: not read since")
+    }
+
+    /// A first scan that finds nothing is still handed out, so a view can
+    /// tell "no sessions" from "not read yet".
+    func test_updates_say_when_a_scan_found_nothing() async throws {
+        actor Seen {
+            var updates: [SessionDigestIndex.Update] = []
+            func add(_ update: SessionDigestIndex.Update) { updates.append(update) }
+        }
+        let seen = Seen()
+        let index = await started(settings())
+        let stream = await index.updates()
+        let reader = Task { for await update in stream { await seen.add(update) } }
+        defer { reader.cancel() }
+        // The stream keeps only the newest value: each one is read before the
+        // next step, and a value never handed out fails rather than hangs.
+        func handedOut(_ count: Int) async -> Bool {
+            for _ in 0..<500 {
+                if await seen.updates.count >= count { return true }
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            return false
+        }
+        let subscribed = await handedOut(1)
+        XCTAssertTrue(subscribed)
+        await index.refresh()
+        let scannedNothing = await handedOut(2)
+        XCTAssertTrue(scannedNothing, "the first scan is handed out though it found nothing")
+        await index.clear()
+        let cleared = await handedOut(3)
+        XCTAssertTrue(cleared)
+        let updates = await seen.updates
+        XCTAssertEqual(updates, [
+            SessionDigestIndex.Update(digests: [], scanned: false),
+            SessionDigestIndex.Update(digests: [], scanned: true),
+            SessionDigestIndex.Update(digests: [], scanned: false),
+        ], "subscribed, the first scan found nothing, then cleared")
     }
 
     /// The digest never travels: what is uploaded keeps its fields.

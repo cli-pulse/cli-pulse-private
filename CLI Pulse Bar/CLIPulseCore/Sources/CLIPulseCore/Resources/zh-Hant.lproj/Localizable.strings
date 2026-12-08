@@ -1220,7 +1220,7 @@
 "local_scan_consent.files_detail" = "~/.codex/sessions/、~/.codex/archived_sessions/、~/.claude/projects/ 和 ~/.config/claude/projects/。每次重新整理會讀取最近 30 天。只有在你允許時，CLI Pulse 才會另外讀取最多一年份的舊日誌，用來補齊用量歷史：先讀取一次；之後每當 CLI Pulse 的更新改變 Codex 用量的計算方式，或你登入的帳號裡有這台 Mac 先前同步、需要更正的 Codex 數字時，會再讀取一次 Codex 的日誌。它會解析其中的用量紀錄，並把結果快取在這台 Mac 上。";
 "local_scan_consent.files_folder_next" = "開始後，CLI Pulse 會請你選擇個人專屬資料夾。在你選擇之前，macOS 不允許 App Store 版 App 讀取這些資料夾。";
 "local_scan_consent.derived_title" = "會得出什麼，以及正在執行的程式";
-"local_scan_consent.derived_detail" = "token 數、費用預估、模型名稱和日期，以及每段對話的檔案路徑、專案資料夾和工作階段 ID；Codex 對話還有其儲存庫位址的單向雜湊（從不保留位址本身）。「工作階段」清單靠這些來命名你的對話，「專案」靠它們依專案資料夾彙總用量（Codex 的 worktree 或臨時 clone 計入它所來自的那份儲存庫副本），「用量歷史」中的「工作階段」清單靠它們依工作階段彙總最近 30 天。它也會查看正在執行的程式，以找出 AI CLI 工作階段；登入且開啟背景同步時，每個工作階段的程式名稱與專案資料夾名稱會同步到你的帳號。「工作階段」分頁上的工作階段記事本在你開啟之前一直是關閉的；開啟後它還會讀取對話內容的一部分，開啟前會先說明讀取哪些。";
+"local_scan_consent.derived_detail" = "token 數、費用預估、模型名稱和日期，以及每段對話的檔案路徑、專案資料夾和工作階段 ID；Codex 對話還有其儲存庫位址的單向雜湊（從不保留位址本身）。「工作階段」清單靠這些來命名你的對話，「專案」靠它們依專案資料夾彙總用量（Codex 的 worktree 或臨時 clone 計入它所來自的那份儲存庫副本），「用量歷史」中的「工作階段」清單靠它們依工作階段彙總最近 30 天。它也會查看正在執行的程式，以找出 AI CLI 工作階段；登入且開啟背景同步時，每個工作階段的程式名稱與專案資料夾名稱會同步到你的帳號。工作階段記事本在你於「工作階段」分頁或「設定 › 隱私」中開啟之前一直是關閉的；開啟後它還會讀取對話內容的一部分，這兩處都會在你開啟前說明讀取哪些。";
 "local_scan_consent.network_title" = "用這台 Mac 上既有的憑證存取服務商網站";
 "local_scan_consent.network_detail" = "為了顯示即時配額，CLI Pulse 會用各家 CLI 自己存在本機的權杖去呼叫它們。更新過期的權杖會重寫那個 CLI 的憑證檔。";
 "local_scan_consent.keychain_title" = "鑰匙圈裡 Claude Code 的權杖等項目";
@@ -2223,11 +2223,15 @@
 "session_notebook.save_failed" = "便條的最後一次修改無法儲存。";
 "session_notebook.empty" = "最近 30 天這台 Mac 上沒有 Claude Code 或 Codex 工作階段。";
 "session_notebook.empty_waiting" = "沒有在等你的工作階段。";
+"session_notebook.reading" = "正在讀取工作階段日誌…";
+"session_notebook.empty_only_automated" = "最近 30 天這台 Mac 上只有自動執行的工作階段。開啟上方的「自動執行」即可查看。";
+"session_notebook.all_sessions" = "活躍和最近的工作階段（%d）";
+"session_notebook.pinned" = "已置頂";
 "session_notebook.settings_toggle" = "工作階段記事本";
-"session_notebook.settings_detail" = "在「工作階段」分頁列出每個工作階段進行到哪一步。為此它會讀取每個工作階段的標題、分支和 PR 連結，你最後一則提示詞、最後一段回答和壓縮摘要的開頭，以及上下文的使用量。不會上傳。關閉後會刪除讀到的內容；便條會保留。";
+"session_notebook.settings_detail" = "在「工作階段」分頁列出每個工作階段進行到哪一步。";
 "session_notebook.settings_needs_scan" = "只有在 CLI Pulse 可以掃描這台 Mac 時才會運作。";
 "session_notebook.delete_all" = "刪除所有便條…";
 "session_notebook.delete_title" = "要刪除所有便條嗎？";
-"session_notebook.delete_body" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示。此動作無法復原。";
-"session_notebook.delete_body_read_only" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示，包括較新版本的 CLI Pulse 寫入的便條檔案。此動作無法復原。";
+"session_notebook.delete_body" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示。如果你還安裝了另一個版本的 CLI Pulse（App Store 版或直接下載版），它的便條會保留。此動作無法復原。";
+"session_notebook.delete_body_read_only" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示，包括較新版本的 CLI Pulse 寫入的便條檔案。如果你還安裝了另一個版本的 CLI Pulse（App Store 版或直接下載版），它的便條會保留。此動作無法復原。";
 "session_notebook.delete_failed" = "有些便條無法刪除。";

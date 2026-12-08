@@ -962,6 +962,7 @@ final class QARenderSnapshotTests: XCTestCase {
             (.alerts, "hide-personal-info-alerts", .popover),
             (.panel, "hide-personal-info-panel-codex", .panel),
             (.exports, "hide-personal-info-exports", .document),
+            (.notebook, "hide-personal-info-session-notebook", .window),
         ]
         XCTAssertEqual(expected.map(\.0), QARenderPrivacySurface.allCases)
         for (which, id, kind) in expected {
@@ -975,6 +976,25 @@ final class QARenderSnapshotTests: XCTestCase {
             Array(catalog.suffix(QARenderPrivacySurface.allCases.count)),
             QARenderPrivacySurface.allCases.map { .hidePersonalInfo($0) },
             "drawn after everything else, so the switch they turn on and off is off for every other surface")
+    }
+
+    /// What the notebook's privacy render looks for: the sample's text and
+    /// folders, each project's folder name and the notes; not a short word.
+    func testTheNotebookPersonalStringsAreTheSamplesTextFoldersAndNotes() {
+        let needles = QARenderSnapshot.sessionNotebookPersonalStrings(now: Date())
+        for expected in [
+            "/Users/", "/Users/sample/Projects/demo-app", "demo-app", "sample-service",
+            "Add offline mode to the sync engine", "feat/offline-sync",
+            "Use the existing cache layer; don't add a new dependency.",
+            "Should the cache expire after 24 hours, or keep entries until the next sync?",
+            "https://github.com/sample/demo-app/pull/128",
+            "Split the billing module into three services; left to do: the webhook handler and its tests.",
+            "Answer the cache question", "Release candidate on Friday. Keep the API frozen until then.",
+        ] {
+            XCTAssertTrue(needles.contains(expected), expected)
+        }
+        XCTAssertFalse(needles.contains("main"))
+        XCTAssertEqual(needles, needles.sorted())
     }
 
     /// What the privacy renders look for: every project name and path, every

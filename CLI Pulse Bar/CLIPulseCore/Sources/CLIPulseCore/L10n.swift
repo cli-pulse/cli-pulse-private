@@ -1359,6 +1359,10 @@ public enum L10n {
         public static var saveFailed: String { tr("session_notebook.save_failed") }
         public static var empty: String { tr("session_notebook.empty") }
         public static var emptyWaiting: String { tr("session_notebook.empty_waiting") }
+        public static var reading: String { tr("session_notebook.reading") }
+        public static var emptyOnlyAutomated: String { tr("session_notebook.empty_only_automated") }
+        public static func allSessions(_ count: Int) -> String { tr("session_notebook.all_sessions", count) }
+        public static var pinned: String { tr("session_notebook.pinned") }
         public static var settingsToggle: String { tr("session_notebook.settings_toggle") }
         public static var settingsDetail: String { tr("session_notebook.settings_detail") }
         public static var settingsNeedsScan: String { tr("session_notebook.settings_needs_scan") }
