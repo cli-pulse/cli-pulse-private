@@ -11,12 +11,14 @@ final class SessionStateClassifierTests: XCTestCase {
 
     private func state(
         _ event: SessionEvent?, ago seconds: TimeInterval = 0,
-        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, lastWrite: TimeInterval = 0
+        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, automated: Bool = false,
+        lastWrite: TimeInterval = 0
     ) -> SessionDigestState {
         SessionStateClassifier.classify(
             last: event.map { SessionEventAt($0, at: ago(seconds)) },
             subagentLast: subagent.map(ago),
             process: live.map { .running($0) } ?? (gone ? .gone : .unknown),
+            startedByAutomation: automated,
             lastWrite: ago(lastWrite), now: now
         ).state
     }
@@ -95,6 +97,31 @@ final class SessionStateClassifierTests: XCTestCase {
         // What the session waits for does not depend on the process.
         XCTAssertEqual(state(.turnEnded, ago: 600, gone: true), .needsYou)
         XCTAssertEqual(state(.failed, ago: 600, gone: true), .errored)
+    }
+
+    func test_a_finished_automated_run_has_ended() {
+        // A scheduled task or `codex exec` whose turn is over: nobody is asked
+        // to answer it, with or without a process known to be gone.
+        for event in [SessionEvent.turnEnded, .askedUser, .interrupted] {
+            XCTAssertEqual(state(event, ago: 60, automated: true), .ended, "\(event)")
+            XCTAssertEqual(state(event, ago: 60, gone: true, automated: true), .ended, "\(event), gone")
+            // Started by a person, the same turn waits for them.
+            XCTAssertEqual(state(event, ago: 60, gone: true), .needsYou, "\(event), a person's")
+        }
+        let ended = SessionStateClassifier.classify(
+            last: SessionEventAt(.turnEnded, at: ago(600)), subagentLast: nil, process: .gone,
+            startedByAutomation: true, lastWrite: ago(600), now: now)
+        XCTAssertEqual(ended.since, ago(600), "it ended when its turn did")
+        // Until then it is shown like any other run.
+        XCTAssertEqual(state(.toolResult, ago: 5, automated: true), .working)
+        XCTAssertEqual(state(.turnEnded, ago: 60, subagent: 2, automated: true), .working, "a subagent still writing")
+        // A run that failed still says so.
+        XCTAssertEqual(state(.failed, ago: 60, automated: true), .errored)
+        // A process still running it decides, as for anyone's.
+        let idle = ClaudeLiveStatus(status: .idle, since: ago(30))
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: idle, automated: true), .needsYou)
+        let busy = ClaudeLiveStatus(status: .busy, since: ago(30))
+        XCTAssertEqual(state(.turnEnded, ago: 60, live: busy, automated: true), .working)
     }
 
     func test_writes_after_the_last_event_are_not_activity() {

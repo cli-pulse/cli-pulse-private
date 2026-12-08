@@ -133,6 +133,34 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(codex.origin, .terminal)
     }
 
+    func test_a_finished_automated_run_has_ended() async throws {
+        // A scheduled task and a `codex exec` run, both finished two hours ago,
+        // beside a person's session finished at the same time.
+        try write(lines([C.user(C.scheduled, at: 1), C.assistant([C.text("Checked.")], stop: "end_turn", at: 4)]),
+                  to: claudeLog("a-1"), at: 4)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-2026-12-08T01-00-00-t-2.jsonl")
+        try write(lines([X.meta(originator: "codex_exec", source: "exec", ["id": "t-2"]),
+                         X.event("task_started", at: 1), X.userMessage("run the check", at: 1),
+                         X.agentMessage("Checked.", at: 5), X.event("task_complete", at: 6, ["last_agent_message": "Checked."])]),
+                  to: rollout, at: 6)
+
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        let byKey = Dictionary(uniqueKeysWithValues: digests.map { ($0.key, $0) })
+        let scheduled = try XCTUnwrap(byKey["claude:-tmp-demo-project/a-1"])
+        XCTAssertEqual(scheduled.origin, .automated)
+        XCTAssertEqual(scheduled.state, .ended)
+        XCTAssertEqual(scheduled.stateSince, Self.base.addingTimeInterval(4))
+        let exec = try XCTUnwrap(byKey["codex:t-2"])
+        XCTAssertEqual(exec.origin, .automated)
+        XCTAssertEqual(exec.state, .ended)
+        let person = try XCTUnwrap(byKey["claude:-tmp-demo-project/s-1"])
+        XCTAssertEqual(person.origin, .terminal)
+        XCTAssertEqual(person.state, .needsYou)
+    }
+
     func test_an_append_reads_only_the_new_bytes() async throws {
         let url = claudeLog("s-1")
         try write(lines(Array(finishedTurn.prefix(3))), to: url, at: 2)

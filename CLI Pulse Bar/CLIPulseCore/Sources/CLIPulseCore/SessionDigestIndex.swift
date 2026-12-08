@@ -809,7 +809,8 @@ enum SessionDigestScan {
             let liveSession = live[log.root]?[log.sessionId]
             let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
             let result = SessionStateClassifier.classify(
-                last: digest.lastEvent, subagentLast: subagentLast, process: process, lastWrite: written, now: now)
+                last: digest.lastEvent, subagentLast: subagentLast, process: process,
+                startedByAutomation: head?.startedBy == .automation, lastWrite: written, now: now)
 
             var title: String?
             var titleSource: SessionDigest.TitleSource?
@@ -932,7 +933,8 @@ enum SessionDigestScan {
                 .compactMap { path in files[path]?.codex?.lastEvent.map { min($0.at, written(path)) } }
                 .max()
             let result = SessionStateClassifier.classify(
-                last: digest.lastEvent, subagentLast: subagentLast, process: .unknown, lastWrite: lastWritten, now: now)
+                last: digest.lastEvent, subagentLast: subagentLast, process: .unknown,
+                startedByAutomation: mainHead.startedBy == .automation, lastWrite: lastWritten, now: now)
 
             let origin: SessionDigest.Origin
             if mainHead.startedBy == .automation {
