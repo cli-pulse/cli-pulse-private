@@ -1288,6 +1288,91 @@ public enum L10n {
         public static var errApprovalGone: String { tr("sessions.err_approval_gone") }
     }
 
+    /// 1.66: the session notebook on the Sessions tab and in its own window
+    /// (`SessionWorkbenchView`), its invitation, and its switch in
+    /// Settings › Privacy.
+    public enum sessionNotebook {
+        public static var title: String { tr("session_notebook.title") }
+        public static var windowTitle: String { tr("session_notebook.window_title") }
+        public static var inviteTitle: String { tr("session_notebook.invite_title") }
+        public static var inviteBody: String { tr("session_notebook.invite_body") }
+        public static var inviteReadsTitle: String { tr("session_notebook.invite_reads_title") }
+        public static var inviteReads: String { tr("session_notebook.invite_reads") }
+        public static var inviteStaysTitle: String { tr("session_notebook.invite_stays_title") }
+        public static var inviteStays: String { tr("session_notebook.invite_stays") }
+        public static var inviteTurnOn: String { tr("session_notebook.invite_turn_on") }
+        public static var inviteNotNow: String { tr("session_notebook.invite_not_now") }
+        public static var inviteLater: String { tr("session_notebook.invite_later") }
+        public static func onlyWaiting(_ count: Int) -> String { tr("session_notebook.only_waiting", count) }
+        public static var onlyWaitingHelp: String { tr("session_notebook.only_waiting_help") }
+        public static func showAutomated(_ count: Int) -> String { tr("session_notebook.show_automated", count) }
+        public static var showAutomatedHelp: String { tr("session_notebook.show_automated_help") }
+        public static var openInWindow: String { tr("session_notebook.open_in_window") }
+        public static var keepOnTop: String { tr("session_notebook.keep_on_top") }
+        public static var noFolder: String { tr("session_notebook.no_folder") }
+        public static func doneSection(_ count: Int) -> String { tr("session_notebook.done_section", count) }
+        public static var worktree: String { tr("session_notebook.worktree") }
+        public static var worktreeHelp: String { tr("session_notebook.worktree_help") }
+        /// "Claude session", for a session with no title.
+        public static func untitled(_ tool: String) -> String { tr("session_notebook.untitled", tool) }
+        public static var stateWorking: String { tr("session_notebook.state_working") }
+        public static var stateNeedsYou: String { tr("session_notebook.state_needs_you") }
+        public static var stateToolOrApproval: String { tr("session_notebook.state_tool_or_approval") }
+        public static var stateToolOrApprovalHelp: String { tr("session_notebook.state_tool_or_approval_help") }
+        public static var stateErrored: String { tr("session_notebook.state_errored") }
+        public static var stateIdle: String { tr("session_notebook.state_idle") }
+        public static var stateEnded: String { tr("session_notebook.state_ended") }
+        public static func pullRequestNumber(_ number: Int) -> String { tr("session_notebook.pull_request_number", number) }
+        public static var pullRequest: String { tr("session_notebook.pull_request") }
+        /// "your prompt → its answer".
+        public static func exchange(_ prompt: String, _ answer: String) -> String {
+            tr("session_notebook.exchange", prompt, answer)
+        }
+        public static func contextPercent(_ percent: Int) -> String { tr("session_notebook.context_percent", percent) }
+        public static func contextTokens(_ tokens: String) -> String { tr("session_notebook.context_tokens", tokens) }
+        public static func contextHelp(_ tokens: String, _ window: String) -> String {
+            tr("session_notebook.context_help", tokens, window)
+        }
+        public static var nextStepPlaceholder: String { tr("session_notebook.next_step_placeholder") }
+        public static var notesHidden: String { tr("session_notebook.notes_hidden") }
+        public static var projectNote: String { tr("session_notebook.project_note") }
+        public static var projectNotePlaceholder: String { tr("session_notebook.project_note_placeholder") }
+        public static var editProjectNote: String { tr("session_notebook.edit_project_note") }
+        public static var pin: String { tr("session_notebook.pin") }
+        public static var unpin: String { tr("session_notebook.unpin") }
+        public static var markDone: String { tr("session_notebook.mark_done") }
+        public static var markNotDone: String { tr("session_notebook.mark_not_done") }
+        public static var actions: String { tr("session_notebook.actions") }
+        public static var copyResume: String { tr("session_notebook.copy_resume") }
+        public static var openInClaude: String { tr("session_notebook.open_in_claude") }
+        public static var openInCodex: String { tr("session_notebook.open_in_codex") }
+        public static var showFolder: String { tr("session_notebook.show_folder") }
+        public static var openPullRequest: String { tr("session_notebook.open_pull_request") }
+        public static var copySessionID: String { tr("session_notebook.copy_session_id") }
+        public static var copied: String { tr("session_notebook.copied") }
+        public static var showDetails: String { tr("session_notebook.show_details") }
+        public static var hideDetails: String { tr("session_notebook.hide_details") }
+        public static var lastPrompt: String { tr("session_notebook.last_prompt") }
+        public static var lastAnswer: String { tr("session_notebook.last_answer") }
+        public static var usage: String { tr("session_notebook.usage") }
+        public static var readOnly: String { tr("session_notebook.read_only") }
+        public static var saveFailed: String { tr("session_notebook.save_failed") }
+        public static var empty: String { tr("session_notebook.empty") }
+        public static var emptyWaiting: String { tr("session_notebook.empty_waiting") }
+        public static var reading: String { tr("session_notebook.reading") }
+        public static var emptyOnlyAutomated: String { tr("session_notebook.empty_only_automated") }
+        public static func allSessions(_ count: Int) -> String { tr("session_notebook.all_sessions", count) }
+        public static var pinned: String { tr("session_notebook.pinned") }
+        public static var settingsToggle: String { tr("session_notebook.settings_toggle") }
+        public static var settingsDetail: String { tr("session_notebook.settings_detail") }
+        public static var settingsNeedsScan: String { tr("session_notebook.settings_needs_scan") }
+        public static var deleteAll: String { tr("session_notebook.delete_all") }
+        public static var deleteTitle: String { tr("session_notebook.delete_title") }
+        public static var deleteBody: String { tr("session_notebook.delete_body") }
+        public static var deleteBodyReadOnly: String { tr("session_notebook.delete_body_read_only") }
+        public static var deleteFailed: String { tr("session_notebook.delete_failed") }
+    }
+
 
     // MARK: - Alerts
 

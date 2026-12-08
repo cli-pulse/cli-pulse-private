@@ -636,6 +636,7 @@ public enum QARenderSnapshot {
         surfaces.append(.panelProjectsStates)
         surfaces.append(.panelSessionsStates)
         surfaces += [.panelSessionsMoreStates, .providerUsagePanelLaptop]
+        surfaces.append(.sessionNotebookStates)
         surfaces += QARenderPrivacySurface.allCases.map { .hidePersonalInfo($0) }
         return surfaces
     }
@@ -1149,6 +1150,11 @@ public enum QARenderPrivacySurface: String, CaseIterable, Sendable {
     /// The Export menu's files: the cost report, the sessions and alerts
     /// CSVs and the PDF report (its first page drawn).
     case exports
+    /// 1.66: the session notebook's workbench at its window's width, from its
+    /// made-up sample (`sessionWorkbenchSample`), a card opened and the
+    /// sessions marked done shown. Checked against
+    /// `sessionNotebookPersonalStrings`, not the Demo data the others draw.
+    case notebook = "session-notebook"
 }
 
 /// One view the renderer draws.
@@ -1291,6 +1297,13 @@ public enum QARenderSurface: Hashable {
     /// visible height less 24), drawn page by page as a laptop shows it: the
     /// panel scrolls, the Sessions card with it.
     case providerUsagePanelLaptop
+    /// 1.66: the session notebook (`QARenderSnapshot.sessionWorkbenchSample`):
+    /// its invitation; the workbench at the popover's width with a card
+    /// opened and the sessions marked done shown; the same with "Hide
+    /// personal information" on; the notes read-only with "only waiting" and
+    /// nothing waiting; the workbench at its window's width; and its rows in
+    /// Settings › Privacy.
+    case sessionNotebookStates
     /// v1.58 (P1-6): a surface drawn with "Hide personal information" on,
     /// whose text the renderer reads back (accessibility, or the file's own
     /// text for an export) and checks against every project name, folder
@@ -1318,7 +1331,8 @@ public enum QARenderSurface: Hashable {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
              .webhookEventFilterStates, .topProjectsStates, .collectorReasons, .folderAccessScanOff, .setupStates,
              .signInWindowStates,
-             .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines:
+             .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines,
+             .sessionNotebookStates:
             return .window
         case .usageDashboardPanel, .usageDashboardPanelCost, .providerUsagePanel, .providerCardPanel,
              .providerPanelCostUnknown, .providerPanelNoRateDay, .usageDashboardPanelCostUnknown,
@@ -1331,6 +1345,7 @@ public enum QARenderSurface: Hashable {
             case .overview, .sessions, .alerts: return .popover
             case .panel: return .panel
             case .exports: return .document
+            case .notebook: return .window
             }
         default:
             return .popover
@@ -1384,6 +1399,7 @@ public enum QARenderSurface: Hashable {
         case .panelSessionsStates: return "card-panel-sessions"
         case .panelSessionsMoreStates: return "card-panel-sessions-more"
         case .providerUsagePanelLaptop: return "panel-provider-usage-codex-laptop"
+        case .sessionNotebookStates: return "session-notebook-states"
         case .hidePersonalInfo(let which): return "hide-personal-info-\(which.rawValue)"
         }
     }

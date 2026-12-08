@@ -1423,6 +1423,20 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " Tokens); and three Codex sessions with one that has no rate."
             )
 
+        case .sessionNotebookStates:
+            await captureWindow(
+                QASessionNotebookStates(now: Date()), surface: surface, index: index,
+                note: "The session notebook (1.66), from a made-up sample"
+                    + " (QARenderSnapshot.sessionWorkbenchSample), at the 380-point popover's content width"
+                    + " (356 points): the invitation the Sessions tab shows while it is off; the workbench"
+                    + " with the first card opened (last prompt, last answer, usage) and the session marked"
+                    + " done shown; the same with Hide personal information on (\"Project N\", no titles,"
+                    + " progress or notes, and no editing); a notes file a newer version wrote (read-only)"
+                    + " with \"Waiting for you\" on and nothing waiting; the workbench at its window's"
+                    + " width (436 points; the window's Keep on Top toolbar is not drawn offscreen); and"
+                    + " its rows in Settings › Privacy, switched on while this Mac may not be read."
+            )
+
         case .hidePersonalInfo(let which):
             await captureHidingPersonalInfo(which, surface: surface, index: index)
         }
@@ -1765,15 +1779,17 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             .background(Color(nsColor: .windowBackgroundColor))
     }
 
+    @discardableResult
     private func captureWindow<Content: View>(
         _ content: Content,
         surface: QARenderSurface,
         index: Int,
+        readsText: Bool = false,
         note: String?
-    ) async {
+    ) async -> [String] {
         await capture(
             content.background(Color(nsColor: .windowBackgroundColor)),
-            surface: surface, index: index, note: note
+            surface: surface, index: index, readsText: readsText, note: note
         )
     }
 
@@ -2343,8 +2359,10 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             state.hidePersonalInfo = false
             NSApp.setValue(false, forKey: "accessibilityEnhancedUserInterface")
         }
-        let needles = QARenderSnapshot.personalStrings(
-            sessions: state.sessions, alerts: state.alertState.alerts, scan: state.costUsageScanResult)
+        let needles = which == .notebook
+            ? QARenderSnapshot.sessionNotebookPersonalStrings(now: now)
+            : QARenderSnapshot.personalStrings(
+                sessions: state.sessions, alerts: state.alertState.alerts, scan: state.costUsageScanResult)
         let data = "Demo with QARenderSnapshot.logSessionsSample, privacySessionsSample and"
             + " privacyAlertsSample put in (another Mac's Companion CLI row named by the start of a command"
             + " line, a row named by a command line with a path, and their session alerts)."
@@ -2385,6 +2403,21 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                 note: "v1.58 (P1-6), Hide personal information on: " + note
                     + " Projects and Sessions name \"Project N\" with no path on hover; its text was read"
                     + " back and checked (render.json privacyChecks).")
+            check("accessibility", on: on, off: off)
+
+        case .notebook:
+            let store = QASessionNotebookStates.store("privacy", contents: nil)
+            let off = await readTexts(
+                of: QASessionNotebookPrivacy(now: now, store: store, masked: false), id: surface.id)
+            let on = await captureWindow(
+                QASessionNotebookPrivacy(now: now, store: store, masked: true), surface: surface, index: index,
+                readsText: true,
+                note: "1.66: the session notebook's workbench with Hide personal information on, at its window's"
+                    + " width (436 points), from its made-up sample (QARenderSnapshot.sessionWorkbenchSample),"
+                    + " the first card opened and the sessions marked done shown. Its text"
+                    + " was read back and holds none of the sample's titles, branches, prompts, answers,"
+                    + " summaries, links, folders or notes; the same view read with the switch off held them"
+                    + " (render.json privacyChecks).")
             check("accessibility", on: on, off: off)
 
         case .exports:
@@ -3261,6 +3294,102 @@ struct QAWebhookEventFilterStates: View {
             }
         }
         .padding(12)
+    }
+}
+
+/// 1.66: what `hide-personal-info-session-notebook` reads, with the switch
+/// off (the control) and on: the workbench at its window's width, the first
+/// card opened and the sessions marked done shown.
+@MainActor
+private struct QASessionNotebookPrivacy: View {
+    let now: Date
+    let store: SessionNotebookStore
+    let masked: Bool
+
+    var body: some View {
+        SessionWorkbenchBoard(
+            workbench: QARenderSnapshot.sessionWorkbenchSample(now: now, hidePersonalInfo: masked),
+            store: store,
+            onlyWaiting: .constant(false), showAutomated: .constant(false),
+            hidePersonalInfo: masked,
+            usage: QARenderSnapshot.sessionWorkbenchUsageSample(now: now), showsCost: true, now: now,
+            onOpenWindow: {},
+            expanded: QARenderSnapshot.sessionWorkbenchExpandedCards,
+            openDone: QARenderSnapshot.sessionWorkbenchOpenDone)
+            .padding(10)
+            .frame(width: 436, alignment: .leading)
+    }
+}
+
+/// 1.66: what `QARenderSurface.sessionNotebookStates` draws. Its notes stores
+/// are in temporary folders: an empty one, and one holding a file whose
+/// version is newer than this app's, so the store is read-only.
+@MainActor
+private struct QASessionNotebookStates: View {
+    let now: Date
+    private let notes: SessionNotebookStore
+    private let readOnly: SessionNotebookStore
+    private let privacy: PrivacySettings
+
+    init(now: Date) {
+        self.now = now
+        notes = Self.store("notes", contents: nil)
+        readOnly = Self.store("read-only", contents: Data(#"{"version": 99}"#.utf8))
+        // Never the app's own defaults: the switch is turned on below. The
+        // suite is nil only for the app's bundle id or the global domain.
+        privacy = PrivacySettings(defaults: UserDefaults(suiteName: "qa-session-notebook")!)
+        privacy.sessionNotebook = true
+    }
+
+    static func store(_ name: String, contents: Data?) -> SessionNotebookStore {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qa-session-notebook-" + name, isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let contents {
+            try? contents.write(to: folder.appendingPathComponent(SessionNotebookStore.fileName))
+        }
+        return SessionNotebookStore(directory: folder)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            strip(356) { SessionNotebookInviteCard(onTurnOn: {}, onNotNow: {}) }
+            strip(356) {
+                board(store: notes, masked: false,
+                      expanded: QARenderSnapshot.sessionWorkbenchExpandedCards,
+                      openDone: QARenderSnapshot.sessionWorkbenchOpenDone)
+            }
+            // Hide personal information on: the switch's state for this
+            // strip only, as in QAPanelSessionsStates.
+            strip(356) { board(store: notes, masked: true) }
+            // "Waiting for you" on, and nothing waiting.
+            strip(356) { board(store: readOnly, masked: false, empty: true) }
+            strip(436) { board(store: notes, masked: false) }
+            strip(356) { SessionNotebookSettingsRows(privacy: privacy, store: readOnly, mayReadThisMac: false) }
+        }
+        .padding(12)
+    }
+
+    private func board(
+        store: SessionNotebookStore, masked: Bool, empty: Bool = false,
+        expanded: Set<String> = [], openDone: Set<String> = []
+    ) -> some View {
+        SessionWorkbenchBoard(
+            workbench: empty ? .empty : QARenderSnapshot.sessionWorkbenchSample(now: now, hidePersonalInfo: masked),
+            store: store,
+            onlyWaiting: .constant(empty), showAutomated: .constant(false),
+            hidePersonalInfo: masked,
+            usage: QARenderSnapshot.sessionWorkbenchUsageSample(now: now), showsCost: true, now: now,
+            onOpenWindow: {}, expanded: expanded, openDone: openDone)
+    }
+
+    private func strip<Content: View>(_ width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(10)
+            .frame(width: width, alignment: .leading)
+            .background(PulseTheme.cardBackground.opacity(0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 

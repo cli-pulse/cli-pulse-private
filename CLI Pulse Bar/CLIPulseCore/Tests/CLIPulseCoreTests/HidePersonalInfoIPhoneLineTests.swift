@@ -231,7 +231,10 @@ final class HidePersonalInfoIPhoneLineTests: XCTestCase {
                 + "（Codex 的 worktree 或临时 clone 计入它所来自的那份仓库副本），"
                 + "「用量历史」中的「会话」列表靠它们按会话汇总最近 30 天。"
                 + "它还会查看正在运行的程序，以发现 AI CLI 会话；"
-                + "登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。")
+                + "登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。"
+                // 1.66
+                + "会话记事本在你于「会话」标签页或「设置 › 隐私」中打开之前一直是关着的；"
+                + "打开后它还会读取对话内容的一部分，这两处都会在你打开前说明读取哪些。")
     }
 
     /// The two lists it names, by the names the Mac gives them, in every

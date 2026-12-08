@@ -338,6 +338,16 @@ struct CLIPulseBarApp: App {
         .windowResizability(.contentMinSize)
         .defaultPosition(.center)
 
+        // 1.66: the session notebook in a window of its own, which can stay
+        // on top while the user works in a terminal (Keep on Top).
+        Window(L10n.sessionNotebook.windowTitle, id: SessionWorkbenchView.windowID) {
+            SessionNotebookWindowContent()
+                .environmentObject(appState)
+                .displayLocaleRoot()
+        }
+        .windowResizability(.contentMinSize)
+        .defaultPosition(.center)
+
         // v1.32.1 P1 — in-app terminal as the PRIMARY surface. A value-based
         // WindowGroup keyed by `TerminalSessionKey` gives a per-session
         // SINGLETON: `openWindow(value:)` with a key whose window is already

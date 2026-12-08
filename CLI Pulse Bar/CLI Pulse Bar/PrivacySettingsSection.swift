@@ -175,6 +175,13 @@ struct PrivacySettingsSection: View {
                     .padding(.vertical, 2)
             }
 
+            // 1.66: the session notebook. Shown in every state, Demo included,
+            // so its notes, which outlive a sign-out, can always be deleted.
+            SessionNotebookSettingsRows(mayReadThisMac: state.mayReadThisMac)
+
+            Divider()
+                .padding(.vertical, 2)
+
             Toggle(isOn: $settings.localOnlyMode) {
                 Text(L10n.settings.localOnlyMode)
                     .font(.system(size: 11))

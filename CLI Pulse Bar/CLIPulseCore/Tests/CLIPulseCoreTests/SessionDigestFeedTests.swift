@@ -140,6 +140,24 @@ final class SessionDigestFeedTests: XCTestCase {
         feed.apply(.stopped)
     }
 
+    /// Until the logs are read once, an empty list is "not read yet".
+    func test_it_says_when_it_has_read_the_logs_even_if_there_are_no_sessions() async throws {
+        let feed = feed()
+        XCTAssertFalse(feed.hasRead)
+        feed.apply(.running)
+        let read = await until { feed.hasRead }
+        XCTAssertTrue(read)
+        XCTAssertEqual(feed.digests, [], "no sessions")
+        feed.apply(.stopped)
+        XCTAssertFalse(feed.hasRead, "stopped: not read")
+        feed.apply(.running)
+        let readAgain = await until { feed.hasRead }
+        XCTAssertTrue(readAgain, "started again: read once its next scan is kept")
+        feed.apply(.erased)
+        await feed.settle()
+        XCTAssertFalse(feed.hasRead)
+    }
+
     func test_erasing_deletes_the_index_on_disk() async throws {
         try writeLog("s-1")
         let feed = feed()

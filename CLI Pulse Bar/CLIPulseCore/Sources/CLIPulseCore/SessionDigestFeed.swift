@@ -25,6 +25,9 @@ public final class SessionDigestFeed: ObservableObject {
     /// Internal: an app shows them only through `SessionWorkbench`
     /// (`make(feed:store:options:)`).
     @Published private(set) var digests: [SessionDigest] = []
+    /// The index has read the logs at least once since it started: until
+    /// then an empty list means "not read yet", not "no sessions".
+    @Published public private(set) var hasRead = false
 
     enum Mode: Equatable { case running, stopped, erased }
 
@@ -139,10 +142,11 @@ public final class SessionDigestFeed: ObservableObject {
             guard let self, self.epoch == epoch else { return }
             self.reader?.cancel()
             self.reader = Task { [weak self] in
-                for await digests in updates {
+                for await update in updates {
                     // A value already handed over when `stop()` came is not shown.
-                    guard !Task.isCancelled else { return }
-                    self?.digests = digests
+                    guard !Task.isCancelled, let self else { return }
+                    self.digests = update.digests
+                    if self.hasRead != update.scanned { self.hasRead = update.scanned }
                 }
             }
         }
@@ -153,6 +157,7 @@ public final class SessionDigestFeed: ObservableObject {
         reader?.cancel()
         reader = nil
         digests = []
+        hasRead = false
     }
 
     private func erase() {
