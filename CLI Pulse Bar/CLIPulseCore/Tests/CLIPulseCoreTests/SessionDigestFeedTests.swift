@@ -150,6 +150,9 @@ final class SessionDigestFeedTests: XCTestCase {
         XCTAssertEqual(feed.digests, [], "no sessions")
         feed.apply(.stopped)
         XCTAssertFalse(feed.hasRead, "stopped: not read")
+        feed.apply(.running)
+        let readAgain = await until { feed.hasRead }
+        XCTAssertTrue(readAgain, "started again: read once its next scan is kept")
         feed.apply(.erased)
         await feed.settle()
         XCTAssertFalse(feed.hasRead)

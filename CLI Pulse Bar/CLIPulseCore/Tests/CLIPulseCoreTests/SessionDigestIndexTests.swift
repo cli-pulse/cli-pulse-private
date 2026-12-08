@@ -1097,6 +1097,19 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(updates.map(\.scanned), [false, true])
     }
 
+    /// The LoginItem helper's start does nothing, not even that.
+    func test_a_readers_start_leaves_what_was_read() async throws {
+        let index = await started(settings())
+        await index.refresh()
+        await index.start(role: .reader)
+        let (log, reader) = await handedOut(by: index)
+        defer { reader.cancel() }
+        let subscribed = await log.reach(1)
+        XCTAssertTrue(subscribed)
+        let updates = await log.updates
+        XCTAssertEqual(updates.map(\.scanned), [true])
+    }
+
     /// What `index` hands out, read as it comes, until the task is cancelled.
     private func handedOut(by index: SessionDigestIndex) async -> (HandedOut, Task<Void, Never>) {
         let log = HandedOut()
