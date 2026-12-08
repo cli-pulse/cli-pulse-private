@@ -295,6 +295,10 @@
     <string name="quota_tier_monthly">Mensual</string>
     <string name="quota_tier_on_demand">Pago por uso</string>
     <string name="quota_tier_open_source">Código abierto</string>
+    <string name="quota_tier_gemini_5h">Gemini (5h)</string>
+    <string name="quota_tier_gemini_weekly">Gemini (semanal)</string>
+    <string name="quota_tier_claude_gpt_5h">Claude y GPT (5h)</string>
+    <string name="quota_tier_claude_gpt_weekly">Claude y GPT (semanal)</string>
     <string name="quota_tier_opus_weekly">Opus (semanal)</string>
     <string name="quota_tier_opus_only">Solo Opus</string>
     <string name="quota_tier_other_models">Otros</string>
