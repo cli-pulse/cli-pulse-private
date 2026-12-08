@@ -297,6 +297,10 @@
     <string name="quota_tier_monthly">月次</string>
     <string name="quota_tier_on_demand">従量課金</string>
     <string name="quota_tier_open_source">オープンソース</string>
+    <string name="quota_tier_gemini_5h">Gemini（5h）</string>
+    <string name="quota_tier_gemini_weekly">Gemini（週次）</string>
+    <string name="quota_tier_claude_gpt_5h">Claude・GPT（5h）</string>
+    <string name="quota_tier_claude_gpt_weekly">Claude・GPT（週次）</string>
     <string name="quota_tier_opus_weekly">Opus（週次）</string>
     <string name="quota_tier_opus_only">Opus のみ</string>
     <string name="quota_tier_other_models">その他</string>

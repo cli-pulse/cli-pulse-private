@@ -395,6 +395,38 @@
    "producers": "Swift ClaudeResultBuilder via `\"\\(scoped.modelName) only\"` (OAuth and web usage `limits[]`) - an open-ended family (\"<MODEL> only\"); this entry pins the expression.",
    "composed_at_runtime": true,
    "composed_from": "\\(scoped.modelName) only"
+  },
+  {
+   "name": "Gemini (5h)",
+   "display": "TRANSLATE",
+   "l10n_key": "quota_tier.gemini_5h",
+   "reason": "Mixed name this app composed for Antigravity's quota summary (group \"Gemini Models\", bucket \"Five Hour Limit Remaining\"): \"Gemini\" is the model family and stays byte-identical; \"(5h)\" is a generic window qualifier and localizes, as in \"Opus (Weekly)\".",
+   "producers": "Swift GeminiCollector buildAntigravityResult (antigravityRows)",
+   "scanner_blind_spot": true
+  },
+  {
+   "name": "Gemini (Weekly)",
+   "display": "TRANSLATE",
+   "l10n_key": "quota_tier.gemini_weekly",
+   "reason": "Mixed name this app composed for Antigravity's quota summary (group \"Gemini Models\", bucket \"Weekly Limit Remaining\"): the model family stays, \"(Weekly)\" localizes, as in \"Opus (Weekly)\". Contains \"week\", which WatchRingMath.weeklyTier matches.",
+   "producers": "Swift GeminiCollector buildAntigravityResult (antigravityRows)",
+   "scanner_blind_spot": true
+  },
+  {
+   "name": "Claude & GPT (5h)",
+   "display": "TRANSLATE",
+   "l10n_key": "quota_tier.claude_gpt_5h",
+   "reason": "Mixed name this app composed for Antigravity's quota summary (group \"Claude and GPT models\", bucket \"Five Hour Limit Remaining\"): the two model names stay byte-identical, the joiner and \"(5h)\" localize.",
+   "producers": "Swift GeminiCollector buildAntigravityResult (antigravityRows)",
+   "scanner_blind_spot": true
+  },
+  {
+   "name": "Claude & GPT (Weekly)",
+   "display": "TRANSLATE",
+   "l10n_key": "quota_tier.claude_gpt_weekly",
+   "reason": "Mixed name this app composed for Antigravity's quota summary (group \"Claude and GPT models\", bucket \"Weekly Limit Remaining\"): the two model names stay, the joiner and \"(Weekly)\" localize.",
+   "producers": "Swift GeminiCollector buildAntigravityResult (antigravityRows)",
+   "scanner_blind_spot": true
   }
  ]
 }

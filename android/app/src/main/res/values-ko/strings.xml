@@ -291,6 +291,10 @@
     <string name="quota_tier_monthly">월간</string>
     <string name="quota_tier_on_demand">종량제</string>
     <string name="quota_tier_open_source">오픈소스</string>
+    <string name="quota_tier_gemini_5h">Gemini(5h)</string>
+    <string name="quota_tier_gemini_weekly">Gemini(주간)</string>
+    <string name="quota_tier_claude_gpt_5h">Claude·GPT(5h)</string>
+    <string name="quota_tier_claude_gpt_weekly">Claude·GPT(주간)</string>
     <string name="quota_tier_opus_weekly">Opus(주간)</string>
     <string name="quota_tier_opus_only">Opus 전용</string>
     <string name="quota_tier_other_models">기타</string>

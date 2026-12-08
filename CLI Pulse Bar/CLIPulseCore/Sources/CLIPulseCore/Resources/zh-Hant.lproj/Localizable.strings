@@ -1791,6 +1791,10 @@
 "quota_tier.credits_left_one" = "剩餘 %@ 點數";
 "quota_tier.daily" = "每日";
 "quota_tier.default" = "預設";
+"quota_tier.gemini_5h" = "Gemini（5h）";
+"quota_tier.gemini_weekly" = "Gemini（每週）";
+"quota_tier.claude_gpt_5h" = "Claude 與 GPT（5h）";
+"quota_tier.claude_gpt_weekly" = "Claude 與 GPT（每週）";
 "quota_tier.extra_usage" = "額外用量";
 "quota_tier.hours_4" = "4h";
 "quota_tier.hours_5" = "5h";
