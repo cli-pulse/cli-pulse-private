@@ -26,17 +26,20 @@ final class SessionDigestFeedTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func feed() -> SessionDigestFeed {
+    /// `onMake` is handed the monitor the feed makes, when it makes it.
+    private func feed(onMake: ((SessionDigestMonitor) -> Void)? = nil) -> SessionDigestFeed {
         let root = claudeRoot
         let cache = folder.appendingPathComponent("cache")
         return SessionDigestFeed(role: .owner) {
             let sources = SessionDigestSources(claudeProjectsRoots: [root], codexSessionsRoots: [], codexSessionIndex: nil)
             var settings = SessionDigestIndex.Settings(sources: sources, cacheDirectory: cache)
             settings.saveInterval = 0
-            return SessionDigestMonitor(
+            let monitor = SessionDigestMonitor(
                 index: SessionDigestIndex(settings: settings), sources: sources,
                 timing: .init(throttle: 0.1, busyTick: 60, quietTick: 60, fullScanEvery: 600),
                 isSandboxed: false, hasGrant: { _ in true })
+            onMake?(monitor)
+            return monitor
         }
     }
 
@@ -46,6 +49,14 @@ final class SessionDigestFeedTests: XCTestCase {
         let lines = [ClaudeLogDigestTests.user("go", at: 1),
                      ClaudeLogDigestTests.assistant([ClaudeLogDigestTests.text("Done.")], stop: "end_turn", at: 2)]
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+    }
+
+    private func appendToLog(_ id: String) throws {
+        let url = claudeRoot.appendingPathComponent("-tmp-demo-project/\(id).jsonl")
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((ClaudeLogDigestTests.user("again", at: 3) + "\n").utf8))
     }
 
     private func until(_ condition: () -> Bool, within timeout: TimeInterval = 10) async -> Bool {
@@ -156,6 +167,48 @@ final class SessionDigestFeedTests: XCTestCase {
         feed.apply(.erased)
         await feed.settle()
         XCTAssertFalse(feed.hasRead)
+    }
+
+    /// While the notebook is off, no log is read. Off from the start, the
+    /// index never scans; stopped, a log written or grown since is never
+    /// read; deleted, nothing is read back. The control: running, the same
+    /// feed reads the log.
+    func test_nothing_is_read_while_the_notebook_is_off() async throws {
+        try writeLog("s-1")
+        var made: SessionDigestMonitor?
+        let feed = feed(onMake: { made = $0 })
+        let nothing = SessionDigestScanStats()
+
+        feed.apply(.stopped)
+        feed.apply(.erased)
+        await feed.settle()
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let neverRun = await made?.index.lastScanStats
+        XCTAssertEqual(neverRun ?? nothing, nothing, "off from the start: nothing read")
+        XCTAssertFalse(feed.isWatching)
+
+        feed.apply(.running)
+        let read = await until { self.sessionIds(feed) == ["s-1"] }
+        XCTAssertTrue(read, "the control: running, it reads the log")
+        let monitor = try XCTUnwrap(made)
+
+        feed.apply(.stopped)
+        await feed.settle()
+        try writeLog("s-2")
+        try appendToLog("s-1")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let afterStop = await monitor.index.digests
+        XCTAssertEqual(Set(afterStop.map(\.sessionId)), ["s-1"], "stopped: the new log was not read")
+        XCTAssertFalse(feed.isWatching)
+
+        feed.apply(.erased)
+        await feed.settle()
+        try appendToLog("s-2")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let afterErase = await monitor.index.digests
+        XCTAssertEqual(afterErase, [], "deleted: nothing read back")
+        XCTAssertFalse(cacheExists)
+        XCTAssertFalse(feed.isWatching)
     }
 
     func test_erasing_deletes_the_index_on_disk() async throws {
