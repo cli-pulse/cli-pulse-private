@@ -201,7 +201,11 @@ final class LANPairingTests: XCTestCase {
         fields.removeValue(forKey: "ctl")
         let legacy = String(decoding: try JSONSerialization.data(withJSONObject: fields),
                             as: UTF8.self)
-        XCTAssertFalse(legacy.contains("ctl"), legacy)
+        // The key, not the substring: the random base64 keys in the record
+        // can contain "ctl" (a CI run on 2026-12-08 failed on exactly that).
+        let legacyFields = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(legacy.utf8)) as? [String: Any])
+        XCTAssertNil(legacyFields["ctl"], legacy)
         let back = try LANPairing.PairedPeer.deserialize(legacy)
         XCTAssertFalse(back.controlAllowed)
         XCTAssertEqual(back.id, "phone-1")
