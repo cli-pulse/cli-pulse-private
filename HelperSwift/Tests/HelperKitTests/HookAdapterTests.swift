@@ -261,8 +261,8 @@ final class HookAdapterTests: XCTestCase {
 
     func testTryLocalUdsHookNoEnvReturnsNotAttempted() {
         // Missing CLI_PULSE_LOCAL_* env → not a managed session → .notAttempted
-        // so run() takes the external path (remote arm → else fail OPEN via
-        // "ask"/abstain — never auto-approves, never a hard deny).
+        // so run() takes the external path (fail OPEN by abstaining — never
+        // auto-approves, never a hard deny).
         let parsed = HookAdapter.ClaudeHookInput(
             toolName: "Bash",
             toolInput: [:],
@@ -419,11 +419,11 @@ final class HookAdapterTests: XCTestCase {
         XCTAssertEqual(hso["permissionDecisionReason"] as? String, "nope")
     }
 
-    func testPreToolUseExternalFallbackAsks() {
-        // External fail-open PreToolUse → "ask" (defer to prompt), NEVER "allow".
-        let out = HookAdapter.preToolUseOutput(decision(.fallback), failOpen: true)!
-        let hso = out["hookSpecificOutput"] as! [String: Any]
-        XCTAssertEqual(hso["permissionDecision"] as? String, "ask")
+    func testPreToolUseExternalFallbackAbstains() {
+        // External fail-open PreToolUse → no output (Claude's own rules and
+        // prompt decide), NEVER "allow", and not "ask" either: "ask" forced a
+        // prompt on every tool call of every session CLI Pulse did not start.
+        XCTAssertNil(HookAdapter.preToolUseOutput(decision(.fallback), failOpen: true))
     }
 
     func testPreToolUseManagedFallbackDenies() {
@@ -440,9 +440,10 @@ final class HookAdapterTests: XCTestCase {
                 let d = (pr["hookSpecificOutput"] as! [String: Any])["decision"] as! [String: Any]
                 XCTAssertNotEqual(d["behavior"] as? String, "allow")
             }
-            let ptu = HookAdapter.preToolUseOutput(decision(.fallback), failOpen: failOpen)!
-            let hso = ptu["hookSpecificOutput"] as! [String: Any]
-            XCTAssertNotEqual(hso["permissionDecision"] as? String, "allow")
+            if let ptu = HookAdapter.preToolUseOutput(decision(.fallback), failOpen: failOpen) {
+                let hso = ptu["hookSpecificOutput"] as! [String: Any]
+                XCTAssertNotEqual(hso["permissionDecision"] as? String, "allow")
+            }
         }
     }
 
@@ -480,12 +481,11 @@ final class HookAdapterTests: XCTestCase {
         XCTAssertFalse(reason.contains("Claude"), reason)
     }
 
-    func testClaudePreToolUseExternalFallbackStillAsks() {
-        // Claude keeps "ask" — the codex branch must not leak into claude.
-        let out = HookAdapter.preToolUseOutput(
-            decision(.fallback), failOpen: true, provider: "claude")!
-        let hso = out["hookSpecificOutput"] as! [String: Any]
-        XCTAssertEqual(hso["permissionDecision"] as? String, "ask")
+    func testClaudePreToolUseExternalFallbackAbstainsLikeCodex() {
+        // Claude abstains too: the hook stays silent in a session CLI Pulse
+        // did not start, whichever provider runs it.
+        XCTAssertNil(HookAdapter.preToolUseOutput(
+            decision(.fallback), failOpen: true, provider: "claude"))
     }
 
     func testCodexPreToolUseAllowDenyShapesAreClaudeCompatible() {
@@ -550,11 +550,9 @@ final class HookAdapterTests: XCTestCase {
         // so the provider's own prompt runs.
         XCTAssertNil(HookAdapter.permissionRequestOutput(d, failOpen: true))
 
-        // EXTERNAL + PreToolUse → "ask", never "deny": PreToolUse has no
-        // abstain, and denying here would brick the user's terminal.
-        let pre = HookAdapter.preToolUseOutput(d, failOpen: true)!
-        let hso = pre["hookSpecificOutput"] as! [String: Any]
-        XCTAssertEqual(hso["permissionDecision"] as? String, "ask")
+        // EXTERNAL + PreToolUse → abstain too, never "deny" (that would brick
+        // the user's terminal) and never "ask" (a prompt on every tool call).
+        XCTAssertNil(HookAdapter.preToolUseOutput(d, failOpen: true))
     }
 
     func testRetiredRemoteArmFallbackKeepsManagedSessionsClosed() {

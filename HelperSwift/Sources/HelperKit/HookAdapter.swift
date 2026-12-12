@@ -59,9 +59,10 @@ public enum HookAdapter {
         case allow
         case deny
         /// M1: channel unavailable / timed out — NOT a definitive user deny.
-        /// `emit` resolves it per event + failOpen: an EXTERNAL session defers
-        /// to the local prompt (PreToolUse → "ask", PermissionRequest → empty
-        /// abstain), a MANAGED session fails CLOSED (deny). Never auto-approves.
+        /// `emit` resolves it per event + failOpen: an EXTERNAL session abstains
+        /// on both events (writes nothing, so the provider's own permission
+        /// rules and prompt decide), a MANAGED session fails CLOSED (deny).
+        /// Never auto-approves.
         case fallback
     }
 
@@ -140,8 +141,8 @@ public enum HookAdapter {
         let parsed = parseClaudeHookInput(stdinData)
         // M1: EXTERNAL (hand-launched) sessions fail OPEN — defer to the
         // provider's own local prompt — so a remote outage never bricks a
-        // terminal session (and NEVER auto-approves: fail-open = "ask"/abstain,
-        // not allow). MANAGED sessions keep failing CLOSED.
+        // terminal session (and NEVER auto-approves: fail-open = abstain, not
+        // allow). MANAGED sessions keep failing CLOSED.
         let failOpen = !isManagedSession()
 
         // Managed local UDS path first (only engages when the session env is set).
@@ -184,10 +185,9 @@ public enum HookAdapter {
         // pending row, so no CLI Pulse surface can answer this request — defer
         // to the provider's own prompt.
         //
-        // `emit` resolves that per session kind exactly as every remote failure
-        // path already did: an EXTERNAL session abstains / asks, a MANAGED one
-        // denies. That was the outcome in practice every time — measured
-        // against pg_stat_statements on 2026-08-31,
+        // `emit` resolves that per session kind: an EXTERNAL session abstains,
+        // a MANAGED one denies. That was the outcome in practice every time —
+        // measured against pg_stat_statements on 2026-08-31,
         // `remote_helper_create_permission_request` had ZERO calls in the 58
         // days since stats were reset, with zero entries evicted. This arm
         // never once completed a round-trip in production.
@@ -250,14 +250,19 @@ public enum HookAdapter {
     }
 
     /// PreToolUse output: permissionDecision allow / deny(+reason) / external-
-    /// fail-open "ask"(+reason) / managed-fallback deny(+reason). No auto-approve.
+    /// fail-open ABSTAIN (nil) / managed-fallback deny(+reason). No auto-approve.
     ///
-    /// M2 codex-Swift port: Codex `PreToolUse.permissionDecision` is
-    /// **allow | deny ONLY** — there is no "ask" (Claude has allow|deny|ask|
-    /// defer). A Codex PreToolUse abstains by emitting NO output → "Codex uses
-    /// the normal approval flow." So an EXTERNAL (fail-open) codex fallback
-    /// ABSTAINS (nil) instead of Claude's "ask"; a MANAGED one still denies.
-    /// Mirrors the Python `CodexAdapter._emit_pre_tool_use`.
+    /// An EXTERNAL session (one CLI Pulse did not start) abstains for every
+    /// provider: no output means no decision, so the provider's own permission
+    /// rules and prompt run as if the hook were not there. It used to answer
+    /// "ask" for Claude, which forces a prompt even for calls the user's
+    /// settings allow. Since v1.52.1 every external call ends in this fallback
+    /// (no session env, remote arm retired), so once the Sessions tab's Install
+    /// toggle had put the hook in `~/.claude/settings.json`, every Claude
+    /// session CLI Pulse did not start asked before every tool call, with
+    /// "helper not reachable" as the reason.
+    /// (Codex PreToolUse has no "ask" at all: allow | deny only.) A MANAGED
+    /// session still denies. Mirrors the Python adapters' `_emit_pre_tool_use`.
     static func preToolUseOutput(_ decision: Decision, failOpen: Bool,
                                  provider: String = "claude") -> [String: Any]? {
         var hso: [String: Any] = ["hookEventName": "PreToolUse"]
@@ -268,16 +273,9 @@ public enum HookAdapter {
             hso["permissionDecision"] = "deny"
             hso["permissionDecisionReason"] = decision.message ?? "Denied remotely via CLI Pulse"
         case .fallback:
-            if failOpen {
-                if provider == "codex" {
-                    return nil  // codex has no "ask" → abstain → local approval flow
-                }
-                hso["permissionDecision"] = "ask"
-                hso["permissionDecisionReason"] = decision.message ?? "Remote approval unavailable — asking locally"
-            } else {
-                hso["permissionDecision"] = "deny"
-                hso["permissionDecisionReason"] = decision.message ?? unavailableMessage(provider: provider)
-            }
+            if failOpen { return nil }  // external → abstain → the provider's own rules and prompt
+            hso["permissionDecision"] = "deny"
+            hso["permissionDecisionReason"] = decision.message ?? unavailableMessage(provider: provider)
         }
         return ["hookSpecificOutput": hso]
     }

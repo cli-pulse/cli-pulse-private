@@ -781,13 +781,14 @@ def test_adapter_pretooluse_deny_shape():
     assert hso["permissionDecisionReason"] == "nope"
 
 
-def test_adapter_pretooluse_fallback_external_asks():
-    # EXTERNAL (fail_open) PreToolUse fallback → "ask" (defer to local prompt),
-    # NEVER a hard deny that would brick the terminal.
+def test_adapter_pretooluse_fallback_external_abstains():
+    # EXTERNAL (fail_open) PreToolUse fallback → {} (abstain: Claude's own rules
+    # and prompt decide), NEVER a hard deny that would brick the terminal, and
+    # not "ask", which forced a prompt on every tool call.
     parsed = ClaudeAdapter().parse_hook_input(_ptu(), cwd_hmac=None)
     parsed.fail_open = True
     out = ClaudeAdapter().emit_local_fallback(parsed, "channel down")
-    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert out == {}
 
 
 def test_adapter_pretooluse_fallback_managed_denies():
@@ -808,9 +809,10 @@ def test_adapter_permission_request_fallback_external_defers_empty():
     assert out == {}
 
 
-def test_run_hook_pretooluse_external_timeout_asks(monkeypatch):
+def test_run_hook_pretooluse_external_timeout_abstains(monkeypatch):
     # End-to-end: a hand-launched (external) PreToolUse whose remote poll times
-    # out must emit permissionDecision "ask" — never bricks the terminal.
+    # out writes nothing (abstain) — never bricks the terminal, never forces a
+    # prompt.
     buf = _capture_stdout(monkeypatch)
     _mark_external(monkeypatch)
 
@@ -829,9 +831,7 @@ def test_run_hook_pretooluse_external_timeout_asks(monkeypatch):
         sleep_fn=lambda _s: None,
     )
     assert rc == 0
-    out = json.loads(buf.getvalue())
-    assert out["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
-    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert buf.getvalue() == ""
 
 
 def test_run_hook_pretooluse_managed_timeout_denies(monkeypatch):
@@ -911,9 +911,9 @@ def test_fail_open_external_config_off_denies(monkeypatch):
 
 # ── M1 review (codex): early-exit + crash fallbacks are event/origin-aware ──
 
-def test_run_hook_not_paired_external_pretooluse_asks(monkeypatch):
+def test_run_hook_not_paired_external_pretooluse_abstains(monkeypatch):
     # codex P1 #2: the "helper not paired" early exit must still fail OPEN for an
-    # external PreToolUse (ask), not emit a fail-closed deny.
+    # external PreToolUse (abstain), not emit a fail-closed deny.
     buf = _capture_stdout(monkeypatch)
     _mark_external(monkeypatch)
     import cli_pulse_helper
@@ -924,9 +924,7 @@ def test_run_hook_not_paired_external_pretooluse_asks(monkeypatch):
     monkeypatch.setattr(cli_pulse_helper, "load_config", _boom)
     rc = remote_hook.run_hook("claude", stdin_payload=_ptu(), sleep_fn=lambda _s: None)
     assert rc == 0
-    out = json.loads(buf.getvalue())
-    assert out["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
-    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert buf.getvalue() == ""
 
 
 def test_run_hook_not_paired_managed_pretooluse_denies(monkeypatch):
@@ -945,9 +943,9 @@ def test_run_hook_not_paired_managed_pretooluse_denies(monkeypatch):
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_crash_fallback_external_pretooluse_asks(monkeypatch):
+def test_crash_fallback_external_pretooluse_abstains(monkeypatch):
     # codex P1 #3: a crash in the hook body during an external PreToolUse must
-    # emit the PreToolUse-shaped "ask", not a mismatched PermissionRequest deny.
+    # abstain (no output), not emit a mismatched PermissionRequest deny.
     buf = _capture_stdout(monkeypatch)
     _mark_external(monkeypatch)
 
@@ -967,9 +965,7 @@ def test_crash_fallback_external_pretooluse_asks(monkeypatch):
         sleep_fn=lambda _s: None,
     )
     assert rc == 0
-    out = json.loads(buf.getvalue())
-    assert out["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
-    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert buf.getvalue() == ""
 
 
 def test_crash_fallback_external_permission_request_abstains(monkeypatch):
