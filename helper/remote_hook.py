@@ -66,9 +66,9 @@ class HookConfig:
     # fall back to local prompt. Phase 1 default = True (fail closed).
     fail_closed_on_high_risk: bool = True
     # M1: when True, EXTERNAL (hand-launched, non-managed) sessions fail OPEN —
-    # a remote-channel timeout/outage defers to Claude's own local prompt
-    # ("ask" for PreToolUse, empty decision for PermissionRequest) instead of a
-    # hard deny, so a network blip never bricks someone's terminal Claude.
+    # a remote-channel timeout/outage defers to Claude's own permission rules
+    # and prompt (no output, on either event) instead of a hard deny, so a
+    # network blip never bricks someone's terminal Claude.
     # Managed (CLI-Pulse-spawned) sessions ALWAYS keep failing closed regardless
     # of this flag — it only affects the external path. Default True.
     fail_open_external: bool = True
@@ -192,9 +192,8 @@ def _emit_last_resort_fallback(provider: str, raw: dict[str, Any] | None) -> Non
     before it could emit — the M1 upgrade of `_emit_raw_deny_fallback`.
 
     DELEGATES to the provider adapter's fallback so the output is shaped
-    correctly per event AND provider: an EXTERNAL Claude PreToolUse crash emits
-    "ask", an EXTERNAL Codex PreToolUse crash ABSTAINS (empty output — Codex has
-    no "ask"), an EXTERNAL PermissionRequest abstains, and a MANAGED session
+    correctly per event AND provider: an EXTERNAL session abstains (empty
+    output) on either event and for either provider, and a MANAGED session
     fails closed (deny). Providers without a live adapter (shell) keep the
     constant Claude-deny. Bulletproof: ANY failure building the correct shape
     (e.g. provider_adapters unimportable) falls through to the constant raw-deny
@@ -236,7 +235,7 @@ def run_hook(
     """
     # M1: read stdin ONCE up front (unless the caller injected it) so the
     # last-resort crash handler below can still emit an event- and origin-aware
-    # fallback — an external PreToolUse crash must "ask", not deny.
+    # fallback — an external PreToolUse crash must abstain, not deny.
     if stdin_payload is None:
         try:
             stdin_payload = _read_stdin_json()
