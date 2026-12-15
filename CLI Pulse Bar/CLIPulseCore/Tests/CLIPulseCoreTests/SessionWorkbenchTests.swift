@@ -191,11 +191,14 @@ final class SessionWorkbenchTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = SessionNotebookStore(directory: folder)
         store.setProjectNote("Release on Friday.", for: "name:app")
-        store.adopt([
-            digest("w", tool: .codex, cwd: "/private/tmp/app", origin: .automated),
-            digest("a", cwd: "/one/app"), digest("b", cwd: "/two/app", origin: .automated),
-        ])
+        let worktree = digest("w", tool: .codex, cwd: "/private/tmp/app", origin: .automated)
+        let one = digest("a", cwd: "/one/app")
+        store.adopt([worktree, one, digest("b", cwd: "/two/app", origin: .automated)])
         XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday."])
+        // Nor is it shown, and written over, on the folder it is filed under.
+        let page = SessionWorkbench.make(digests: [worktree, one], options: .init(showAutomated: true), store: store)
+        XCTAssertEqual(page.projects.map(\.noteKey), ["/one/app"])
+        XCTAssertEqual(page.projects.map(\.note), [nil])
     }
 
     /// Both written before the two were seen together: neither is lost.

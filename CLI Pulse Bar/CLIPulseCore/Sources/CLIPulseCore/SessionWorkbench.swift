@@ -156,6 +156,8 @@ public struct SessionWorkbench: Equatable, Sendable {
         // does not move it from one project to another.
         let rootsByName = foldersByName(places)
         let worktreeNames = Set(places.compactMap(\.nameOnly))
+        // Folders a person ran a session in themselves.
+        let ownRoots = Set(zip(shown, places).compactMap { $0.origin == .automated ? nil : $1.root })
 
         var cardsByProject: [String: [Card]] = [:]
         var names: [String: String] = [:]
@@ -191,7 +193,7 @@ public struct SessionWorkbench: Equatable, Sendable {
                 // Not while two folders on the page have the name: the note
                 // could be either's.
                 if rootsByName[name] == nil { noteKey = projectNoteKey(name) }
-            } else if worktreeNames.contains(name), rootsByName[name] == [id],
+            } else if worktreeNames.contains(name), rootsByName[name] == [id], !ownRoots.contains(id),
                       projectNote(id).isEmpty, !projectNote(named).isEmpty {
                 // A worktree filed here has its note under the name still:
                 // only automated sessions ran in the folder itself.
