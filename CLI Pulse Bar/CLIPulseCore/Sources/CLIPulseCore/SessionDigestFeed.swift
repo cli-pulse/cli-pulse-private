@@ -19,7 +19,7 @@ import Foundation
 /// Nothing turns the notebook on yet (1.66's first PRs are dark).
 @MainActor
 public final class SessionDigestFeed: ObservableObject {
-    public static let shared = SessionDigestFeed()
+    public static let shared = SessionDigestFeed(onDigests: { SessionNotebookStore.shared.adopt($0) })
 
     /// The sessions of the last 30 days; empty while the index does not run.
     /// Internal: an app shows them only through `SessionWorkbench`
@@ -38,6 +38,9 @@ public final class SessionDigestFeed: ObservableObject {
 
     private let role: BookmarkManager.Role
     private let makeMonitor: @MainActor () -> SessionDigestMonitor
+    /// Given each list of digests before it is shown: `shared` moves notes to
+    /// the sessions that continued theirs (`SessionNotebookStore.adopt`).
+    private let onDigests: @MainActor ([SessionDigest]) -> Void
     /// Made when first needed: tests and QA runs that never start the feed
     /// read and remove nothing.
     private var made: SessionDigestMonitor?
@@ -60,8 +63,10 @@ public final class SessionDigestFeed: ObservableObject {
     private var reader: Task<Void, Never>?
 
     init(role: BookmarkManager.Role = .of(bundleIdentifier: Bundle.main.bundleIdentifier),
-         makeMonitor: @escaping @MainActor () -> SessionDigestMonitor = SessionDigestFeed.standardMonitor) {
+         makeMonitor: @escaping @MainActor () -> SessionDigestMonitor = SessionDigestFeed.standardMonitor,
+         onDigests: @escaping @MainActor ([SessionDigest]) -> Void = { _ in }) {
         self.role = role
+        self.onDigests = onDigests
         self.makeMonitor = makeMonitor
     }
 
@@ -145,6 +150,7 @@ public final class SessionDigestFeed: ObservableObject {
                 for await update in updates {
                     // A value already handed over when `stop()` came is not shown.
                     guard !Task.isCancelled, let self else { return }
+                    self.onDigests(update.digests)
                     self.digests = update.digests
                     if self.hasRead != update.scanned { self.hasRead = update.scanned }
                 }
@@ -154,6 +160,7 @@ public final class SessionDigestFeed: ObservableObject {
 
     private func stop() {
         made?.stop()
+        if let index = made?.index { enqueue { await index.stopScan() } }
         reader?.cancel()
         reader = nil
         digests = []

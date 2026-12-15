@@ -386,6 +386,27 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digest.title, "other name")
     }
 
+    func test_a_file_written_over_in_place_and_as_long_is_read_again() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        let before = try XCTUnwrap(FileStamp.of(url.path))
+
+        let rewritten = Data(lines(finishedTurn).replacingOccurrences(of: "Fixed it.", with: "Broke it.").utf8)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.write(contentsOf: rewritten)
+        try handle.close()
+        try date(url, 6)
+        let after = try XCTUnwrap(FileStamp.of(url.path))
+        XCTAssertEqual(after.inode, before.inode)
+        XCTAssertEqual(after.size, before.size)
+
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.first?.lastAssistantText, "Broke it.")
+    }
+
     func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
         try write(lines([X.meta(), X.event("task_complete", at: 6)]),
                   to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
@@ -1049,6 +1070,56 @@ final class SessionDigestIndexTests: XCTestCase {
         let v27 = await index.digests
         XCTAssertEqual(v27, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+    }
+
+    func test_a_stopped_scan_is_not_kept_and_the_next_reads_what_it_was_to() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let index = await started(settings())
+        await index.setBeforeCommit { [index] in await index.stopScan() }
+        await index.refresh()
+        let stopped = await index.digests
+        XCTAssertEqual(stopped, [])
+        await index.setBeforeCommit(nil)
+        await index.refresh(changed: [])
+        let next = await index.digests
+        XCTAssertEqual(next.map(\.sessionId), ["s-1"])
+    }
+
+    /// The scan asks for the process's start while it runs: it waits there
+    /// until it is cancelled.
+    func test_clearing_stops_the_scan_that_runs() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let record: [String: Any] = ["pid": 101, "sessionId": "s-1", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "cli", "status": "busy", "statusUpdatedAt": 1_796_691_650_000,
+                                     "kind": "interactive", "startedAt": 1_796_663_427_737]
+        try JSONSerialization.data(withJSONObject: record).write(to: liveFolder.appendingPathComponent("101.json"))
+        let running = expectation(description: "the scan runs")
+        let stopped = expectation(description: "the scan was cancelled")
+        let index = await started(settings(processStart: { _ in
+            running.fulfill()
+            let end = Date().addingTimeInterval(10)
+            while !Task.isCancelled, Date() < end { usleep(1000) }
+            if Task.isCancelled { stopped.fulfill() }
+            return nil
+        }))
+        let refresh = Task { await index.refresh() }
+        await fulfillment(of: [running], timeout: 10)
+        await index.clear()
+        await fulfillment(of: [stopped], timeout: 5)
+        await refresh.value
+    }
+
+    func test_a_cancelled_scan_opens_no_log() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let input = SessionDigestScan.Input(settings: settings(), files: [:])
+        let scan = Task { () -> SessionDigestScan.Output in
+            while !Task.isCancelled { await Task.yield() }
+            return SessionDigestScan.run(input)
+        }
+        scan.cancel()
+        let stats = await scan.value.stats
+        XCTAssertEqual(stats, SessionDigestScanStats())
+        XCTAssertEqual(SessionDigestScan.run(input).stats.files, 1, "not cancelled, it reads it")
     }
 
     func test_a_scan_from_before_a_clear_is_not_kept_after_a_new_start() async throws {

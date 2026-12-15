@@ -66,8 +66,8 @@ struct SessionNotebook: Codable, Equatable, Sendable {
 
 /// Reads and writes the notebook file, `notebook-v1.json`: written whole to a
 /// 0600 temporary file, flushed, then renamed over the old one, so a process
-/// killed mid-write leaves the last file whole. The app uses `shared`: two
-/// stores on one file would write over each other's edits.
+/// killed mid-write leaves the last file whole. Each change is made to what
+/// the file holds then: another copy of the app may have written it.
 @MainActor
 public final class SessionNotebookStore: ObservableObject {
     public static let shared = SessionNotebookStore()
@@ -81,6 +81,8 @@ public final class SessionNotebookStore: ObservableObject {
     @Published public private(set) var isReadOnly = false
     /// The last change was not written to disk.
     @Published public private(set) var lastSaveFailed = false
+    /// How many times every note was deleted: an open editor drops its text.
+    @Published private(set) var deletions = 0
 
     private let directory: URL
     private var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
@@ -159,7 +161,7 @@ public final class SessionNotebookStore: ObservableObject {
     /// Writes the merged note under the session's own key; the notes it was
     /// merged from go, nothing of them lost.
     private func update(_ key: String, aliases: [String], _ change: (inout SessionNotebook.SessionNote) -> Void) {
-        guard !isReadOnly else { return }
+        guard readForChange() else { return }
         var note = note(for: key, aliases: aliases)
         change(&note)
         var next = notebook
@@ -170,15 +172,40 @@ public final class SessionNotebookStore: ObservableObject {
         save()
     }
 
+    /// Moves the notes kept under earlier logs to the sessions that continued
+    /// them. A log names only the one before it: once that one is gone,
+    /// nothing leads to its note any more.
+    func adopt(_ digests: [SessionDigest]) {
+        for digest in digests where digest.aliasKeys.contains(where: { notebook.sessions[$0] != nil }) {
+            update(digest.key, aliases: digest.aliasKeys) { _ in }
+        }
+    }
+
     // MARK: - Projects
 
     func projectNote(for key: String) -> String {
         notebook.projects[key] ?? ""
     }
 
+    /// Where the note of the project `id` is: a project known only by its
+    /// name (`name:app`) and the folder of that name are one project, seen
+    /// with and without a session in the folder itself. Asked only while one
+    /// project on the page has the name.
+    func projectNoteKey(for id: String) -> String {
+        guard notebook.projects[id] == nil else { return id }
+        if id.hasPrefix("/") {
+            let named = SessionWorkbench.namePrefix + SessionWorkbench.lastComponent(id)
+            return notebook.projects[named] == nil ? id : named
+        }
+        guard id.hasPrefix(SessionWorkbench.namePrefix) else { return id }
+        let name = id.dropFirst(SessionWorkbench.namePrefix.count)
+        let folders = notebook.projects.keys.filter { $0.hasPrefix("/") && SessionWorkbench.lastComponent($0) == name }
+        return folders.count == 1 ? folders[0] : id
+    }
+
     /// At most `projectNoteLimit` characters.
     public func setProjectNote(_ text: String, for key: String) {
-        guard !isReadOnly else { return }
+        guard readForChange() else { return }
         let text = String(text.prefix(SessionNotebook.projectNoteLimit))
         var next = notebook
         next.projects[key] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
@@ -209,6 +236,7 @@ public final class SessionNotebookStore: ObservableObject {
         }
         if lastSaveFailed { lastSaveFailed = false }
         load()
+        if notebook == SessionNotebook() { deletions += 1 }
         return removed
     }
 
@@ -233,6 +261,14 @@ public final class SessionNotebookStore: ObservableObject {
         let (found, readOnly) = read()
         if notebook != found { notebook = found }
         if isReadOnly != readOnly { isReadOnly = readOnly }
+    }
+
+    /// Reads the file again before a change, unless the last change is only in
+    /// memory. false: nothing may be written.
+    private func readForChange() -> Bool {
+        guard !isReadOnly else { return false }
+        if !lastSaveFailed { load() }
+        return !isReadOnly
     }
 
     /// What the file holds, and whether it may not be written over.

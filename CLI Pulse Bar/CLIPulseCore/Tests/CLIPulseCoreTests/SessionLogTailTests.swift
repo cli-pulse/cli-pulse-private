@@ -175,6 +175,22 @@ final class SessionLogTailTests: XCTestCase {
         XCTAssertEqual(try lines("", chunk: 4), [])
     }
 
+    func test_all_stops_when_its_task_is_cancelled() async {
+        let read = Task { () -> Int in
+            while !Task.isCancelled { await Task.yield() }
+            var count = 0
+            do {
+                try SessionLogTail.all(LogByteReader(data: Data("one\ntwo\n".utf8))) { _ in count += 1 }
+                return -1
+            } catch {
+                return error is CancellationError ? count : -2
+            }
+        }
+        read.cancel()
+        let count = await read.value
+        XCTAssertEqual(count, 0)
+    }
+
     func test_forward_reads_appended_lines_and_resumes_after_a_partial_one() throws {
         let url = try file(Data("one\ntwo\nthr".utf8))
         var lines: [String] = []

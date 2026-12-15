@@ -192,6 +192,36 @@ final class SessionNotebookStoreTests: XCTestCase {
         XCTAssertEqual(store.note(for: "k").nextStep, "still here", "what is left is read again")
     }
 
+    func test_delete_all_tells_open_editors() {
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("gone soon", for: "p")
+        XCTAssertEqual(store.deletions, 0)
+        store.deleteAll()
+        XCTAssertEqual(store.deletions, 1)
+    }
+
+    // MARK: - Two copies of the app
+
+    func test_a_change_keeps_what_another_copy_of_the_app_wrote() {
+        let one = SessionNotebookStore(directory: folder)
+        let two = SessionNotebookStore(directory: folder)
+        one.setNextStep("from one", for: "a")
+        two.setProjectNote("from two", for: "/work/app")
+        one.setPinned(true, for: "b")
+        let saved = SessionNotebookStore(directory: folder).notebook
+        XCTAssertEqual(saved.sessions, ["a": .init(nextStep: "from one"), "b": .init(pinned: true)])
+        XCTAssertEqual(saved.projects, ["/work/app": "from two"])
+    }
+
+    func test_a_change_does_not_bring_back_what_another_copy_deleted() {
+        let one = SessionNotebookStore(directory: folder)
+        one.setNextStep("gone", for: "a")
+        let two = SessionNotebookStore(directory: folder)
+        two.deleteAll()
+        one.setPinned(true, for: "b")
+        XCTAssertEqual(SessionNotebookStore(directory: folder).notebook.sessions, ["b": .init(pinned: true)])
+    }
+
     // MARK: - Notes of continued sessions
 
     func test_notes_kept_under_two_earlier_keys_are_merged_not_lost() {
@@ -221,6 +251,22 @@ final class SessionNotebookStoreTests: XCTestCase {
         // A note merged before holds its steps joined.
         store.setPinned(true, for: "codex:new", aliases: ["codex:old"])
         XCTAssertEqual(store.note(for: "codex:new", aliases: ["codex:older"]).nextStep, "own words · same words")
+    }
+
+    /// Each log names only the one before it, and the earliest leaves the 30
+    /// days first.
+    func test_a_note_moves_along_a_chain_whose_earlier_logs_go() {
+        func digest(_ key: String, after aliases: [String]) -> SessionDigest {
+            SessionDigest(key: key, aliasKeys: aliases, tool: .claude, sessionId: key,
+                          state: .idle, stateSince: .distantPast, lastActivity: .distantPast,
+                          origin: .terminal, logPaths: [])
+        }
+        let store = SessionNotebookStore(directory: folder)
+        store.setNextStep("rerun the tests", for: "a")
+        store.adopt([digest("b", after: ["a"]), digest("other", after: [])])
+        store.adopt([digest("c", after: ["b"])])
+        XCTAssertEqual(store.notebook.sessions, ["c": .init(nextStep: "rerun the tests")])
+        XCTAssertEqual(SessionNotebookStore(directory: folder).notebook, store.notebook, "written")
     }
 
     func test_merged_steps_are_kept_whole() {

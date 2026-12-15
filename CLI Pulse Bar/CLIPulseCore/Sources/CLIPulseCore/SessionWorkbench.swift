@@ -56,7 +56,8 @@ public struct SessionWorkbench: Equatable, Sendable {
         public let lastActivity: Date
         /// The key of the project's note: its folder, `name:<folder name>`
         /// for a worktree or copy whose project is not on the page, or ""
-        /// for the sessions with no folder.
+        /// for the sessions with no folder. A note already kept under the
+        /// project's other key stays there (`projectNoteKey(for:)`).
         let noteKey: String
     }
 
@@ -133,13 +134,15 @@ public struct SessionWorkbench: Equatable, Sendable {
 
     /// The workbench for `digests`. `note` gives a session's note, merged
     /// over its earlier keys (`SessionNotebookStore.note(for:aliases:)`);
-    /// `projectNote` a project's; `folderExists` says whether a folder is
-    /// still there.
+    /// `projectNote` a project's; `projectNoteKey` where a project's note is
+    /// (`SessionNotebookStore.projectNoteKey(for:)`); `folderExists` says
+    /// whether a folder is still there.
     static func make(
         digests: [SessionDigest],
         options: Options,
         note: (_ key: String, _ aliases: [String]) -> SessionNotebook.SessionNote,
         projectNote: (_ key: String) -> String,
+        projectNoteKey: (_ id: String) -> String = { $0 },
         folderExists: (String) -> Bool = SessionWorkbench.folderExists
     ) -> SessionWorkbench {
         let shown = options.showAutomated ? digests : digests.filter { $0.origin != .automated }
@@ -165,7 +168,7 @@ public struct SessionWorkbench: Equatable, Sendable {
                 (projectID, folderName) = (root, lastComponent(root))
             } else if let name = place.nameOnly {
                 let matches = rootsByName[name] ?? []
-                (projectID, folderName) = matches.count == 1 ? (matches[0], name) : ("name:" + name, name)
+                (projectID, folderName) = matches.count == 1 ? (matches[0], name) : (namePrefix + name, name)
             } else {
                 (projectID, folderName) = ("", nil)
             }
@@ -182,7 +185,11 @@ public struct SessionWorkbench: Equatable, Sendable {
                 ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
             }
             let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
-            let text = projectNote(id)
+            // Not while another folder on the page has the same name: the
+            // note could be either's.
+            let others = (rootsByName[names[id] ?? ""] ?? []).filter { $0 != id }
+            let noteKey = others.isEmpty ? projectNoteKey(id) : id
+            let text = projectNote(noteKey)
             projects.append(Project(
                 id: opaqueID("p-", id),
                 name: names[id].flatMap {
@@ -191,7 +198,7 @@ public struct SessionWorkbench: Equatable, Sendable {
                 note: options.hidePersonalInfo || text.isEmpty ? nil : text,
                 cards: open, done: done,
                 lastActivity: cards.map(\.lastActivity).max() ?? .distantPast,
-                noteKey: id))
+                noteKey: noteKey))
         }
         projects.sort { ($0.lastActivity, $1.noteKey) > ($1.lastActivity, $0.noteKey) }
         return SessionWorkbench(projects: projects, hiddenAutomated: hiddenAutomated, waiting: waiting)
@@ -244,6 +251,9 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+
+    /// Starts the id of a project known only by its folder's name.
+    static let namePrefix = "name:"
 
     static func lastComponent(_ path: String) -> String {
         path.split(separator: "/").last.map(String.init) ?? ""
@@ -430,6 +440,7 @@ extension SessionWorkbench {
         make(digests: digests, options: options,
              note: { store.note(for: $0, aliases: $1) },
              projectNote: { store.projectNote(for: $0) },
+             projectNoteKey: { store.projectNoteKey(for: $0) },
              folderExists: folderExists)
     }
 }

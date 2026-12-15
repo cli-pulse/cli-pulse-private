@@ -257,6 +257,11 @@ public struct SessionWorkbenchBoard: View {
                 }
             }
         }
+        // Delete All Notes: an editor left open must not write one back.
+        .onChange(of: store.deletions) { _ in
+            editingNote = nil
+            noteDraft = ""
+        }
     }
 
     private var emptyText: String {
@@ -458,6 +463,10 @@ struct SessionWorkbenchCardView: View {
         }
         .onChange(of: editing) { isEditing in
             if !isEditing { commit() }
+        }
+        .onChange(of: store.deletions) { _ in
+            draft = ""
+            baseline = ""
         }
         // The card can go while its field still holds a step: marked done or
         // continued from the other window, or the popover closed.
