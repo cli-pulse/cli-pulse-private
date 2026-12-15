@@ -300,9 +300,8 @@ actor SessionDigestIndex {
         let key = BookmarkManager.canonicalKey(forPath: root.path)
         // Already forgotten (grants are applied again at each change).
         guard forgotten.insert(key).inserted else { return }
-        // A scan running now may have read it: it is not kept, and runs again.
+        // A scan running now may have read it. The caller refreshes next.
         stopScan()
-        if isScanning { scanAgain = true }
         codexNames = nil
         let prefix = key + "/"
         func under(_ path: String) -> Bool { BookmarkManager.canonicalKey(forPath: path).hasPrefix(prefix) }
@@ -499,6 +498,7 @@ enum SessionDigestScan {
         var codexPaths: [String] = []
         func listCodex() {
             codexPaths = []
+            guard !Task.isCancelled else { return }
             let range = CostUsageScanner.DayRange(since: since, until: now)
             for root in codexRoots {
                 for url in CostUsageScanner.listCodexSessionFiles(root: root, range: range).files {
@@ -755,7 +755,7 @@ enum SessionDigestScan {
             for directory in directories.sorted() where !directory.hasPrefix(".") && !Task.isCancelled {
                 let folder = root.appendingPathComponent(directory, isDirectory: true)
                 guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
-                for name in names.sorted() where name.hasSuffix(".jsonl") {
+                for name in names.sorted() where name.hasSuffix(".jsonl") && !Task.isCancelled {
                     guard let log = claudeLog(root: root, directory: directory, name: name, since: since, now: now),
                           seen.insert(log.path).inserted else { continue }
                     logs.append(log)

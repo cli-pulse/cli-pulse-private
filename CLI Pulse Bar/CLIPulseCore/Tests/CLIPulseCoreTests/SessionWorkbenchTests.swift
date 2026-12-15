@@ -164,6 +164,22 @@ final class SessionWorkbenchTests: XCTestCase {
         XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday."])
     }
 
+    /// The folder's only sessions are automated: the worktree is filed under
+    /// it only while those are shown, and the note is there both ways.
+    @MainActor
+    func testTheProjectNoteIsThereWithAndWithoutAutomatedSessions() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("Release on Friday.", for: "name:app")
+        let digests = [digest("w", tool: .codex, cwd: "/private/tmp/app"), digest("a", cwd: "/work/app", origin: .automated)]
+        store.adopt(digests)
+        for showAutomated in [false, true] {
+            let workbench = SessionWorkbench.make(digests: digests, options: .init(showAutomated: showAutomated), store: store)
+            XCTAssertEqual(workbench.projects.map(\.note), ["Release on Friday."])
+        }
+    }
+
     /// Both written before the two were seen together: neither is lost.
     @MainActor
     func testTheTwoNotesOfOneProjectAreJoined() {

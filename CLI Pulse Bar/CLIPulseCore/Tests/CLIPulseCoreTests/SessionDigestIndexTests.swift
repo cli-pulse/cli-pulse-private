@@ -637,6 +637,7 @@ final class SessionDigestIndexTests: XCTestCase {
             await index.forget(root: root)
         }
         await index.refresh(changed: [one.path])
+        await index.refresh(changed: [])
         let digests = await index.digests
         XCTAssertEqual(digests.first?.lastAssistantText, "Fixed it.")
     }
@@ -1090,16 +1091,24 @@ final class SessionDigestIndexTests: XCTestCase {
     }
 
     func test_a_stopped_scan_is_not_kept_and_the_next_reads_what_it_was_to() async throws {
-        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let one = claudeLog("s-1")
+        try write(lines(Array(finishedTurn.prefix(3))), to: one, at: 2)
         let index = await started(settings())
-        await index.setBeforeCommit { [index] in await index.stopScan() }
         await index.refresh()
+        try append(lines(Array(finishedTurn.suffix(2))), to: one, at: 4)
+        // Stopped, then a grant change that was under way.
+        let root = codexRoot
+        await index.setBeforeCommit { [index] in
+            await index.setBeforeCommit(nil)
+            await index.stopScan()
+            await index.forget(root: root)
+        }
+        await index.refresh(changed: [one.path])
         let stopped = await index.digests
-        XCTAssertEqual(stopped, [])
-        await index.setBeforeCommit(nil)
+        XCTAssertNotEqual(stopped.first?.lastAssistantText, "Fixed it.", "neither kept nor read again")
         await index.refresh(changed: [])
         let next = await index.digests
-        XCTAssertEqual(next.map(\.sessionId), ["s-1"])
+        XCTAssertEqual(next.first?.lastAssistantText, "Fixed it.")
     }
 
     /// The scan asks for the process's start while it runs: it waits there

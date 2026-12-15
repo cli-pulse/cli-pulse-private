@@ -130,8 +130,9 @@ public final class SessionNotebookStore: ObservableObject {
     /// One line, at most `nextStepLimit` characters, or as long as the note
     /// merged from a continued session's is: editing it loses nothing.
     public func setNextStep(_ text: String, for key: String, aliases: [String] = []) {
-        let limit = max(SessionNotebook.nextStepLimit, note(for: key, aliases: aliases).nextStep.count)
-        update(key, aliases: aliases) { $0.nextStep = Self.line(text, limit: limit) }
+        update(key, aliases: aliases) {
+            $0.nextStep = Self.line(text, limit: max(SessionNotebook.nextStepLimit, $0.nextStep.count))
+        }
     }
 
     public func setPinned(_ pinned: Bool, for key: String, aliases: [String] = []) {

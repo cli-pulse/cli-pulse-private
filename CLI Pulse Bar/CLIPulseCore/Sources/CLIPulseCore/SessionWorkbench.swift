@@ -254,13 +254,14 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     /// The project folder each worktree or copy known only by its name is
-    /// filed under, by that name, as the page files them with automated
-    /// sessions left out.
+    /// filed under, by that name: as the page files them with automated
+    /// sessions left out, or else with them.
     static func foldersOfWorktrees(_ digests: [SessionDigest]) -> [String: String] {
-        let places = digests.filter { $0.origin != .automated }.map(place(of:))
+        let places = digests.map(place(of:))
+        let shown = foldersByName(zip(digests, places).filter { $0.0.origin != .automated }.map { $0.1 })
+        let folders = foldersByName(places).merging(shown) { _, shown in shown }
         let names = Set(places.compactMap(\.nameOnly))
-        guard !names.isEmpty else { return [:] }
-        return foldersByName(places).filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
+        return folders.filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
     }
 
     static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]

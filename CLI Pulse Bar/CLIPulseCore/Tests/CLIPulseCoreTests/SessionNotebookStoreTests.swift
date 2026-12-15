@@ -267,6 +267,15 @@ final class SessionNotebookStoreTests: XCTestCase {
         store.adopt([digest("b", after: ["a"])])
         store.setNextStep("on Wednesday", for: "a")
         XCTAssertEqual(store.notebook.sessions, ["b": .init(nextStep: "on Wednesday")])
+        // As long as the note it replaces: nothing typed is cut.
+        let half = String(repeating: "x", count: SessionNotebook.nextStepLimit)
+        store.setNextStep(half, for: "c")
+        store.setNextStep(half.uppercased(), for: "d")
+        store.adopt([digest("e", after: ["c", "d"])])
+        let joined = store.note(for: "e").nextStep
+        XCTAssertGreaterThan(joined.count, SessionNotebook.nextStepLimit)
+        store.setNextStep(String(joined.reversed()), for: "c")
+        XCTAssertEqual(store.note(for: "e").nextStep, String(joined.reversed()))
         // The continued session gone, the earlier one is its own again.
         store.adopt([digest("a", after: [])])
         store.setNextStep("on Friday", for: "a")
