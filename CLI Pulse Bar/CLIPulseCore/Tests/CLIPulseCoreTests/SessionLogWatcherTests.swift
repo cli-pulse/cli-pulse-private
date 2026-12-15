@@ -178,11 +178,19 @@ final class SessionDigestMonitorTests: XCTestCase {
         let first = await sessionIds(of: monitor, becoming: ["s-0"])
         XCTAssertTrue(first, "the first scan")
 
-        try writeLog("s-1")
-        let second = await sessionIds(of: monitor, becoming: ["s-0", "s-1"])
-        XCTAssertTrue(second)
-        let stats = await monitor.index.lastScanStats
-        XCTAssertLessThanOrEqual(stats.files, 1, "only what changed was read")
+        // The event for a log written just before the start can come late and
+        // join the next one's, so one scan may read both. Scans that always
+        // read every log never read only one.
+        var written: Set<String> = ["s-0"]
+        var read = Int.max
+        for number in 1...5 where read > 1 {
+            try writeLog("s-\(number)")
+            written.insert("s-\(number)")
+            let found = await sessionIds(of: monitor, becoming: written)
+            XCTAssertTrue(found)
+            read = await monitor.index.lastScanStats.files
+        }
+        XCTAssertLessThanOrEqual(read, 1, "only what changed was read")
     }
 
     func test_a_grant_taken_back_and_given_again() async throws {
