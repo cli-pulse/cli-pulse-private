@@ -66,8 +66,8 @@ struct SessionNotebook: Codable, Equatable, Sendable {
 
 /// Reads and writes the notebook file, `notebook-v1.json`: written whole to a
 /// 0600 temporary file, flushed, then renamed over the old one, so a process
-/// killed mid-write leaves the last file whole. The app uses `shared`: two
-/// stores on one file would write over each other's edits.
+/// killed mid-write leaves the last file whole. Each change is made to what
+/// the file holds then: another copy of the app may have written it.
 @MainActor
 public final class SessionNotebookStore: ObservableObject {
     public static let shared = SessionNotebookStore()
@@ -81,6 +81,11 @@ public final class SessionNotebookStore: ObservableObject {
     @Published public private(set) var isReadOnly = false
     /// The last change was not written to disk.
     @Published public private(set) var lastSaveFailed = false
+    /// How many times every note was deleted: an open editor drops its text.
+    @Published private(set) var deletions = 0
+
+    /// The session that continued each earlier log (`adopt`).
+    private var continuedBy: [String: String] = [:]
 
     private let directory: URL
     private var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
@@ -125,8 +130,9 @@ public final class SessionNotebookStore: ObservableObject {
     /// One line, at most `nextStepLimit` characters, or as long as the note
     /// merged from a continued session's is: editing it loses nothing.
     public func setNextStep(_ text: String, for key: String, aliases: [String] = []) {
-        let limit = max(SessionNotebook.nextStepLimit, note(for: key, aliases: aliases).nextStep.count)
-        update(key, aliases: aliases) { $0.nextStep = Self.line(text, limit: limit) }
+        update(key, aliases: aliases) {
+            $0.nextStep = Self.line(text, limit: max(SessionNotebook.nextStepLimit, $0.nextStep.count))
+        }
     }
 
     public func setPinned(_ pinned: Bool, for key: String, aliases: [String] = []) {
@@ -159,7 +165,10 @@ public final class SessionNotebookStore: ObservableObject {
     /// Writes the merged note under the session's own key; the notes it was
     /// merged from go, nothing of them lost.
     private func update(_ key: String, aliases: [String], _ change: (inout SessionNotebook.SessionNote) -> Void) {
-        guard !isReadOnly else { return }
+        guard readForChange() else { return }
+        // A card that goes writes what was typed in it: its note may have
+        // moved on already.
+        let key = continuedBy[key] ?? key
         var note = note(for: key, aliases: aliases)
         change(&note)
         var next = notebook
@@ -170,15 +179,50 @@ public final class SessionNotebookStore: ObservableObject {
         save()
     }
 
+    /// Moves notes to where their session or project is now, before `digests`
+    /// are shown:
+    ///   * from an earlier log to the session that continued it. A log names
+    ///     only the one before it: once that one is gone, nothing leads to
+    ///     its note any more;
+    ///   * from a project known only by its name to its folder, when a
+    ///     worktree is filed under that folder.
+    func adopt(_ digests: [SessionDigest]) {
+        continuedBy = Dictionary(
+            digests.flatMap { digest in digest.aliasKeys.map { ($0, digest.key) } }, uniquingKeysWith: { first, _ in first })
+        for digest in digests where digest.aliasKeys.contains(where: { notebook.sessions[$0] != nil }) {
+            update(digest.key, aliases: digest.aliasKeys) { _ in }
+        }
+        guard notebook.projects.keys.contains(where: { $0.hasPrefix(SessionWorkbench.namePrefix) }) else { return }
+        for (name, folder) in SessionWorkbench.foldersOfWorktrees(digests) {
+            let named = SessionWorkbench.namePrefix + name
+            guard notebook.projects[named] != nil, readForChange(), let text = notebook.projects[named] else { continue }
+            var next = notebook
+            next.projects[named] = nil
+            next.projects[folder] = [notebook.projects[folder], text].compactMap { $0 }.joined(separator: "\n")
+            notebook = next
+            save()
+        }
+    }
+
     // MARK: - Projects
 
     func projectNote(for key: String) -> String {
         notebook.projects[key] ?? ""
     }
 
+    /// Where the note of a project known only by its name is: under the name,
+    /// or under the only folder of that name with a note, whose own sessions
+    /// have left the page.
+    func projectNoteKey(forName name: String) -> String {
+        let id = SessionWorkbench.namePrefix + name
+        guard notebook.projects[id] == nil else { return id }
+        let folders = notebook.projects.keys.filter { $0.hasPrefix("/") && SessionWorkbench.lastComponent($0) == name }
+        return folders.count == 1 ? folders[0] : id
+    }
+
     /// At most `projectNoteLimit` characters.
     public func setProjectNote(_ text: String, for key: String) {
-        guard !isReadOnly else { return }
+        guard readForChange() else { return }
         let text = String(text.prefix(SessionNotebook.projectNoteLimit))
         var next = notebook
         next.projects[key] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
@@ -209,6 +253,7 @@ public final class SessionNotebookStore: ObservableObject {
         }
         if lastSaveFailed { lastSaveFailed = false }
         load()
+        if notebook == SessionNotebook() { deletions += 1 }
         return removed
     }
 
@@ -233,6 +278,14 @@ public final class SessionNotebookStore: ObservableObject {
         let (found, readOnly) = read()
         if notebook != found { notebook = found }
         if isReadOnly != readOnly { isReadOnly = readOnly }
+    }
+
+    /// Reads the file again before a change, unless the last change is only in
+    /// memory. false: nothing may be written.
+    private func readForChange() -> Bool {
+        guard !isReadOnly else { return false }
+        if !lastSaveFailed { load() }
+        return !isReadOnly
     }
 
     /// What the file holds, and whether it may not be written over.

@@ -144,11 +144,12 @@ actor SessionDigestIndex {
     private var unsaved = false
     private var savedAt: Date?
     private var isActive = false
-    /// Raised by `clear()` and `forget(root:)`: a scan that began before it
-    /// is thrown away.
+    /// Raised by `stopScan()`: a scan that began before it is thrown away.
     private var generation = 0
     private var isScanning = false
     private var scanAgain = false
+    /// The scan running now: cancelled when what it reads will be thrown away.
+    private var scan: Task<SessionDigestScan.Output, Never>?
     /// The logs the last scan found. nil: the next scan lists every folder.
     private var listing: SessionDigestScan.Listing?
     /// A scan has been kept since `start()`: an empty list means no sessions,
@@ -232,7 +233,10 @@ actor SessionDigestIndex {
             let started = generation
             let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, forgotten: forgotten,
                                                 listing: full ? nil : listing, changed: full ? nil : changed)
-            let output = await Task.detached(priority: .utility) { SessionDigestScan.run(input) }.value
+            let scan = Task.detached(priority: .utility) { SessionDigestScan.run(input) }
+            self.scan = scan
+            let output = await scan.value
+            self.scan = nil
             if let beforeCommit { await beforeCommit() }
             // Cleared, or a grant taken back, while it ran: what it read is
             // not kept, and after a grant taken back what it was asked to
@@ -259,13 +263,20 @@ actor SessionDigestIndex {
         isScanning = false
     }
 
+    /// Stops the scan running now, for a stop that keeps the index: nothing it
+    /// read is kept, and the next scan reads what it was asked to.
+    func stopScan() {
+        generation += 1
+        scanAgain = false
+        scan?.cancel()
+    }
+
     /// Forgets everything, in memory and on disk, and reads nothing until
     /// `start()`. For the notebook switched off, a sign-out, log reading
     /// declined.
     func clear() {
-        generation += 1
+        stopScan()
         isActive = false
-        scanAgain = false
         pendingFull = false
         pendingChanged = []
         files = [:]
@@ -289,9 +300,8 @@ actor SessionDigestIndex {
         let key = BookmarkManager.canonicalKey(forPath: root.path)
         // Already forgotten (grants are applied again at each change).
         guard forgotten.insert(key).inserted else { return }
-        // A scan running now may have read it: it is not kept, and runs again.
-        generation += 1
-        if isScanning { scanAgain = true }
+        // A scan running now may have read it. The caller refreshes next.
+        stopScan()
         codexNames = nil
         let prefix = key + "/"
         func under(_ path: String) -> Bool { BookmarkManager.canonicalKey(forPath: path).hasPrefix(prefix) }
@@ -393,7 +403,8 @@ actor SessionDigestIndex {
 }
 
 /// One scan: what changed is read, then every digest is built. Runs off the
-/// index's actor.
+/// index's actor. Cancelled, it opens no further log; what it returns then is
+/// not kept.
 enum SessionDigestScan {
     /// Codex's names for its threads, and the index file they were read from.
     struct CodexNames: Equatable, Sendable {
@@ -450,6 +461,7 @@ enum SessionDigestScan {
         var lastWrite: [String: Date] = [:]
 
         func update(_ path: String, kind: SessionDigestFile.Kind, stamp: FileStamp) {
+            guard !Task.isCancelled else { return }
             stats.files += 1
             let old = input.files[path]
             if let old, old.kind == kind, old.stamp == stamp {
@@ -486,6 +498,7 @@ enum SessionDigestScan {
         var codexPaths: [String] = []
         func listCodex() {
             codexPaths = []
+            guard !Task.isCancelled else { return }
             let range = CostUsageScanner.DayRange(since: since, until: now)
             for root in codexRoots {
                 for url in CostUsageScanner.listCodexSessionFiles(root: root, range: range).files {
@@ -551,6 +564,10 @@ enum SessionDigestScan {
             listCodex()
         }
 
+        guard !Task.isCancelled else {
+            return Output(files: files, listing: Listing(claude: [], codex: [], codexByCanonicalPath: [:]), digests: [], stats: stats)
+        }
+
         var codexNames: CodexNames?
         if let index = settings.sources.codexSessionIndex, allowed(index), let stamp = FileStamp.of(index.path) {
             if let old = input.codexNames, old.stamp == stamp {
@@ -591,11 +608,11 @@ enum SessionDigestScan {
     ) throws -> SessionDigestFile {
         let url = URL(fileURLWithPath: path)
         var entry = SessionDigestFile(kind: kind, stamp: stamp)
-        // The same file, only longer: what came before is still true. A file
-        // rewritten in place, as long or longer, no longer ends a line where
-        // the last read stopped.
+        // The same file, only longer: what came before is still true. One
+        // written again without growing was rewritten in place, and one
+        // rewritten longer no longer ends a line where the last read stopped.
         let sameFile = old.map { old in
-            old.stamp.inode == stamp.inode && stamp.size >= old.stamp.size
+            old.stamp.inode == stamp.inode && stamp.size > old.stamp.size
                 && (old.readTo.map { endsLine(path, at: $0) } ?? true)
         } ?? false
         let appendFrom: UInt64? = sameFile ? old?.readTo.flatMap { from in
@@ -735,10 +752,10 @@ enum SessionDigestScan {
         var seen: Set<String> = []
         for root in roots {
             guard let directories = try? fm.contentsOfDirectory(atPath: root.path) else { continue }
-            for directory in directories.sorted() where !directory.hasPrefix(".") {
+            for directory in directories.sorted() where !directory.hasPrefix(".") && !Task.isCancelled {
                 let folder = root.appendingPathComponent(directory, isDirectory: true)
                 guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
-                for name in names.sorted() where name.hasSuffix(".jsonl") {
+                for name in names.sorted() where name.hasSuffix(".jsonl") && !Task.isCancelled {
                     guard let log = claudeLog(root: root, directory: directory, name: name, since: since, now: now),
                           seen.insert(log.path).inserted else { continue }
                     logs.append(log)
@@ -802,7 +819,7 @@ enum SessionDigestScan {
             // written in the last moments are read, to their last event.
             var subagentLast: Date?
             for path in log.subagentPaths {
-                guard let stamp = FileStamp.of(path) else { continue }
+                guard !Task.isCancelled, let stamp = FileStamp.of(path) else { continue }
                 written = max(written, stamp.modified)
                 guard now.timeIntervalSince(stamp.modified) < SessionStateClassifier.toolQuiet,
                       let at = lastSubagentEvent(path) else { continue }
@@ -875,7 +892,9 @@ enum SessionDigestScan {
 
     /// Folds each session that a later one continued (`derived-from`, a
     /// `/clear` or a session opened again) into the newest session of its
-    /// chain: its key goes into `aliasKeys`, its log into `logPaths`.
+    /// chain: its key goes into `aliasKeys`, its log into `logPaths`. One whose
+    /// log is gone gives its key alone, as if filed in the same folder: its
+    /// notes may still be under it.
     private static func mergeContinuations(
         _ digests: [SessionDigest], heads: [ClaudeLogHead?], directories: [String]
     ) -> [SessionDigest] {
@@ -883,18 +902,24 @@ enum SessionDigestScan {
         for (index, digest) in digests.enumerated() { bySessionId[digest.sessionId, default: []].append(index) }
         // The session that continued each one; the newest wins when two did.
         var continuedBy: [Int: Int] = [:]
+        var gone: [String: Int] = [:]
         for (index, head) in heads.enumerated() {
             for id in head?.derivedFrom ?? [] {
-                guard let candidates = bySessionId[id] else { continue }
+                guard let candidates = bySessionId[id] else {
+                    let key = "claude:" + directories[index] + "/" + id
+                    if let kept = gone[key], digests[kept].lastActivity >= digests[index].lastActivity { continue }
+                    gone[key] = index
+                    continue
+                }
                 let earlier = candidates.first { directories[$0] == directories[index] } ?? candidates[0]
                 guard earlier != index else { continue }
                 if let kept = continuedBy[earlier], digests[kept].lastActivity >= digests[index].lastActivity { continue }
                 continuedBy[earlier] = index
             }
         }
-        guard !continuedBy.isEmpty else { return digests }
+        guard !continuedBy.isEmpty || !gone.isEmpty else { return digests }
         var merged = digests
-        var folded: Set<Int> = []
+        var folded: [Int: Int] = [:]
         for earlier in continuedBy.keys.sorted() {
             var newest = earlier
             var visited: Set<Int> = [earlier]
@@ -907,9 +932,10 @@ enum SessionDigestScan {
             guard !loops else { continue }
             merged[newest].aliasKeys.append(digests[earlier].key)
             merged[newest].logPaths.append(contentsOf: digests[earlier].logPaths)
-            folded.insert(earlier)
+            folded[earlier] = newest
         }
-        return merged.indices.filter { !folded.contains($0) }.map { index in
+        for (key, index) in gone { merged[folded[index] ?? index].aliasKeys.append(key) }
+        return merged.indices.filter { folded[$0] == nil }.map { index in
             var digest = merged[index]
             digest.aliasKeys.sort()
             digest.logPaths = [digest.logPaths[0]] + digest.logPaths.dropFirst().sorted()

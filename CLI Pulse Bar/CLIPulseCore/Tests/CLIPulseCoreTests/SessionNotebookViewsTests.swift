@@ -174,6 +174,17 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(views.contains("struct ProjectNoteEditor: View { @Binding private var text: String"))
     }
 
+    /// Delete All Notes empties every open editor: none writes a deleted note
+    /// back.
+    func testDeletingAllNotesEmptiesTheOpenEditors() throws {
+        let views = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(views.contains(".onChange(of: store.deletions) { _ in editingNote = nil noteDraft = \"\" }"))
+        XCTAssertTrue(views.contains(".onChange(of: store.deletions) { _ in draft = \"\" baseline = \"\" }"))
+    }
+
     /// An exchange line with only one side shows that side, without an arrow.
     @MainActor
     func testTheExchangeLineShowsWhicheverSideThereIs() {

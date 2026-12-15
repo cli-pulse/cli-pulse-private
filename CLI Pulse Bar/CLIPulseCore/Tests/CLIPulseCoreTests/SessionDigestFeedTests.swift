@@ -27,10 +27,11 @@ final class SessionDigestFeedTests: XCTestCase {
     }
 
     /// `onMake` is handed the monitor the feed makes, when it makes it.
-    private func feed(onMake: ((SessionDigestMonitor) -> Void)? = nil) -> SessionDigestFeed {
+    private func feed(onMake: ((SessionDigestMonitor) -> Void)? = nil,
+                      onDigests: @escaping @MainActor ([SessionDigest]) -> Void = { _ in }) -> SessionDigestFeed {
         let root = claudeRoot
         let cache = folder.appendingPathComponent("cache")
-        return SessionDigestFeed(role: .owner) {
+        return SessionDigestFeed(role: .owner, makeMonitor: {
             let sources = SessionDigestSources(claudeProjectsRoots: [root], codexSessionsRoots: [], codexSessionIndex: nil)
             var settings = SessionDigestIndex.Settings(sources: sources, cacheDirectory: cache)
             settings.saveInterval = 0
@@ -40,7 +41,7 @@ final class SessionDigestFeedTests: XCTestCase {
                 isSandboxed: false, hasGrant: { _ in true })
             onMake?(monitor)
             return monitor
-        }
+        }, onDigests: onDigests)
     }
 
     private func writeLog(_ id: String) throws {
@@ -149,6 +150,30 @@ final class SessionDigestFeedTests: XCTestCase {
         let again = await until { self.sessionIds(feed) == ["s-1", "s-2"] }
         XCTAssertTrue(again)
         feed.apply(.stopped)
+    }
+
+    /// Before they are shown: a note moves to the session that continued its
+    /// own first.
+    func test_each_list_is_handed_on_before_it_is_shown() async throws {
+        try writeLog("s-1")
+        var feed: SessionDigestFeed!
+        var shownWhenHanded: Set<String>?
+        feed = self.feed(onDigests: { digests in
+            guard !digests.isEmpty, shownWhenHanded == nil else { return }
+            shownWhenHanded = self.sessionIds(feed)
+        })
+        feed.apply(.running)
+        let shown = await until { self.sessionIds(feed) == ["s-1"] }
+        XCTAssertTrue(shown)
+        XCTAssertEqual(shownWhenHanded, [], "handed on, not shown yet")
+        feed.apply(.stopped)
+    }
+
+    func test_the_apps_feed_moves_the_notes() throws {
+        let feed = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionDigestFeed.swift"), encoding: .utf8)
+        XCTAssertTrue(feed.contains("static let shared = SessionDigestFeed(onDigests: { SessionNotebookStore.shared.adopt($0) })"))
     }
 
     /// Until the logs are read once, an empty list is "not read yet".

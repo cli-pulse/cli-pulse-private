@@ -124,7 +124,8 @@ enum SessionLogTail {
     /// Every line of `reader`'s content, oldest first, without its newline:
     /// for a compressed log, which can only be read front to back. The log is
     /// finished, so a last line without a newline counts. A line longer than
-    /// `maxLine` is skipped.
+    /// `maxLine` is skipped. Stops when its task is cancelled: unlike the other
+    /// two, nothing bounds how much it reads.
     static func all(
         _ reader: LogByteReader,
         chunk: Int = chunkSize,
@@ -134,6 +135,7 @@ enum SessionLogTail {
         var pending = Data()
         var skipping = false
         while true {
+            try Task.checkCancellation()
             let block = try reader.read(upToCount: chunk)
             if block.isEmpty { break }
             var start = block.startIndex

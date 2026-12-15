@@ -56,7 +56,8 @@ public struct SessionWorkbench: Equatable, Sendable {
         public let lastActivity: Date
         /// The key of the project's note: its folder, `name:<folder name>`
         /// for a worktree or copy whose project is not on the page, or ""
-        /// for the sessions with no folder.
+        /// for the sessions with no folder. With no folder of a name on the
+        /// page, where its note is (`projectNoteKey(forName:)`).
         let noteKey: String
     }
 
@@ -133,13 +134,15 @@ public struct SessionWorkbench: Equatable, Sendable {
 
     /// The workbench for `digests`. `note` gives a session's note, merged
     /// over its earlier keys (`SessionNotebookStore.note(for:aliases:)`);
-    /// `projectNote` a project's; `folderExists` says whether a folder is
-    /// still there.
+    /// `projectNote` a project's; `projectNoteKey` where the note of one
+    /// known only by its name is (`SessionNotebookStore.projectNoteKey(forName:)`);
+    /// `folderExists` says whether a folder is still there.
     static func make(
         digests: [SessionDigest],
         options: Options,
         note: (_ key: String, _ aliases: [String]) -> SessionNotebook.SessionNote,
         projectNote: (_ key: String) -> String,
+        projectNoteKey: (_ name: String) -> String = { SessionWorkbench.namePrefix + $0 },
         folderExists: (String) -> Bool = SessionWorkbench.folderExists
     ) -> SessionWorkbench {
         let shown = options.showAutomated ? digests : digests.filter { $0.origin != .automated }
@@ -151,9 +154,10 @@ public struct SessionWorkbench: Equatable, Sendable {
         // The folders of the sessions shown name the projects: a worktree is
         // not filed under a project left out as automated, and "only waiting"
         // does not move it from one project to another.
-        let roots = Set(places.compactMap(\.root))
-        var rootsByName: [String: [String]] = [:]
-        for root in roots { rootsByName[lastComponent(root), default: []].append(root) }
+        let rootsByName = foldersByName(places)
+        let worktreeNames = Set(places.compactMap(\.nameOnly))
+        // Folders a person ran a session in themselves.
+        let ownRoots = Set(zip(shown, places).compactMap { $0.origin == .automated ? nil : $1.root })
 
         var cardsByProject: [String: [Card]] = [:]
         var names: [String: String] = [:]
@@ -165,7 +169,7 @@ public struct SessionWorkbench: Equatable, Sendable {
                 (projectID, folderName) = (root, lastComponent(root))
             } else if let name = place.nameOnly {
                 let matches = rootsByName[name] ?? []
-                (projectID, folderName) = matches.count == 1 ? (matches[0], name) : ("name:" + name, name)
+                (projectID, folderName) = matches.count == 1 ? (matches[0], name) : (namePrefix + name, name)
             } else {
                 (projectID, folderName) = ("", nil)
             }
@@ -182,7 +186,20 @@ public struct SessionWorkbench: Equatable, Sendable {
                 ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
             }
             let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
-            let text = projectNote(id)
+            let name = names[id] ?? ""
+            let named = namePrefix + name
+            var noteKey = id
+            if id == named {
+                // Not while two folders on the page have the name: the note
+                // could be either's.
+                if rootsByName[name] == nil { noteKey = projectNoteKey(name) }
+            } else if worktreeNames.contains(name), rootsByName[name] == [id], !ownRoots.contains(id),
+                      projectNote(id).isEmpty, !projectNote(named).isEmpty {
+                // A worktree filed here has its note under the name still:
+                // only automated sessions ran in the folder itself.
+                noteKey = named
+            }
+            let text = projectNote(noteKey)
             projects.append(Project(
                 id: opaqueID("p-", id),
                 name: names[id].flatMap {
@@ -191,7 +208,7 @@ public struct SessionWorkbench: Equatable, Sendable {
                 note: options.hidePersonalInfo || text.isEmpty ? nil : text,
                 cards: open, done: done,
                 lastActivity: cards.map(\.lastActivity).max() ?? .distantPast,
-                noteKey: id))
+                noteKey: noteKey))
         }
         projects.sort { ($0.lastActivity, $1.noteKey) > ($1.lastActivity, $0.noteKey) }
         return SessionWorkbench(projects: projects, hiddenAutomated: hiddenAutomated, waiting: waiting)
@@ -243,7 +260,24 @@ public struct SessionWorkbench: Equatable, Sendable {
         return Place(root: path)
     }
 
+    /// The folders of `places`, by their names.
+    private static func foldersByName(_ places: [Place]) -> [String: [String]] {
+        Dictionary(grouping: Set(places.compactMap(\.root)), by: lastComponent)
+    }
+
+    /// The project folder each worktree or copy known only by its name is
+    /// filed under, by that name, as the page files them with automated
+    /// sessions left out.
+    static func foldersOfWorktrees(_ digests: [SessionDigest]) -> [String: String] {
+        let places = digests.filter { $0.origin != .automated }.map(place(of:))
+        let names = Set(places.compactMap(\.nameOnly))
+        return foldersByName(places).filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
+    }
+
     static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+
+    /// Starts the id of a project known only by its folder's name.
+    static let namePrefix = "name:"
 
     static func lastComponent(_ path: String) -> String {
         path.split(separator: "/").last.map(String.init) ?? ""
@@ -430,6 +464,7 @@ extension SessionWorkbench {
         make(digests: digests, options: options,
              note: { store.note(for: $0, aliases: $1) },
              projectNote: { store.projectNote(for: $0) },
+             projectNoteKey: { store.projectNoteKey(forName: $0) },
              folderExists: folderExists)
     }
 }

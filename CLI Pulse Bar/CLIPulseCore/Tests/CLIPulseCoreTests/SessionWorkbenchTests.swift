@@ -116,6 +116,103 @@ final class SessionWorkbenchTests: XCTestCase {
         XCTAssertNil(workbench.projects.first { $0.noteKey == "/work/site" }?.note)
     }
 
+    /// A project's note stays with it while a session in its folder comes and
+    /// goes from the page, whichever way it was written.
+    @MainActor
+    func testTheProjectNoteFollowsAWorktreeIntoItsProjectAndBack() throws {
+        let worktree = digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app")
+        let main = digest("a", cwd: "/work/app")
+        for (first, second) in [([worktree], [worktree, main]), ([worktree, main], [worktree])] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let store = SessionNotebookStore(directory: folder)
+            func project(_ digests: [SessionDigest]) throws -> SessionWorkbench.Project {
+                try XCTUnwrap(SessionWorkbench.make(digests: digests, options: .init(), store: store).projects.first)
+            }
+            // As the feed hands them on.
+            func show(_ digests: [SessionDigest]) throws -> SessionWorkbench.Project {
+                store.adopt(digests)
+                return try project(digests)
+            }
+            store.setProjectNote("Release on Friday.", for: try show(first))
+            XCTAssertEqual(try show(second).note, "Release on Friday.")
+            store.setProjectNote("Release on Monday.", for: try show(second))
+            XCTAssertEqual(try show(first).note, "Release on Monday.")
+            XCTAssertEqual(try show([worktree, main]).note, "Release on Monday.")
+            XCTAssertEqual(try show([main]).note, "Release on Monday.")
+            XCTAssertEqual(store.notebook.projects, ["/work/app": "Release on Monday."], "one project, one note")
+        }
+    }
+
+    /// A folder takes the note kept under its name only with a worktree filed
+    /// under it: alone, or with another folder of the name, it may be another
+    /// project.
+    @MainActor
+    func testAProjectNoteKeptByNameIsNotTakenByAnotherProjectOfThatName() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("Release on Friday.", for: "name:app")
+        let one = digest("a", cwd: "/one/app")
+        let two = digest("b", cwd: "/two/app")
+        let worktree = digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app")
+        for digests in [[one], [one, two], [one, two, worktree]] {
+            store.adopt(digests)
+            let workbench = SessionWorkbench.make(digests: digests, options: .init(), store: store)
+            XCTAssertEqual(workbench.projects.filter { $0.noteKey.hasPrefix("/") }.compactMap(\.note), [])
+        }
+        XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday."])
+    }
+
+    /// The folder's only sessions are automated: the worktree is filed under
+    /// it only while those are shown, and the note is there both ways.
+    @MainActor
+    func testTheProjectNoteIsThereWithAndWithoutAutomatedSessions() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("Release on Friday.", for: "name:app")
+        // Another project of that name, long gone from the page.
+        store.setProjectNote("Another app.", for: "/other/app")
+        let digests = [digest("w", tool: .codex, cwd: "/private/tmp/app"), digest("a", cwd: "/work/app", origin: .automated)]
+        for showAutomated in [false, true, false] {
+            store.adopt(digests)
+            let workbench = SessionWorkbench.make(digests: digests, options: .init(showAutomated: showAutomated), store: store)
+            XCTAssertEqual(workbench.projects.map(\.note), ["Release on Friday."])
+        }
+        XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday.", "/other/app": "Another app."])
+    }
+
+    /// An automated worktree could belong to either folder: its project's
+    /// note stays where it is.
+    @MainActor
+    func testAnAutomatedWorktreeMovesNoNote() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("Release on Friday.", for: "name:app")
+        let worktree = digest("w", tool: .codex, cwd: "/private/tmp/app", origin: .automated)
+        let one = digest("a", cwd: "/one/app")
+        store.adopt([worktree, one, digest("b", cwd: "/two/app", origin: .automated)])
+        XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday."])
+        // Nor is it shown, and written over, on the folder it is filed under.
+        let page = SessionWorkbench.make(digests: [worktree, one], options: .init(showAutomated: true), store: store)
+        XCTAssertEqual(page.projects.map(\.noteKey), ["/one/app"])
+        XCTAssertEqual(page.projects.map(\.note), [nil])
+    }
+
+    /// Both written before the two were seen together: neither is lost.
+    @MainActor
+    func testTheTwoNotesOfOneProjectAreJoined() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("from the worktree", for: "name:app")
+        store.setProjectNote("from the folder", for: "/work/app")
+        store.adopt([digest("w", tool: .codex, cwd: "/private/tmp/app"), digest("a", cwd: "/work/app")])
+        XCTAssertEqual(store.notebook.projects, ["/work/app": "from the folder\nfrom the worktree"])
+    }
+
     // MARK: - Filters and order
 
     func testAutomatedSessionsAreLeftOutUntilAskedFor() {

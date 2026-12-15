@@ -386,6 +386,27 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digest.title, "other name")
     }
 
+    func test_a_file_written_over_in_place_and_as_long_is_read_again() async throws {
+        let url = claudeLog("s-1")
+        try write(lines(finishedTurn), to: url, at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        let before = try XCTUnwrap(FileStamp.of(url.path))
+
+        let rewritten = Data(lines(finishedTurn).replacingOccurrences(of: "Fixed it.", with: "Broke it.").utf8)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.write(contentsOf: rewritten)
+        try handle.close()
+        try date(url, 6)
+        let after = try XCTUnwrap(FileStamp.of(url.path))
+        XCTAssertEqual(after.inode, before.inode)
+        XCTAssertEqual(after.size, before.size)
+
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.first?.lastAssistantText, "Broke it.")
+    }
+
     func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
         try write(lines([X.meta(), X.event("task_complete", at: 6)]),
                   to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
@@ -616,6 +637,7 @@ final class SessionDigestIndexTests: XCTestCase {
             await index.forget(root: root)
         }
         await index.refresh(changed: [one.path])
+        await index.refresh(changed: [])
         let digests = await index.digests
         XCTAssertEqual(digests.first?.lastAssistantText, "Fixed it.")
     }
@@ -808,6 +830,23 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digests[0].aliasKeys, ["claude:-tmp-demo-project/s-a", "claude:-tmp-demo-project/s-b"])
         XCTAssertEqual(digests[0].logPaths, [claudeLog("s-c").path, claudeLog("s-a").path, claudeLog("s-b").path])
         XCTAssertEqual(digests[0].lastAssistantText, "three")
+    }
+
+    func test_a_continued_log_that_is_gone_still_gives_its_key() async throws {
+        func derived(_ id: String) -> String { C.json(["type": "derived-from", "sessions": [["id": id]]]) }
+        try write(lines([derived("s-gone"), C.user("second", at: 3)]), to: claudeLog("s-b"), at: 4)
+        let index = await started(settings())
+        await index.refresh()
+        let alone = await index.digests
+        XCTAssertEqual(alone.map(\.aliasKeys), [["claude:-tmp-demo-project/s-gone"]])
+        XCTAssertEqual(alone.map(\.logPaths), [[claudeLog("s-b").path]])
+
+        // Continued again: both keys go to the newest.
+        try write(lines([derived("s-b"), C.user("third", at: 5)]), to: claudeLog("s-c"), at: 6)
+        await index.refresh()
+        let chain = await index.digests
+        XCTAssertEqual(chain.map(\.sessionId), ["s-c"])
+        XCTAssertEqual(chain.first?.aliasKeys, ["claude:-tmp-demo-project/s-b", "claude:-tmp-demo-project/s-gone"])
     }
 
     func test_only_the_window_and_the_newest_sessions_count() async throws {
@@ -1049,6 +1088,66 @@ final class SessionDigestIndexTests: XCTestCase {
         let v27 = await index.digests
         XCTAssertEqual(v27, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFolder.path))
+    }
+
+    func test_a_stopped_scan_is_not_kept_and_the_next_reads_what_it_was_to() async throws {
+        let one = claudeLog("s-1")
+        try write(lines(Array(finishedTurn.prefix(3))), to: one, at: 2)
+        let index = await started(settings())
+        await index.refresh()
+        try append(lines(Array(finishedTurn.suffix(2))), to: one, at: 4)
+        // Stopped, then a grant change that was under way.
+        let root = codexRoot
+        await index.setBeforeCommit { [index] in
+            await index.setBeforeCommit(nil)
+            await index.stopScan()
+            await index.forget(root: root)
+        }
+        await index.refresh(changed: [one.path])
+        let stopped = await index.digests
+        XCTAssertNotEqual(stopped.first?.lastAssistantText, "Fixed it.", "neither kept nor read again")
+        await index.refresh(changed: [])
+        let next = await index.digests
+        XCTAssertEqual(next.first?.lastAssistantText, "Fixed it.")
+    }
+
+    /// The scan asks for the process's start while it runs: it waits there
+    /// until it is cancelled.
+    func test_clearing_stops_the_scan_that_runs() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let record: [String: Any] = ["pid": 101, "sessionId": "s-1", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "cli", "status": "busy", "statusUpdatedAt": 1_796_691_650_000,
+                                     "kind": "interactive", "startedAt": 1_796_663_427_737]
+        try JSONSerialization.data(withJSONObject: record).write(to: liveFolder.appendingPathComponent("101.json"))
+        let running = expectation(description: "the scan runs")
+        let stopped = expectation(description: "the scan was cancelled")
+        let index = await started(settings(processStart: { _ in
+            running.fulfill()
+            let end = Date().addingTimeInterval(10)
+            while !Task.isCancelled, Date() < end { usleep(1000) }
+            if Task.isCancelled { stopped.fulfill() }
+            return nil
+        }))
+        let refresh = Task { await index.refresh() }
+        await fulfillment(of: [running], timeout: 10)
+        await index.clear()
+        await fulfillment(of: [stopped], timeout: 5)
+        await refresh.value
+    }
+
+    func test_a_cancelled_scan_opens_no_log() async throws {
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        try write(lines([C.json(["id": "t-1", "thread_name": "demo"])]), to: codexIndex, at: 4)
+        let input = SessionDigestScan.Input(settings: settings(), files: [:])
+        let scan = Task { () -> SessionDigestScan.Output in
+            while !Task.isCancelled { await Task.yield() }
+            return SessionDigestScan.run(input)
+        }
+        scan.cancel()
+        let stats = await scan.value.stats
+        XCTAssertEqual(stats, SessionDigestScanStats())
+        let whole = SessionDigestScan.run(input).stats
+        XCTAssertEqual([whole.files, whole.codexIndexReads], [1, 1], "not cancelled, it reads both")
     }
 
     func test_a_scan_from_before_a_clear_is_not_kept_after_a_new_start() async throws {
