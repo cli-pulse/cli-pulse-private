@@ -564,6 +564,10 @@ enum SessionDigestScan {
             listCodex()
         }
 
+        guard !Task.isCancelled else {
+            return Output(files: files, listing: Listing(claude: [], codex: [], codexByCanonicalPath: [:]), digests: [], stats: stats)
+        }
+
         var codexNames: CodexNames?
         if let index = settings.sources.codexSessionIndex, allowed(index), let stamp = FileStamp.of(index.path) {
             if let old = input.codexNames, old.stamp == stamp {
@@ -748,7 +752,7 @@ enum SessionDigestScan {
         var seen: Set<String> = []
         for root in roots {
             guard let directories = try? fm.contentsOfDirectory(atPath: root.path) else { continue }
-            for directory in directories.sorted() where !directory.hasPrefix(".") {
+            for directory in directories.sorted() where !directory.hasPrefix(".") && !Task.isCancelled {
                 let folder = root.appendingPathComponent(directory, isDirectory: true)
                 guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
                 for name in names.sorted() where name.hasSuffix(".jsonl") {
@@ -888,7 +892,9 @@ enum SessionDigestScan {
 
     /// Folds each session that a later one continued (`derived-from`, a
     /// `/clear` or a session opened again) into the newest session of its
-    /// chain: its key goes into `aliasKeys`, its log into `logPaths`.
+    /// chain: its key goes into `aliasKeys`, its log into `logPaths`. One whose
+    /// log is gone gives its key alone, as if filed in the same folder: its
+    /// notes may still be under it.
     private static func mergeContinuations(
         _ digests: [SessionDigest], heads: [ClaudeLogHead?], directories: [String]
     ) -> [SessionDigest] {
@@ -896,18 +902,24 @@ enum SessionDigestScan {
         for (index, digest) in digests.enumerated() { bySessionId[digest.sessionId, default: []].append(index) }
         // The session that continued each one; the newest wins when two did.
         var continuedBy: [Int: Int] = [:]
+        var gone: [String: Int] = [:]
         for (index, head) in heads.enumerated() {
             for id in head?.derivedFrom ?? [] {
-                guard let candidates = bySessionId[id] else { continue }
+                guard let candidates = bySessionId[id] else {
+                    let key = "claude:" + directories[index] + "/" + id
+                    if let kept = gone[key], digests[kept].lastActivity >= digests[index].lastActivity { continue }
+                    gone[key] = index
+                    continue
+                }
                 let earlier = candidates.first { directories[$0] == directories[index] } ?? candidates[0]
                 guard earlier != index else { continue }
                 if let kept = continuedBy[earlier], digests[kept].lastActivity >= digests[index].lastActivity { continue }
                 continuedBy[earlier] = index
             }
         }
-        guard !continuedBy.isEmpty else { return digests }
+        guard !continuedBy.isEmpty || !gone.isEmpty else { return digests }
         var merged = digests
-        var folded: Set<Int> = []
+        var folded: [Int: Int] = [:]
         for earlier in continuedBy.keys.sorted() {
             var newest = earlier
             var visited: Set<Int> = [earlier]
@@ -920,9 +932,10 @@ enum SessionDigestScan {
             guard !loops else { continue }
             merged[newest].aliasKeys.append(digests[earlier].key)
             merged[newest].logPaths.append(contentsOf: digests[earlier].logPaths)
-            folded.insert(earlier)
+            folded[earlier] = newest
         }
-        return merged.indices.filter { !folded.contains($0) }.map { index in
+        for (key, index) in gone { merged[folded[index] ?? index].aliasKeys.append(key) }
+        return merged.indices.filter { folded[$0] == nil }.map { index in
             var digest = merged[index]
             digest.aliasKeys.sort()
             digest.logPaths = [digest.logPaths[0]] + digest.logPaths.dropFirst().sorted()

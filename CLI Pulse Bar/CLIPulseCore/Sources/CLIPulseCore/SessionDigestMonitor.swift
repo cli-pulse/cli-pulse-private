@@ -124,6 +124,9 @@ final class SessionDigestMonitor {
     private func applyGrants() async {
         guard isSandboxed else { return }
         for root in sources.claudeProjectsRoots + sources.codexSessionsRoots {
+            // Stopped meanwhile: `forget` would start the stopped scan again.
+            // The next start applies the grants.
+            guard isRunning else { return }
             if hasGrant(root.path) { await index.allow(root: root) } else { await index.forget(root: root) }
         }
     }

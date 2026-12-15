@@ -253,14 +253,29 @@ final class SessionNotebookStoreTests: XCTestCase {
         XCTAssertEqual(store.note(for: "codex:new", aliases: ["codex:older"]).nextStep, "own words · same words")
     }
 
+    private func digest(_ key: String, after aliases: [String]) -> SessionDigest {
+        SessionDigest(key: key, aliasKeys: aliases, tool: .claude, sessionId: key,
+                      state: .idle, stateSince: .distantPast, lastActivity: .distantPast,
+                      origin: .terminal, logPaths: [])
+    }
+
+    /// A card writes what was typed in it when it goes, which is after its
+    /// note moved to the session that continued its own.
+    func test_a_late_write_replaces_the_note_that_moved() {
+        let store = SessionNotebookStore(directory: folder)
+        store.setNextStep("on Tuesday", for: "a")
+        store.adopt([digest("b", after: ["a"])])
+        store.setNextStep("on Wednesday", for: "a")
+        XCTAssertEqual(store.notebook.sessions, ["b": .init(nextStep: "on Wednesday")])
+        // The continued session gone, the earlier one is its own again.
+        store.adopt([digest("a", after: [])])
+        store.setNextStep("on Friday", for: "a")
+        XCTAssertEqual(store.notebook.sessions["a"], .init(nextStep: "on Friday"))
+    }
+
     /// Each log names only the one before it, and the earliest leaves the 30
     /// days first.
     func test_a_note_moves_along_a_chain_whose_earlier_logs_go() {
-        func digest(_ key: String, after aliases: [String]) -> SessionDigest {
-            SessionDigest(key: key, aliasKeys: aliases, tool: .claude, sessionId: key,
-                          state: .idle, stateSince: .distantPast, lastActivity: .distantPast,
-                          origin: .terminal, logPaths: [])
-        }
         let store = SessionNotebookStore(directory: folder)
         store.setNextStep("rerun the tests", for: "a")
         store.adopt([digest("b", after: ["a"]), digest("other", after: [])])

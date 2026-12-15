@@ -122,33 +122,58 @@ final class SessionWorkbenchTests: XCTestCase {
     func testTheProjectNoteFollowsAWorktreeIntoItsProjectAndBack() throws {
         let worktree = digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app")
         let main = digest("a", cwd: "/work/app")
-        for (first, then) in [([worktree], [worktree, main]), ([worktree, main], [worktree])] {
+        for (first, second) in [([worktree], [worktree, main]), ([worktree, main], [worktree])] {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             let store = SessionNotebookStore(directory: folder)
             func project(_ digests: [SessionDigest]) throws -> SessionWorkbench.Project {
                 try XCTUnwrap(SessionWorkbench.make(digests: digests, options: .init(), store: store).projects.first)
             }
-            store.setProjectNote("Release on Friday.", for: try project(first))
-            XCTAssertEqual(try project(then).note, "Release on Friday.")
-            store.setProjectNote("Release on Monday.", for: try project(then))
-            XCTAssertEqual(try project(first).note, "Release on Monday.")
-            XCTAssertEqual(store.notebook.projects.count, 1, "one project, one note")
+            // As the feed hands them on.
+            func show(_ digests: [SessionDigest]) throws -> SessionWorkbench.Project {
+                store.adopt(digests)
+                return try project(digests)
+            }
+            store.setProjectNote("Release on Friday.", for: try show(first))
+            XCTAssertEqual(try show(second).note, "Release on Friday.")
+            store.setProjectNote("Release on Monday.", for: try show(second))
+            XCTAssertEqual(try show(first).note, "Release on Monday.")
+            XCTAssertEqual(try show([worktree, main]).note, "Release on Monday.")
+            XCTAssertEqual(try show([main]).note, "Release on Monday.")
+            XCTAssertEqual(store.notebook.projects, ["/work/app": "Release on Monday."], "one project, one note")
         }
     }
 
-    /// With two folders of the name on the page the note could be either's.
+    /// A folder takes the note kept under its name only with a worktree filed
+    /// under it: alone, or with another folder of the name, it may be another
+    /// project.
     @MainActor
-    func testAProjectNoteKeptByNameIsNotShownOnTwoProjectsOfThatName() {
+    func testAProjectNoteKeptByNameIsNotTakenByAnotherProjectOfThatName() {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = SessionNotebookStore(directory: folder)
         store.setProjectNote("Release on Friday.", for: "name:app")
-        let workbench = SessionWorkbench.make(
-            digests: [digest("a", cwd: "/one/app"), digest("b", cwd: "/two/app")], options: .init(), store: store)
-        XCTAssertEqual(workbench.projects.map(\.note), [nil, nil])
-        XCTAssertEqual(store.projectNoteKey(for: "/one/other"), "/one/other")
-        XCTAssertEqual(store.projectNoteKey(for: ""), "")
+        let one = digest("a", cwd: "/one/app")
+        let two = digest("b", cwd: "/two/app")
+        let worktree = digest("w", tool: .codex, cwd: "/Users/someone/.codex/worktrees/ab12/app")
+        for digests in [[one], [one, two], [one, two, worktree]] {
+            store.adopt(digests)
+            let workbench = SessionWorkbench.make(digests: digests, options: .init(), store: store)
+            XCTAssertEqual(workbench.projects.filter { $0.noteKey.hasPrefix("/") }.compactMap(\.note), [])
+        }
+        XCTAssertEqual(store.notebook.projects, ["name:app": "Release on Friday."])
+    }
+
+    /// Both written before the two were seen together: neither is lost.
+    @MainActor
+    func testTheTwoNotesOfOneProjectAreJoined() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SessionNotebookStore(directory: folder)
+        store.setProjectNote("from the worktree", for: "name:app")
+        store.setProjectNote("from the folder", for: "/work/app")
+        store.adopt([digest("w", tool: .codex, cwd: "/private/tmp/app"), digest("a", cwd: "/work/app")])
+        XCTAssertEqual(store.notebook.projects, ["/work/app": "from the folder\nfrom the worktree"])
     }
 
     // MARK: - Filters and order

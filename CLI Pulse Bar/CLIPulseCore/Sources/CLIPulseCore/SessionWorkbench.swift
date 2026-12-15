@@ -56,8 +56,8 @@ public struct SessionWorkbench: Equatable, Sendable {
         public let lastActivity: Date
         /// The key of the project's note: its folder, `name:<folder name>`
         /// for a worktree or copy whose project is not on the page, or ""
-        /// for the sessions with no folder. A note already kept under the
-        /// project's other key stays there (`projectNoteKey(for:)`).
+        /// for the sessions with no folder. With no folder of a name on the
+        /// page, where its note is (`projectNoteKey(forName:)`).
         let noteKey: String
     }
 
@@ -134,15 +134,15 @@ public struct SessionWorkbench: Equatable, Sendable {
 
     /// The workbench for `digests`. `note` gives a session's note, merged
     /// over its earlier keys (`SessionNotebookStore.note(for:aliases:)`);
-    /// `projectNote` a project's; `projectNoteKey` where a project's note is
-    /// (`SessionNotebookStore.projectNoteKey(for:)`); `folderExists` says
-    /// whether a folder is still there.
+    /// `projectNote` a project's; `projectNoteKey` where the note of one
+    /// known only by its name is (`SessionNotebookStore.projectNoteKey(forName:)`);
+    /// `folderExists` says whether a folder is still there.
     static func make(
         digests: [SessionDigest],
         options: Options,
         note: (_ key: String, _ aliases: [String]) -> SessionNotebook.SessionNote,
         projectNote: (_ key: String) -> String,
-        projectNoteKey: (_ id: String) -> String = { $0 },
+        projectNoteKey: (_ name: String) -> String = { SessionWorkbench.namePrefix + $0 },
         folderExists: (String) -> Bool = SessionWorkbench.folderExists
     ) -> SessionWorkbench {
         let shown = options.showAutomated ? digests : digests.filter { $0.origin != .automated }
@@ -154,9 +154,7 @@ public struct SessionWorkbench: Equatable, Sendable {
         // The folders of the sessions shown name the projects: a worktree is
         // not filed under a project left out as automated, and "only waiting"
         // does not move it from one project to another.
-        let roots = Set(places.compactMap(\.root))
-        var rootsByName: [String: [String]] = [:]
-        for root in roots { rootsByName[lastComponent(root), default: []].append(root) }
+        let rootsByName = foldersByName(places)
 
         var cardsByProject: [String: [Card]] = [:]
         var names: [String: String] = [:]
@@ -185,10 +183,10 @@ public struct SessionWorkbench: Equatable, Sendable {
                 ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
             }
             let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
-            // Not while another folder on the page has the same name: the
-            // note could be either's.
-            let others = (rootsByName[names[id] ?? ""] ?? []).filter { $0 != id }
-            let noteKey = others.isEmpty ? projectNoteKey(id) : id
+            // Not while two folders on the page have the name: the note
+            // could be either's.
+            let name = names[id] ?? ""
+            let noteKey = id == namePrefix + name && rootsByName[name] == nil ? projectNoteKey(name) : id
             let text = projectNote(noteKey)
             projects.append(Project(
                 id: opaqueID("p-", id),
@@ -248,6 +246,21 @@ public struct SessionWorkbench: Equatable, Sendable {
             return name.isEmpty ? Place() : Place(nameOnly: name, isWorktree: true)
         }
         return Place(root: path)
+    }
+
+    /// The folders of `places`, by their names.
+    private static func foldersByName(_ places: [Place]) -> [String: [String]] {
+        Dictionary(grouping: Set(places.compactMap(\.root)), by: lastComponent)
+    }
+
+    /// The project folder each worktree or copy known only by its name is
+    /// filed under, by that name, as the page files them with automated
+    /// sessions left out.
+    static func foldersOfWorktrees(_ digests: [SessionDigest]) -> [String: String] {
+        let places = digests.filter { $0.origin != .automated }.map(place(of:))
+        let names = Set(places.compactMap(\.nameOnly))
+        guard !names.isEmpty else { return [:] }
+        return foldersByName(places).filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
     }
 
     static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
@@ -440,7 +453,7 @@ extension SessionWorkbench {
         make(digests: digests, options: options,
              note: { store.note(for: $0, aliases: $1) },
              projectNote: { store.projectNote(for: $0) },
-             projectNoteKey: { store.projectNoteKey(for: $0) },
+             projectNoteKey: { store.projectNoteKey(forName: $0) },
              folderExists: folderExists)
     }
 }

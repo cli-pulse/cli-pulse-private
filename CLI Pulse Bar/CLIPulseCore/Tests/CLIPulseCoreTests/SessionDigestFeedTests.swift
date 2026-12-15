@@ -156,12 +156,16 @@ final class SessionDigestFeedTests: XCTestCase {
     /// own first.
     func test_each_list_is_handed_on_before_it_is_shown() async throws {
         try writeLog("s-1")
-        var handed: [[String]] = []
-        let feed = feed(onDigests: { handed.append($0.map(\.sessionId)) })
+        var feed: SessionDigestFeed!
+        var shownWhenHanded: Set<String>?
+        feed = self.feed(onDigests: { digests in
+            guard !digests.isEmpty, shownWhenHanded == nil else { return }
+            shownWhenHanded = self.sessionIds(feed)
+        })
         feed.apply(.running)
         let shown = await until { self.sessionIds(feed) == ["s-1"] }
         XCTAssertTrue(shown)
-        XCTAssertEqual(handed.last, ["s-1"])
+        XCTAssertEqual(shownWhenHanded, [], "handed on, not shown yet")
         feed.apply(.stopped)
     }
 

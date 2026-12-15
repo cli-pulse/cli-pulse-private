@@ -84,6 +84,9 @@ public final class SessionNotebookStore: ObservableObject {
     /// How many times every note was deleted: an open editor drops its text.
     @Published private(set) var deletions = 0
 
+    /// The session that continued each earlier log (`adopt`).
+    private var continuedBy: [String: String] = [:]
+
     private let directory: URL
     private var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
 
@@ -162,6 +165,9 @@ public final class SessionNotebookStore: ObservableObject {
     /// merged from go, nothing of them lost.
     private func update(_ key: String, aliases: [String], _ change: (inout SessionNotebook.SessionNote) -> Void) {
         guard readForChange() else { return }
+        // A card that goes writes what was typed in it: its note may have
+        // moved on already.
+        let key = continuedBy[key] ?? key
         var note = note(for: key, aliases: aliases)
         change(&note)
         var next = notebook
@@ -172,12 +178,28 @@ public final class SessionNotebookStore: ObservableObject {
         save()
     }
 
-    /// Moves the notes kept under earlier logs to the sessions that continued
-    /// them. A log names only the one before it: once that one is gone,
-    /// nothing leads to its note any more.
+    /// Moves notes to where their session or project is now, before `digests`
+    /// are shown:
+    ///   * from an earlier log to the session that continued it. A log names
+    ///     only the one before it: once that one is gone, nothing leads to
+    ///     its note any more;
+    ///   * from a project known only by its name to its folder, when a
+    ///     worktree is filed under that folder.
     func adopt(_ digests: [SessionDigest]) {
+        continuedBy = Dictionary(
+            digests.flatMap { digest in digest.aliasKeys.map { ($0, digest.key) } }, uniquingKeysWith: { first, _ in first })
         for digest in digests where digest.aliasKeys.contains(where: { notebook.sessions[$0] != nil }) {
             update(digest.key, aliases: digest.aliasKeys) { _ in }
+        }
+        guard notebook.projects.keys.contains(where: { $0.hasPrefix(SessionWorkbench.namePrefix) }) else { return }
+        for (name, folder) in SessionWorkbench.foldersOfWorktrees(digests) {
+            let named = SessionWorkbench.namePrefix + name
+            guard notebook.projects[named] != nil, readForChange(), let text = notebook.projects[named] else { continue }
+            var next = notebook
+            next.projects[named] = nil
+            next.projects[folder] = [notebook.projects[folder], text].compactMap { $0 }.joined(separator: "\n")
+            notebook = next
+            save()
         }
     }
 
@@ -187,18 +209,12 @@ public final class SessionNotebookStore: ObservableObject {
         notebook.projects[key] ?? ""
     }
 
-    /// Where the note of the project `id` is: a project known only by its
-    /// name (`name:app`) and the folder of that name are one project, seen
-    /// with and without a session in the folder itself. Asked only while one
-    /// project on the page has the name.
-    func projectNoteKey(for id: String) -> String {
+    /// Where the note of a project known only by its name is: under the name,
+    /// or under the only folder of that name with a note, whose own sessions
+    /// have left the page.
+    func projectNoteKey(forName name: String) -> String {
+        let id = SessionWorkbench.namePrefix + name
         guard notebook.projects[id] == nil else { return id }
-        if id.hasPrefix("/") {
-            let named = SessionWorkbench.namePrefix + SessionWorkbench.lastComponent(id)
-            return notebook.projects[named] == nil ? id : named
-        }
-        guard id.hasPrefix(SessionWorkbench.namePrefix) else { return id }
-        let name = id.dropFirst(SessionWorkbench.namePrefix.count)
         let folders = notebook.projects.keys.filter { $0.hasPrefix("/") && SessionWorkbench.lastComponent($0) == name }
         return folders.count == 1 ? folders[0] : id
     }
