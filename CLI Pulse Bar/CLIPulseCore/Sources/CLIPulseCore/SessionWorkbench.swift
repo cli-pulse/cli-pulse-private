@@ -155,6 +155,7 @@ public struct SessionWorkbench: Equatable, Sendable {
         // not filed under a project left out as automated, and "only waiting"
         // does not move it from one project to another.
         let rootsByName = foldersByName(places)
+        let worktreeNames = Set(places.compactMap(\.nameOnly))
 
         var cardsByProject: [String: [Card]] = [:]
         var names: [String: String] = [:]
@@ -183,10 +184,19 @@ public struct SessionWorkbench: Equatable, Sendable {
                 ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
             }
             let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
-            // Not while two folders on the page have the name: the note
-            // could be either's.
             let name = names[id] ?? ""
-            let noteKey = id == namePrefix + name && rootsByName[name] == nil ? projectNoteKey(name) : id
+            let named = namePrefix + name
+            var noteKey = id
+            if id == named {
+                // Not while two folders on the page have the name: the note
+                // could be either's.
+                if rootsByName[name] == nil { noteKey = projectNoteKey(name) }
+            } else if worktreeNames.contains(name), rootsByName[name] == [id],
+                      projectNote(id).isEmpty, !projectNote(named).isEmpty {
+                // A worktree filed here has its note under the name still:
+                // only automated sessions ran in the folder itself.
+                noteKey = named
+            }
             let text = projectNote(noteKey)
             projects.append(Project(
                 id: opaqueID("p-", id),
@@ -254,14 +264,12 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     /// The project folder each worktree or copy known only by its name is
-    /// filed under, by that name: as the page files them with automated
-    /// sessions left out, or else with them.
+    /// filed under, by that name, as the page files them with automated
+    /// sessions left out.
     static func foldersOfWorktrees(_ digests: [SessionDigest]) -> [String: String] {
-        let places = digests.map(place(of:))
-        let shown = foldersByName(zip(digests, places).filter { $0.0.origin != .automated }.map { $0.1 })
-        let folders = foldersByName(places).merging(shown) { _, shown in shown }
+        let places = digests.filter { $0.origin != .automated }.map(place(of:))
         let names = Set(places.compactMap(\.nameOnly))
-        return folders.filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
+        return foldersByName(places).filter { names.contains($0.key) && $0.value.count == 1 }.compactMapValues(\.first)
     }
 
     static let temporaryFolders = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
