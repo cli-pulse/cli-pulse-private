@@ -129,7 +129,7 @@ public final class AntigravityHUDBridge: ObservableObject {
         isReadingTelemetry = true
         defer { isReadingTelemetry = false }
         await readCredential()
-        guard credential != nil || hasSeenAntigravity, let port = await findHUD(),
+        guard credential != nil || hasSeenAntigravity, let port = await findHUD(), mayRun(),
               let credential, credential.scopes.contains(AntigravityHUDCredential.readScope)
         else { return }
         do {
@@ -282,7 +282,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     /// the current one: nobody looks at it then.
     private func askToBeAllowed(_ attempt: UUID) async throws -> (AntigravityHUDCredential, Int) {
         func stillWanted() throws {
-            if self.attempt != attempt { throw CancellationError() }
+            if self.attempt != attempt || !mayRun() { throw CancellationError() }
         }
         guard let port = await findHUD(asked: true) else { throw Problem.notFound }
         try stillWanted()
@@ -363,7 +363,7 @@ public final class AntigravityHUDBridge: ObservableObject {
 @MainActor
 struct AntigravityHUDCredentialStore {
     nonisolated static let key = "cli_pulse_antigravity_hud_credential"
-    private static let queue = DispatchQueue(label: "cli-pulse.antigravity-hud.keychain", qos: .userInitiated)
+    static let queue = DispatchQueue(label: "cli-pulse.antigravity-hud.keychain", qos: .userInitiated)
 
     struct Read: Sendable { let credential: AntigravityHUDCredential? }
 

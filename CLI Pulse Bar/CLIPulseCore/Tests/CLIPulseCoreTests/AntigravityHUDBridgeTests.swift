@@ -295,19 +295,21 @@ final class AntigravityHUDBridgeTests: XCTestCase {
         XCTAssertNil(storedToken)
     }
 
-    /// The old token's removal must not take the new one.
+    /// The old token's removal, held up by a dialog, must not take the new one.
     func testConnectingAgainRightAfterDisconnectKeepsTheNewToken() async {
         let bridge = await paired()
-        for number in 1...20 {
-            let removal = Task { await bridge.disconnect() }
-            await wait(for: "disconnected") { bridge.link == .found }
-            hud.token = "aghud_again\(number)"
-            await bridge.pair()
-            await removal.value
-            XCTAssertEqual(bridge.link, .paired(running: true))
-            XCTAssertEqual(storedToken, hud.token)
-            XCTAssertNil(bridge.problem)
-        }
+        AntigravityHUDCredentialStore.queue.suspend()
+        let removal = Task { await bridge.disconnect() }
+        await wait(for: "disconnected") { bridge.link == .found }
+        hud.token = "aghud_second"
+        let pairing = Task { await bridge.pair() }
+        await wait(for: "paired again") { bridge.link == .paired(running: true) }
+        XCTAssertEqual(storedToken, FakeHUD.token, "both changes wait their turn")
+        AntigravityHUDCredentialStore.queue.resume()
+        await removal.value
+        await pairing.value
+        XCTAssertEqual(storedToken, "aghud_second")
+        XCTAssertNil(bridge.problem)
     }
 
     /// A request of the pairing before, failing late, says nothing about this one.
@@ -460,9 +462,12 @@ final class AntigravityHUDBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.link, .notFound)
     }
 
-    /// "Not now", Demo or signing out, whatever is on its way then.
+    /// "Not now", Demo or signing out, whatever is on its way then. The app's
+    /// answer changes first; the bridge is stopped with it or a moment later.
     func testNothingMoreIsAskedOnceCLIPulseMayNotReadThisMac() async {
-        for last in ["/api/bridge/hello", "/api/bridge/pair", "/api/bridge/pair/0a1b2c", "/api/bridge/quota"] {
+        let paths = ["/api/bridge/hello", "/api/bridge/pair", "/api/bridge/pair/0a1b2c", "/api/bridge/quota"]
+        for (last, atOnce) in paths.flatMap({ [($0, true), ($0, false)] }) {
+            let what = "\(last) \(atOnce)"
             _ = KeychainHelper.delete(key: AntigravityHUDCredentialStore.key)
             hud = FakeHUD()
             hud.decision = .approve
@@ -471,16 +476,18 @@ final class AntigravityHUDBridgeTests: XCTestCase {
             hud.whileAnswering = { path in
                 guard path == last else { return }
                 isAllowed = false
-                bridge.stop()
+                if atOnce { bridge.stop() }
             }
             await bridge.quotaWasRead(quota(), at: clock.now)
             await bridge.pair()
-            XCTAssertEqual(hud.requests.last?.url?.path, last)
-            XCTAssertEqual(hud.requests.filter { $0.url?.path == last }.count, 1, last)
-            XCTAssertFalse(bridge.isConnecting, last)
-            XCTAssertNil(bridge.telemetry, last)
-            XCTAssertFalse(bridge.hasSeenAntigravity, last)
-            XCTAssertEqual(bridge.link, last == "/api/bridge/quota" ? .paired(running: false) : .unknown, last)
+            XCTAssertEqual(hud.requests.last?.url?.path, last, what)
+            XCTAssertEqual(hud.requests.filter { $0.url?.path == last }.count, 1, what)
+            if !atOnce { bridge.stop() }
+            XCTAssertFalse(bridge.isConnecting, what)
+            XCTAssertNil(bridge.problem, what)
+            XCTAssertNil(bridge.telemetry, what)
+            XCTAssertFalse(bridge.hasSeenAntigravity, what)
+            XCTAssertEqual(bridge.link, last == "/api/bridge/quota" ? .paired(running: false) : .unknown, what)
         }
     }
 
