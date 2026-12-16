@@ -2254,3 +2254,24 @@
 "session_notebook.delete_body" = "この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
 "session_notebook.delete_body_read_only" = "新しいバージョンの CLI Pulse が書いたメモのファイルも含め、この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
 "session_notebook.delete_failed" = "一部のメモを削除できませんでした。";
+
+/* Antigravity HUD (1.66) */
+"antigravity_hud.title" = "Antigravity HUD";
+"antigravity_hud.section_title" = "Antigravity HUD のセッション";
+"antigravity_hud.connect" = "接続";
+"antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示され、Antigravity HUD でも Antigravity の公式の上限を使えるようになります。";
+"antigravity_hud.connecting" = "接続中…";
+"antigravity_hud.pairing_hint" = "Antigravity HUD に同じコードが表示されていたら、そこで「Allow」をクリックしてください。";
+"antigravity_hud.not_running" = "ペアリング済みです。Antigravity HUD は動作していません。";
+"antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は Antigravity の上限の使用率、プラン名、リセット時刻を Antigravity HUD に渡し、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を読み取ります。サインイン情報やほかのプロバイダの情報は一切送りません。";
+"antigravity_hud.guide" = "Antigravity HUD は、Antigravity のセッションをリアルタイムで表示する無料のオープンソースツールです。すでに動作している場合は、アップデートして再起動してください。";
+"antigravity_hud.guide_link" = "Antigravity HUD を入手";
+"antigravity_hud.context" = "コンテキスト %d%%";
+"antigravity_hud.per_turn" = "+%@/ターン";
+"antigravity_hud.cache" = "キャッシュ";
+"antigravity_hud.session_help" = "Antigravity HUD の現在のセッション：コンテキストの使用率、1 ターンで増える平均トークン数、プロンプトキャッシュの残り時間。";
+"antigravity_hud.problem_not_found" = "接続できる Antigravity HUD がこの Mac に見つかりません。動作している場合は、アップデートして再起動してください。";
+"antigravity_hud.problem_denied" = "Antigravity HUD でリクエストが拒否されました。";
+"antigravity_hud.problem_expired" = "時間内に Antigravity HUD で「Allow」がクリックされませんでした。もう一度お試しください。";
+"antigravity_hud.problem_failed" = "Antigravity HUD から想定外の応答がありました。もう一度試すか、アップデートしてください。";
+"antigravity_hud.problem_keychain" = "macOS が CLI Pulse によるキーチェーンへの保存を許可しなかったため、CLI Pulse を終了すると元に戻ることがあります。";

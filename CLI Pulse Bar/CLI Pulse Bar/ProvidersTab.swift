@@ -1017,6 +1017,10 @@ struct EnhancedProviderCard: View {
         let chartMetric = ProviderCardUsage.chartMetric(storedMetric: chartMetricRaw, showsCost: showCost)
         let chart = usage.chart(chartMetric)
         let chartVisible = visibility.isVisible(.dailyChart, for: kind) && chart.hasData
+        // 1.66: hidden, it is not asked for either: nothing else shows it.
+        let showsAntigravityHUD = config.isEnabled
+            && ProviderCardSection.antigravityHUD.applies(to: kind)
+            && visibility.isVisible(.antigravityHUD, for: kind)
         // The usage panel opens from the chart while the card draws it, else
         // from a button in the header: one way in at a time.
         let chartDrawn = config.isEnabled && chartVisible
@@ -1300,6 +1304,12 @@ struct EnhancedProviderCard: View {
                     .padding(.vertical, 2)
                 }
 
+                // 1.66: Antigravity HUD's current session, under Antigravity's
+                // limits.
+                if showsAntigravityHUD {
+                    AntigravityHUDCardRow()
+                }
+
                 // Recent sessions
                 if !provider.recent_sessions.isEmpty, visibility.isVisible(.recentSessions, for: kind) {
                     HStack(spacing: 4) {
@@ -1337,6 +1347,7 @@ struct EnhancedProviderCard: View {
             }
         }
         .padding(10)
+        .background { if showsAntigravityHUD { AntigravityHUDFollower() } }
         .background(PulseTheme.cardBackground.opacity(config.isEnabled ? 0.5 : 0.2))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(

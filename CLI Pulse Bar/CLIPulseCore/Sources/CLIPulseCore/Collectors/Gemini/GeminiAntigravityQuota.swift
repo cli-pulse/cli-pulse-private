@@ -34,6 +34,17 @@ extension GeminiCollector {
         let paidTierName: String?
         /// `currentTier.id` ("free-tier", …).
         let currentTierId: String?
+
+        /// The plan as the card names it; nil when Google named none.
+        var planName: String? {
+            if let paidTierName, !paidTierName.isEmpty { return paidTierName }
+            switch currentTierId {
+            case "standard-tier": return "Paid"
+            case "free-tier": return "Free"
+            case "legacy-tier": return "Legacy"
+            default: return nil
+            }
+        }
     }
 
     static let antigravityClientMetadata: [String: String] = [
@@ -175,17 +186,6 @@ extension GeminiCollector {
         let gemini = rows.filter { $0.bucket.group == .gemini }
         let headline = (gemini.isEmpty ? rows : gemini).min { $0.tier.remaining < $1.tier.remaining }
         let overallRemaining = headline?.tier.remaining ?? 100
-        let planType: String
-        if let paid = quota.paidTierName, !paid.isEmpty {
-            planType = paid
-        } else {
-            switch quota.currentTierId {
-            case "standard-tier": planType = "Paid"
-            case "free-tier": planType = "Free"
-            case "legacy-tier": planType = "Legacy"
-            default: planType = "Unknown"
-            }
-        }
         let usage = ProviderUsage(
             provider: ProviderKind.gemini.rawValue,
             today_usage: 100 - overallRemaining,
@@ -196,7 +196,7 @@ extension GeminiCollector {
             cost_status_week: "Unavailable",
             quota: 100,
             remaining: overallRemaining,
-            plan_type: planType,
+            plan_type: quota.planName ?? "Unknown",
             reset_time: headline?.tier.reset_time,
             tiers: rows.map(\.tier),
             status_text: "\(100 - overallRemaining)% used",

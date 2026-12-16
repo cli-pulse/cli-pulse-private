@@ -2241,3 +2241,24 @@
 "session_notebook.delete_body" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示。如果你還安裝了另一個版本的 CLI Pulse（App Store 版或直接下載版），它的便條會保留。此動作無法復原。";
 "session_notebook.delete_body_read_only" = "這會刪除這台 Mac 上所有的下一步、專案備註、置頂和完成標示，包括較新版本的 CLI Pulse 寫入的便條檔案。如果你還安裝了另一個版本的 CLI Pulse（App Store 版或直接下載版），它的便條會保留。此動作無法復原。";
 "session_notebook.delete_failed" = "有些便條無法刪除。";
+
+/* Antigravity HUD (1.66) */
+"antigravity_hud.title" = "Antigravity HUD";
+"antigravity_hud.section_title" = "Antigravity HUD 工作階段";
+"antigravity_hud.connect" = "連線";
+"antigravity_hud.connect_help" = "Antigravity HUD 正在這台 Mac 上執行。連線後，這裡會顯示它目前的工作階段，它也能用上 Antigravity 的官方限額。";
+"antigravity_hud.connecting" = "正在連線…";
+"antigravity_hud.pairing_hint" = "如果 Antigravity HUD 顯示的是這個配對碼，請在那裡按「允許」（Allow）。";
+"antigravity_hud.not_running" = "已配對。Antigravity HUD 沒有在執行。";
+"antigravity_hud.shares_note" = "只在這台 Mac 上進行。CLI Pulse 把 Antigravity 限額的已用百分比、方案名稱和重置時間交給 Antigravity HUD，並讀取目前工作階段的上下文、每輪 token 數和快取時間。絕不傳送登入資訊或其他服務商的任何資料。";
+"antigravity_hud.guide" = "Antigravity HUD 是免費的開源小工具，可即時顯示你的 Antigravity 工作階段。如果它已在執行，請更新並重新啟動。";
+"antigravity_hud.guide_link" = "取得 Antigravity HUD";
+"antigravity_hud.context" = "上下文 %d%%";
+"antigravity_hud.per_turn" = "每輪 +%@";
+"antigravity_hud.cache" = "快取";
+"antigravity_hud.session_help" = "Antigravity HUD 目前的工作階段：上下文用了多少、平均每輪增加多少 token，以及提示詞快取還能保持多久。";
+"antigravity_hud.problem_not_found" = "在這台 Mac 上找不到可連線的 Antigravity HUD。如果它正在執行，請更新並重新啟動。";
+"antigravity_hud.problem_denied" = "Antigravity HUD 中拒絕了這次要求。";
+"antigravity_hud.problem_expired" = "沒有及時在 Antigravity HUD 中按「允許」（Allow）。請再試一次。";
+"antigravity_hud.problem_failed" = "Antigravity HUD 的回應不符合預期。請再試一次，或更新它。";
+"antigravity_hud.problem_keychain" = "macOS 沒有讓 CLI Pulse 把變更儲存到鑰匙圈，結束 CLI Pulse 後可能會失效。";

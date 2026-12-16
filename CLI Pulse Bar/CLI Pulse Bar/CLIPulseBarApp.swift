@@ -166,6 +166,8 @@ struct CLIPulseBarApp: App {
         if runtimeEnvironment.capabilities.allowsBackgroundActivityAssertion {
             backgroundActivity.begin()
         }
+        // 1.66: only while CLI Pulse may read this Mac (`mayUseAntigravityHUD`).
+        AntigravityHUDBridge.shared.start(state: state)
         // v1.49: present the first-run window off the synchronous init path, for
         // the same reason bookmark restoration is deferred below — `init` runs
         // before the app is done launching, and ordering a window front from

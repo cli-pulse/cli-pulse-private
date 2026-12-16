@@ -1241,6 +1241,18 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " each resets (Demo's Weekly bar has no reset time)."
             )
 
+        case .antigravityHUDStates:
+            await captureWindow(
+                QAAntigravityHUDStates(now: Date()), surface: surface, index: index,
+                note: "Antigravity HUD (1.66). First the Gemini card's line, each state on a strip as"
+                    + " wide as the card (356 points): a HUD to connect to; its code; the code not"
+                    + " allowed in time; a session with context, tokens per turn and the cache's"
+                    + " countdown; the same with a cold cache; and one under the last quota bar. Then"
+                    + " the section in Settings › Providers › Gemini: no HUD found, one found, looking,"
+                    + " its code, connected, connected while the HUD is not running, and connected with"
+                    + " the keychain refusing. No text may be cut."
+            )
+
         case .collectorReasons:
             await captureWindow(
                 QACollectorReasons(), surface: surface, index: index,
@@ -3016,6 +3028,63 @@ private struct QAPanelSessionsMoreStates: View {
         ProviderSessionsCard(
             sessions: entries, details: details, projects: projects, provider: provider.rawValue,
             todayKey: today, showsCost: true, hidePersonalInfo: masked, initialShown: shown)
+    }
+}
+
+/// What `QARenderSurface.antigravityHUDStates` draws.
+private struct QAAntigravityHUDStates: View {
+    let now: Date
+
+    var body: some View {
+        let session = AntigravityHUDTelemetry(
+            contextPercent: 42.5, tokensPerTurn: 12_400, cacheExpiresAt: now.addingTimeInterval(252), receivedAt: now)
+        let cold = AntigravityHUDTelemetry(
+            contextPercent: 87, tokensPerTurn: 3_100, cacheExpiresAt: nil, receivedAt: now)
+        VStack(alignment: .leading, spacing: 8) {
+            strip { row(.canConnect) }
+            strip { row(.connecting) }
+            strip { row(.pairing(code: "4821")) }
+            strip { row(.failed(.expired)) }
+            strip { row(.session(session)) }
+            strip { row(.session(cold)) }
+            strip {
+                VStack(alignment: .leading, spacing: 8) {
+                    UsageBar(label: L10n.quotaTier.localized("Claude & GPT (Weekly)"), value: 0.66, color: .green,
+                             detail: L10n.watch.percentLeft(66))
+                    row(.session(session))
+                }
+            }
+            Divider()
+            strip { settings(.notFound) }
+            strip { settings(.found) }
+            strip { settings(.found, isConnecting: true) }
+            strip { settings(.pairing(code: "4821"), isConnecting: true) }
+            strip { settings(.paired(running: true)) }
+            strip { settings(.paired(running: false)) }
+            strip { settings(.paired(running: true), problem: .keychain) }
+        }
+        .padding(12)
+        .frame(width: 380, alignment: .leading)
+    }
+
+    private func row(_ state: AntigravityHUDCardState) -> some View {
+        AntigravityHUDRow(state: state, onConnect: {}, onCancel: {})
+    }
+
+    private func settings(
+        _ link: AntigravityHUDBridge.Link, problem: AntigravityHUDBridge.Problem? = nil, isConnecting: Bool = false
+    ) -> some View {
+        AntigravityHUDSettingsRows(
+            link: link, problem: problem, isConnecting: isConnecting,
+            onConnect: {}, onCancel: {}, onDisconnect: {})
+    }
+
+    private func strip<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(10)
+            .frame(width: 356, alignment: .leading)
+            .background(PulseTheme.cardBackground.opacity(0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 

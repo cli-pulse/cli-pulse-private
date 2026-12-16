@@ -27,6 +27,7 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
     func testTheSessionKeepsNothing() {
         let configurations = [
             ("CredentialedURLSession.shared", CredentialedURLSession.shared.configuration),
+            ("CredentialedURLSession.loopback", CredentialedURLSession.loopback.configuration),
             ("makeConfiguration()", CredentialedURLSession.makeConfiguration()),
         ]
         for (label, configuration) in configurations {
@@ -36,6 +37,13 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
             XCTAssertNil(configuration.urlCredentialStorage, label)
             XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData, label)
         }
+    }
+
+    /// 1.66: a request for a service on this Mac, token included, must not go
+    /// to the proxy the system's settings name.
+    func testTheLoopbackSessionUsesNoProxy() {
+        XCTAssertEqual(CredentialedURLSession.loopback.configuration.connectionProxyDictionary?.count, 0,
+                       "nil would mean the system's proxies")
     }
 
     /// The renderer's refuser has to be handed over before the session is

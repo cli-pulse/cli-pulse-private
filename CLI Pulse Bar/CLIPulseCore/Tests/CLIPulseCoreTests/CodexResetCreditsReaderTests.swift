@@ -561,6 +561,17 @@ final class CodexResetCreditsReaderTests: XCTestCase {
         )
         XCTAssertNotNil(resolved.resetCredits, "the main app's pass must use the collector that reads them")
 
+        // 1.66: the same split for Antigravity HUD, which only the main app is
+        // paired with.
+        XCTAssertNil(GeminiCollector().onAntigravityQuota)
+        let registryGemini = try XCTUnwrap(
+            CollectorRegistry.collectors.first { $0.kind == .gemini } as? GeminiCollector)
+        XCTAssertNil(registryGemini.onAntigravityQuota, "the helper must not talk to the HUD")
+        let gemini = try XCTUnwrap(configs.first { $0.kind == .gemini })
+        let mainGemini = try XCTUnwrap(
+            DataRefreshManager.LocalRefreshRuntime.mainAppCollector(for: gemini) as? GeminiCollector)
+        XCTAssertNotNil(mainGemini.onAntigravityQuota)
+
         let claude = try XCTUnwrap(configs.first { $0.kind == .claude })
         let other = try XCTUnwrap(DataRefreshManager.LocalRefreshRuntime.mainAppCollector(for: claude))
         XCTAssertEqual(other.kind, .claude)
