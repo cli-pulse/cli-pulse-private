@@ -70,8 +70,8 @@ final class ClaudeHookDetectorTests: XCTestCase {
         // array. This is what `claude /doctor` validates against
         // and what `install_claude_hook` writes. Pre-fix the
         // detector matched the legacy flat shape; that surface
-        // is now correctly reported as `.notWired` (see
-        // `testReturnsNotWiredForLegacyFlatSchemaEntry` below).
+        // is now correctly reported as `.stale` (see
+        // `testReturnsStaleForLegacyFlatSchemaEntry` below).
         // M1: wired requires the canonical entry in BOTH events.
         let url = tmpSettingsURL()
         let json = #"""
@@ -146,10 +146,10 @@ final class ClaudeHookDetectorTests: XCTestCase {
         XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), .wired)
     }
 
-    func testReturnsNotWiredWhenOnlyPermissionRequestWired() throws {
+    func testReturnsStaleWhenOnlyPermissionRequestWired() throws {
         // M1: an install from an OLDER helper wrote only PermissionRequest (no
         // PreToolUse). That's degraded — PreToolUse is the always-present lever
-        // — so report .notWired to nudge a re-install (which auto-heals both).
+        // — so report .stale: a re-install auto-heals both.
         let url = tmpSettingsURL()
         let json = #"""
         {
@@ -169,11 +169,11 @@ final class ClaudeHookDetectorTests: XCTestCase {
         }
         """#
         try json.write(to: url, atomically: true, encoding: .utf8)
-        XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), .notWired)
+        XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), .stale)
     }
 
-    func testReturnsNotWiredWhenOnlyPreToolUseWired() throws {
-        // Symmetric: PreToolUse present but PermissionRequest missing → notWired.
+    func testReturnsStaleWhenOnlyPreToolUseWired() throws {
+        // Symmetric: PreToolUse present but PermissionRequest missing → stale.
         let url = tmpSettingsURL()
         let json = #"""
         {
@@ -193,7 +193,7 @@ final class ClaudeHookDetectorTests: XCTestCase {
         }
         """#
         try json.write(to: url, atomically: true, encoding: .utf8)
-        XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), .notWired)
+        XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), .stale)
     }
 
     /// Codex iter6 finding: even when the inner command matches
@@ -202,9 +202,9 @@ final class ClaudeHookDetectorTests: XCTestCase {
     /// family — Read/Write/etc. PermissionRequests fall through to
     /// Claude's native PTY prompt and the structured approval
     /// flow stays broken for everything except Bash. Detector
-    /// must report `.notWired` so the install CLI nudge surfaces;
+    /// must report `.stale`, never `.wired`;
     /// re-running install auto-heals the narrower matcher.
-    func testReturnsNotWiredWhenMatcherIsNarrower() throws {
+    func testReturnsStaleWhenMatcherIsNarrower() throws {
         let url = tmpSettingsURL()
         let json = #"""
         {
@@ -225,7 +225,7 @@ final class ClaudeHookDetectorTests: XCTestCase {
         """#
         try json.write(to: url, atomically: true, encoding: .utf8)
         XCTAssertEqual(
-            ClaudeHookDetector.currentStatus(at: url), .notWired,
+            ClaudeHookDetector.currentStatus(at: url), .stale,
             "narrower matcher with our marker must NOT count as wired; re-install must auto-heal to match-all"
         )
     }
@@ -235,7 +235,7 @@ final class ClaudeHookDetectorTests: XCTestCase {
     /// accept it (treating absent matcher as match-all in some
     /// versions). We refuse to bless any shape but the explicit
     /// canonical one to keep the install-vs-detect contract tight.
-    func testReturnsNotWiredWhenMatcherKeyMissing() throws {
+    func testReturnsStaleWhenMatcherKeyMissing() throws {
         let url = tmpSettingsURL()
         let json = #"""
         {
@@ -255,7 +255,7 @@ final class ClaudeHookDetectorTests: XCTestCase {
         """#
         try json.write(to: url, atomically: true, encoding: .utf8)
         XCTAssertEqual(
-            ClaudeHookDetector.currentStatus(at: url), .notWired,
+            ClaudeHookDetector.currentStatus(at: url), .stale,
             "missing matcher key is non-canonical and must NOT count as wired"
         )
     }
@@ -263,10 +263,9 @@ final class ClaudeHookDetectorTests: XCTestCase {
     /// Codex iter5 finding: the legacy flat schema is silently
     /// rejected by Claude Code's runtime validator (`/doctor`
     /// reports `Expected array, but received undefined`). The
-    /// detector must report this as `.notWired` so the Sessions
-    /// banner surfaces the install nudge — re-running install
+    /// detector must report this as `.stale` — re-running install
     /// auto-heals legacy entries into the matcher-shape.
-    func testReturnsNotWiredForLegacyFlatSchemaEntry() throws {
+    func testReturnsStaleForLegacyFlatSchemaEntry() throws {
         let url = tmpSettingsURL()
         let json = #"""
         {
@@ -282,9 +281,75 @@ final class ClaudeHookDetectorTests: XCTestCase {
         """#
         try json.write(to: url, atomically: true, encoding: .utf8)
         XCTAssertEqual(
-            ClaudeHookDetector.currentStatus(at: url), .notWired,
+            ClaudeHookDetector.currentStatus(at: url), .stale,
             "legacy flat schema is rejected by Claude Code at runtime; detector must NOT report it as wired"
         )
+    }
+
+    /// Companion CLI 1.33.0 and earlier installed `python3 <compiled helper>`, or
+    /// a `.py` that is not in the package: both fail on every call, so never
+    /// `.wired`. The helper itself, and `python3` on a source checkout, run.
+    func testACommandPythonCannotRunIsStale() throws {
+        for (program, expected) in [
+            ("python3 /Users/me/Library/CLI-Pulse-Helper/cli_pulse_helper", ClaudeHookDetector.Status.stale),
+            ("python3 '/Users/me/a b/cli_pulse_helper'", .stale),
+            ("python3 /Users/me/Library/CLI-Pulse-Helper/_internal/cli_pulse_helper.py", .stale),
+            ("/Users/me/Library/CLI-Pulse-Helper/cli_pulse_helper", .wired),
+            ("'/Applications/CLI Pulse.app/Contents/Helpers/cli_pulse_helper'", .wired),
+            ("python3 '/Users/me/a b/cli_pulse_helper.py'", .wired),
+        ] {
+            let url = tmpSettingsURL()
+            let entry: [String: Any] = ["matcher": "", "hooks": [
+                ["type": "command", "command": "\(program) remote-approval-hook --provider claude"]]]
+            let settings = ["hooks": ["PermissionRequest": [entry], "PreToolUse": [entry]]]
+            try JSONSerialization.data(withJSONObject: settings).write(to: url)
+            XCTAssertEqual(ClaudeHookDetector.currentStatus(at: url), expected, program)
+        }
+    }
+
+    // MARK: - Which banner is due
+
+    private func banner(_ status: ClaudeHookDetector.Status?, builtIn: Bool, _ version: String) -> ApprovalHookBanner? {
+        ApprovalHookBanner.due(status: status, helperIsBuiltIn: builtIn, helperVersion: version)
+    }
+
+    /// The built-in agent gives its sessions their own hook: no install is
+    /// offered, and an entry that is there can only be removed.
+    func testWithTheBuiltInAgentTheHookIsOnlyEverRemoved() {
+        for version in ["1.33.0", "1.34.0"] {
+            XCTAssertNil(banner(.notWired, builtIn: true, version))
+            XCTAssertNil(banner(.settingsMissing, builtIn: true, version))
+            XCTAssertNil(banner(.parseError(.invalidJSON(fileName: "settings.json")), builtIn: true, version))
+            XCTAssertEqual(banner(.wired, builtIn: true, version), .notNeeded)
+            XCTAssertEqual(banner(.stale, builtIn: true, version), .notNeeded)
+        }
+    }
+
+    /// A Companion before 1.34.0 (or too old to say) installs a command that
+    /// cannot run, so it is not offered. A hook that does run is in use.
+    func testACompanionWhoseInstallCannotRunIsNotOfferedIt() {
+        for version in ["1.33.0", ""] {
+            XCTAssertNil(banner(.notWired, builtIn: false, version))
+            XCTAssertNil(banner(.settingsMissing, builtIn: false, version))
+            XCTAssertNil(banner(.parseError(.invalidJSON(fileName: "settings.json")), builtIn: false, version))
+            XCTAssertEqual(banner(.stale, builtIn: false, version), .notNeeded)
+            XCTAssertEqual(banner(.wired, builtIn: false, version), .installed)
+        }
+    }
+
+    func testACompanionThatNeedsTheHookIsOfferedIt() {
+        for version in ["1.34.0", "1.35.2"] {
+            XCTAssertEqual(banner(.notWired, builtIn: false, version), .install)
+            XCTAssertEqual(banner(.settingsMissing, builtIn: false, version), .install)
+            XCTAssertEqual(banner(.stale, builtIn: false, version), .install)
+            XCTAssertEqual(banner(.wired, builtIn: false, version), .installed)
+            XCTAssertEqual(banner(.parseError(.invalidJSON(fileName: "settings.json")), builtIn: false, version), .fixSettings)
+        }
+    }
+
+    func testNoBannerWhileTheStatusIsUnknown() {
+        XCTAssertNil(banner(nil, builtIn: true, "1.33.0"))
+        XCTAssertNil(banner(nil, builtIn: false, "1.34.0"))
     }
 
     func testReturnsParseErrorOnInvalidJSON() throws {
