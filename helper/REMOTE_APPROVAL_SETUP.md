@@ -70,6 +70,8 @@ already has a `hooks` section, MERGE rather than replace.
 
 * Replace the absolute path verbatim — Claude Code does not expand `~` inside
   `command`.
+* The Companion `.pkg` installs a compiled helper. From 1.34.0 on its command
+  is the helper's own path, without `python3`.
 * If the helper is not on `PATH`, point at the python3 binary too
   (`/usr/bin/python3` or `/opt/homebrew/bin/python3`).
 * The hook reads JSON on stdin and writes one line of JSON to stdout. Logging
@@ -90,7 +92,8 @@ Restart Claude Code after saving.
 | Managed session, helper reachable, approvals advertised | Approve / Reject appear on that row in the Sessions tab. Approve → the tool call proceeds. |
 | Managed session, helper down | Fail-closed: `deny` with an explainer. A broken helper never auto-approves. |
 | Hand-launched (external) session | The hook abstains and Claude's own prompt runs. Never blocked by CLI Pulse. |
-| High-risk shell command (`rm -rf`, `sudo`, …) | Short-circuits to the local prompt. High-risk actions are always decided in front of you. |
+| High-risk shell command (`rm -rf`, `sudo`, `curl`, …), managed session | Denied without asking; run it yourself in a terminal. (The app's bundled helper asks in the Sessions tab instead.) |
+| High-risk shell command, external session | The hook abstains and Claude's own prompt runs. |
 
 ## Diagnose "Always Allow keeps re-prompting"
 

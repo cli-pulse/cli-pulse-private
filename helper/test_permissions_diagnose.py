@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1155,6 +1156,45 @@ def test_marker_for_distinguishes_providers():
 def test_recommended_hook_command_provider_codex():
     cmd = pd.recommended_hook_command(helper_path=Path("/abs/helper.py"), provider="codex")
     assert cmd == "python3 /abs/helper.py remote-approval-hook --provider codex"
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_the_compiled_helper_is_the_program(tmp_path, provider):
+    """The Companion .pkg installs a compiled helper without `.py`. It starts
+    itself; `python3 <helper>` cannot run it. Run through a shell, as Claude Code
+    does, with a space in the path."""
+    helper = tmp_path / "CLI Pulse Helper" / "cli_pulse_helper"
+    helper.parent.mkdir()
+    helper.write_text('#!/bin/sh\necho "ran $*"\n', encoding="utf-8")
+    helper.chmod(0o755)
+    for python_path in (None, "/usr/bin/python3"):
+        cmd = pd.recommended_hook_command(helper, python_path=python_path, provider=provider)
+        out = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stderr
+        assert out.stdout == f"ran remote-approval-hook --provider {provider}\n"
+
+
+def test_install_replaces_the_command_python_cannot_run(tmp_path):
+    """What 1.33.0 and earlier wrote is replaced by the next install."""
+    settings = tmp_path / "settings.json"
+    helper = Path("/U/me/Library/CLI-Pulse-Helper/cli_pulse_helper")
+    old = {"matcher": "", "hooks": [{"type": "command",
+           "command": f"python3 {helper} remote-approval-hook --provider claude"}]}
+    settings.write_text(json.dumps({"hooks": {"PermissionRequest": [old], "PreToolUse": [old]}}))
+    result = pd.install_claude_hook(helper, settings_path=settings)
+    assert result["action"] == "replaced"
+    hooks = json.loads(settings.read_text())["hooks"]
+    for event in ("PermissionRequest", "PreToolUse"):
+        assert [h["command"] for e in hooks[event] for h in e["hooks"]] == [
+            f"{helper} remote-approval-hook --provider claude"]
+
+
+def test_the_compiled_helper_names_its_own_executable(monkeypatch):
+    import cli_pulse_helper
+    assert cli_pulse_helper._hook_helper_path() == Path(cli_pulse_helper.__file__).resolve()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/U/me/Library/CLI-Pulse-Helper/cli_pulse_helper")
+    assert cli_pulse_helper._hook_helper_path() == Path("/U/me/Library/CLI-Pulse-Helper/cli_pulse_helper")
 
 
 def test_install_codex_hook_creates_when_missing(tmp_path):
