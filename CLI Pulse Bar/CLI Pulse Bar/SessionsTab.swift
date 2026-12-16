@@ -337,29 +337,14 @@ struct SessionsTab: View {
                     localFastPathToggle
                 }
             }
-            // PR #18 follow-up: surface "approval hook not wired"
-            // when the helper advertises structured approvals but
-            // ~/.claude/settings.json doesn't route PermissionRequest
-            // events through it. Without this banner the user sees
-            // Claude's native PTY prompt and assumes CLI Pulse is
-            // broken; the previous manual test produced exactly
-            // that confusion.
-            //
-            // The banner has TWO variants depending on detector
-            // status (Codex review on 7528084 — `parseError` was
-            // initially hidden, but malformed settings.json blocks
-            // approvals just as fully as a missing hook, AND we
-            // can't safely run the install path against malformed
-            // JSON anyway).
-            if shouldShowApprovalHookInstallBanner {
-                approvalHookNotWiredBanner
-            } else if shouldShowApprovalHookInstalledBanner {
-                // M1c: hook wired (the desired external-approve/deny state) —
-                // show an "installed → Remove" affordance so the opt-in is
-                // reversible in-app.
-                approvalHookInstalledBanner
-            } else if shouldShowApprovalHookFixSettingsBanner {
-                approvalHookFixSettingsBanner
+            // The hook in ~/.claude/settings.json: offered only where it is
+            // needed; where it is not, only its removal is offered.
+            switch approvalHookBanner {
+            case .install: approvalHookNotWiredBanner
+            case .installed: approvalHookWrittenBanner(inUse: true)
+            case .notNeeded: approvalHookWrittenBanner(inUse: false)
+            case .fixSettings: approvalHookFixSettingsBanner
+            case nil: EmptyView()
             }
         }
 
@@ -1661,81 +1646,16 @@ struct SessionsTab: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
-    /// Common gate shared by both approval-hook banner variants.
-    /// Without these guards the banner is meaningless (helper not
-    /// reachable, gate off, or helper doesn't support approvals
-    /// at all → no point asking the user to wire a hook for a
-    /// feature they can't use).
-    private var approvalHookBannerBaseGate: Bool {
-        guard state.localHelperReachable, state.localControlEnabled else { return false }
-        return state.localCapabilities?.approvals == true
-    }
-
-    /// Pre-iter10 this banner showed "Approval hook not wired"
-    /// whenever `~/.claude/settings.json` was missing or didn't
-    /// contain our PermissionRequest hook entry. iter10 retired
-    /// the global hook install entirely — managed sessions inject
-    /// the hook inline at spawn time via `claude --settings <json>`,
-    /// and terminal-launched Claude is intentionally NOT
-    /// instrumented. So `notWired` / `settingsMissing` are the
-    /// EXPECTED happy-path state and surfacing a banner is
-    /// actively misleading.
-    ///
-    /// Codex P2④ review fix: banner is suppressed for the
-    /// happy-path states. The detector still runs (we keep
-    /// `parseError` surfacing for malformed-settings-fix UX) and
-    /// the existing `wired` / `notWired` enum stays compatible,
-    /// but the install banner is never shown anymore. The
-    /// stale-cleanup banner below replaces it for the narrow
-    /// case where a user has a leftover hook from a pre-iter10
-    /// CLI Pulse install (those entries no longer trigger the
-    /// hook on managed sessions but DO break terminal-launched
-    /// Claude — the fail-closed deny path in HookAdapter).
-    /// M1c: RE-ENABLED (owner-approved reversal of the iter10 disable). External
-    /// approve/deny needs the global ~/.claude/settings.json hook, so nudge the
-    /// user to install it when it's NOT wired (or the file's missing). `.wired`
-    /// (both events + our marker) is the desired state → no banner.
-    private var shouldShowApprovalHookInstallBanner: Bool {
-        guard approvalHookBannerBaseGate else { return false }
-        switch state.claudeApprovalHookStatus {
-        case .notWired, .settingsMissing:
-            return true
-        case .wired, .parseError, .none:
-            return false
-        }
-    }
-
-    /// M1c: when the hook IS wired (`.wired` — the desired state), surface a
-    /// subtle "installed → Remove" affordance so the opt-in is reversible in-app
-    /// (the reversible other half). Replaces the retired iter10 "stale cleanup"
-    /// banner, whose premise (a wired hook is stale) is reversed now that the
-    /// global install is the intended external-approve/deny path.
-    private var shouldShowApprovalHookInstalledBanner: Bool {
-        guard approvalHookBannerBaseGate else { return false }
-        if case .wired = state.claudeApprovalHookStatus { return true }
-        return false
-    }
-
-    /// "Settings malformed" fix-it banner — shown when the
-    /// detector couldn't parse `~/.claude/settings.json`. Distinct
-    /// from the install banner because:
-    ///   1. the install path itself refuses to overwrite
-    ///      malformed JSON (raises `ValueError`), so offering a
-    ///      `Copy command` install button would just lead the
-    ///      user into an error
-    ///   2. malformed settings.json blocks approvals AND most
-    ///      other Claude Code settings (permissions, model, etc.),
-    ///      so it's worth surfacing prominently
-    ///
-    /// Codex review on 7528084 caught the original mistake — pre-
-    /// fix, parseError was silently hidden and the user had no
-    /// in-app signal that anything was wrong.
-    private var shouldShowApprovalHookFixSettingsBanner: Bool {
-        guard approvalHookBannerBaseGate else { return false }
-        if case .parseError = state.claudeApprovalHookStatus {
-            return true
-        }
-        return false
+    /// The approval-hook banner that is due, or nil. Nothing to say while the
+    /// helper isn't reachable, local control is off, or the helper has no
+    /// approvals at all; the rest is `ApprovalHookBanner.due`.
+    private var approvalHookBanner: ApprovalHookBanner? {
+        guard state.localHelperReachable, state.localControlEnabled,
+              state.localCapabilities?.approvals == true else { return nil }
+        return ApprovalHookBanner.due(
+            status: state.claudeApprovalHookStatus,
+            helperIsBuiltIn: state.localHelperIsBuiltIn,
+            helperVersion: state.localHelperVersion)
     }
 
     /// "Settings malformed" fix-it banner. Shown when the detector
@@ -1783,38 +1703,26 @@ struct SessionsTab: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
-    /// Phase 4D iter12 (Codex P2⑤): cleanup banner shown when a
-    /// pre-iter10 CLI Pulse install left a global PermissionRequest
-    /// hook in `~/.claude/settings.json`. After iter10 the hook is
-    /// injected at managed-session spawn time only — a leftover
-    /// global entry will keep firing for terminal-launched Claude
-    /// and the iter10 fail-closed adapter will deny every tool
-    /// call with a diagnostic message. Bad UX. The banner gives
-    /// the user a copy-paste command that surgically removes the
-    /// stale entry.
-    private var approvalHookInstalledBanner: some View {
+    /// An entry of ours is in `~/.claude/settings.json`, so offer to remove it:
+    /// `inUse` when the sessions this helper starts ask through it, otherwise
+    /// nothing needs it and the banner says so.
+    private func approvalHookWrittenBanner(inUse: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
+                Image(systemName: inUse ? "checkmark.shield.fill" : "info.circle")
                     .font(.system(size: 12))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(inUse ? .green : .secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.sessions.hookInstalledTitle)
+                    Text(inUse ? L10n.sessions.hookInstalledTitle : L10n.sessions.hookNotNeededTitle)
                         .font(.system(size: 11, weight: .semibold))
-                    // "or from your phone" removed with the session plane.
-                    // The LOCAL half is untouched and still true:
-                    // `localApprovalsAvailable` is `routesLocally &&
-                    // localCapabilities?.approvals`, which never consulted
-                    // remote control — so approving on this Mac still works,
-                    // and terminal Claude is not left blocking on nobody.
-                    Text(L10n.sessions.hookInstalledDetail)
+                    Text(inUse ? L10n.sessions.hookInstalledDetail : L10n.sessions.hookNotNeededDetail)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     // Show the INSTALL result here — after a successful install
                     // the detector flips to .wired and THIS installed banner is
                     // what remains on screen (review: codex).
-                    if let lastInstall = lastInstallHookResult {
+                    if inUse, let lastInstall = lastInstallHookResult {
                         Text(L10n.sessions.hookInstallOutcome(
                             action: lastInstall.action,
                             settingsPath: PersonalInfoMask.homeFolder(
@@ -1836,7 +1744,7 @@ struct SessionsTab: View {
             }
         }
         .padding(10)
-        .background(Color.green.opacity(0.08))
+        .background((inUse ? Color.green : Color.secondary).opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
@@ -1870,13 +1778,6 @@ struct SessionsTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.sessions.hookInstallTitle)
                         .font(.system(size: 11, weight: .semibold))
-                    // The sibling banner 60 lines up (the INSTALLED variant)
-                    // already dropped "or from your phone" and carries the
-                    // receipt. This one — the variant that PITCHES the feature
-                    // and owns the CTA — was missed, so the false promise
-                    // showed exactly while the user was deciding, then flipped
-                    // to honest copy the moment they installed. One predicate,
-                    // two call sites, only one fixed.
                     Text(L10n.sessions.hookInstallDetail)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)

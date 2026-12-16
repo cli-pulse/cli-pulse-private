@@ -1207,6 +1207,8 @@ public enum L10n {
         }
         public static var hookInstalledTitle: String { tr("sessions.hook_installed_title") }
         public static var hookInstalledDetail: String { tr("sessions.hook_installed_detail") }
+        public static var hookNotNeededTitle: String { tr("sessions.hook_not_needed_title") }
+        public static var hookNotNeededDetail: String { tr("sessions.hook_not_needed_detail") }
         public static func hookInstallResult(_ a0: String, _ a1: String) -> String { tr("sessions.hook_install_result", a0, a1) }
         /// The Install result line. `action` is the helper's protocol token and stays
         /// as sent; only the sentence around it is chosen here. An unknown token (a

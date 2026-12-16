@@ -26,10 +26,12 @@ public enum ClaudeHookDetector {
         /// PermissionRequest hook whose command points at our
         /// helper script. Banner suppressed.
         case wired
-        /// Settings file present + parses cleanly, but no entry in
-        /// `hooks.PermissionRequest` matches our marker. The
-        /// banner explains how to install.
+        /// Settings file present + parses cleanly, with no entry of ours.
         case notWired
+        /// An entry of ours is there, but Claude cannot use it for every tool
+        /// call: only one of the two events, a narrower matcher, the legacy flat
+        /// shape, or a command that cannot run. Installing again replaces it.
+        case stale
         /// Settings file is missing entirely. Same banner as
         /// `notWired` (the install command handles the create
         /// case), but the diagnostic message can mention "no
@@ -113,12 +115,36 @@ public enum ClaudeHookDetector {
         // tool call, the always-present lever a broad allowlist otherwise
         // suppresses). "Fully wired" requires the canonical entry in BOTH; if
         // only one is present (e.g. an install from an older helper that wrote
-        // only PermissionRequest), report `.notWired` so the banner nudges a
-        // re-install — which auto-heals to both events.
+        // only PermissionRequest), report `.stale`: a re-install auto-heals to
+        // both events.
         let bothWired = Self.wiredEvents.allSatisfy { event in
             Self.eventHasCanonicalCliPulseEntry(hooks, event: event)
         }
-        return bothWired ? .wired : .notWired
+        if bothWired { return .wired }
+        return Self.wiredEvents.contains { Self.eventHasAnyCliPulseEntry(hooks, event: $0) }
+            ? .stale : .notWired
+    }
+
+    /// True iff `hooks[event]` holds our marker in any shape the helper's
+    /// uninstall removes: a nested hook, or the legacy flat command.
+    static func eventHasAnyCliPulseEntry(_ hooks: [String: Any], event: String) -> Bool {
+        let entries = (hooks[event] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+        return entries.contains { entry in
+            (entry["hooks"] as? [Any] ?? [entry]).contains {
+                (($0 as? [String: Any])?["command"] as? String)?.contains(Self.helperHookMarker) == true
+            }
+        }
+    }
+
+    /// Companion CLI 1.33.0 and earlier installed commands Python cannot run:
+    /// `python3 <compiled helper> …`, or, from its own command line, a `.py` in
+    /// `_internal` that the package does not contain. `python3 <….py> …` (a
+    /// source checkout) and a command that starts the helper itself are fine.
+    static func canRun(_ command: String) -> Bool {
+        guard let marker = command.range(of: Self.helperHookMarker) else { return false }
+        let program = command[..<marker.lowerBound].trimmingCharacters(in: CharacterSet(charactersIn: " '\""))
+        return !command.hasPrefix("python3 ")
+            || (program.hasSuffix(".py") && !program.hasSuffix("/_internal/cli_pulse_helper.py"))
     }
 
     /// Events CLI Pulse wires the approval hook into (matches the helper-side
@@ -147,17 +173,15 @@ public enum ClaudeHookDetector {
         //   - **Narrower matcher (`matcher: "Bash"` etc.)**: same
         //     nested-hooks structure but the matcher only fires
         //     for one tool family, leaving the rest of structured
-        //     approvals broken. Codex iter6 finding: report this
-        //     as `.notWired` so the Sessions banner surfaces the
-        //     install-CLI nudge — re-running install auto-heals
+        //     approvals broken. Codex iter6 finding: never report
+        //     this as `.wired` — re-running install auto-heals
         //     the narrower matcher into canonical match-all.
         //   - **Legacy flat command (no matcher wrapper)**: each
         //     entry is `{"type":"command","command":"..."}`. Older
         //     versions of this codebase wrote this shape; Claude
         //     Code's current `/doctor` rejects it
         //     (`hooks.PermissionRequest.0.hooks: Expected array,
-        //     but received undefined`). Reported as `.notWired`
-        //     for the same auto-heal nudge.
+        //     but received undefined`). Not `.wired` either.
         //
         // Detection rule: only entries whose outer `matcher` is
         // exactly the empty string AND whose nested `hooks` array
@@ -176,9 +200,8 @@ public enum ClaudeHookDetector {
                 return false
             }
             return inner.contains { h in
-                if let command = h["command"] as? String,
-                   command.contains(Self.helperHookMarker) {
-                    return true
+                if let command = h["command"] as? String {
+                    return Self.canRun(command)
                 }
                 return false
             }
@@ -201,5 +224,48 @@ public enum ClaudeHookDetector {
     /// `uninstall_claude_hook` UDS verb.
     public static let uninstallCommandTemplate: String =
         "python3 <path-to-helper>/cli_pulse_helper.py remote-approvals uninstall-claude-hook"
+}
+
+/// Which approval-hook banner the Sessions tab shows.
+///
+/// The hook in `~/.claude/settings.json` can only bring the permission requests
+/// of sessions CLI Pulse started to the app: Claude started elsewhere has no
+/// session for CLI Pulse to answer, and the hook stays silent there. Who answers
+/// on the helper socket decides whether it is needed at all:
+/// - the built-in agent gives each session it starts its own hook
+///   (`claude --settings`), so the installed one adds nothing;
+/// - the Companion CLI gives its sessions none, so they depend on the installed
+///   one. The command a compiled Companion installs runs from
+///   `companionHookFloor` on, so before that it is not offered.
+public enum ApprovalHookBanner: Sendable, Equatable {
+    /// Offer to install the hook, or to replace a stale entry.
+    case install
+    /// The hook is installed and in use.
+    case installed
+    /// An entry of ours is there that nothing needs: offer to remove it.
+    case notNeeded
+    /// The hook is needed, and the settings file can't be read.
+    case fixSettings
+
+    /// The first Companion CLI whose installed hook command runs.
+    public static let companionHookFloor = "1.34.0"
+
+    public static func due(
+        status: ClaudeHookDetector.Status?,
+        helperIsBuiltIn: Bool,
+        helperVersion: String
+    ) -> ApprovalHookBanner? {
+        guard !helperIsBuiltIn else {
+            return status == .wired || status == .stale ? .notNeeded : nil
+        }
+        let installRuns = HelperInstaller.compareVersions(helperVersion, companionHookFloor) >= 0
+        switch status {
+        case .none: return nil
+        case .wired: return .installed
+        case .stale: return installRuns ? .install : .notNeeded
+        case .notWired, .settingsMissing: return installRuns ? .install : nil
+        case .parseError: return installRuns ? .fixSettings : nil
+        }
+    }
 }
 #endif

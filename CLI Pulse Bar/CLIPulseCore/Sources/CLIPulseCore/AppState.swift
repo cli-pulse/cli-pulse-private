@@ -714,6 +714,10 @@ public final class AppState: ObservableObject {
     /// live peer), so we must check whoever actually answers `hello`.
     @Published public var localHelperVersion: String = ""
 
+    /// Whether that socket owner is the agent built into the app
+    /// (`SessionControlHello.isSwiftBundled`) rather than the Companion CLI.
+    @Published public var localHelperIsBuiltIn: Bool = false
+
     /// Last error string from any local-control call, surfaced inline
     /// in the Sessions UI when non-nil. Cleared on a successful
     /// `refreshLocalSessionControlState`.
@@ -749,13 +753,8 @@ public final class AppState: ObservableObject {
     @Published public var localDiagnostics: LocalSessionControlClient.Diagnostics?
 
     /// PR #18 follow-up — most recent `~/.claude/settings.json` hook
-    /// wiring status. The Sessions tab uses this to show a banner
-    /// when the helper advertises `capabilities.approvals = true`
-    /// but Claude itself isn't routing PermissionRequest events to
-    /// the helper. Without that wiring, Claude shows its native
-    /// PTY prompt and the structured Approve/Reject controls in
-    /// CLI Pulse never light up — exactly the diagnosis the
-    /// previous manual test surfaced.
+    /// wiring status. The Sessions tab picks its hook banner from it
+    /// (`ApprovalHookBanner.due`).
     ///
     /// Refreshed each `.task` tick of SessionsTab and on
     /// `refreshLocalSessionControlState`. `nil` while we haven't
