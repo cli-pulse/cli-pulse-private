@@ -3042,6 +3042,7 @@ private struct QAAntigravityHUDStates: View {
             contextPercent: 87, tokensPerTurn: 3_100, cacheExpiresAt: nil, receivedAt: now)
         VStack(alignment: .leading, spacing: 8) {
             strip { row(.canConnect) }
+            strip { row(.connecting) }
             strip { row(.pairing(code: "4821")) }
             strip { row(.failed(.expired)) }
             strip { row(.session(session)) }

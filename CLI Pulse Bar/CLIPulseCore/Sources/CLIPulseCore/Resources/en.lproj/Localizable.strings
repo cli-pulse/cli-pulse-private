@@ -2259,7 +2259,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "antigravity_hud.connect_help" = "Antigravity HUD is running on this Mac. Connect to show its current session here and give it Antigravity's limits.";
 "antigravity_hud.connecting" = "Connecting…";
 "antigravity_hud.pairing_hint" = "In Antigravity HUD, click Allow if it shows this code.";
-"antigravity_hud.not_running" = "Connected. Antigravity HUD isn't running.";
+"antigravity_hud.not_running" = "Paired. Antigravity HUD isn't running.";
 "antigravity_hud.shares_note" = "On this Mac only. CLI Pulse gives Antigravity HUD the percentages used, your plan's name and the reset times of Antigravity's limits, and reads the current session's context, tokens per turn and cache time. It never sends a sign-in or anything about other providers.";
 "antigravity_hud.guide" = "Antigravity HUD is a free, open-source companion that shows your Antigravity session live. If it's already running, update it and restart it.";
 "antigravity_hud.guide_link" = "Get Antigravity HUD";
@@ -2271,4 +2271,4 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "antigravity_hud.problem_denied" = "The request was turned down in Antigravity HUD.";
 "antigravity_hud.problem_expired" = "Nobody clicked Allow in Antigravity HUD in time. Try again.";
 "antigravity_hud.problem_failed" = "Antigravity HUD didn't answer as expected. Try again, or update it.";
-"antigravity_hud.problem_keychain" = "macOS didn't let CLI Pulse save this in your keychain, so it may not last after you quit CLI Pulse.";
+"antigravity_hud.problem_keychain" = "macOS didn't let CLI Pulse save this change in your keychain, so it may not last after you quit CLI Pulse.";

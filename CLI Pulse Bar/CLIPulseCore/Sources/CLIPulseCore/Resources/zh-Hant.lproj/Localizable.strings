@@ -2247,7 +2247,7 @@
 "antigravity_hud.connect_help" = "Antigravity HUD 正在這台 Mac 上執行。連線後，這裡會顯示它目前的工作階段，它也能用上 Antigravity 的官方限額。";
 "antigravity_hud.connecting" = "正在連線…";
 "antigravity_hud.pairing_hint" = "如果 Antigravity HUD 顯示的是這個配對碼，請在那裡按「允許」（Allow）。";
-"antigravity_hud.not_running" = "已連線。Antigravity HUD 沒有在執行。";
+"antigravity_hud.not_running" = "已配對。Antigravity HUD 沒有在執行。";
 "antigravity_hud.shares_note" = "只在這台 Mac 上進行。CLI Pulse 把 Antigravity 限額的已用百分比、方案名稱和重置時間交給 Antigravity HUD，並讀取目前工作階段的上下文、每輪 token 數和快取時間。絕不傳送登入資訊或其他服務商的任何資料。";
 "antigravity_hud.guide" = "Antigravity HUD 是免費的開源小工具，可即時顯示你的 Antigravity 工作階段。如果它已在執行，請更新並重新啟動。";
 "antigravity_hud.guide_link" = "取得 Antigravity HUD";

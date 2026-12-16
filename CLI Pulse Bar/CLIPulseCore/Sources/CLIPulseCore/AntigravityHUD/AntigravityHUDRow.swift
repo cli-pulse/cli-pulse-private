@@ -6,6 +6,8 @@ public enum AntigravityHUDCardState: Equatable, Sendable {
     /// No HUD, or nothing to say about it: most Macs.
     case hidden
     case canConnect
+    /// Clicked, and the HUD has not sent a code yet.
+    case connecting
     case pairing(code: String)
     /// The last click came to nothing; another is offered.
     case failed(AntigravityHUDBridge.Problem)
@@ -17,6 +19,7 @@ public enum AntigravityHUDCardState: Equatable, Sendable {
     public static func resolve(
         link: AntigravityHUDBridge.Link,
         problem: AntigravityHUDBridge.Problem?,
+        isConnecting: Bool,
         telemetry: AntigravityHUDTelemetry?,
         now: Date
     ) -> AntigravityHUDCardState {
@@ -24,11 +27,11 @@ public enum AntigravityHUDCardState: Equatable, Sendable {
         case .unknown, .notFound:
             return .hidden
         case .found:
-            return problem.map(failed) ?? .canConnect
+            return isConnecting ? .connecting : problem.map(failed) ?? .canConnect
         case .pairing(let code):
             return .pairing(code: code)
         case .paired:
-            guard let telemetry, !telemetry.isEmpty, now.timeIntervalSince(telemetry.receivedAt) < freshness
+            guard let telemetry, !telemetry.isEmpty(at: now), now.timeIntervalSince(telemetry.receivedAt) < freshness
             else { return .hidden }
             return .session(telemetry)
         }
@@ -59,6 +62,11 @@ public struct AntigravityHUDRow: View {
         case .canConnect:
             row { link(L10n.antigravityHUD.connect, onConnect) }
                 .help(L10n.antigravityHUD.connectHelp)
+        case .connecting:
+            row {
+                Text(L10n.antigravityHUD.connecting).font(.system(size: 10)).foregroundStyle(.secondary)
+                link(L10n.common.cancel, onCancel)
+            }
         case .failed(let problem):
             VStack(alignment: .leading, spacing: 2) {
                 row { link(L10n.antigravityHUD.connect, onConnect) }
@@ -114,11 +122,12 @@ public struct AntigravityHUDSessionFigures: View {
     public init(telemetry: AntigravityHUDTelemetry) { self.telemetry = telemetry }
 
     public var body: some View {
-        // Drawn again when the cache goes cold, so the countdown goes then.
-        TimelineView(.explicit([telemetry.cacheExpiresAt].compactMap { $0 })) { _ in
+        // Drawn again when the cache goes cold, so the countdown goes then,
+        // and once more a second later in case that was a moment early.
+        TimelineView(.explicit(telemetry.cacheExpiresAt.map { [$0, $0.addingTimeInterval(1)] } ?? [])) { _ in
             let now = Date()
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(figures).lineLimit(1).minimumScaleFactor(0.75)
+                if !figures.isEmpty { Text(figures).lineLimit(1).minimumScaleFactor(0.75) }
                 if let expiry = telemetry.cacheExpiresAt, expiry > now {
                     if !figures.isEmpty { Text(verbatim: "·") }
                     Text(L10n.antigravityHUD.cache).lineLimit(1).fixedSize()

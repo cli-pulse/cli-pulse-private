@@ -2231,7 +2231,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_hud.connect_help" = "Antigravity HUD está abierto en este Mac. Conéctalo para ver aquí su sesión actual y darle los límites de Antigravity.";
 "antigravity_hud.connecting" = "Conectando…";
 "antigravity_hud.pairing_hint" = "En Antigravity HUD, haz clic en “Allow” si muestra este código.";
-"antigravity_hud.not_running" = "Conectado. Antigravity HUD no está abierto.";
+"antigravity_hud.not_running" = "Vinculado. Antigravity HUD no está abierto.";
 "antigravity_hud.shares_note" = "Solo en este Mac. CLI Pulse da a Antigravity HUD los porcentajes usados, el nombre de tu plan y las horas de reinicio de los límites de Antigravity, y lee el contexto, los tokens por turno y el tiempo de caché de la sesión actual. Nunca envía datos de inicio de sesión ni nada de otros proveedores.";
 "antigravity_hud.guide" = "Antigravity HUD es una herramienta gratuita y de código abierto que muestra tu sesión de Antigravity en directo. Si ya está abierta, actualízala y reiníciala.";
 "antigravity_hud.guide_link" = "Obtener Antigravity HUD";
@@ -2243,4 +2243,4 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_hud.problem_denied" = "La solicitud se rechazó en Antigravity HUD.";
 "antigravity_hud.problem_expired" = "Nadie hizo clic en “Allow” a tiempo en Antigravity HUD. Inténtalo de nuevo.";
 "antigravity_hud.problem_failed" = "Antigravity HUD no respondió como se esperaba. Inténtalo de nuevo o actualízalo.";
-"antigravity_hud.problem_keychain" = "macOS no dejó que CLI Pulse guardara esto en tu llavero, así que puede que no dure al salir de CLI Pulse.";
+"antigravity_hud.problem_keychain" = "macOS no dejó que CLI Pulse guardara este cambio en tu llavero, así que puede que no dure al salir de CLI Pulse.";

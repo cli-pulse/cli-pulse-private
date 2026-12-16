@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import Foundation
 
 /// 1.66: CLI Pulse's end of Pulse Bridge v1, with the Antigravity HUD that
@@ -27,7 +28,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     }
 
     /// What became of the last click.
-    public enum Problem: Equatable, Sendable {
+    public enum Problem: Error, Equatable, Sendable {
         case notFound
         case denied
         case expired
@@ -38,7 +39,7 @@ public final class AntigravityHUDBridge: ObservableObject {
 
     @Published public private(set) var link = Link.unknown
     @Published public private(set) var problem: Problem?
-    /// From the click until the HUD's answer, or the end of the wait for it.
+    /// From the click until the HUD's user answered, or the wait for it ended.
     @Published public private(set) var isConnecting = false
     @Published public private(set) var telemetry: AntigravityHUDTelemetry?
     /// Antigravity's limits were read since CLI Pulse started.
@@ -55,8 +56,6 @@ public final class AntigravityHUDBridge: ObservableObject {
     struct Environment: Sendable {
         var client = AntigravityHUDClient()
         var credentials = AntigravityHUDCredentialStore()
-        /// "Not now" to reading this Mac ends the bridge too.
-        var mayRun: @Sendable () -> Bool = { LocalScanConsentStore.load() != .declined }
         var now: @Sendable () -> Date = { Date() }
         var sleep: @Sendable (TimeInterval) async throws -> Void = {
             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
@@ -65,6 +64,10 @@ public final class AntigravityHUDBridge: ObservableObject {
 
     private let environment: Environment
     private var client: AntigravityHUDClient { environment.client }
+    /// Asked before every request, so one that was on its way when the answer
+    /// changed is the last. No, until `start`.
+    private var mayRun: @MainActor () -> Bool
+    private var watching: AnyCancellable?
 
     private var credential: AntigravityHUDCredential?
     private var credentialWasRead = false
@@ -72,6 +75,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     private var lastPort: Int?
     private var lastFound: Date?
     private var lastMiss: Date?
+    private var hasLooked = false
     private var search: Task<Int?, Never>?
     private var code: String?
     /// The click a pairing belongs to; another click, or Cancel, ends it.
@@ -79,14 +83,31 @@ public final class AntigravityHUDBridge: ObservableObject {
     private var quota: (payload: AntigravityHUDQuota, readAt: Date)?
     private var isReadingTelemetry = false
 
-    init(_ environment: Environment = Environment()) {
+    init(_ environment: Environment = Environment(), mayRun: @escaping @MainActor () -> Bool = { false }) {
         self.environment = environment
+        self.mayRun = mayRun
+    }
+
+    /// `allowed` from now on says whether the bridge may do anything. What it
+    /// says is looked at after each of `changes`, which are sent before the
+    /// change (`objectWillChange`): a no ends what is under way.
+    func start(changes: AnyPublisher<Void, Never>, allowed: @escaping @MainActor () -> Bool) {
+        guard watching == nil else { return }
+        mayRun = allowed
+        var wasAllowed = allowed()
+        watching = changes.receive(on: DispatchQueue.main).sink { [weak self] in
+            MainActor.assumeIsolated {
+                let isAllowed = allowed()
+                if wasAllowed, !isAllowed { self?.stop() }
+                wasAllowed = isAllowed
+            }
+        }
     }
 
     // MARK: - What CLI Pulse does on its own
 
     func quotaWasRead(_ read: GeminiCollector.AntigravityQuota, at readAt: Date) async {
-        guard environment.mayRun(), let payload = AntigravityHUDQuota(read, readAt: readAt) else { return }
+        guard mayRun(), let payload = AntigravityHUDQuota(read, readAt: readAt) else { return }
         if let quota, quota.readAt > readAt { return }
         quota = (payload, readAt)
         if !hasSeenAntigravity { hasSeenAntigravity = true }
@@ -104,7 +125,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     }
 
     func readTelemetry() async {
-        guard environment.mayRun(), !isReadingTelemetry else { return }
+        guard mayRun(), !isReadingTelemetry else { return }
         isReadingTelemetry = true
         defer { isReadingTelemetry = false }
         await readCredential()
@@ -113,7 +134,7 @@ public final class AntigravityHUDBridge: ObservableObject {
         else { return }
         do {
             let data = try await client.telemetry(token: credential.token, port: port)
-            guard environment.mayRun(), self.credential == credential else { return }
+            guard mayRun(), self.credential == credential else { return }
             var read = AntigravityHUDTelemetry(data, receivedAt: environment.now())
             // The HUD counts in whole seconds from now, so the same moment
             // comes back up to a second off, and the countdown would jump.
@@ -128,7 +149,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     }
 
     private func pushQuota(_ port: Int) async {
-        guard environment.mayRun(), let quota, let credential,
+        guard mayRun(), let quota, let credential,
               credential.scopes.contains(AntigravityHUDCredential.writeScope),
               environment.now().timeIntervalSince(quota.readAt) < Self.quotaLifetime
         else { return }
@@ -142,11 +163,12 @@ public final class AntigravityHUDBridge: ObservableObject {
     /// A request with the token failed. Not retried: the next reading of the
     /// limits, or the next look at the card, is the next try.
     private func failed(_ error: Error, token: String, port: Int) async {
+        // Unless that pairing has gone, or another replaced it, since.
+        guard credential?.token == token else { return }
         if error as? AntigravityHUDClient.Failure == .unauthorized {
-            // Unless another pairing has replaced it since.
-            guard credential?.token == token else { return }
             credential = nil
             telemetry = nil
+            problem = nil
             updateLink()
             _ = await environment.credentials.remove(quietly: true)
         } else if self.port == port, !Task.isCancelled {
@@ -166,22 +188,31 @@ public final class AntigravityHUDBridge: ObservableObject {
     /// While unpaired nothing else is asked of a HUD, so nothing else would
     /// notice that it quit: it is looked for again.
     private func findHUD(asked: Bool = false) async -> Int? {
+        guard mayRun() else { return nil }
         if let search { return await search.value }
         if !asked {
             if let port, credential != nil || isRecent(lastFound) { return port }
             if port == nil, isRecent(lastMiss) { return nil }
         }
         let client = client, lastPort = lastPort
-        let search = Task { await client.findPort(tryingFirst: lastPort) }
+        let search = Task { () -> Int? in
+            let found = await client.findPort(tryingFirst: lastPort)
+            // `stop()` has let go of this search.
+            guard !Task.isCancelled else { return nil }
+            self.search = nil
+            guard mayRun() else { return nil }
+            port = found
+            if let found { self.lastPort = found }
+            lastFound = found == nil ? nil : environment.now()
+            lastMiss = found == nil ? environment.now() : nil
+            hasLooked = true
+            // What the last click came to was about the HUD as it was then.
+            if !asked, credential == nil { problem = nil }
+            updateLink()
+            return found
+        }
         self.search = search
-        let found = await search.value
-        self.search = nil
-        port = found
-        if let found { self.lastPort = found }
-        lastFound = found == nil ? nil : environment.now()
-        lastMiss = found == nil ? environment.now() : nil
-        updateLink()
-        return found
+        return await search.value
     }
 
     private func isRecent(_ date: Date?) -> Bool {
@@ -209,7 +240,7 @@ public final class AntigravityHUDBridge: ObservableObject {
         } else if port != nil {
             next = .found
         } else {
-            next = lastMiss == nil ? .unknown : .notFound
+            next = hasLooked ? .notFound : .unknown
         }
         if link != next { link = next }
     }
@@ -217,16 +248,23 @@ public final class AntigravityHUDBridge: ObservableObject {
     // MARK: - What the user does
 
     /// Asks the HUD to let CLI Pulse in, and waits for its user's click there.
-    public func connect() {
-        guard environment.mayRun(), !isConnecting else { return }
+    public func connect() { Task { await pair() } }
+
+    /// Returns once it is all over: allowed, the limits sent and the session
+    /// read, or not.
+    func pair() async {
+        guard mayRun(), !isConnecting else { return }
         let attempt = UUID()
         self.attempt = attempt
         isConnecting = true
         problem = nil
-        Task {
-            let problem = await pair(attempt)
+        do {
+            let (credential, port) = try await askToBeAllowed(attempt)
             guard self.attempt == attempt else { return }
-            endAttempt(problem)
+            await accept(credential, port: port)
+        } catch {
+            guard self.attempt == attempt else { return }
+            endAttempt(error as? Problem ?? .failed)
         }
     }
 
@@ -240,55 +278,52 @@ public final class AntigravityHUDBridge: ObservableObject {
         updateLink()
     }
 
-    /// What went wrong, nil when nothing did. Returns early, with nil, once
-    /// `attempt` is no longer the current one.
-    private func pair(_ attempt: UUID) async -> Problem? {
-        guard let port = await findHUD(asked: true) else { return .notFound }
-        guard self.attempt == attempt else { return nil }
+    /// Throws the `Problem`, or anything at all once `attempt` is no longer
+    /// the current one: nobody looks at it then.
+    private func askToBeAllowed(_ attempt: UUID) async throws -> (AntigravityHUDCredential, Int) {
+        func stillWanted() throws {
+            if self.attempt != attempt { throw CancellationError() }
+        }
+        guard let port = await findHUD(asked: true) else { throw Problem.notFound }
+        try stillWanted()
         let nonce = UUID().uuidString
-        guard let request = try? await client.requestPairing(nonce: nonce, port: port) else { return .failed }
-        guard self.attempt == attempt else { return nil }
+        let request = try await client.requestPairing(nonce: nonce, port: port)
+        try stillWanted()
         code = request.code
         updateLink()
 
         let latest = environment.now().addingTimeInterval(Self.pairingLifetime)
         let deadline = min(request.expiresAt ?? latest, latest)
         while environment.now() < deadline {
-            guard (try? await environment.sleep(Self.pairingPollInterval)) != nil, self.attempt == attempt
-            else { return nil }
+            try await environment.sleep(Self.pairingPollInterval)
+            try stillWanted()
             let answer: AntigravityHUDPairAnswer
             do {
                 answer = try await client.pairingAnswer(request.requestID, nonce: nonce, port: port)
             } catch AntigravityHUDClient.Failure.unreachable {
                 continue
-            } catch {
-                return .failed
             }
-            guard self.attempt == attempt else { return nil }
+            try stillWanted()
             switch answer {
             case .pending: continue
-            case .denied: return .denied
-            case .expired: return .expired
-            case .approved(let credential): return await accept(credential, port: port)
+            case .denied: throw Problem.denied
+            case .expired: throw Problem.expired
+            case .approved(let credential): return (credential, port)
             }
         }
-        return .expired
+        throw Problem.expired
     }
 
-    private func accept(_ credential: AntigravityHUDCredential, port: Int) async -> Problem? {
+    private func accept(_ credential: AntigravityHUDCredential, port: Int) async {
         self.credential = credential
         credentialWasRead = true
-        code = nil
-        updateLink()
+        endAttempt(nil)
         let saved = await environment.credentials.save(credential)
-        guard self.credential == credential else {
-            // Disconnected while it was being saved.
-            _ = await environment.credentials.remove(quietly: true)
-            return nil
-        }
+        // Disconnected while it was being saved: that removal comes after it.
+        guard self.credential == credential else { return }
+        if !saved { problem = .keychain }
         await pushQuota(port)
         await readTelemetry()
-        return saved ? nil : .keychain
     }
 
     /// Forgets the token. The HUD keeps its half, which opens nothing without
@@ -298,30 +333,45 @@ public final class AntigravityHUDBridge: ObservableObject {
         credentialWasRead = true
         telemetry = nil
         endAttempt(nil)
-        if await !environment.credentials.remove(quietly: false) { problem = .keychain }
+        let removed = await environment.credentials.remove(quietly: false)
+        // Said only while it is still about the last click.
+        if !removed, credential == nil, !isConnecting { problem = .keychain }
     }
 
-    /// "Not now" to reading this Mac: what was read goes, and nothing is asked
-    /// or told until that changes (`Environment.mayRun`). The pairing stays.
-    public func stop() {
-        endAttempt(nil)
+    /// CLI Pulse may not read this Mac any more: "Not now", Demo, signed out.
+    /// What was read goes, and nothing is asked or told until that changes
+    /// (`mayRun`). The pairing stays.
+    func stop() {
+        search?.cancel()
+        search = nil
         quota = nil
         hasSeenAntigravity = false
-        lost()
+        port = nil
+        lastMiss = nil
+        hasLooked = false
+        telemetry = nil
+        endAttempt(nil)
     }
 }
 
 /// Where the HUD's token is kept: one item in CLI Pulse's own keychain
-/// service. Never on the main thread, and unless the user clicked, never with
-/// a dialog.
-struct AntigravityHUDCredentialStore: Sendable {
-    static let key = "cli_pulse_antigravity_hud_credential"
+/// service. Unless the user clicked, never with a dialog.
+///
+/// One change after another, in the order the bridge made them: a removal that
+/// waits for a dialog must not take the token of a pairing made meanwhile. On
+/// a queue of its own, for that wait would hold a thread of Swift's pool.
+@MainActor
+struct AntigravityHUDCredentialStore {
+    nonisolated static let key = "cli_pulse_antigravity_hud_credential"
+    private static let queue = DispatchQueue(label: "cli-pulse.antigravity-hud.keychain", qos: .userInitiated)
 
     struct Read: Sendable { let credential: AntigravityHUDCredential? }
 
+    nonisolated init() {}
+
     /// nil when the keychain would not say.
     func read() async -> Read? {
-        await Task.detached {
+        await inOrder {
             switch KeychainHelper.read(key: Self.key, quiet: true) {
             case .value(let stored):
                 return Read(credential: try? JSONDecoder().decode(
@@ -329,18 +379,25 @@ struct AntigravityHUDCredentialStore: Sendable {
             case .absent: return Read(credential: nil)
             case .locked, .deferred, .failed: return nil
             }
-        }.value
+        }
     }
 
     func save(_ credential: AntigravityHUDCredential) async -> Bool {
         guard let data = try? JSONEncoder().encode(credential) else { return false }
-        return await Task.detached {
+        return await inOrder {
             KeychainHelper.save(key: Self.key, value: String(decoding: data, as: UTF8.self), quiet: true)
-        }.value
+        }
     }
 
     func remove(quietly: Bool) async -> Bool {
-        await Task.detached { KeychainHelper.delete(key: Self.key, quiet: quietly) }.value
+        await inOrder { KeychainHelper.delete(key: Self.key, quiet: quietly) }
+    }
+
+    /// On the main actor up to the queue, so in the order of the calls.
+    private func inOrder<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            Self.queue.async { continuation.resume(returning: work()) }
+        }
     }
 }
 #endif

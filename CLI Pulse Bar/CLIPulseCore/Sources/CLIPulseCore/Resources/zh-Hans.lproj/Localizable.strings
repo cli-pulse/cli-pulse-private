@@ -2247,7 +2247,7 @@
 "antigravity_hud.connect_help" = "Antigravity HUD 正在这台 Mac 上运行。连接后，这里会显示它的当前会话，它也能用上 Antigravity 的官方限额。";
 "antigravity_hud.connecting" = "正在连接…";
 "antigravity_hud.pairing_hint" = "如果 Antigravity HUD 显示的是这个配对码，请在那里点“允许”（Allow）。";
-"antigravity_hud.not_running" = "已连接。Antigravity HUD 没有在运行。";
+"antigravity_hud.not_running" = "已配对。Antigravity HUD 没有在运行。";
 "antigravity_hud.shares_note" = "只在这台 Mac 上进行。CLI Pulse 把 Antigravity 限额的已用百分比、方案名称和重置时间交给 Antigravity HUD，并读取当前会话的上下文、每轮 token 数和缓存时间。绝不发送登录信息或其他服务商的任何数据。";
 "antigravity_hud.guide" = "Antigravity HUD 是免费的开源小工具，可实时显示你的 Antigravity 会话。如果它已在运行，请更新并重新启动。";
 "antigravity_hud.guide_link" = "获取 Antigravity HUD";

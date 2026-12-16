@@ -174,7 +174,6 @@ public final class AppState: ObservableObject {
             // card's reset-credits reading: it goes now, not at the next launch.
             if localScanConsent == .declined {
                 CodexResetCreditsStore.shared.clearAll()
-                AntigravityHUDBridge.shared.stop()
                 // 1.65: nor may a folder be asked for above a scan that is off.
                 needsScannerFolderAccess = false
                 // Nor a verdict go with a later report. The helper's copy

@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import SwiftUI
 
 /// The Gemini card's Antigravity HUD line, live. The only view on the card
@@ -6,13 +7,18 @@ import SwiftUI
 public struct AntigravityHUDCardRow: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var bridge = AntigravityHUDBridge.shared
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init() {}
 
     public var body: some View {
+        // Asked for so that a popover opened again drops a reading that got
+        // old while it was closed.
+        let _ = controlActiveState
         let row = state.mayUseAntigravityHUD
             ? AntigravityHUDCardState.resolve(
-                link: bridge.link, problem: bridge.problem, telemetry: bridge.telemetry, now: Date())
+                link: bridge.link, problem: bridge.problem, isConnecting: bridge.isConnecting,
+                telemetry: bridge.telemetry, now: Date())
             : .hidden
         // Nothing at all when hidden, not even the card's spacing.
         if row != .hidden {
@@ -21,9 +27,9 @@ public struct AntigravityHUDCardRow: View {
     }
 }
 
-/// Reads the HUD's session while the card that shows it is on screen. Goes
-/// behind the card: the line itself is not there until there is something to
-/// say.
+/// Reads the HUD's session while what shows it is on screen: the card, or
+/// Gemini's settings. Goes behind that: the line itself is not there until
+/// there is something to say.
 public struct AntigravityHUDFollower: View {
     @EnvironmentObject private var state: AppState
     /// The popover's views outlive its closing; this goes `.inactive` then.
@@ -50,17 +56,12 @@ public struct AntigravityHUDSettingsSection: View {
     public init() {}
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if state.mayUseAntigravityHUD, bridge.link != .unknown || bridge.hasSeenAntigravity {
-                AntigravityHUDSettingsRows(
-                    link: bridge.link, problem: bridge.problem, isConnecting: bridge.isConnecting,
-                    onConnect: bridge.connect, onCancel: bridge.cancelConnecting,
-                    onDisconnect: { Task { await bridge.disconnect() } })
-            }
-        }
-        .task {
-            // Also what finds a pairing made before this launch.
-            if state.mayUseAntigravityHUD { await bridge.readTelemetry() }
+        // Nothing at all otherwise, not even the editor's spacing.
+        if state.mayUseAntigravityHUD, bridge.link != .unknown || bridge.hasSeenAntigravity {
+            AntigravityHUDSettingsRows(
+                link: bridge.link, problem: bridge.problem, isConnecting: bridge.isConnecting,
+                onConnect: bridge.connect, onCancel: bridge.cancelConnecting,
+                onDisconnect: { Task { await bridge.disconnect() } })
         }
     }
 }
@@ -148,6 +149,17 @@ public struct AntigravityHUDSettingsRows: View {
             .font(.system(size: 9))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension AntigravityHUDBridge {
+    /// Follows the consent, the sign-in and Demo mode from now on. The app
+    /// calls it once, at launch.
+    public func start(state: AppState) {
+        start(
+            changes: state.objectWillChange.merge(with: state.authState.objectWillChange)
+                .map { _ in () }.eraseToAnyPublisher()
+        ) { [weak state] in state?.mayUseAntigravityHUD ?? false }
     }
 }
 

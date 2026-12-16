@@ -90,7 +90,10 @@ public struct AntigravityHUDTelemetry: Equatable, Sendable {
         self.receivedAt = receivedAt
     }
 
-    public var isEmpty: Bool { contextPercent == nil && tokensPerTurn == nil && cacheExpiresAt == nil }
+    /// Nothing to show `now`: a cache that went cold is no figure.
+    func isEmpty(at now: Date) -> Bool {
+        contextPercent == nil && tokensPerTurn == nil && (cacheExpiresAt ?? .distantPast) <= now
+    }
 }
 
 /// What the HUD gave CLI Pulse when the user clicked Allow there, as kept in

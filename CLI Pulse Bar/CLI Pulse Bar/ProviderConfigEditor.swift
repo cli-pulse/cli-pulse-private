@@ -373,6 +373,9 @@ struct ProviderConfigEditor: View {
             }
         }
         .padding(16)
+        #if os(macOS)
+        .background { if kind == .gemini { AntigravityHUDFollower() } }
+        #endif
         .onAppear { loadFromConfig() }
         .onDisappear {
             guard !didFinishEditing else { return }
