@@ -2239,3 +2239,24 @@
 "session_notebook.delete_body" = "这会删除这台 Mac 上所有的下一步、项目备注、置顶和完成标记。如果你还装了另一个版本的 CLI Pulse（App Store 版或直接下载版），它的便签会保留。此操作无法撤销。";
 "session_notebook.delete_body_read_only" = "这会删除这台 Mac 上所有的下一步、项目备注、置顶和完成标记，包括更新版本的 CLI Pulse 写入的便签文件。如果你还装了另一个版本的 CLI Pulse（App Store 版或直接下载版），它的便签会保留。此操作无法撤销。";
 "session_notebook.delete_failed" = "有些便签没能删除。";
+
+/* Antigravity HUD (1.66) */
+"antigravity_hud.title" = "Antigravity HUD";
+"antigravity_hud.section_title" = "Antigravity HUD 会话";
+"antigravity_hud.connect" = "连接";
+"antigravity_hud.connect_help" = "Antigravity HUD 正在这台 Mac 上运行。连接后，这里会显示它的当前会话，它也能用上 Antigravity 的官方限额。";
+"antigravity_hud.connecting" = "正在连接…";
+"antigravity_hud.pairing_hint" = "如果 Antigravity HUD 显示的是这个配对码，请在那里点“允许”（Allow）。";
+"antigravity_hud.not_running" = "已连接。Antigravity HUD 没有在运行。";
+"antigravity_hud.shares_note" = "只在这台 Mac 上进行。CLI Pulse 把 Antigravity 限额的已用百分比、方案名称和重置时间交给 Antigravity HUD，并读取当前会话的上下文、每轮 token 数和缓存时间。绝不发送登录信息或其他服务商的任何数据。";
+"antigravity_hud.guide" = "Antigravity HUD 是免费的开源小工具，可实时显示你的 Antigravity 会话。如果它已在运行，请更新并重新启动。";
+"antigravity_hud.guide_link" = "获取 Antigravity HUD";
+"antigravity_hud.context" = "上下文 %d%%";
+"antigravity_hud.per_turn" = "每轮 +%@";
+"antigravity_hud.cache" = "缓存";
+"antigravity_hud.session_help" = "Antigravity HUD 的当前会话：上下文用了多少、平均每轮增加多少 token，以及提示词缓存还能保持多久。";
+"antigravity_hud.problem_not_found" = "在这台 Mac 上没有找到可连接的 Antigravity HUD。如果它正在运行，请更新并重新启动。";
+"antigravity_hud.problem_denied" = "Antigravity HUD 中拒绝了这次请求。";
+"antigravity_hud.problem_expired" = "没有及时在 Antigravity HUD 中点“允许”（Allow）。请重试。";
+"antigravity_hud.problem_failed" = "Antigravity HUD 的回应不符合预期。请重试，或更新它。";
+"antigravity_hud.problem_keychain" = "macOS 没有让 CLI Pulse 把更改保存到钥匙串，退出 CLI Pulse 后可能会失效。";

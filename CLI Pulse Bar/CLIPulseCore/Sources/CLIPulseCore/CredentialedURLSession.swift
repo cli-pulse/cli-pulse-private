@@ -42,8 +42,24 @@ public enum CredentialedURLSession {
     }
 
     /// The one session for credentialed requests.
-    public static let shared: URLSession = {
+    public static let shared: URLSession = URLSession(configuration: intercepted(makeConfiguration()))
+
+    /// 1.66: the session for a service on this Mac, at 127.0.0.1
+    /// (`AntigravityHUDClient`). As `shared`, and nowhere but there:
+    /// - no proxy. `shared` follows the system's settings, and with an HTTP
+    ///   proxy set there a request for 127.0.0.1 goes to the proxy, token and
+    ///   all (measured on macOS 27.2);
+    /// - no redirect, which could name another host;
+    /// - an answer that never ends is given up after 15 seconds.
+    static let loopback: URLSession = {
         let configuration = makeConfiguration()
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForResource = 15
+        return URLSession(
+            configuration: intercepted(configuration), delegate: RedirectRefuser(), delegateQueue: nil)
+    }()
+
+    private static func intercepted(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
         let interceptors = state.withLock { state -> [AnyClass] in
             state.sharedWasMade = true
             return state.interceptors
@@ -51,8 +67,18 @@ public enum CredentialedURLSession {
         if !interceptors.isEmpty {
             configuration.protocolClasses = interceptors + (configuration.protocolClasses ?? [])
         }
-        return URLSession(configuration: configuration)
-    }()
+        return configuration
+    }
+
+    private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
 
     // MARK: - The QA renderer's refuser
 
@@ -63,11 +89,11 @@ public enum CredentialedURLSession {
 
     private static let state = LockedState(State())
 
-    /// Hands the QA renderer's request refuser to `shared`.
+    /// Hands the QA renderer's request refuser to `shared` and `loopback`.
     /// `URLProtocol.registerClass` reaches `URLSession.shared` only, never a
     /// session made from its own configuration, so without this the requests
     /// the collectors make here would pass the renderer's refuser by. Only the
-    /// renderer calls it, before anything has used `shared`; false when that
+    /// renderer calls it, before anything has used either; false when that
     /// is too late.
     @discardableResult
     public static func installInterceptor(_ protocolClass: AnyClass) -> Bool {

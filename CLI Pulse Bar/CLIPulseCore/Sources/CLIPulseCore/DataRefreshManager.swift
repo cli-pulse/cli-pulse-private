@@ -225,10 +225,13 @@ internal final class DataRefreshManager {
 
         /// The collector the main app runs for `config`: the registry's, except
         /// Codex, whose main-app collector also reads the account's limit reset
-        /// credits for the card (`CodexCollector.mainApp`). The helper login
-        /// item resolves through the registry and never reads them.
+        /// credits for the card (`CodexCollector.mainApp`), and Gemini, whose
+        /// passes Antigravity's limits on to Antigravity HUD
+        /// (`GeminiCollector.mainApp`). The helper login item resolves through
+        /// the registry and does neither.
         static func mainAppCollector(for config: ProviderConfig) -> (any ProviderCollector)? {
             if config.kind == .codex { return CodexCollector.mainApp }
+            if config.kind == .gemini { return GeminiCollector.mainApp }
             return CollectorRegistry.collectors.first { $0.kind == config.kind }
         }
 

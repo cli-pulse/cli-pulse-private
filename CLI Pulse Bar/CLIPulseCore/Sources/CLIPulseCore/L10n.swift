@@ -2895,6 +2895,31 @@ public enum L10n {
         public static var allowCodexFolderHelp: String { tr("reset_credits.allow_codex_folder_help") }
     }
 
+    // MARK: - Antigravity HUD (1.66)
+
+    public enum antigravityHUD {
+        /// The app's own name, the same in every language.
+        public static var title: String { tr("antigravity_hud.title") }
+        public static var sectionTitle: String { tr("antigravity_hud.section_title") }
+        public static var connect: String { tr("antigravity_hud.connect") }
+        public static var connectHelp: String { tr("antigravity_hud.connect_help") }
+        public static var connecting: String { tr("antigravity_hud.connecting") }
+        public static var pairingHint: String { tr("antigravity_hud.pairing_hint") }
+        public static var notRunning: String { tr("antigravity_hud.not_running") }
+        public static var sharesNote: String { tr("antigravity_hud.shares_note") }
+        public static var guide: String { tr("antigravity_hud.guide") }
+        public static var guideLink: String { tr("antigravity_hud.guide_link") }
+        public static func context(_ percent: Int) -> String { tr("antigravity_hud.context", percent) }
+        public static func perTurn(_ tokens: String) -> String { tr("antigravity_hud.per_turn", tokens) }
+        public static var cache: String { tr("antigravity_hud.cache") }
+        public static var sessionHelp: String { tr("antigravity_hud.session_help") }
+        public static var problemNotFound: String { tr("antigravity_hud.problem_not_found") }
+        public static var problemDenied: String { tr("antigravity_hud.problem_denied") }
+        public static var problemExpired: String { tr("antigravity_hud.problem_expired") }
+        public static var problemFailed: String { tr("antigravity_hud.problem_failed") }
+        public static var problemKeychain: String { tr("antigravity_hud.problem_keychain") }
+    }
+
     // MARK: - Local scan consent (v1.50 W-C)
 
     /// Localized in all six bundles rather than left as inline English like the

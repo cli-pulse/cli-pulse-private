@@ -314,6 +314,9 @@ struct ProviderConfigEditor: View {
                     && (showsGeminiOwnSignIn || !isAppSandboxed) {
                     geminiOAuthSection
                 }
+                if kind == .gemini {
+                    AntigravityHUDSettingsSection()
+                }
                 // Claude Code keychain bootstrap (macOS only). The sandbox can't
                 // read Claude Code's keychain item on its own — it needs the user
                 // to click Allow on the system prompt. This button surfaces the

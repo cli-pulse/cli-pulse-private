@@ -1,0 +1,564 @@
+#if os(macOS)
+import XCTest
+@testable import CLIPulseCore
+
+/// 1.66: Pulse Bridge v1 with Antigravity HUD. Every request here ends in
+/// `FakeHUD`; no test opens a connection, and the keychain is the in-memory one.
+@MainActor
+final class AntigravityHUDBridgeTests: XCTestCase {
+    private var hud = FakeHUD()
+    private var clock = TestClock()
+
+    override func setUp() async throws {
+        hud = FakeHUD()
+        clock = TestClock()
+        _ = KeychainHelper.delete(key: AntigravityHUDCredentialStore.key)
+    }
+
+    override func tearDown() async throws {
+        KeychainHelper.lockedKeysForTesting = []
+        _ = KeychainHelper.delete(key: AntigravityHUDCredentialStore.key)
+    }
+
+    private func makeBridge(mayRun: @escaping @Sendable () -> Bool = { true }) -> AntigravityHUDBridge {
+        let hud = hud, clock = clock
+        return AntigravityHUDBridge(.init(
+            client: AntigravityHUDClient(load: { try hud.answer($0) }),
+            mayRun: mayRun,
+            now: { clock.now },
+            // Waiting moves the clock.
+            sleep: { seconds in
+                try Task.checkCancellation()
+                clock.advance(seconds)
+                await Task.yield()
+            }))
+    }
+
+    private func quota(
+        _ buckets: [GeminiCollector.AntigravityQuota.Bucket]? = nil,
+        paid: String? = "Google AI Pro", tier: String? = "standard-tier"
+    ) -> GeminiCollector.AntigravityQuota {
+        GeminiCollector.AntigravityQuota(buckets: buckets ?? [
+            .init(group: .gemini, window: .fiveHour, remainingFraction: 0.71, resetTime: "2026-12-11T15:00:00Z"),
+            .init(group: .gemini, window: .weekly, remainingFraction: 0.82, resetTime: "2026-12-16T00:00:00Z"),
+            .init(group: .claudeAndGPT, window: .fiveHour, remainingFraction: 0.38, resetTime: "2026-12-11T14:30:00Z"),
+            .init(group: .claudeAndGPT, window: .weekly, remainingFraction: 0.66, resetTime: "2026-12-16T00:00:00Z"),
+        ], paidTierName: paid, currentTierId: tier)
+    }
+
+    private func settle(_ bridge: AntigravityHUDBridge) async {
+        for _ in 0..<10_000 where bridge.isConnecting { await Task.yield() }
+        XCTAssertFalse(bridge.isConnecting, "the pairing never ended")
+    }
+
+    private func paired() async -> AntigravityHUDBridge {
+        let bridge = makeBridge()
+        hud.decision = .approve
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+        hud.requests = []
+        return bridge
+    }
+
+    private var storedToken: String? {
+        KeychainHelper.load(key: AntigravityHUDCredentialStore.key)
+            .flatMap { try? JSONDecoder().decode(AntigravityHUDCredential.self, from: Data($0.utf8)) }?.token
+    }
+
+    // MARK: - What CLI Pulse sends
+
+    func testTheQuotaIsThePercentagesThePlanAndTheResetsAndNothingElse() throws {
+        let readAt = try XCTUnwrap(sharedISO8601Parse("2026-12-11T12:00:00Z"))
+        let payload = try XCTUnwrap(AntigravityHUDQuota(quota(), readAt: readAt))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        XCTAssertEqual(String(decoding: try encoder.encode(payload), as: UTF8.self), """
+        {"plan":"Google AI Pro","pools":[\
+        {"fiveHour":{"resetAt":"2026-12-11T14:30:00Z","usedPct":62},"id":"claude-gpt","label":"Claude & GPT",\
+        "weekly":{"resetAt":"2026-12-16T00:00:00Z","usedPct":34}},\
+        {"fiveHour":{"resetAt":"2026-12-11T15:00:00Z","usedPct":29},"id":"gemini","label":"Gemini",\
+        "weekly":{"resetAt":"2026-12-16T00:00:00Z","usedPct":18}}],\
+        "provider":"antigravity","updatedAt":"2026-12-11T12:00:00Z"}
+        """)
+    }
+
+    func testAQuotaWithGapsLeavesThemOut() throws {
+        let payload = try XCTUnwrap(AntigravityHUDQuota(quota([
+            .init(group: .gemini, window: .fiveHour, remainingFraction: 1.0 / 3, resetTime: "2026-12-11T15:00:00.25+09:00"),
+            .init(group: .claudeAndGPT, window: .weekly, remainingFraction: 0, resetTime: "soon"),
+        ], paid: nil, tier: "something-new"), readAt: Date()))
+        XCTAssertNil(payload.plan, "an unknown plan is not sent as \"Unknown\"")
+        XCTAssertEqual(payload.pools.map(\.id), ["claude-gpt", "gemini"])
+        XCTAssertNil(payload.pools[0].fiveHour)
+        XCTAssertEqual(payload.pools[0].weekly, .init(usedPct: 100, resetAt: nil))
+        XCTAssertEqual(payload.pools[1].fiveHour, .init(usedPct: 66.7, resetAt: "2026-12-11T06:00:00Z"))
+        XCTAssertNil(AntigravityHUDQuota(quota([]), readAt: Date()), "nothing measured, nothing to send")
+    }
+
+    /// To 127.0.0.1, never with an `Origin`, and the token only where it is
+    /// asked for.
+    func testEveryRequestStaysOnThisMac() async {
+        let bridge = makeBridge()
+        hud.decision = .approve
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        bridge.connect()
+        await settle(bridge)
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertFalse(hud.requests.isEmpty)
+        for request in hud.requests {
+            XCTAssertEqual(request.url?.host, "127.0.0.1")
+            XCTAssertEqual(request.url?.scheme, "http")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Origin"))
+            let path = request.url?.path ?? ""
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"),
+                           ["/api/bridge/quota", "/api/bridge/telemetry"].contains(path) ? "Bearer \(FakeHUD.token)" : nil,
+                           path)
+        }
+    }
+
+    // MARK: - Finding it
+
+    func testTheHUDIsFoundOnAnyOfItsPorts() async {
+        for port in AntigravityHUDClient.ports {
+            hud.port = port
+            let found = await AntigravityHUDClient(load: { [hud] in try hud.answer($0) }).findPort(tryingFirst: nil)
+            XCTAssertEqual(found, port)
+        }
+    }
+
+    func testSomethingElseOnThePortIsNotAHUD() async {
+        let client = AntigravityHUDClient(load: { [hud] in try hud.answer($0) })
+        for hello: [String: Any] in [
+            ["product": "something-else", "bridgeVersion": 1],
+            ["product": "antigravity-hud", "bridgeVersion": 2],
+            ["product": "antigravity-hud"],
+        ] {
+            hud.hello = hello
+            let found = await client.findPort(tryingFirst: nil)
+            XCTAssertNil(found, "\(hello)")
+        }
+        // The HUD before Pulse Bridge answers 404.
+        hud.hello = nil
+        let found = await client.findPort(tryingFirst: nil)
+        XCTAssertNil(found)
+    }
+
+    func testWithoutAHUDItLooksOnceInFiveMinutesAndSaysNothing() async {
+        hud.port = nil
+        let bridge = makeBridge()
+        for _ in 0..<3 {
+            await bridge.quotaWasRead(quota(), at: clock.now)
+            await bridge.readTelemetry()
+        }
+        XCTAssertEqual(hud.requests.count, 3, "each port once")
+        XCTAssertEqual(bridge.link, .notFound)
+        XCTAssertNil(bridge.problem)
+        clock.advance(AntigravityHUDBridge.probeInterval)
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(hud.requests.count, 6)
+    }
+
+    func testWithoutAntigravityNothingIsLookedFor() async {
+        let bridge = makeBridge()
+        await bridge.readTelemetry()
+        XCTAssertEqual(hud.requests.count, 0)
+        XCTAssertEqual(bridge.link, .unknown)
+    }
+
+    func testNothingIsLookedForAfterNotNow() async {
+        let bridge = makeBridge(mayRun: { false })
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        await bridge.readTelemetry()
+        bridge.connect()
+        XCTAssertFalse(bridge.isConnecting)
+        XCTAssertEqual(hud.requests.count, 0)
+        XCTAssertFalse(bridge.hasSeenAntigravity)
+    }
+
+    func testAnUnpairedHUDThatQuitIsNoticed() async {
+        let bridge = makeBridge()
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(bridge.link, .found)
+        hud.port = nil
+        clock.advance(AntigravityHUDBridge.probeInterval)
+        await bridge.readTelemetry()
+        XCTAssertEqual(bridge.link, .notFound)
+    }
+
+    // MARK: - Pairing
+
+    func testAllowPairsSavesTheTokenAndSendsWhatWasRead() async throws {
+        let bridge = makeBridge()
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertNil(hud.pushed, "not before its user said yes")
+        hud.decision = .wait
+        bridge.connect()
+        XCTAssertTrue(bridge.isConnecting)
+        for _ in 0..<10_000 where bridge.link != .pairing(code: FakeHUD.code) { await Task.yield() }
+        XCTAssertEqual(bridge.link, .pairing(code: FakeHUD.code))
+        hud.decision = .approve
+        await settle(bridge)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+        XCTAssertNil(bridge.problem)
+        XCTAssertEqual(storedToken, FakeHUD.token)
+        XCTAssertNotNil(hud.pushed, "the limits already read go at once")
+        XCTAssertEqual(bridge.telemetry?.contextPercent, 42.5)
+
+        let asked = try XCTUnwrap(hud.pairBody)
+        XCTAssertEqual(asked["client"] as? String, "cli-pulse")
+        XCTAssertEqual(asked["clientName"] as? String, "CLI Pulse")
+        XCTAssertEqual(asked["scopes"] as? [String], ["read:telemetry", "write:quota"])
+        XCTAssertEqual(Set(asked.keys), ["client", "clientName", "scopes", "nonce"])
+    }
+
+    func testEachWayPairingEndsWithoutAToken() async {
+        let cases: [(FakeHUD.Decision, AntigravityHUDBridge.Problem)] = [
+            (.deny, .denied), (.wait, .expired), (.expire, .expired), (.forget, .expired),
+            (.approveWithoutToken, .failed), (.approveWithBadToken, .failed), (.forbid, .failed),
+        ]
+        for (decision, problem) in cases {
+            hud.decision = decision
+            let bridge = makeBridge()
+            bridge.connect()
+            await settle(bridge)
+            XCTAssertEqual(bridge.problem, problem, "\(decision)")
+            XCTAssertEqual(bridge.link, .found, "\(decision)")
+            XCTAssertNil(storedToken, "\(decision)")
+        }
+    }
+
+    func testAPairingTheHUDDropsInTheMiddleGoesOn() async {
+        hud.decision = .approve
+        hud.pollsThatFail = 3
+        let bridge = makeBridge()
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+    }
+
+    func testConnectWithoutAHUDSaysSo() async {
+        hud.port = nil
+        let bridge = makeBridge()
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertEqual(bridge.problem, .notFound)
+        XCTAssertEqual(bridge.link, .notFound)
+        // A click looks every time, not once in five minutes.
+        hud.port = 3789
+        hud.decision = .approve
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+    }
+
+    func testAPairingCodeIsShownOnlyWhenItIsOne() async {
+        for (id, code) in [("../quota", "4821"), ("abc", "<b>4821</b>"), ("", "4821"), ("abc\n", "4821")] {
+            hud.requestID = id
+            hud.code = code
+            let bridge = makeBridge()
+            bridge.connect()
+            await settle(bridge)
+            XCTAssertEqual(bridge.problem, .failed, "\(id) \(code)")
+        }
+    }
+
+    func testCancelEndsIt() async {
+        hud.decision = .wait
+        let bridge = makeBridge()
+        bridge.connect()
+        for _ in 0..<10_000 where bridge.link != .pairing(code: FakeHUD.code) { await Task.yield() }
+        bridge.cancelConnecting()
+        XCTAssertEqual(bridge.link, .found)
+        XCTAssertFalse(bridge.isConnecting)
+        hud.decision = .approve
+        for _ in 0..<1_000 { await Task.yield() }
+        XCTAssertEqual(bridge.link, .found, "an answer after Cancel changes nothing")
+        XCTAssertNil(bridge.problem)
+        XCTAssertNil(storedToken)
+    }
+
+    func testAKeychainThatRefusesLeavesItConnectedAndSaysSo() async {
+        KeychainHelper.lockedKeysForTesting = [AntigravityHUDCredentialStore.key]
+        hud.decision = .approve
+        let bridge = makeBridge()
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+        XCTAssertEqual(bridge.problem, .keychain)
+    }
+
+    // MARK: - Paired
+
+    func testAPairingOutlivesARestart() async {
+        _ = await paired()
+        let next = makeBridge()
+        await next.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(next.link, .paired(running: true))
+        XCTAssertNotNil(hud.pushed)
+    }
+
+    /// A locked keychain says nothing about whether there is a pairing.
+    func testALockedKeychainIsAskedAgain() async {
+        _ = await paired()
+        KeychainHelper.lockedKeysForTesting = [AntigravityHUDCredentialStore.key]
+        let next = makeBridge()
+        await next.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(next.link, .found)
+        KeychainHelper.lockedKeysForTesting = []
+        await next.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(next.link, .paired(running: true))
+    }
+
+    func testA401ForgetsTheTokenAndStops() async {
+        let bridge = await paired()
+        hud.knowsToken = false
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(hud.requests.map { $0.url?.path }, ["/api/bridge/quota"], "no second try")
+        XCTAssertEqual(bridge.link, .found)
+        XCTAssertNil(bridge.telemetry)
+        XCTAssertNil(storedToken)
+        XCTAssertNil(bridge.problem, "nobody clicked anything")
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        await bridge.readTelemetry()
+        XCTAssertEqual(hud.requests.count, 1, "nothing is asked with no token")
+    }
+
+    func testA401OnTheTelemetryForgetsTheTokenToo() async {
+        let bridge = await paired()
+        hud.knowsToken = false
+        await bridge.readTelemetry()
+        XCTAssertEqual(bridge.link, .found)
+        XCTAssertNil(storedToken)
+    }
+
+    func testAHUDThatQuitKeepsThePairingAndIsFoundAgainOnAnotherPort() async {
+        let bridge = await paired()
+        hud.port = nil
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(bridge.link, .paired(running: false))
+        XCTAssertNil(bridge.telemetry)
+        XCTAssertEqual(storedToken, FakeHUD.token)
+        hud.port = 3790
+        clock.advance(1)
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertEqual(bridge.link, .paired(running: true))
+        XCTAssertEqual(hud.requests.last?.url?.port, 3790)
+        XCTAssertEqual(hud.requests.last?.url?.path, "/api/bridge/quota")
+    }
+
+    func testOnlyWhatTheHUDAllowedIsDone() async {
+        hud.scopes = ["read:telemetry"]
+        let bridge = await paired()
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertNil(hud.pushed)
+        hud.scopes = ["write:quota"]
+        let other = await paired()
+        await other.readTelemetry()
+        XCTAssertNil(other.telemetry)
+        XCTAssertEqual(hud.requests.count, 0)
+    }
+
+    /// The HUD dates limits by when they reach it, so an hour-old reading
+    /// would pass for a new one.
+    func testOldLimitsAreNotSent() async {
+        let bridge = makeBridge()
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        clock.advance(3_600)
+        hud.decision = .approve
+        bridge.connect()
+        await settle(bridge)
+        XCTAssertNil(hud.pushed)
+    }
+
+    func testDisconnectForgetsTheToken() async {
+        let bridge = await paired()
+        await bridge.disconnect()
+        XCTAssertEqual(bridge.link, .found)
+        XCTAssertNil(storedToken)
+        XCTAssertNil(bridge.telemetry)
+        XCTAssertNil(bridge.problem)
+    }
+
+    func testStopDropsWhatWasReadAndKeepsThePairing() async {
+        let bridge = await paired()
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        bridge.stop()
+        XCTAssertNil(bridge.telemetry)
+        XCTAssertFalse(bridge.hasSeenAntigravity)
+        XCTAssertEqual(bridge.link, .paired(running: false))
+        XCTAssertEqual(storedToken, FakeHUD.token)
+    }
+
+    // MARK: - What the HUD says
+
+    private func telemetry(_ session: [String: Any]?, version: Int = 2, source: String = "antigravity-hud",
+                           at now: Date = Date(timeIntervalSince1970: 1_797_000_000)) throws -> AntigravityHUDTelemetry? {
+        let body: [String: Any] = [
+            "schemaVersion": version, "source": source, "activeSession": session ?? NSNull(),
+            "alerts": [["message": "Session \"a title\" is full"]],
+        ]
+        return AntigravityHUDTelemetry(try JSONSerialization.data(withJSONObject: body), receivedAt: now)
+    }
+
+    func testTheTelemetryIsRead() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let expiry = now.addingTimeInterval(240)
+        let read = try XCTUnwrap(telemetry([
+            "contextPct": 42.53, "burnRate": ["avgDeltaPerTurn": 3_120, "estTurnsToFull": NSNull()],
+            "cacheExpiresAt": sharedISO8601FractionalString(from: expiry),
+        ], at: now))
+        XCTAssertEqual(read.contextPercent, 42.53)
+        XCTAssertEqual(read.tokensPerTurn, 3_120)
+        XCTAssertEqual(try XCTUnwrap(read.cacheExpiresAt).timeIntervalSince(expiry), 0, accuracy: 0.01)
+    }
+
+    func testTelemetryWithGapsAndNonsense() throws {
+        XCTAssertEqual(try telemetry(nil)?.isEmpty, true, "no session")
+        let odd = try XCTUnwrap(telemetry([
+            "contextPct": 130, "burnRate": ["avgDeltaPerTurn": -40], "cacheExpiresAt": "2001-01-01T00:00:00Z",
+        ]))
+        XCTAssertEqual(odd.contextPercent, 100)
+        XCTAssertNil(odd.tokensPerTurn, "a context that shrinks has no rate to show")
+        XCTAssertNil(odd.cacheExpiresAt, "a cache that went cold")
+        XCTAssertEqual(try telemetry(["contextPct": NSNull(), "burnRate": NSNull(), "cacheExpiresAt": NSNull()])?.isEmpty, true)
+        XCTAssertNil(try telemetry([:], version: 1))
+        XCTAssertNil(try telemetry([:], version: 3))
+        XCTAssertNil(try telemetry([:], source: "other"))
+        XCTAssertNil(AntigravityHUDTelemetry(Data("not json".utf8), receivedAt: Date()))
+    }
+
+    /// The HUD counts whole seconds from each request, so one moment comes
+    /// back a little off every time.
+    func testTheCountdownDoesNotJump() async throws {
+        let bridge = await paired()
+        let first = try XCTUnwrap(bridge.telemetry?.cacheExpiresAt)
+        hud.cacheShift = 0.9
+        await bridge.readTelemetry()
+        XCTAssertEqual(bridge.telemetry?.cacheExpiresAt, first)
+        hud.cacheShift = 60
+        await bridge.readTelemetry()
+        XCTAssertEqual(try XCTUnwrap(bridge.telemetry?.cacheExpiresAt).timeIntervalSince(first), 60, accuracy: 0.01)
+    }
+
+    // MARK: - The card
+
+    func testWhatTheCardShows() {
+        let now = Date()
+        func state(_ link: AntigravityHUDBridge.Link, _ problem: AntigravityHUDBridge.Problem? = nil,
+                   _ telemetry: AntigravityHUDTelemetry? = nil) -> AntigravityHUDCardState {
+            .resolve(link: link, problem: problem, telemetry: telemetry, now: now)
+        }
+        let session = AntigravityHUDTelemetry(contextPercent: 40, tokensPerTurn: nil, cacheExpiresAt: nil, receivedAt: now)
+        let old = AntigravityHUDTelemetry(
+            contextPercent: 40, tokensPerTurn: nil, cacheExpiresAt: nil, receivedAt: now.addingTimeInterval(-600))
+        let empty = AntigravityHUDTelemetry(contextPercent: nil, tokensPerTurn: nil, cacheExpiresAt: nil, receivedAt: now)
+        XCTAssertEqual(state(.unknown), .hidden)
+        XCTAssertEqual(state(.notFound, .notFound), .hidden, "no HUD, no line")
+        XCTAssertEqual(state(.found), .canConnect)
+        XCTAssertEqual(state(.found, .denied), .failed(.denied))
+        XCTAssertEqual(state(.pairing(code: "4821")), .pairing(code: "4821"))
+        XCTAssertEqual(state(.paired(running: true), nil, session), .session(session))
+        XCTAssertEqual(state(.paired(running: true), nil, old), .hidden)
+        XCTAssertEqual(state(.paired(running: true), nil, empty), .hidden)
+        XCTAssertEqual(state(.paired(running: false)), .hidden)
+    }
+}
+
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date = Date(timeIntervalSince1970: 1_797_000_000)
+    var now: Date { lock.withLock { date } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { date += seconds } }
+}
+
+/// Antigravity HUD's side of Pulse Bridge v1, as its server.js and bridge.js
+/// (0.3.0) answer.
+private final class FakeHUD: @unchecked Sendable {
+    enum Decision { case wait, approve, deny, expire, forget, forbid, approveWithoutToken, approveWithBadToken }
+
+    static let token = "aghud_0123456789abcdef"
+    static let code = "4821"
+
+    var port: Int? = 3789
+    var hello: [String: Any]? = [
+        "product": "antigravity-hud", "version": "0.3.0", "bridgeVersion": 1,
+        "capabilities": ["read:telemetry", "write:quota"],
+    ]
+    var decision = Decision.wait
+    var requestID = "0a1b2c"
+    var code = FakeHUD.code
+    var scopes = ["read:telemetry", "write:quota"]
+    var knowsToken = true
+    var pollsThatFail = 0
+    var cacheShift: TimeInterval = 0
+    var requests: [URLRequest] = []
+    var pairBody: [String: Any]?
+    var pushed: [String: Any]?
+    private var nonce: String?
+
+    func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
+        requests.append(request)
+        guard let url = request.url, url.port == port else { throw URLError(.cannotConnectToHost) }
+        switch (request.httpMethod ?? "GET", url.path) {
+        case ("GET", "/api/bridge/hello"):
+            return hello.map { reply(url, 200, $0) } ?? reply(url, 404, ["error": "Not found"])
+        case ("POST", "/api/bridge/pair"):
+            pairBody = object(request)
+            nonce = pairBody?["nonce"] as? String
+            return reply(url, 202, ["status": "pending", "requestId": requestID, "code": code, "scopes": scopes])
+        case ("GET", "/api/bridge/pair/\(requestID)"):
+            let given = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "nonce" }?.value
+            guard given != nil, given == nonce else { return reply(url, 403, ["status": "forbidden"]) }
+            if pollsThatFail > 0 {
+                pollsThatFail -= 1
+                throw URLError(.timedOut)
+            }
+            switch decision {
+            case .wait: return reply(url, 200, ["status": "pending"])
+            case .deny: return reply(url, 200, ["status": "denied"])
+            case .expire: return reply(url, 200, ["status": "expired"])
+            case .forget: return reply(url, 404, ["status": "not_found"])
+            case .forbid: return reply(url, 403, ["status": "forbidden"])
+            case .approve: return approved(url, Self.token)
+            case .approveWithoutToken: return approved(url, NSNull())
+            case .approveWithBadToken: return approved(url, "aghud_0123\r\nX-Other: 1")
+            }
+        case ("POST", "/api/bridge/quota"):
+            guard isAuthorized(request) else { return reply(url, 401, ["error": "Invalid or revoked token"]) }
+            pushed = object(request)
+            return reply(url, 200, ["ok": true])
+        case ("GET", "/api/bridge/telemetry"):
+            guard isAuthorized(request) else { return reply(url, 401, ["error": "Invalid or revoked token"]) }
+            return reply(url, 200, [
+                "schemaVersion": 2, "source": "antigravity-hud",
+                "activeSession": [
+                    "contextPct": 42.5, "burnRate": ["avgDeltaPerTurn": 3_100],
+                    "cacheExpiresAt": sharedISO8601FractionalString(
+                        from: Date(timeIntervalSince1970: 1_797_000_600 + cacheShift)),
+                ] as [String: Any],
+            ])
+        default:
+            return reply(url, 404, ["error": "Unknown bridge endpoint"])
+        }
+    }
+
+    private func approved(_ url: URL, _ token: Any) -> (Data, URLResponse) {
+        reply(url, 200, ["status": "approved", "clientId": "cli-pulse-1", "scopes": scopes, "token": token])
+    }
+
+    private func isAuthorized(_ request: URLRequest) -> Bool {
+        knowsToken && request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)"
+    }
+
+    private func object(_ request: URLRequest) -> [String: Any]? {
+        request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    private func reply(_ url: URL, _ status: Int, _ body: [String: Any]) -> (Data, URLResponse) {
+        (try! JSONSerialization.data(withJSONObject: body),
+         HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!)
+    }
+}
+#endif

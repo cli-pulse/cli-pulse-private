@@ -624,6 +624,7 @@ public enum QARenderSnapshot {
         surfaces += [.providerUsageCardHistory, .firstRunWelcome]
         surfaces.append(.setupStates)
         surfaces.append(.codexResetCreditsStates)
+        surfaces.append(.antigravityHUDStates)
         surfaces.append(.collectorReasons)
         surfaces.append(.webhookEventFilterStates)
         surfaces.append(.signInWindowStates)
@@ -1218,6 +1219,10 @@ public enum QARenderSurface: Hashable {
     /// only one of them, and the App Store build's folder-access state never
     /// appears in the QA build, which is not sandboxed.
     case codexResetCreditsStates
+    /// 1.66: the Gemini card's Antigravity HUD line and Settings' section in
+    /// each state (`AntigravityHUDRow`, `AntigravityHUDSettingsRows`). The QA
+    /// build never looks for a HUD, so neither appears on another surface.
+    case antigravityHUDStates
     /// 1.58: the webhook event filter in each state it draws, at the
     /// popover's content width: signed out (and Demo mode), before the saved
     /// filter is read, a saved filter this build cannot read, no filter saved,
@@ -1329,6 +1334,7 @@ public enum QARenderSurface: Hashable {
     public var kind: Kind {
         switch self {
         case .about, .subscription, .providerEditor, .firstRunWelcome, .codexResetCreditsStates,
+             .antigravityHUDStates,
              .webhookEventFilterStates, .topProjectsStates, .collectorReasons, .folderAccessScanOff, .setupStates,
              .signInWindowStates,
              .costUnknownDays, .claudeCardThisMacMessages, .costUnknownEveryDay, .cardSourceLines,
@@ -1381,6 +1387,7 @@ public enum QARenderSurface: Hashable {
         case .firstRunWelcome: return "window-first-run-welcome"
         case .setupStates: return "card-finish-setup"
         case .codexResetCreditsStates: return "card-codex-reset-credits"
+        case .antigravityHUDStates: return "card-antigravity-hud"
         case .webhookEventFilterStates: return "card-webhook-event-filter"
         case .collectorReasons: return "card-collector-reasons"
         case .folderAccessScanOff: return "card-folder-access-scan-off"

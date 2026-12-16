@@ -10,7 +10,7 @@ final class ProviderCardSectionsTests: XCTestCase {
     func testTheStoredIdentifiersDoNotChange() {
         XCTAssertEqual(ProviderCardSection.allCases.map(\.rawValue), [
             "service-status", "plan-source", "usage-totals", "daily-chart",
-            "quota", "reset-credits", "recent-sessions", "pace",
+            "quota", "reset-credits", "antigravity-hud", "recent-sessions", "pace",
         ])
         XCTAssertEqual(ProviderCardVisibility.defaultsKey, "cli_pulse_provider_card_hidden_sections")
         XCTAssertTrue(UnsandboxedDataMigration.appOwnedKeyPrefixes.contains { ProviderCardVisibility.defaultsKey.hasPrefix($0) })
@@ -86,13 +86,15 @@ final class ProviderCardSectionsTests: XCTestCase {
     /// Codex's limit reset credits (#666) are a section of Codex's card
     /// alone: listed in its menu and in Settings, and nowhere else.
     func testResetCreditsAreListedForCodexOnly() {
-        XCTAssertEqual(ProviderCardSection.sections(for: .codex), ProviderCardSection.allCases)
+        XCTAssertEqual(ProviderCardSection.sections(for: .codex),
+                       ProviderCardSection.allCases.filter { $0 != .antigravityHUD })
         XCTAssertEqual(ProviderCardSection.sections(for: .codex).firstIndex(of: .resetCredits),
                        (ProviderCardSection.sections(for: .codex).firstIndex(of: .quota) ?? -2) + 1,
                        "listed under the quota bars, where the card draws it")
         for kind in ProviderKind.allCases where kind != .codex {
             XCTAssertFalse(ProviderCardSection.sections(for: kind).contains(.resetCredits), kind.rawValue)
-            XCTAssertEqual(ProviderCardSection.sections(for: kind).count, ProviderCardSection.allCases.count - 1)
+            XCTAssertEqual(ProviderCardSection.sections(for: kind).count,
+                           ProviderCardSection.allCases.count - (kind == .gemini ? 1 : 2))
         }
         var v = ProviderCardVisibility()
         v.setVisible(false, .resetCredits, for: .codex)
@@ -101,6 +103,16 @@ final class ProviderCardSectionsTests: XCTestCase {
         // A Claude card never lists it, so never counts it as hidden.
         let stray = ProviderCardVisibility(storedValue: #"{"Claude":["reset-credits"]}"#)
         XCTAssertTrue(stray.hiddenSections(for: .claude).isEmpty)
+    }
+
+    /// 1.66: Antigravity HUD's session is a section of Gemini's card alone,
+    /// where Antigravity's limits are, right under them.
+    func testAntigravityHUDIsListedForGeminiOnly() {
+        let gemini = ProviderCardSection.sections(for: .gemini)
+        XCTAssertEqual(gemini.firstIndex(of: .antigravityHUD), (gemini.firstIndex(of: .quota) ?? -2) + 1)
+        for kind in ProviderKind.allCases where kind != .gemini {
+            XCTAssertFalse(ProviderCardSection.sections(for: kind).contains(.antigravityHUD), kind.rawValue)
+        }
     }
 
     /// The reset credits line keeps the place it had before sections could

@@ -97,6 +97,24 @@ enum GeminiOAuthClient {
 public struct GeminiCollector: ProviderCollector, Sendable {
     public let kind = ProviderKind.gemini
 
+    /// 1.66: told what Antigravity's limits are, each time they were read with
+    /// Antigravity's login. nil for the registry's instance, which the helper
+    /// login item runs: only the main app is paired with Antigravity HUD
+    /// (`AntigravityHUDBridge`), so only its collector tells.
+    let onAntigravityQuota: (@Sendable (AntigravityQuota) -> Void)?
+
+    public init() { self.init(onAntigravityQuota: nil) }
+
+    init(onAntigravityQuota: (@Sendable (AntigravityQuota) -> Void)?) {
+        self.onAntigravityQuota = onAntigravityQuota
+    }
+
+    /// The collector the main app's refresh runs (`LocalRefreshRuntime.live`).
+    static let mainApp = GeminiCollector(onAntigravityQuota: { quota in
+        let readAt = Date()
+        Task { await AntigravityHUDBridge.shared.quotaWasRead(quota, at: readAt) }
+    })
+
     public func isAvailable(config: ProviderConfig) -> Bool {
         let creds = readCredentials(config: config)
         return creds?.accessToken != nil
@@ -213,7 +231,10 @@ public struct GeminiCollector: ProviderCollector, Sendable {
 
         if creds.source == .antigravity {
             let quota = try await Self.fetchAntigravityQuota(token: token, load: Self.liveLoader)
-            if !quota.buckets.isEmpty { return Self.buildAntigravityResult(quota) }
+            if !quota.buckets.isEmpty {
+                onAntigravityQuota?(quota)
+                return Self.buildAntigravityResult(quota)
+            }
             // No limit Antigravity measures for this account: the Gemini
             // CLI's login, if there is one, as before.
             guard let file = await geminiCLIFallback(config: config), let fileToken = file.accessToken else {

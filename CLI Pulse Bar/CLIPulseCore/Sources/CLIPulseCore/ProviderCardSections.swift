@@ -35,6 +35,10 @@ public enum ProviderCardSection: String, CaseIterable, Identifiable, Sendable {
     /// Codex's limit reset credits (`CodexResetCreditsCardRow`), under the
     /// quota bars; listed for Codex's card only.
     case resetCredits = "reset-credits"
+    /// 1.66: Antigravity HUD's session (`AntigravityHUDCardRow`), under the
+    /// quota bars; listed for Gemini's card only, where Antigravity's limits
+    /// are.
+    case antigravityHUD = "antigravity-hud"
     case recentSessions = "recent-sessions"
     case pace = "pace"
 
@@ -49,16 +53,19 @@ public enum ProviderCardSection: String, CaseIterable, Identifiable, Sendable {
         case .dailyChart: return L10n.providerCard.sectionDailyChart
         case .quota: return L10n.providers.quota
         case .resetCredits: return L10n.resetCredits.title
+        case .antigravityHUD: return L10n.antigravityHUD.sectionTitle
         case .recentSessions: return L10n.tab.sessions
         case .pace: return L10n.display.pace
         }
     }
 
     /// Whether `provider`'s card has this section at all. Limit reset credits
-    /// are Codex's alone; every other section is on every card, drawn or not.
+    /// are Codex's alone and Antigravity HUD's session Gemini's; every other
+    /// section is on every card, drawn or not.
     public func applies(to provider: ProviderKind) -> Bool {
         switch self {
         case .resetCredits: return provider == .codex
+        case .antigravityHUD: return provider == .gemini
         default: return true
         }
     }
