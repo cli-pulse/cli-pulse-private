@@ -120,6 +120,7 @@ extension AppState {
             // v1.34 R1d: record the SOCKET OWNER's version for the
             // Claude-on-Max safety gate (`localHelperBelowOAuthFloor`).
             self.localHelperVersion = hello.helperVersion
+            self.localHelperIsBuiltIn = hello.isSwiftBundled
             self.localHelperError = nil
             // Self-heal the Companion CLI badge: the installer's one-shot
             // refresh() (CompanionCLISection .task) may have probed while the
@@ -190,10 +191,8 @@ extension AppState {
         // Hydrate the local managed/detected snapshots when the gate
         // is on; the list_sessions call requires it.
         // PR #18 follow-up: Claude approval hook wiring status. Cheap
-        // local file read, runs once per refresh tick. The banner
-        // gating logic in SessionsTab uses this to decide whether
-        // to surface "approval hook not wired" when the helper
-        // advertises `capabilities.approvals = true`.
+        // local file read, runs once per refresh tick. SessionsTab
+        // picks its hook banner from it (`ApprovalHookBanner.due`).
         //
         // v1.55: it reads ~/.claude/settings.json, so only while the answer
         // allows reading this Mac; after "Not now" the status is unknown and
@@ -566,6 +565,7 @@ extension AppState {
             // Hydrate the cache from this confirmed-good probe.
             self.localHelperReachable = true
             self.localHelperVersion = owner.helperVersion
+            self.localHelperIsBuiltIn = owner.isSwiftBundled
             let belowFloor = owner.helperVersion.isEmpty
                 || HelperInstaller.compareVersions(
                     owner.helperVersion, LocalSessionControlClient.oauthInjectionHelperFloor

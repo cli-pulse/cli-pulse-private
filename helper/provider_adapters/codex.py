@@ -10,8 +10,8 @@ difference:
   * Codex `PreToolUse.permissionDecision` is **allow | deny ONLY** — there is no
     "ask" value (Claude has allow|deny|ask|defer). A Codex PreToolUse abstains by
     emitting NO output (empty stdout, exit 0) → "Codex uses the normal approval
-    flow." So an EXTERNAL (fail-open) Codex PreToolUse emits the empty-abstain
-    sentinel `{}` instead of Claude's "ask"; a MANAGED one still denies.
+    flow." An EXTERNAL (fail-open) Codex PreToolUse emits the empty-abstain
+    sentinel `{}`, as Claude's now does too; a MANAGED one still denies.
 
 `PermissionRequest` output is byte-identical to Claude (allow/deny, abstain via
 empty output), so it is inherited unchanged. Always-Allow (`updatedInput` /

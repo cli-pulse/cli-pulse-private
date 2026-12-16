@@ -332,10 +332,12 @@ class ClaudeAdapter(ProviderAdapter):
             out["permissionDecision"] = "deny"
             out["permissionDecisionReason"] = decision.reason or "Denied remotely via CLI Pulse"
         elif parsed.fail_open:
-            # EXTERNAL session, remote unavailable → fail OPEN: "ask" hands the
-            # decision back to Claude's normal prompt/rules (never a hard deny).
-            out["permissionDecision"] = "ask"
-            out["permissionDecisionReason"] = decision.reason or "Remote approval unavailable — asking locally"
+            # EXTERNAL session, remote unavailable → fail OPEN by abstaining
+            # (`{}` → `_emit` writes nothing): no decision, so Claude's own
+            # permission rules and prompt run as if the hook were not there.
+            # Never a hard deny, and not "ask" either: "ask" forced a prompt on
+            # every tool call, even ones the user's settings allow.
+            return {}
         else:
             # Managed session fallback → fail CLOSED (deny + guidance).
             out["permissionDecision"] = "deny"
