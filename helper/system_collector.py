@@ -68,7 +68,10 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 # 1.32.0 → 1.33.0 (v1.57): a process that names Kimi K2 (Moonshot's model)
 # counts as Kimi, and SUPPORTED_PROVIDERS no longer lists "Kimi K2", which the
 # app retired (#665).
-HELPER_VERSION = "1.33.0"
+# 1.33.0 → 1.34.0: the approval hook the .pkg installs starts the compiled
+# helper itself. It was `python3 <compiled helper>`, which cannot run. The app
+# offers the install from this version on (`ApprovalHookBanner`).
+HELPER_VERSION = "1.34.0"
 
 logger = logging.getLogger("cli_pulse.collector")
 

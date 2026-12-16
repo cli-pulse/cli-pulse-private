@@ -486,9 +486,9 @@ def render_text_report(report: DiagnoseReport) -> str:
 def recommended_hook_config_snippet(helper_path: Path, python_path: str | None = None) -> str:
     """Return a JSON snippet to paste into ~/.claude/settings.json.
 
-    `helper_path` should be the absolute path to cli_pulse_helper.py.
-    `python_path` defaults to whatever the user's python3 is on PATH;
-    callers can pass a specific interpreter if they want.
+    `helper_path` should be the absolute path to cli_pulse_helper.py, or to
+    the compiled helper. `python_path` defaults to whatever the user's python3
+    is on PATH; callers can pass a specific interpreter if they want.
 
     Schema: each PermissionRequest entry is a matcher object with
     a nested `hooks` array (per Claude Code's current contract,
@@ -546,10 +546,15 @@ def recommended_hook_command(
     The unquoted form was a real bug Codex caught after the
     initial Stage 1 commit. Pinned by
     `test_install_claude_hook_quotes_paths_with_spaces`.
+
+    Only a `.py` helper goes through an interpreter. The Companion .pkg installs
+    a compiled helper, which is the program itself: until 1.34.0 it was written
+    as `python3 <helper>`, and Python cannot run it.
     """
-    py = shlex.quote(python_path or "python3")
     helper = shlex.quote(str(helper_path))
-    return f"{py} {helper} {_marker_for(provider)}"
+    if Path(helper_path).suffix == ".py":
+        helper = f"{shlex.quote(python_path or 'python3')} {helper}"
+    return f"{helper} {_marker_for(provider)}"
 
 
 # M1: the CLI Pulse hook is installed under BOTH `PermissionRequest` (fires only

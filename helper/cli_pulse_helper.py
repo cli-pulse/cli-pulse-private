@@ -1303,12 +1303,8 @@ def daemon(args: argparse.Namespace) -> None:
             # method can write the right command into
             # `~/.claude/settings.json`. Returns the absolute
             # path of either the python source (`.py` dev path)
-            # or the PyInstaller frozen binary (`Contents/Helpers/
-            # cli_pulse_helper` in the bundled .app). `sys.argv[0]`
-            # is the conventional way to get this in Python and
-            # PyInstaller exposes the same value, so a single
-            # callable covers both paths.
-            get_helper_argv0=lambda: os.path.abspath(sys.argv[0]),
+            # or the compiled helper the Companion .pkg installs.
+            get_helper_argv0=lambda: str(_hook_helper_path()),
             # v1.30.2 RC-1: surface pairing state in `hello`. paired ==
             # "we built a working manager at startup". An unpaired helper
             # still binds + answers hello, so the app shows "installed —
@@ -1624,7 +1620,7 @@ def main() -> None:
     )
     ra_print_parser.add_argument(
         "--python", default=None,
-        help="python3 interpreter to embed in the hook command (defaults to 'python3')",
+        help="python3 interpreter to embed in the hook command (defaults to 'python3'; a compiled helper needs none)",
     )
     ra_print_parser.set_defaults(func=_remote_approvals_print_hook_cmd)
 
@@ -1639,7 +1635,7 @@ def main() -> None:
     )
     ra_install_parser.add_argument(
         "--python", default=None,
-        help="python3 interpreter to embed in the hook command (defaults to 'python3')",
+        help="python3 interpreter to embed in the hook command (defaults to 'python3'; a compiled helper needs none)",
     )
     ra_install_parser.add_argument(
         "--settings", default=None,
@@ -1669,7 +1665,7 @@ def main() -> None:
     )
     ra_install_codex_parser.add_argument(
         "--python", default=None,
-        help="python3 interpreter to embed in the hook command (defaults to 'python3')",
+        help="python3 interpreter to embed in the hook command (defaults to 'python3'; a compiled helper needs none)",
     )
     ra_install_codex_parser.add_argument(
         "--settings", default=None,
@@ -1779,6 +1775,12 @@ def _remote_approvals_status_cmd(_: argparse.Namespace) -> None:
         print(f"  remote_control_enabled:  unknown (network error: {exc})")
 
 
+def _hook_helper_path() -> Path:
+    """This helper, as an installed hook command names it. `__file__` is not a
+    file on disk in the compiled Companion."""
+    return Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve()
+
+
 def _remote_approvals_print_hook_cmd(args: argparse.Namespace) -> None:
     """Print a copy-pasteable JSON snippet for ~/.claude/settings.json.
 
@@ -1788,7 +1790,7 @@ def _remote_approvals_print_hook_cmd(args: argparse.Namespace) -> None:
     """
     import permissions_diagnose
 
-    helper_path = Path(__file__).resolve()
+    helper_path = _hook_helper_path()
     snippet = permissions_diagnose.recommended_hook_config_snippet(
         helper_path=helper_path,
         python_path=args.python,
@@ -1811,7 +1813,7 @@ def _remote_approvals_install_hook_cmd(args: argparse.Namespace) -> None:
     """
     import permissions_diagnose
 
-    helper_path = Path(__file__).resolve()
+    helper_path = _hook_helper_path()
     settings_path: Path | None = None
     if getattr(args, "settings", None):
         settings_path = Path(args.settings).expanduser().resolve()
@@ -1874,7 +1876,7 @@ def _remote_approvals_install_codex_hook_cmd(args: argparse.Namespace) -> None:
     `/hooks` trust step Codex requires before a command hook runs."""
     import permissions_diagnose
 
-    helper_path = Path(__file__).resolve()
+    helper_path = _hook_helper_path()
     settings_path: Path | None = None
     if getattr(args, "settings", None):
         settings_path = Path(args.settings).expanduser().resolve()
