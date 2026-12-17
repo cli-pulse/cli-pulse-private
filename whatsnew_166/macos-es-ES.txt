@@ -1,0 +1,6 @@
+Mira cómo va cada una de tus sesiones de Claude Code y Codex, y qué toca hacer después.
+
+• El nuevo Cuaderno de sesiones agrupa por proyecto las sesiones de Claude Code y Codex de este Mac. Muestra cuáles te esperan, una línea de progreso y, en las de Claude Code, la pull request, y puedes anotar el siguiente paso de cada una. También puedes fijar una sesión, marcarla como hecha y guardar una nota para cada proyecto. Puedes abrir el cuaderno en su propia ventana y mantenerla delante.
+• Desde su tarjeta puedes retomar una sesión: copia el comando que la reanuda en un terminal o, si se ejecuta en la app de Claude o de Codex, ábrela allí.
+• El Cuaderno de sesiones está desactivado hasta que lo actives, en la pestaña Sesiones o en Ajustes › Privacidad, porque lee partes de tus conversaciones, como el principio de tu último prompt y de la última respuesta. Todo lo que lee y lo que escribes se queda en este Mac.
+• Si usas Antigravity HUD, un complemento gratuito y de código abierto para Antigravity, puedes conectarlo en la tarjeta de Gemini. La tarjeta muestra entonces tu sesión actual de Antigravity: cuánto contexto ocupa, cuántos tokens añade cada turno de media y cuánto tiempo sigue activa la caché del prompt. A cambio, CLI Pulse le da a Antigravity HUD los límites de Antigravity que muestra en esa tarjeta. Las dos apps se comunican solo dentro de este Mac.

@@ -2173,7 +2173,7 @@
 "session_notebook.invite_title" = "在同一個地方看清每個工作階段的下一步";
 "session_notebook.invite_body" = "工作階段記事本會依專案列出這台 Mac 上的 Claude Code 和 Codex 工作階段，並標出每個工作階段進行到哪一步：是否在等你、它的 PR、一行進展，以及你自己寫下的下一步。";
 "session_notebook.invite_reads_title" = "它會讀取對話內容，而不只是用量";
-"session_notebook.invite_reads" = "它會從 CLI Pulse 已在掃描的工作階段日誌中讀取每個工作階段的標題、分支和 PR 連結，你最後一則提示詞和最後一段回答的開頭，壓縮摘要的開頭，以及上下文的使用量。它也會讀取 ~/.codex/session_index.jsonl 和 ~/.claude/sessions/。看起來像金鑰或權杖的文字會先被移除（盡力而為）。";
+"session_notebook.invite_reads" = "它會從 CLI Pulse 已在掃描的工作階段日誌中讀取每個工作階段的標題、分支和 PR 連結，你第一則提示詞、最後一則提示詞和最後一段回答的開頭，壓縮摘要的開頭，以及上下文的使用量。它也會讀取 ~/.codex/session_index.jsonl 和 ~/.claude/sessions/。看起來像金鑰或權杖的文字會先被移除（盡力而為）。";
 "session_notebook.invite_stays_title" = "它只留在這台 Mac 上";
 "session_notebook.invite_stays" = "不會上傳，也不會同步。讀到的內容會快取在這台 Mac 上，在你關閉記事本、在本機掃描中選擇「暫時不要」或登出時刪除。你的便條會另存成一個檔案，直到你刪除為止，登出後也會保留；App Store 版和直接下載版各自保存。你複製的恢復指令中含有工作階段的資料夾和 ID。";
 "session_notebook.invite_turn_on" = "開啟工作階段記事本";
