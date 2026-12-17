@@ -2186,7 +2186,7 @@
 "session_notebook.invite_title" = "すべてのセッションの次の一手を、ひとつの場所で";
 "session_notebook.invite_body" = "セッションノートは、この Mac の Claude Code と Codex のセッションをプロジェクトごとに並べ、それぞれの状況（あなたを待っているか、プルリクエスト、進み具合の 1 行、自分で書く次のステップ）を示します。";
 "session_notebook.invite_reads_title" = "使用量だけでなく、会話の内容を読み取ります";
-"session_notebook.invite_reads" = "CLI Pulse がすでにスキャンしているセッションログから、各セッションのタイトル、ブランチと PR のリンク、最後のプロンプトと最後の回答の冒頭、圧縮時の要約の冒頭、コンテキストの使用量を読み取ります。~/.codex/session_index.jsonl と ~/.claude/sessions/ も読み取ります。キーやトークンに見えるテキストは、できる限り先に取り除きます。";
+"session_notebook.invite_reads" = "CLI Pulse がすでにスキャンしているセッションログから、各セッションのタイトル、ブランチと PR のリンク、最初のプロンプト、最後のプロンプト、最後の回答の冒頭、圧縮時の要約の冒頭、コンテキストの使用量を読み取ります。~/.codex/session_index.jsonl と ~/.claude/sessions/ も読み取ります。キーやトークンに見えるテキストは、できる限り先に取り除きます。";
 "session_notebook.invite_stays_title" = "この Mac の中だけに残ります";
 "session_notebook.invite_stays" = "アップロードも同期もしません。読み取った内容はこの Mac にキャッシュされ、ノートをオフにしたとき、ローカルスキャンで「今はしない」を選んだとき、サインアウトしたときに削除されます。メモは別のファイルに保存され、削除するまで、サインアウト後も残ります。App Store 版と直接ダウンロード版はそれぞれ別に保存します。コピーした再開コマンドには、セッションのフォルダと ID が含まれます。";
 "session_notebook.invite_turn_on" = "セッションノートをオンにする";
