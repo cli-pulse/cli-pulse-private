@@ -730,7 +730,7 @@
 "cost.coverage_summary" = "Priced %1$d%% of tokens · %2$d model(s) had no rate";
 "cost.coverage_help" = "These models had no price entry, so their tokens counted as $0 toward the total above: %@";
 
-/* v1.56 — approximate prices: a model with no price entry is priced at the rate of a related model (same Claude family, or for Codex the same -pro/-mini/-nano tier) of the same or an earlier version. The figures carry "≈" (a symbol, kept as is in every language). Do not reuse the words of the Partial or Estimated badge here. */
+/* v1.56 — approximate prices: a model with no price entry is priced at the rate of a related model (same Claude family, or for Codex the same -pro/-mini/-nano tier and, where there is one, the same family word such as Sol or Terra) of the same or an earlier version. The figures carry "≈" (a symbol, kept as is in every language). Do not reuse the words of the Partial or Estimated badge here. */
 "cost.approximate" = "Approximate";
 "cost.approximate_summary" = "≈ %d model(s) priced at a related model's rate";
 "cost.approximate_help" = "These models have no price entry, so each is priced at the rate of a related model of the same or an earlier version. Figures marked ≈ include them: %@";

@@ -879,8 +879,14 @@ public enum CostUsageScanner {
         /// risk: `gpt-5.4-pro` costs 12x `gpt-5.4`. Charging an unknown `-pro`
         /// at base rates would under-report by an order of magnitude, so a
         /// `-pro`/`-mini`/`-nano` suffix only ever falls back to the same
-        /// suffix. An unknown suffix (`-sol`, `-terra`, `-codex-max`) is treated
-        /// as base tier, which is where every non-suffixed Codex model has sat.
+        /// suffix. An unknown suffix (`-codex-max`) is treated as base tier,
+        /// which is where every non-suffixed Codex model has sat.
+        ///
+        /// 1.67: OpenAI prices by family word now (`codexFamilies`): GPT-6 Astra
+        /// is a hundred times GPT-6 Luna. A model whose name has one borrows
+        /// the newest earlier row of the same family, and only without such a
+        /// row the newest of its tier: `gpt-6.2-terra` is charged at
+        /// `gpt-6.1-terra`'s rate, not `gpt-6.2-sol`'s.
         static func codexPricingKey(_ raw: String) -> String? {
             codexPriceResolution(raw)?.key
         }
@@ -910,20 +916,37 @@ public enum CostUsageScanner {
 
         private static func codexFallbackKey(_ normalized: String) -> String? {
             guard let (version, tier) = codexVersionTier(normalized) else { return nil }
-            var best: (key: String, version: (Int, Int))?
-            for key in codexModels.keys {
-                guard let (otherVersion, otherTier) = codexVersionTier(key),
-                      otherTier == tier,
-                      key != normalized,
-                      otherVersion <= version   // same never-fall-forward rule
-                else { continue }
-                if best == nil || isBetterFallback(
-                    candidate: (key, otherVersion), than: best!
-                ) {
-                    best = (key, otherVersion)
+            func newest(where matches: (String) -> Bool) -> String? {
+                var best: (key: String, version: (Int, Int))?
+                for key in codexModels.keys {
+                    guard let (otherVersion, otherTier) = codexVersionTier(key),
+                          otherTier == tier,
+                          key != normalized,
+                          otherVersion <= version,   // same never-fall-forward rule
+                          matches(key)
+                    else { continue }
+                    if best == nil || isBetterFallback(
+                        candidate: (key, otherVersion), than: best!
+                    ) {
+                        best = (key, otherVersion)
+                    }
                 }
+                return best?.key
             }
-            return best?.key
+            if let family = codexFamily(normalized), let key = newest(where: { codexFamily($0) == family }) {
+                return key
+            }
+            return newest(where: { _ in true })
+        }
+
+        /// The words OpenAI names its newer models by, each with a price of its
+        /// own.
+        static let codexFamilies: Set<String> = ["astra", "sol", "terra", "luna", "cyber"]
+
+        /// The family word in a model's name, after its version:
+        /// `gpt-6.3-astra-law` is "astra". nil when it has none.
+        static func codexFamily(_ model: String) -> String? {
+            model.split(separator: "-").dropFirst(2).map(String.init).first(where: codexFamilies.contains)
         }
 
         /// `gpt-<major>[.<minor>][-<suffix>…]` → ((major, minor), tier).
@@ -1115,6 +1138,8 @@ public enum CostUsageScanner {
             "gpt-5.7", "gpt-5.7-pro", "gpt-6-astra", "gpt-4.1", "o3", "codex-mini-latest",
             "gpt-5.6", "gpt-5.6-2026-08-01", "gpt-reserve", "gpt-daybreak-red-latest",
             "gpt-6-sol", "gpt-6.2",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+            "gpt-6.2-terra", "gpt-6.2-luna", "gpt-6.4-astra", "gpt-7-sol", "gpt-6.3", "gpt-6.3-astra-law",
         ]
 
         /// Everything a stored Codex cost depends on, as text: every key and
@@ -1157,6 +1182,13 @@ public enum CostUsageScanner {
             for key in CodexPricingTable.fastMultipliers.keys.sorted() {
                 let longContext = CodexPricingTable.fastLongContextRows.contains(key) ? "long-context" : "standard-only"
                 lines.append("fast \(key) x\(number(CodexPricingTable.fastMultipliers[key])) \(longContext)")
+            }
+            // 1.67: what an Ultrafast turn costs.
+            for key in CodexPricingTable.ultrafastRows.sorted() {
+                let promotion = CodexPricingTable.ultrafastPromotionRows.contains(key)
+                    ? " x\(number(CodexPricingTable.ultrafastPromotionMultiplier)) until \(Int(CodexPricingTable.ultrafastPromotionEnd.timeIntervalSince1970))"
+                    : ""
+                lines.append("ultrafast \(key) x\(number(CodexPricingTable.ultrafastMultiplier))\(promotion)")
             }
             lines.append("auto-review \(CodexPricingTable.autoReviewModel) free since \(Int(CodexPricingTable.autoReviewFreeSince.timeIntervalSince1970))")
             return lines.joined(separator: "\n")
@@ -1643,6 +1675,8 @@ public enum CostUsageScanner {
         /// (`CodexPricingTable.fastMultiplier`, only for a row the model is
         /// exactly, never a borrowed one), and a free Auto-review request at
         /// $0. A request with no rate adds 1 to the row's slot 4.
+        /// 1.67: an Ultrafast turn's request at its own multiple
+        /// (`CodexPricingTable.ultrafastMultiplier`), under the same condition.
         func file(_ counted: CodexTokenAccountant.Counted) {
             let event = counted.event
             let resolution: Pricing.PriceResolution?
@@ -1657,13 +1691,19 @@ public enum CostUsageScanner {
             var priced = resolution != nil
             if let key = resolution?.key, let rates = CodexPricingTable.rates(forKey: key, at: event.instant) {
                 var cost = Pricing.codexEventCostUSD(rates: rates, counted: counted.delta, request: event.last)
-                // The multiple is today's, applied to the rate in force at the
-                // event's time (a dated one included): OpenAI lists Fast as a
-                // multiple of the standard rate, not as dated rows of its own.
-                if event.fast, resolution?.isApproximate == false,
-                   let multiplier = CodexPricingTable.fastMultiplier(
-                       forKey: key, requestInputTokens: (event.last ?? counted.delta).input) {
-                    cost *= multiplier
+                // The Fast multiple is today's, applied to the rate in force at
+                // the event's time (a dated one included): OpenAI lists Fast as
+                // a multiple of the standard rate, not as dated rows of its own.
+                // Ultrafast's is dated where OpenAI dates it.
+                if resolution?.isApproximate == false {
+                    let multiplier: Double?
+                    switch event.speed {
+                    case .standard: multiplier = nil
+                    case .fast: multiplier = CodexPricingTable.fastMultiplier(
+                        forKey: key, requestInputTokens: (event.last ?? counted.delta).input)
+                    case .ultrafast: multiplier = CodexPricingTable.ultrafastMultiplier(forKey: key, at: event.instant)
+                    }
+                    cost *= multiplier ?? 1
                 }
                 let nanos = cost * costScale
                 if nanos.isFinite { costNanos = Int(min(max(0, nanos), 1e18).rounded()) }
@@ -1777,7 +1817,7 @@ public enum CostUsageScanner {
                     last: last,
                     model: modelFromInfo ?? currentModel ?? "gpt-5",
                     line: lineIndex,
-                    fast: turnServiceTier == "priority"
+                    speed: .init(serviceTier: turnServiceTier)
                 )
                 for counted in accountant.receive(event) { file(counted) }
             })

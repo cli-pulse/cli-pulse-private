@@ -8,13 +8,14 @@
 // Not verbatim:
 //   * Rows are `Rates` values in one table instead of upstream's
 //     `CodexPricing` initialisers and its `gpt56Pricing` helper. The numbers
-//     are upstream's, re-checked on 2026-09-30 against OpenAI's pricing page
+//     are upstream's, re-checked on 2026-12-23 against OpenAI's pricing page
 //     and model pages for every model the page lists
 //     (https://developers.openai.com/api/docs/pricing).
-//   * Rows that are ours, not upstream's, say so where they sit: `gpt-6-sol`,
-//     `gpt-6-luna` and `gpt-6.1-sol` (released after 25bba9b7), and the
+//   * Rows that are ours, not upstream's, say so where they sit: every GPT-6
+//     model but `gpt-6-astra` (released after 25bba9b7), and the
 //     long-context tier on the two `-pro` rows, which OpenAI's page lists and
-//     upstream's table leaves out.
+//     upstream's table leaves out. GPT-5.6 Sol's rates from 2026-12-01 are
+//     ours too.
 //   * Upstream applies an alias inside `normalizeCodexModel`, so the alias
 //     also becomes the model's stored and displayed name. Here an alias only
 //     chooses the price row: `CostUsageScanner.Pricing.normalizeCodexModel`
@@ -36,9 +37,11 @@
 //     also searches the Codex CLI's trace database for older Fast turns; that
 //     is not ported, so a Fast turn from a Codex that did not write the
 //     setting is priced at standard rates. `fastMultipliers` adds rows for
-//     the three GPT-6 models that are ours, and charges Fast above 272K
-//     where OpenAI's page lists a long-context Fast rate (all the GPT-5.6 and
-//     GPT-6 rows); upstream charges it only for `gpt-6-astra`.
+//     the GPT-6 models that are ours and for `gpt-5.1`, `gpt-5.2` and
+//     `gpt-5.3-codex`, and charges Fast above 272K where OpenAI's page lists
+//     a long-context Fast rate (the GPT-5.6 and GPT-6 rows it lists Fast
+//     for); upstream charges it only for `gpt-6-astra`.
+//   * Ultrafast turns (1.67) are ours: the same setting with "ultrafast".
 //   * Free Auto-review (1.60, A5): upstream 0.82.0 (#4452, #4453). A
 //     `codex-auto-review` request from 2026-10-06T07:00:00Z in a session
 //     whose own session_meta has a non-blank `creator_account_id` (created
@@ -94,9 +97,11 @@ public enum CodexPricingTable {
         /// Cached input. nil: OpenAI lists none (the `-pro` rows), so cached
         /// input is charged at `input`.
         public let cachedInput: Double?
-        /// Cache writes. nil: charged at `input`. Codex's logs do not report
-        /// cache writes separately today, so this rate is carried for fidelity
-        /// with the published row rather than used.
+        /// Cache writes, the page's "30m write". nil: charged at `input`.
+        /// Current Codex logs name a request's cache writes
+        /// (`cache_write_input_tokens`), but the scanner does not read them, so
+        /// this rate is carried for fidelity with the published row rather
+        /// than used. The page's "12h write" is not carried.
         public let cacheWrite: Double?
         /// A request with MORE than this many input tokens is charged the
         /// `…AboveThreshold` rates for the whole request. nil: no tier.
@@ -135,9 +140,10 @@ public enum CodexPricingTable {
     public static let longContextThreshold = 272_000
 
     /// The GPT-5.6 and GPT-6 rows share one shape: cached input is 10% of
-    /// input, a cache write 1.25x, and above 272K the request pays 2x input
-    /// and cache rates and 1.5x output (OpenAI's model pages). Written out as
-    /// numbers, not multiplied, so each row can be read against the page.
+    /// input (5% on GPT-6.1 and later), a cache write 1.25x, and above 272K the
+    /// request pays 2x input and cache rates and 1.5x output (OpenAI's model
+    /// pages). Written out as numbers, not multiplied, so each row can be read
+    /// against the page.
     private static func tiered(
         standard: (input: Double, cached: Double, write: Double, output: Double),
         longContext: (input: Double, cached: Double, write: Double, output: Double)
@@ -161,7 +167,7 @@ public enum CodexPricingTable {
     /// `normalizeCodexModel` drops an `openai/` prefix or a date suffix).
     ///
     /// Source: https://developers.openai.com/api/docs/pricing (standard tier),
-    /// checked 2026-09-30, plus the model page named on a row where it adds
+    /// checked 2026-12-23, plus the model page named on a row where it adds
     /// something. The page no longer lists the older `-codex` variants
     /// (`gpt-5-codex`, `gpt-5.1-codex`, `-codex-max`, `-codex-mini`,
     /// `gpt-5.2-codex`); their rows are upstream's and equal their base model.
@@ -213,16 +219,11 @@ public enum CodexPricingTable {
             standard: (input: 1e-5, cached: 1e-6, write: 1.25e-5, output: 5e-5),
             longContext: (input: 2e-5, cached: 2e-6, write: 2.5e-5, output: 7.5e-5)
         ),
-        // GPT-5.6. Sol's rate is the one in force since 2026-08-21 (see
-        // `superseded`); OpenAI's page calls it promotional "at least through
-        // November 21, 2026". Terra and Luna since 2026-07-30.
-        // TODO(2026-11-21): re-check Sol on OpenAI's pricing page. If the
-        // promotion ends, this row becomes the new rate and today's $4 / $20
-        // moves to `superseded` with that date as `until`. The table cannot
-        // hold a change that has not happened yet.
+        // GPT-5.6. Sol is back at its list price since 2026-12-01, after a
+        // promotion (see `superseded`). Terra and Luna since 2026-07-30.
         "gpt-5.6-sol": tiered(
-            standard: (input: 4e-6, cached: 4e-7, write: 5e-6, output: 2e-5),
-            longContext: (input: 8e-6, cached: 8e-7, write: 1e-5, output: 3e-5)
+            standard: (input: 5e-6, cached: 5e-7, write: 6.25e-6, output: 3e-5),
+            longContext: (input: 1e-5, cached: 1e-6, write: 1.25e-5, output: 4.5e-5)
         ),
         "gpt-5.6-terra": tiered(
             standard: (input: 2e-6, cached: 2e-7, write: 2.5e-6, output: 1.2e-5),
@@ -236,9 +237,10 @@ public enum CodexPricingTable {
         // cache-write rate for gpt-5.5-cyber.
         "gpt-5.6-cyber": Rates(input: 1.25e-5, output: 7.5e-5, cachedInput: 1.25e-6, cacheWrite: 1.5625e-5),
         "gpt-5.5-cyber": Rates(input: 1.25e-5, output: 7.5e-5, cachedInput: 1.25e-6),
-        // Ours, not upstream's: released after 25bba9b7 (OpenAI changelog,
-        // 2026-09-22 and 2026-09-29). Without rows they would borrow
-        // gpt-6-astra's rate, five times theirs.
+        // The rest are ours, not upstream's: released after 25bba9b7, each on
+        // the date of its entry in OpenAI's changelog
+        // (https://developers.openai.com/api/docs/changelog). Without a row a
+        // model borrows another's rate and is marked "≈".
         // https://developers.openai.com/api/docs/models/gpt-6-sol
         "gpt-6-sol": tiered(
             standard: (input: 2e-6, cached: 2e-7, write: 2.5e-6, output: 1e-5),
@@ -255,6 +257,38 @@ public enum CodexPricingTable {
             standard: (input: 2e-6, cached: 1e-7, write: 2.5e-6, output: 1e-5),
             longContext: (input: 4e-6, cached: 2e-7, write: 5e-6, output: 1.5e-5)
         ),
+        // 2026-10-26, https://developers.openai.com/api/docs/models/gpt-6.1-terra
+        "gpt-6.1-terra": tiered(
+            standard: (input: 1e-6, cached: 5e-8, write: 1.25e-6, output: 5e-6),
+            longContext: (input: 2e-6, cached: 1e-7, write: 2.5e-6, output: 7.5e-6)
+        ),
+        // 2026-11-17, https://developers.openai.com/api/docs/models/gpt-6.2-astra
+        "gpt-6.2-astra": tiered(
+            standard: (input: 8e-6, cached: 4e-7, write: 1e-5, output: 4e-5),
+            longContext: (input: 1.6e-5, cached: 8e-7, write: 2e-5, output: 6e-5)
+        ),
+        // 2026-11-17, https://developers.openai.com/api/docs/models/gpt-6.2-sol
+        "gpt-6.2-sol": tiered(
+            standard: (input: 2e-6, cached: 1e-7, write: 2.5e-6, output: 1e-5),
+            longContext: (input: 4e-6, cached: 2e-7, write: 5e-6, output: 1.5e-5)
+        ),
+        // 2026-12-11, https://developers.openai.com/api/docs/models/gpt-6.3-astra
+        "gpt-6.3-astra": tiered(
+            standard: (input: 8e-6, cached: 4e-7, write: 1e-5, output: 4e-5),
+            longContext: (input: 1.6e-5, cached: 8e-7, write: 2e-5, output: 6e-5)
+        ),
+        // Cyber: 2026-11-05 and 2026-12-21. Unlike the GPT-5 Cyber rows, these
+        // have a long-context tier.
+        // https://developers.openai.com/api/docs/models/gpt-6-cyber
+        "gpt-6-cyber": tiered(
+            standard: (input: 2e-5, cached: 2e-6, write: 2.5e-5, output: 1e-4),
+            longContext: (input: 4e-5, cached: 4e-6, write: 5e-5, output: 1.5e-4)
+        ),
+        // https://developers.openai.com/api/docs/models/gpt-6.2-cyber
+        "gpt-6.2-cyber": tiered(
+            standard: (input: 4e-5, cached: 2e-6, write: 5e-5, output: 2e-4),
+            longContext: (input: 8e-5, cached: 4e-6, write: 1e-4, output: 3e-4)
+        ),
     ]
 
     // MARK: - Rates a model had before
@@ -265,9 +299,19 @@ public enum CodexPricingTable {
     public static let terraLunaRepricing = Date(timeIntervalSince1970: 1_785_369_600)
 
     /// GPT-5.6 Sol went from $5 / $30 to $4 / $20 on 2026-08-21 (OpenAI
-    /// changelog, "August 21, 2026"). Upstream dates it 00:00 UTC
-    /// (Unix 1787270400).
+    /// changelog, "August 21, 2026"), a promotion that ended with November.
+    /// Upstream dates it 00:00 UTC (Unix 1787270400).
     public static let solRepricing = Date(timeIntervalSince1970: 1_787_270_400)
+
+    /// GPT-5.6 Sol went back from $4 / $20 to $5 / $30 on 2026-12-01. In
+    /// November the pricing page said the promotion was "available until
+    /// November 30, 2026"
+    /// (https://web.archive.org/web/20261118005301/https://developers.openai.com/api/docs/pricing);
+    /// on December 1 it still listed $4 at 09:34 UTC and listed $5 at 11:33 UTC
+    /// (https://web.archive.org/web/20261201093454/ and
+    /// https://web.archive.org/web/20261201113312/, each followed by the page's
+    /// address). It names no hour, so this is 00:00 UTC like the dates above.
+    public static let solPromotionEnd = Date(timeIntervalSince1970: 1_796_083_200)
 
     /// A rate that applied until `until` (exclusive).
     public struct DatedRates: Sendable {
@@ -284,10 +328,16 @@ public enum CodexPricingTable {
     /// without one is never resolved to this key, so its history would
     /// never be read).
     public static let superseded: [String: [DatedRates]] = [
-        "gpt-5.6-sol": [DatedRates(until: solRepricing, rates: tiered(
-            standard: (input: 5e-6, cached: 5e-7, write: 6.25e-6, output: 3e-5),
-            longContext: (input: 1e-5, cached: 1e-6, write: 1.25e-5, output: 4.5e-5)
-        ))],
+        "gpt-5.6-sol": [
+            DatedRates(until: solRepricing, rates: tiered(
+                standard: (input: 5e-6, cached: 5e-7, write: 6.25e-6, output: 3e-5),
+                longContext: (input: 1e-5, cached: 1e-6, write: 1.25e-5, output: 4.5e-5)
+            )),
+            DatedRates(until: solPromotionEnd, rates: tiered(
+                standard: (input: 4e-6, cached: 4e-7, write: 5e-6, output: 2e-5),
+                longContext: (input: 8e-6, cached: 8e-7, write: 1e-5, output: 3e-5)
+            )),
+        ],
         "gpt-5.6-terra": [DatedRates(until: terraLunaRepricing, rates: tiered(
             standard: (input: 2.5e-6, cached: 2.5e-7, write: 3.125e-6, output: 1.5e-5),
             longContext: (input: 5e-6, cached: 5e-7, write: 6.25e-6, output: 2.25e-5)
@@ -327,31 +377,51 @@ public enum CodexPricingTable {
         return aliases[String(name[..<dateSuffix.lowerBound])]
     }
 
-    // MARK: - Fast (priority) turns
+    // MARK: - Fast (priority) and Ultrafast turns
+
+    /// The speed a turn ran at, from the `service_tier` Codex records.
+    public enum Speed: Sendable, Equatable {
+        case standard, fast, ultrafast
+
+        /// Codex writes "priority" for Fast; "fast" is OpenAI's newer name for
+        /// the same tier (https://developers.openai.com/api/docs/guides/fast-mode).
+        /// Any other value, or none, is charged the standard rate.
+        public init(serviceTier: String?) {
+            switch serviceTier {
+            case "priority", "fast": self = .fast
+            case "ultrafast": self = .ultrafast
+            default: self = .standard
+            }
+        }
+    }
 
     /// What a Fast turn costs, as a multiple of the standard rate, per row.
     ///
     /// Source: https://developers.openai.com/api/docs/pricing, checked
-    /// 2026-10-29 ("Priority processing was renamed Fast mode on July 30,
+    /// 2026-12-23 ("Priority processing was renamed Fast mode on July 30,
     /// 2026"). Every Fast rate there is the standard one times 2, except
     /// gpt-5.5's, which is 2.5x ($12.50 / $1.25 / $75 against $5 / $0.50 /
     /// $30). Upstream's `codexAPIFastMultiplier` lists the same numbers for
-    /// the rows it has; `gpt-6-sol`, `gpt-6-luna` and `gpt-6.1-sol` are ours.
+    /// the rows it has; `gpt-5.1`, `gpt-5.2`, `gpt-5.3-codex` and the GPT-6
+    /// rows but `gpt-6-astra` are ours.
     /// A row not listed here is priced at standard rates on a Fast turn.
     public static let fastMultipliers: [String: Double] = [
+        "gpt-5.1": 2, "gpt-5.2": 2, "gpt-5.3-codex": 2,
         "gpt-5.4": 2, "gpt-5.4-mini": 2,
         "gpt-5.5": 2.5,
         "gpt-5.6-sol": 2, "gpt-5.6-terra": 2, "gpt-5.6-luna": 2,
         "gpt-6-astra": 2, "gpt-6-sol": 2, "gpt-6-luna": 2, "gpt-6.1-sol": 2,
+        "gpt-6.1-terra": 2, "gpt-6.2-astra": 2, "gpt-6.2-sol": 2, "gpt-6.3-astra": 2,
     ]
 
     /// Rows with a long-context Fast rate on OpenAI's page (twice their
-    /// long-context standard rate). For the others (`gpt-5.4`, `gpt-5.5`,
-    /// `gpt-5.4-mini`) the page lists none: a Fast request over 272K input
-    /// is priced at standard rates, as upstream does.
+    /// long-context standard rate). For the others (`gpt-5.1` to `gpt-5.5`)
+    /// the page lists none: a Fast request over 272K input is priced at
+    /// standard rates, as upstream does.
     public static let fastLongContextRows: Set<String> = [
         "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
         "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol",
+        "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
     ]
 
     /// The multiple a Fast request on row `key` with `requestInputTokens`
@@ -360,6 +430,30 @@ public enum CodexPricingTable {
         guard let multiplier = fastMultipliers[key] else { return nil }
         if requestInputTokens > longContextThreshold, !fastLongContextRows.contains(key) { return nil }
         return multiplier
+    }
+
+    /// What an Ultrafast turn costs, as a multiple of the standard rate: 6x on
+    /// the rows OpenAI lists it for, above 272K input too (the pricing page's
+    /// "Ultrafast" table and
+    /// https://developers.openai.com/api/docs/guides/ultrafast-mode, checked
+    /// 2026-12-23). Any other row is priced at standard rates.
+    public static let ultrafastMultiplier: Double = 6
+    public static let ultrafastRows: Set<String> = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"]
+
+    /// "Promotional Ultrafast pricing for GPT-6.2 Astra and Sol ends February
+    /// 28, 2027 (Pacific time). Starting March 1, Ultrafast costs 6× the
+    /// Standard rate for these models" (pricing page). Until then it is 3x.
+    /// `ultrafastPromotionEnd` is 2027-03-01 00:00 US Pacific.
+    public static let ultrafastPromotionRows: Set<String> = ["gpt-6.2-astra", "gpt-6.2-sol"]
+    public static let ultrafastPromotionMultiplier: Double = 3
+    public static let ultrafastPromotionEnd = Date(timeIntervalSince1970: 1_803_888_000)
+
+    /// The multiple an Ultrafast request made at `instant` on row `key` is
+    /// charged at; nil when it is charged at standard rates.
+    public static func ultrafastMultiplier(forKey key: String, at instant: Date) -> Double? {
+        guard ultrafastRows.contains(key) else { return nil }
+        if ultrafastPromotionRows.contains(key), instant < ultrafastPromotionEnd { return ultrafastPromotionMultiplier }
+        return ultrafastMultiplier
     }
 
     // MARK: - Free Auto-review

@@ -3,16 +3,17 @@ import XCTest
 @testable import CLIPulseCore
 
 /// 1.60 (A4, A5): Codex Fast (priority) turns at the Fast rate,
-/// and free Auto-review requests at $0.
+/// and free Auto-review requests at $0. 1.67: Ultrafast turns at theirs.
 ///
 /// Current Codex records the Fast setting in the rollout: an `event_msg` of
 /// type `thread_settings_applied` whose `thread_settings.service_tier` is
-/// "priority". A turn runs at the tier set when it started (`task_started`),
-/// as upstream CodexBar 0.82.0 latches it. The scanner reads rollouts
-/// incrementally by offset, so the setting, and the turn it applies to, can
-/// sit before the offset a later read starts at; `CostUsageCodexFileState`
-/// carries them across. The same holds for the `creator_account_id` on the
-/// first line that makes a session's Auto-review requests free.
+/// "priority" ("ultrafast" for Ultrafast). A turn runs at the tier set when it
+/// started (`task_started`), as upstream CodexBar 0.82.0 latches it. The
+/// scanner reads rollouts incrementally by offset, so the setting, and the
+/// turn it applies to, can sit before the offset a later read starts at;
+/// `CostUsageCodexFileState` carries them across. The same holds for the
+/// `creator_account_id` on the first line that makes a session's Auto-review
+/// requests free.
 final class CodexFastAndAutoReviewPricingTests: XCTestCase {
 
     private typealias T = CodexPricingTable
@@ -154,8 +155,8 @@ final class CodexFastAndAutoReviewPricingTests: XCTestCase {
         _ = scan()
         try append([settings(tier: "default"), tokens(100_000), taskStarted("t2"), tokens(100_000)],
                    to: "rollout-fast-2.jsonl")
-        // Sol is $4 per 1M: two Fast requests at 2x and one standard.
-        XCTAssertEqual(cost(scan(), "gpt-5.6-sol") ?? -1, (2 * 2 + 1) * 100_000 * 4e-6, accuracy: 1e-9)
+        // Sol is $5 per 1M: two Fast requests at 2x and one standard.
+        XCTAssertEqual(cost(scan(), "gpt-5.6-sol") ?? -1, (2 * 2 + 1) * 100_000 * 5e-6, accuracy: 1e-9)
     }
 
     /// Codex's own order for a session's first turn: task_started, then
@@ -236,7 +237,7 @@ final class CodexFastAndAutoReviewPricingTests: XCTestCase {
         try write(b, to: "rollout-lc-sol.jsonl")
         let entries = scan()
         XCTAssertEqual(cost(entries, "gpt-5.5") ?? -1, 300_000 * 1e-5, accuracy: 1e-9, "long-context standard")
-        XCTAssertEqual(cost(entries, "gpt-5.6-sol") ?? -1, 300_000 * 8e-6 * 2, accuracy: 1e-9, "long-context Fast")
+        XCTAssertEqual(cost(entries, "gpt-5.6-sol") ?? -1, 300_000 * 1e-5 * 2, accuracy: 1e-9, "long-context Fast")
     }
 
     /// A model priced at a borrowed row (`gpt-5.7` → the version fallback)
@@ -253,12 +254,65 @@ final class CodexFastAndAutoReviewPricingTests: XCTestCase {
         XCTAssertEqual(row.costUSD ?? -1, 100_000 * rates.input, accuracy: 1e-9)
     }
 
-    /// The multiples, against OpenAI's pricing page (checked 2026-10-29).
+    // MARK: - Ultrafast turns
+
+    /// The Ultrafast setting arrives in the first read and prices the turns
+    /// later reads reach, like Fast's. gpt-6.1-sol is $2 per 1M input, $4 for
+    /// a request over 272K, and Ultrafast is 6x either.
+    func test_ultrafastSettingInFirstRead_pricesLaterIncrementalTurns() throws {
+        var lines = [meta("ultra-1"), turnContext("gpt-6.1-sol"), settings(tier: "ultrafast"), taskStarted("t1")]
+        lines.append(tokens(100_000))
+        try write(lines, to: "rollout-ultra-1.jsonl")
+        XCTAssertEqual(cost(scan(), "gpt-6.1-sol") ?? -1, 100_000 * 2e-6 * 6, accuracy: 1e-9, "first read")
+
+        try overwriteInPlace(#""service_tier":"ultrafast""#, with: #""service_tier":"ultrafasX""#, in: "rollout-ultra-1.jsonl")
+        try append([tokens(100_000), taskStarted("t2"), tokens(300_000)], to: "rollout-ultra-1.jsonl")
+        XCTAssertEqual(cost(scan(), "gpt-6.1-sol") ?? -1, (200_000 * 2e-6 + 300_000 * 4e-6) * 6, accuracy: 1e-9)
+    }
+
+    /// OpenAI lists no Ultrafast price for gpt-6.1-terra, so nothing says what
+    /// such a turn costs beyond the standard rate. The same goes for a model
+    /// at a borrowed rate, whatever its row's own Ultrafast price.
+    func test_ultrafastOnARowWithoutAnUltrafastPrice_isStandard() throws {
+        var a = [meta("ultra-terra"), turnContext("gpt-6.1-terra"), settings(tier: "ultrafast"), taskStarted("t1")]
+        a.append(tokens(100_000))
+        try write(a, to: "rollout-ultra-terra.jsonl")
+        total = 0
+        var b = [meta("ultra-borrowed"), turnContext("gpt-7-sol"), settings(tier: "ultrafast"), taskStarted("t1")]
+        b.append(tokens(100_000))
+        try write(b, to: "rollout-ultra-borrowed.jsonl")
+        let entries = scan()
+        XCTAssertEqual(cost(entries, "gpt-6.1-terra") ?? -1, 100_000 * 1e-6, accuracy: 1e-9)
+        XCTAssertEqual(CostUsageScanner.Pricing.codexPricingKey("gpt-7-sol"), "gpt-6.2-sol")
+        XCTAssertEqual(cost(entries, "gpt-7-sol") ?? -1, 100_000 * 2e-6, accuracy: 1e-9, "a borrowed rate")
+    }
+
+    /// GPT-6.2 at the promotional 3x, for a request made while it ran: the
+    /// request's time decides, so this stays true once the promotion is over.
+    func test_ultrafastPromotion_isTheRequestsTime() throws {
+        let december = try XCTUnwrap(iso.date(from: "2026-12-01T12:00:00Z"))
+        var lines = [meta("ultra-62", at: december), turnContext("gpt-6.2-sol", at: december),
+                     settings(tier: "ultrafast"), taskStarted("t1")]
+        lines.append(tokens(100_000, at: december))
+        try write(lines, to: "rollout-ultra-62.jsonl")
+        XCTAssertEqual(cost(scan(), "gpt-6.2-sol") ?? -1, 100_000 * 2e-6 * 3, accuracy: 1e-9)
+    }
+
+    func test_serviceTier_namesTheSpeed() {
+        for (tier, speed) in [("priority", T.Speed.fast), ("fast", .fast), ("ultrafast", .ultrafast), ("default", .standard)] {
+            XCTAssertEqual(T.Speed(serviceTier: tier), speed, tier)
+        }
+        XCTAssertEqual(T.Speed(serviceTier: nil), .standard)
+    }
+
+    /// The multiples, against OpenAI's pricing page (checked 2026-12-23).
     func test_fastMultipliers_matchTheDocumentedRates() {
         XCTAssertEqual(T.fastMultipliers, [
+            "gpt-5.1": 2, "gpt-5.2": 2, "gpt-5.3-codex": 2,
             "gpt-5.4": 2, "gpt-5.4-mini": 2, "gpt-5.5": 2.5,
             "gpt-5.6-sol": 2, "gpt-5.6-terra": 2, "gpt-5.6-luna": 2,
             "gpt-6-astra": 2, "gpt-6-sol": 2, "gpt-6-luna": 2, "gpt-6.1-sol": 2,
+            "gpt-6.1-terra": 2, "gpt-6.2-astra": 2, "gpt-6.2-sol": 2, "gpt-6.3-astra": 2,
         ])
         for key in T.fastMultipliers.keys {
             XCTAssertNotNil(T.current[key], "\(key) has a standard row to multiply")
@@ -266,7 +320,8 @@ final class CodexFastAndAutoReviewPricingTests: XCTestCase {
         XCTAssertNil(T.fastMultiplier(forKey: "gpt-5.5", requestInputTokens: 272_001))
         XCTAssertEqual(T.fastMultiplier(forKey: "gpt-5.5", requestInputTokens: 272_000), 2.5)
         XCTAssertEqual(T.fastMultiplier(forKey: "gpt-6-astra", requestInputTokens: 500_000), 2)
-        XCTAssertNil(T.fastMultiplier(forKey: "gpt-5.2", requestInputTokens: 1))
+        XCTAssertEqual(T.fastMultiplier(forKey: "gpt-6.3-astra", requestInputTokens: 500_000), 2)
+        XCTAssertNil(T.fastMultiplier(forKey: "gpt-5.4-nano", requestInputTokens: 1))
         XCTAssertTrue(T.fastLongContextRows.isSubset(of: Set(T.fastMultipliers.keys)))
         for key in T.fastLongContextRows {
             XCTAssertNotNil(T.current[key]?.longContextThreshold, "\(key) has a long-context tier to double")

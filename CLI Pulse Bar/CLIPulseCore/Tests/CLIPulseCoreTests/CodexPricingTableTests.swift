@@ -7,12 +7,12 @@ import XCTest
 /// Until 1.56 the Mac priced `gpt-6-astra` and `gpt-5.6-sol` at gpt-5.4's
 /// $2.50 / $15 (the only row they could fall back to), a quarter and five
 /// eighths of OpenAI's list input price. The rows below are OpenAI's, checked
-/// against https://developers.openai.com/api/docs/pricing on 2026-09-30.
+/// against https://developers.openai.com/api/docs/pricing on 2026-12-23.
 ///
-/// Dated rates: GPT-5.6 Sol went from $5 / $30 to $4 / $20 on 2026-08-21, and
-/// Terra and Luna were cut 20% and 80% on 2026-07-30 (OpenAI changelog). A
-/// request made before a cut is charged the old rate. One boundary test per
-/// date.
+/// Dated rates: GPT-5.6 Sol went from $5 / $30 to $4 / $20 on 2026-08-21 and
+/// back on 2026-12-01, and Terra and Luna were cut 20% and 80% on 2026-07-30
+/// (OpenAI changelog and pricing page). A request made before a change is
+/// charged the old rate. One boundary test per date.
 final class CodexPricingTableTests: XCTestCase {
 
     private typealias T = CodexPricingTable
@@ -40,7 +40,7 @@ final class CodexPricingTableTests: XCTestCase {
             ("gpt-5.4", 2.5, 0.25, 15),
             ("gpt-5.5", 5, 0.5, 30),
             ("gpt-6-astra", 10, 1, 50),
-            ("gpt-5.6-sol", 4, 0.4, 20),
+            ("gpt-5.6-sol", 5, 0.5, 30),
             ("gpt-5.6-terra", 2, 0.2, 12),
             ("gpt-5.6-luna", 0.2, 0.02, 1.2),
             ("gpt-5.6-cyber", 12.5, 1.25, 75),
@@ -48,6 +48,12 @@ final class CodexPricingTableTests: XCTestCase {
             ("gpt-6-sol", 2, 0.2, 10),
             ("gpt-6-luna", 0.1, 0.01, 0.5),
             ("gpt-6.1-sol", 2, 0.1, 10),
+            ("gpt-6.1-terra", 1, 0.05, 5),
+            ("gpt-6.2-astra", 8, 0.4, 40),
+            ("gpt-6.2-sol", 2, 0.1, 10),
+            ("gpt-6.3-astra", 8, 0.4, 40),
+            ("gpt-6-cyber", 20, 2, 100),
+            ("gpt-6.2-cyber", 40, 2, 200),
             ("gpt-5.5-pro", 30, 30, 180),   // no cached rate: cached pays input
         ]
         for row in expected {
@@ -62,21 +68,22 @@ final class CodexPricingTableTests: XCTestCase {
     }
 
     /// OpenAI's model pages for GPT-5.6 and GPT-6: cached input 10% of input
-    /// (5% on gpt-6.1-sol), cache writes 1.25x, and above 272K "2x input and
+    /// (5% on GPT-6.1 and later), cache writes 1.25x, and above 272K "2x input and
     /// cache rates and 1.5x output for the full request". Pins every tiered
     /// row, including the dated ones, against a mistyped digit.
     func test_tieredRowsFollowOpenAIsDocumentedMultipliers() {
         var rows: [(String, T.Rates)] = []
         for model in ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-                      "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"] {
+                      "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra",
+                      "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-cyber", "gpt-6.2-cyber"] {
             rows.append((model, T.current[model]!))
         }
         for (model, history) in T.superseded {
             for entry in history { rows.append(("\(model) before \(entry.until)", entry.rates)) }
         }
-        XCTAssertEqual(rows.count, 10)
+        XCTAssertEqual(rows.count, 17)
         for (name, r) in rows {
-            let cachedShare = name == "gpt-6.1-sol" ? 0.05 : 0.1
+            let cachedShare = ["gpt-6.1", "gpt-6.2", "gpt-6.3"].contains(where: name.hasPrefix) ? 0.05 : 0.1
             XCTAssertEqual(r.cachedInput ?? -1, r.input * cachedShare, accuracy: 1e-15, "\(name) cached")
             XCTAssertEqual(r.cacheWrite ?? -1, r.input * 1.25, accuracy: 1e-15, "\(name) cache write")
             XCTAssertEqual(r.longContextThreshold, 272_000, name)
@@ -89,11 +96,12 @@ final class CodexPricingTableTests: XCTestCase {
 
     // MARK: - Rates a model had before
 
-    /// The instants are the ones OpenAI's changelog dates, at 00:00 UTC. A
+    /// The instants are the ones OpenAI dates, at 00:00 UTC. A
     /// digit slipped in an epoch literal would move a repricing by days and
     /// every other test here would still pass against the wrong date.
     func test_repricingDatesAreTheOnesOpenAIPublished() {
         XCTAssertEqual(T.solRepricing, iso("2026-08-21T00:00:00Z"))
+        XCTAssertEqual(T.solPromotionEnd, iso("2026-12-01T00:00:00Z"))
         XCTAssertEqual(T.terraLunaRepricing, iso("2026-07-30T00:00:00Z"))
     }
 
@@ -104,6 +112,18 @@ final class CodexPricingTableTests: XCTestCase {
         XCTAssertEqual(before.output, 30, accuracy: 1e-9)
         XCTAssertEqual(at.input, 4, accuracy: 1e-9)
         XCTAssertEqual(at.output, 20, accuracy: 1e-9)
+    }
+
+    /// The $4 / $20 was a promotion "available until November 30, 2026".
+    func test_solReturnsToItsListPriceOnDecember1() {
+        let before = perMillion(T.rates(forKey: "gpt-5.6-sol", at: T.solPromotionEnd.addingTimeInterval(-1))!)
+        let at = perMillion(T.rates(forKey: "gpt-5.6-sol", at: T.solPromotionEnd)!)
+        XCTAssertEqual(before.input, 4, accuracy: 1e-9)
+        XCTAssertEqual(before.cached, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(before.output, 20, accuracy: 1e-9)
+        XCTAssertEqual(at.input, 5, accuracy: 1e-9)
+        XCTAssertEqual(at.cached, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(at.output, 30, accuracy: 1e-9)
     }
 
     func test_terraChargesItsOldRateUntilJuly30() {
@@ -162,8 +182,8 @@ final class CodexPricingTableTests: XCTestCase {
         let sol = T.current["gpt-5.6-sol"]!
         let short = T.requestCostUSD(rates: sol, inputTokens: 272_000, cachedInputTokens: 0, outputTokens: 1_000)
         let long = T.requestCostUSD(rates: sol, inputTokens: 272_001, cachedInputTokens: 0, outputTokens: 1_000)
-        XCTAssertEqual(short, 272_000 * 4e-6 + 1_000 * 2e-5, accuracy: 1e-12)
-        XCTAssertEqual(long, 272_001 * 8e-6 + 1_000 * 3e-5, accuracy: 1e-12)
+        XCTAssertEqual(short, 272_000 * 5e-6 + 1_000 * 3e-5, accuracy: 1e-12)
+        XCTAssertEqual(long, 272_001 * 1e-5 + 1_000 * 4.5e-5, accuracy: 1e-12)
     }
 
     /// Part of a request takes the tier of the whole request: 10K tokens
@@ -172,9 +192,9 @@ final class CodexPricingTableTests: XCTestCase {
     func test_partOfARequestTakesTheWholeRequestsTier() {
         let sol = T.current["gpt-5.6-sol"]!
         XCTAssertEqual(T.requestCostUSD(rates: sol, inputTokens: 10_000, cachedInputTokens: 0, outputTokens: 0,
-                                        tierInputTokens: 300_000), 10_000 * 8e-6, accuracy: 1e-12)
+                                        tierInputTokens: 300_000), 10_000 * 1e-5, accuracy: 1e-12)
         XCTAssertEqual(T.requestCostUSD(rates: sol, inputTokens: 300_000, cachedInputTokens: 0, outputTokens: 0,
-                                        tierInputTokens: 100_000), 300_000 * 4e-6, accuracy: 1e-12)
+                                        tierInputTokens: 100_000), 300_000 * 5e-6, accuracy: 1e-12)
     }
 
     /// A day's total is many requests. Taking the tier on a sum would put every
@@ -182,7 +202,7 @@ final class CodexPricingTableTests: XCTestCase {
     func test_aSumNeverTakesTheLongContextTier() {
         let sol = T.current["gpt-5.6-sol"]!
         let day = T.aggregateCostUSD(rates: sol, inputTokens: 50_000_000, cachedInputTokens: 0, outputTokens: 0)
-        XCTAssertEqual(day, 200, accuracy: 1e-9, "50M input at $4, not $8")
+        XCTAssertEqual(day, 250, accuracy: 1e-9, "50M input at $5, not $10")
     }
 
     /// Cached reads are a subset of input and cache writes a subset of the
@@ -193,6 +213,36 @@ final class CodexPricingTableTests: XCTestCase {
                                     cacheWriteInputTokens: 80, outputTokens: -5)
         // 60 cached, 40 cache-write (clamped from 80), 0 uncached, 0 output.
         XCTAssertEqual(cost, 60 * 1e-6 + 40 * 1.25e-5, accuracy: 1e-15)
+    }
+
+    // MARK: - Ultrafast
+
+    /// OpenAI's Ultrafast prices, per 1M tokens: input, cached input and
+    /// output, then the same above 272K input (pricing page, 2026-12-23).
+    /// GPT-6.2's are promotional and double at the end of February 2027,
+    /// Pacific time. Fixed dates, so the test holds after that.
+    func test_ultrafastMultipliersMatchThePublishedPrices() throws {
+        let listed: [String: [Double]] = [
+            "gpt-6-astra": [60, 6, 300, 120, 12, 450],
+            "gpt-6.1-sol": [12, 0.6, 60, 24, 1.2, 90],
+            "gpt-6.2-astra": [24, 1.2, 120, 48, 2.4, 180],
+            "gpt-6.2-sol": [6, 0.3, 30, 12, 0.6, 45],
+        ]
+        XCTAssertEqual(T.ultrafastRows, Set(listed.keys))
+        XCTAssertEqual(T.ultrafastPromotionEnd, iso("2027-03-01T08:00:00Z"), "midnight, 8 hours behind UTC")
+        for (model, prices) in listed {
+            let r = try XCTUnwrap(T.current[model], model)
+            let standard = [r.input, r.cachedInput, r.output,
+                            r.inputAboveThreshold, r.cachedInputAboveThreshold, r.outputAboveThreshold]
+            let promoted = try XCTUnwrap(T.ultrafastMultiplier(forKey: model, at: iso("2026-12-23T00:00:00Z")), model)
+            for (rate, price) in zip(standard, prices) {
+                XCTAssertEqual((rate ?? 0) * promoted * 1e6, price, accuracy: 1e-9, model)
+            }
+            XCTAssertEqual(T.ultrafastMultiplier(forKey: model, at: T.ultrafastPromotionEnd.addingTimeInterval(-1)),
+                           model.hasPrefix("gpt-6.2") ? 3 : 6, model)
+            XCTAssertEqual(T.ultrafastMultiplier(forKey: model, at: T.ultrafastPromotionEnd), 6, model)
+        }
+        XCTAssertNil(T.ultrafastMultiplier(forKey: "gpt-6.3-astra", at: iso("2026-12-23T00:00:00Z")))
     }
 
     // MARK: - Aliases
@@ -262,10 +312,35 @@ final class CodexPricingTableTests: XCTestCase {
         XCTAssertEqual(P.codexPriceResolution("gpt-5.7"),
                        P.PriceResolution(key: "gpt-5.6-sol", isApproximate: true))
         XCTAssertEqual(P.codexPriceResolution("gpt-6.2"),
-                       P.PriceResolution(key: "gpt-6.1-sol", isApproximate: true))
+                       P.PriceResolution(key: "gpt-6.2-sol", isApproximate: true))
         XCTAssertEqual(P.claudePriceResolution("claude-opus-6"),
                        P.PriceResolution(key: "claude-opus-5-6", isApproximate: true))
         XCTAssertNil(P.codexPriceResolution("o3"), "no neighbour, no rate")
+    }
+
+    /// 1.67: a model whose name has a family word borrows the newest earlier
+    /// row of that family. By version alone `gpt-6.2-luna` was charged at
+    /// Sol's rate, twenty times Luna's.
+    func test_aModelWithoutARowBorrowsItsOwnFamily() {
+        let expected = [
+            "gpt-6.4-astra": "gpt-6.3-astra",
+            "gpt-6.3-astra-law": "gpt-6.3-astra",
+            "gpt-7-sol": "gpt-6.2-sol",
+            "gpt-6.2-terra": "gpt-6.1-terra",
+            "gpt-6.2-luna": "gpt-6-luna",
+            "gpt-5.7-terra": "gpt-5.6-terra",
+            "gpt-6.3-cyber": "gpt-6.2-cyber",
+            // No Terra this old: the newest of the tier, as without a word.
+            "gpt-5.5-terra": "gpt-5.5",
+            // The -pro tier still comes first.
+            "gpt-6.2-sol-pro": "gpt-5.5-pro",
+            // No family word.
+            "gpt-6.3": "gpt-6.3-astra",
+            "gpt-6.1-codex-max": "gpt-6.1-sol",
+        ]
+        for (model, key) in expected {
+            XCTAssertEqual(P.codexPriceResolution(model), P.PriceResolution(key: key, isApproximate: true), model)
+        }
     }
 
     // MARK: - Which rate a request is charged
@@ -387,7 +462,7 @@ final class CodexPricingTableTests: XCTestCase {
         let unknown = try XCTUnwrap(entries.first { $0.model == "gpt-5.7" }, "keeps the name Codex wrote")
         let known = try XCTUnwrap(entries.first { $0.model == "gpt-6-astra" })
         XCTAssertTrue(unknown.priceIsApproximate)
-        XCTAssertEqual(unknown.costUSD ?? -1, 4, accuracy: 1e-9, "Sol's rate today")
+        XCTAssertEqual(unknown.costUSD ?? -1, 5, accuracy: 1e-9, "Sol's rate today")
         XCTAssertFalse(known.priceIsApproximate)
         XCTAssertEqual(known.costUSD ?? -1, 10, accuracy: 1e-9)
 
@@ -451,7 +526,7 @@ final class CodexPricingTableTests: XCTestCase {
 
     /// End to end: a request over 272K input pays the long-context rates on
     /// every token, and the request itself decides. 300K Sol tokens in one
-    /// request cost $2.40 ($8 per 1M); 300K Terra tokens in three requests of
+    /// request cost $3 ($10 per 1M); 300K Terra tokens in three requests of
     /// 100K cost $0.60 ($2 per 1M), not the $1.20 a 300K request would.
     func test_aScannedRequestOverTheThresholdPaysLongContextRates() throws {
         let (sessions, cache) = try makeRoots()
@@ -463,7 +538,7 @@ final class CodexPricingTableTests: XCTestCase {
         let entries = scan(sessions, cache: cache)
         let long = try XCTUnwrap(entries.first { $0.model == "gpt-5.6-sol" })
         let short = try XCTUnwrap(entries.first { $0.model == "gpt-5.6-terra" })
-        XCTAssertEqual(long.costUSD ?? -1, 2.4, accuracy: 1e-9)
+        XCTAssertEqual(long.costUSD ?? -1, 3, accuracy: 1e-9)
         XCTAssertEqual(short.costUSD ?? -1, 0.6, accuracy: 1e-9)
     }
 
@@ -484,7 +559,7 @@ final class CodexPricingTableTests: XCTestCase {
                 XCTAssertEqual(packed.count, 5, "\(day) \(model): a Codex row stores tokens, their cost and its unpriced requests")
                 XCTAssertEqual(packed.count > 4 ? packed[4] : -1, 0, "\(day) \(model): every request was priced")
                 let costNanos = packed.count > 3 ? packed[3] : -1
-                XCTAssertEqual(Double(costNanos) / 1e9, 1_000 * 4e-6, accuracy: 1e-12, "\(day) \(model)")
+                XCTAssertEqual(Double(costNanos) / 1e9, 1_000 * 5e-6, accuracy: 1e-12, "\(day) \(model)")
             }
         }
     }

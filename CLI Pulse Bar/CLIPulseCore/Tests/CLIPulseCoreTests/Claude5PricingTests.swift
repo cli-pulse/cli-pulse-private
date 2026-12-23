@@ -192,7 +192,7 @@ final class Claude5PricingTests: XCTestCase {
     /// identical, so nothing visible moved and it would have shipped.
     ///
     /// Since 1.56 that is no longer hypothetical: the four (5,6) base rows,
-    /// Sol, Terra, Luna and Cyber, charge $4, $2, $0.20 and $12.50 per 1M
+    /// Sol, Terra, Luna and Cyber, charge $5, $2, $0.20 and $12.50 per 1M
     /// input, so an unknown `gpt-5.7` read at hash order would change price
     /// from run to run by up to 60x.
     ///
