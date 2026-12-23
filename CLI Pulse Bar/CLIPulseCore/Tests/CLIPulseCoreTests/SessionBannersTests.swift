@@ -38,26 +38,54 @@ final class RecordedNotices: MacNotices {
     func pending(prefix: String) async -> [String: Date] { [:] }
 }
 
-/// A clock that a sleep moves on, unless the test moves it itself.
+/// A clock that a sleep moves on, or, without `runsOnSleep`, only `pass`.
 @MainActor
 final class BannerClock {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     var runsOnSleep = true
     private(set) var slept: [TimeInterval] = []
+    private var sleepers: [Int: (seconds: TimeInterval, until: Date, wake: CheckedContinuation<Void, Error>)] = [:]
 
     func sleep(_ seconds: TimeInterval) async throws {
         slept.append(seconds)
-        guard runsOnSleep else { return try await Task.sleep(nanoseconds: 3_600 * NSEC_PER_SEC) }
         try Task.checkCancellation()
-        now += seconds
+        if runsOnSleep { return now += seconds }
+        let id = slept.count
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { sleepers[id] = (seconds, now + seconds, $0) }
+        } onCancel: {
+            Task { @MainActor in self.sleepers.removeValue(forKey: id)?.wake.resume(throwing: CancellationError()) }
+        }
     }
 
-    /// Until nothing is left to do, or only a sleep that the test ends.
+    func pass(_ seconds: TimeInterval) {
+        now += seconds
+        for (id, sleeper) in sleepers where sleeper.until <= now {
+            sleepers[id] = nil
+            sleeper.wake.resume()
+        }
+    }
+
+    /// Until somebody sleeps for that long.
+    func sleeping(_ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) async {
+        func isSleeping() -> Bool { sleepers.values.contains { $0.seconds == seconds } }
+        for _ in 0..<5_000 where !isSleeping() { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertTrue(isSleeping(), "\(seconds) s", file: file, line: line)
+    }
+
+    /// Until nothing is left to do but sleep.
     func settle(_ poster: SessionBannerPoster) async {
+        guard runsOnSleep else {
+            for _ in 0..<20 {
+                await Task.yield()
+                await poster.work?.value
+            }
+            return
+        }
         while true {
             if let work = poster.work {
                 await work.value
-            } else if runsOnSleep, let timer = poster.timer {
+            } else if let timer = poster.timer {
                 await timer.value
                 if poster.work == nil { return }
             } else {
@@ -80,6 +108,7 @@ final class SessionBannersTests: XCTestCase {
         var digests: [SessionDigest]? = []
         var hides = false
         var isBoardOnScreen = false
+        var hasManagedRequest = false
         let store: SessionNotebookStore
         let notices: RecordedNotices
         let clock = BannerClock()
@@ -92,7 +121,8 @@ final class SessionBannersTests: XCTestCase {
         ) { [unowned self] in
             SessionBanners.reading(
                 announces: SessionBannerPolicy.announces(waiting: waitingSwitch, finished: finishedSwitch),
-                mode: mode, digests: digests, store: store, hidesPersonalInfo: hides,
+                mode: mode, digests: digests, hasManagedRequest: hasManagedRequest, store: store,
+                hidesPersonalInfo: hides,
                 numbers: {
                     self.workbenches += 1
                     return ProjectNameNumbers(numbersByName: ["example-shop": 3])
@@ -187,13 +217,13 @@ final class SessionBannersTests: XCTestCase {
         seen = await mac.update()
         XCTAssertEqual(seen, [])
 
-        // The next wait is new, and turning the other switch off keeps its
-        // banner.
-        seen = await mac.update([digest("prompt", since: 60), waits[1]])
-        XCTAssertEqual(seen, ["+" + banner("prompt")])
+        // The next waits are new. Each switch takes its own banners away.
+        seen = await mac.update(
+            [digest("prompt", since: 60), digest("done", .finished, project: "example-docs", since: 60)])
+        XCTAssertEqual(seen.sorted(), ["+" + banner("prompt"), "+" + banner("done")].sorted())
         mac.finishedSwitch = false
         seen = await mac.update()
-        XCTAssertEqual(seen, [])
+        XCTAssertEqual(seen, ["-" + banner("done")])
         mac.waitingSwitch = false
         seen = await mac.update()
         XCTAssertEqual(seen, ["-" + banner("prompt")])
@@ -240,6 +270,29 @@ final class SessionBannersTests: XCTestCase {
         mac.store.setDone(true, for: "claude:x/a")
         seen = await mac.update()
         XCTAssertEqual(seen, ["-" + banner()])
+    }
+
+    /// A session CLI Pulse started asks its helper, and can say in its own
+    /// record at the same time that it waits.
+    func testASessionTheHelperStartedHasOneBannerForOneRequest() async {
+        let mac = mac()
+        _ = await mac.update([])
+        mac.hasManagedRequest = true
+        var managed = digest("managed"), asks = digest("asks", .question, project: "example-docs")
+        managed.startedByHelper = true
+        asks.startedByHelper = true
+        let own = digest("own", project: "example-app")
+        var seen = await mac.update([managed, asks, own])
+        XCTAssertEqual(seen, ["+" + banner("own")])
+        // Its other waits are only in its record, and so is one that is still
+        // there without a request.
+        var failed = digest("failed", .error, project: "example-api")
+        failed.startedByHelper = true
+        seen = await mac.update([managed, asks, own, failed])
+        XCTAssertEqual(seen, ["+" + banner("failed")])
+        mac.hasManagedRequest = false
+        seen = await mac.update()
+        XCTAssertEqual(seen.sorted(), ["+" + banner("asks"), "+" + banner("managed")].sorted())
     }
 
     func testNoWorkbenchWhileNothingWaits() async {
@@ -370,13 +423,15 @@ final class SessionBannersTests: XCTestCase {
     // MARK: - In the app
 
     /// From Claude Code's own record of a permission prompt to the banner,
-    /// through the index and the feed.
+    /// through the index and the feed; and none while the helper that started
+    /// the session has a request for it.
     func testAPermissionPromptInATerminalMakesABanner() async throws {
         let saved = Self.switches.map { ($0, UserDefaults.standard.object(forKey: $0)) }
         defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
         let state = MacNotificationRouterTests.inertState()
         state.notificationsEnabled = true
         state.sessionWaitingNotifications = true
+        state.isAuthenticated = true
 
         let root = folder.appendingPathComponent("claude/projects"), live = folder.appendingPathComponent("claude/sessions")
         let log = root.appendingPathComponent("-work-example-shop/s-1.jsonl")
@@ -384,10 +439,10 @@ final class SessionBannersTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try Data((ClaudeLogDigestTests.user("go", at: 1) + "\n").utf8).write(to: log)
-        func record(_ status: [String: Any]) throws {
+        func record(_ status: [String: Any], secondsAgo: TimeInterval = 60) throws {
             let common: [String: Any] = [
                 "pid": 101, "sessionId": "s-1", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
-                "entrypoint": "cli", "statusUpdatedAt": Date().timeIntervalSince1970 * 1000,
+                "entrypoint": "cli", "statusUpdatedAt": (Date().timeIntervalSince1970 - secondsAgo) * 1000,
             ]
             try JSONSerialization.data(withJSONObject: common.merging(status) { $1 })
                 .write(to: live.appendingPathComponent("101.json"), options: .atomic)
@@ -399,13 +454,18 @@ final class SessionBannersTests: XCTestCase {
             let sources = SessionDigestSources(claudeProjectsRoots: [root], codexSessionsRoots: [], codexSessionIndex: nil)
             var settings = SessionDigestIndex.Settings(sources: sources, cacheDirectory: cache)
             settings.processStart = { _ in 1_796_663_426 }
+            settings.parentName = { _ in ClaudeLiveSessions.helperName }
             return SessionDigestMonitor(
                 index: SessionDigestIndex(settings: settings), sources: sources,
                 timing: .init(throttle: 0.1, busyTick: 0.3, quietTick: 0.3, fullScanEvery: 600),
                 isSandboxed: false, hasGrant: { _ in true })
         })
-        let notices = RecordedNotices(), banners = SessionBanners()
-        banners.start(state: state, feed: feed, store: SessionNotebookStore(directory: folder), notices: notices)
+        let notices = RecordedNotices(), banners = SessionBanners(), managed = ManagedApprovalBanners()
+        let (events, helper) = AsyncThrowingStream<LocalSessionEvent, Error>.makeStream()
+        managed.start(state: state, deviceID: { "device-1" }, events: { events }, notices: RecordedNotices())
+        banners.start(
+            state: state, feed: feed, store: SessionNotebookStore(directory: folder), managed: managed,
+            notices: notices)
         feed.apply(.running)
         func until(_ condition: () -> Bool) async -> Bool {
             for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 50_000_000) }
@@ -426,6 +486,16 @@ final class SessionBannersTests: XCTestCase {
         try record(["status": "busy"])
         let gone = await until { notices.up.isEmpty }
         XCTAssertTrue(gone, "answered in the terminal")
+
+        try record(["status": "waiting", "waitingFor": "permission prompt"], secondsAgo: 0)
+        let next = await until { !notices.up.isEmpty }
+        XCTAssertTrue(next)
+        helper.yield(.approvalRequested(approval: .init(
+            approvalId: "a", sessionId: "m-1", type: "Bash", title: "Bash", summary: "", toolMetadata: ["provider": "claude"],
+            status: "pending", createdAt: Date(), expiresAt: nil)))
+        let one = await until { notices.up.isEmpty }
+        XCTAssertTrue(one, "the helper's request has a banner of its own")
+        state.sessionWaitingNotifications = false
         feed.apply(.stopped)
         await feed.settle()
     }

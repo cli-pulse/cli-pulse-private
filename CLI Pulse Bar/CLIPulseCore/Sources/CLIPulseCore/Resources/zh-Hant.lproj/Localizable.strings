@@ -153,7 +153,7 @@
 "settings.session_quota_notifications" = "工作階段配額通知";
 "settings.session_quota_hint" = "5 小時工作階段配額用完時通知";
 "settings.session_waiting_notifications" = "工作階段在等你";
-"settings.session_waiting_hint" = "終端機裡的 Claude Code 工作階段請你核准、向你提問或因錯誤停下時通知";
+"settings.session_waiting_hint" = "終端機裡的 Claude Code 工作階段請你核准、向你提問或因錯誤停下時通知；CLI Pulse 啟動的工作階段請你批准時也會通知";
 "settings.session_finished_notifications" = "工作階段完成了一輪";
 "settings.session_finished_hint" = "終端機裡的 Claude Code 工作階段完成一輪、在等你的下一則訊息時通知";
 "settings.session_notifications_need_notebook" = "只有工作階段記事本開啟時，才會追蹤終端機裡的工作階段（「設定 › 隱私」）。";
@@ -2286,6 +2286,8 @@
 "session_banner.question" = "%@ 向你提了一個問題";
 "session_banner.error" = "%@ 因錯誤停下了";
 "session_banner.finished" = "%@ 完成了這一輪";
+"session_banner.managed_needs_approval" = "%@ 需要你批准";
+"session_banner.managed_body" = "%@。一分鐘內沒有答覆，請求會被拒絕。";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

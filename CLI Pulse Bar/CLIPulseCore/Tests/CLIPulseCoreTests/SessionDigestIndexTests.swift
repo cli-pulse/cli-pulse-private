@@ -1069,6 +1069,14 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digest.state, .needsYou)
         XCTAssertEqual(digest.waitReason, .approval)
         XCTAssertEqual(digest.stateSince, since, "since the record's status")
+        XCTAssertFalse(digest.startedByHelper)
+
+        var settings = settings(processStart: { $0 == 101 ? 1_796_663_426 : nil })
+        settings.parentName = { $0 == 101 ? "cli_pulse_helper" : nil }
+        let helpers = await started(settings)
+        await helpers.refresh()
+        let started = await helpers.digests
+        XCTAssertEqual(started.first?.startedByHelper, true, "started from CLI Pulse")
     }
 
     func test_a_codex_turn_that_ends_with_an_open_question_asked_one() async throws {

@@ -20,23 +20,27 @@ public final class SessionBanners {
 
     /// The app calls it once, at launch, after `SessionDigestFeed.start`.
     public func start(state: AppState) {
-        start(state: state, feed: .shared, store: .shared, notices: LiveMacNotices())
+        start(state: state, feed: .shared, store: .shared, managed: .shared, notices: LiveMacNotices())
     }
 
-    func start(state: AppState, feed: SessionDigestFeed, store: SessionNotebookStore, notices: any MacNotices) {
+    func start(
+        state: AppState, feed: SessionDigestFeed, store: SessionNotebookStore, managed: ManagedApprovalBanners,
+        notices: any MacNotices
+    ) {
         guard poster == nil else { return }
         let poster = SessionBannerPoster(prefix: MacNotificationRouter.cardPrefix, notices: notices) { [weak state] in
             guard let state else { return .off }
             let hides = PersonalInfoMask.isOn()
             return Self.reading(
                 announces: Self.announces(state), mode: feed.mode, digests: feed.hasRead ? feed.digests : nil,
-                store: store, hidesPersonalInfo: hides,
+                hasManagedRequest: managed.hasClaudeRequest, store: store, hidesPersonalInfo: hides,
                 numbers: { state.projectNameNumbers(hidePersonalInfo: hides) },
                 isBoardOnScreen: SessionBannerPoster.isAppInFront && MacNotificationRouter.shared.boardsOnScreen > 0)
         }
         self.poster = poster
         // Sent before a change: `reading` is asked after it.
-        watching = Publishers.Merge3(feed.objectWillChange, state.objectWillChange, store.objectWillChange)
+        watching = Publishers.Merge4(
+            feed.objectWillChange, state.objectWillChange, store.objectWillChange, managed.objectWillChange)
             .receive(on: DispatchQueue.main)
             .sink { _ in MainActor.assumeIsolated { poster.update() } }
         poster.update()
@@ -48,14 +52,22 @@ public final class SessionBanners {
             waiting: state.sessionWaitingNotifications, finished: state.sessionFinishedNotifications)
     }
 
-    /// `digests`: nil until the index has read the logs.
+    /// - Parameters:
+    ///   - digests: nil until the index has read the logs.
+    ///   - hasManagedRequest: a session CLI Pulse started asks for approval,
+    ///     and has a banner for it (`ManagedApprovalBanners`). Claude Code can
+    ///     say in its own record too that this session waits: one request, one
+    ///     banner.
     static func reading(
         announces: Set<SessionWaitReason>, mode: SessionDigestFeed.Mode?, digests: [SessionDigest]?,
-        store: SessionNotebookStore, hidesPersonalInfo: Bool, numbers: () -> ProjectNameNumbers,
-        isBoardOnScreen: Bool
+        hasManagedRequest: Bool, store: SessionNotebookStore, hidesPersonalInfo: Bool,
+        numbers: () -> ProjectNameNumbers, isBoardOnScreen: Bool
     ) -> SessionBannerPoster.Reading {
         guard !announces.isEmpty, mode != .erased else { return .off }
-        guard let digests else { return .unknown }
+        guard var digests else { return .unknown }
+        if hasManagedRequest {
+            digests.removeAll { $0.startedByHelper && ($0.waitReason == .approval || $0.waitReason == .question) }
+        }
         // Most of the time nothing waits, and the index can change once a
         // second: no workbench is made for that.
         let waits = digests.contains {

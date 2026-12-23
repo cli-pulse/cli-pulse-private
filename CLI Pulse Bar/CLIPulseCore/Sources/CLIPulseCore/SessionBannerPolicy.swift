@@ -42,6 +42,7 @@ struct SessionBannerPolicy {
     private struct Wait {
         let reason: SessionWaitReason
         let since: Date
+        let sameWait: TimeInterval
 
         /// Whether `session` still waits for this, or did before and is back:
         /// a menu opened and closed takes a finished turn off the list and
@@ -52,6 +53,7 @@ struct SessionBannerPolicy {
     }
 
     private let announces: Set<SessionWaitReason>
+    private let sameWait: TimeInterval
     /// Whether the first read, which announces nothing, has been. It has to
     /// happen while nothing waits too, or the first wait after it is lost.
     private(set) var hasRead = false
@@ -66,8 +68,10 @@ struct SessionBannerPolicy {
 
     /// A changed switch makes a new value, so what waits already when a switch
     /// is turned on is not announced.
-    init(announces: Set<SessionWaitReason>) {
+    /// `sameWait`: 0 where every wait has an exact date of its own.
+    init(announces: Set<SessionWaitReason>, sameWait: TimeInterval = Self.sameWait) {
         self.announces = announces
+        self.sameWait = sameWait
     }
 
     /// - Parameters:
@@ -81,7 +85,7 @@ struct SessionBannerPolicy {
         var step = Step()
         let waiting = sessions.compactMap { session -> (session: Session, wait: Wait)? in
             guard let reason = session.reason, announces.contains(reason) else { return nil }
-            return (session, Wait(reason: reason, since: session.since))
+            return (session, Wait(reason: reason, since: session.since, sameWait: sameWait))
         }
         let byID = Dictionary(waiting.map { ($0.session.id, $0.session) }, uniquingKeysWith: { first, _ in first })
         guard hasRead else {

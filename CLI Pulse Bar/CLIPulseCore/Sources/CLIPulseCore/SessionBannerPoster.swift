@@ -29,6 +29,7 @@ final class SessionBannerPoster {
     static var isAppInFront: Bool { NSApp?.isActive == true && NSApp?.keyWindow?.isVisible == true }
 
     private let prefix: String
+    private let sameWait: TimeInterval
     private let notices: any MacNotices
     private let hidesPersonalInfo: @MainActor () -> Bool
     private let now: @MainActor () -> Date
@@ -47,6 +48,7 @@ final class SessionBannerPoster {
 
     init(
         prefix: String,
+        sameWait: TimeInterval = SessionBannerPolicy.sameWait,
         notices: any MacNotices,
         hidesPersonalInfo: @escaping @MainActor () -> Bool = { PersonalInfoMask.isOn() },
         now: @escaping @MainActor () -> Date = { Date() },
@@ -56,6 +58,7 @@ final class SessionBannerPoster {
         reading: @escaping @MainActor () -> Reading
     ) {
         self.prefix = prefix
+        self.sameWait = sameWait
         self.notices = notices
         self.hidesPersonalInfo = hidesPersonalInfo
         self.now = now
@@ -98,7 +101,7 @@ final class SessionBannerPoster {
         case .waiting(let banners, let announces, let onScreen, let until):
             var leftOver: Set<String> = []
             if policy == nil || announces != self.announces {
-                policy = SessionBannerPolicy(announces: announces)
+                policy = SessionBannerPolicy(announces: announces, sameWait: sameWait)
                 self.announces = announces
                 isClear = false
                 leftOver = Set(await notices.delivered(prefix: prefix).map { String($0.dropFirst(prefix.count)) })

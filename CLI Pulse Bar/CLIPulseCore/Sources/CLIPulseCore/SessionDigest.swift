@@ -80,6 +80,8 @@ struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var contextTokens: Int?
     var contextWindow: Int?
     var origin: Origin
+    /// Whether CLI Pulse's helper started the process that runs it now.
+    var startedByHelper = false
     /// The log files of the session, its own first.
     var logPaths: [String]
 

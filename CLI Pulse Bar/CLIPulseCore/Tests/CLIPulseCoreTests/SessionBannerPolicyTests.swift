@@ -152,6 +152,18 @@ final class SessionBannerPolicyTests: XCTestCase {
 
     /// Opening a menu in a session that has finished its turn takes it off the
     /// list, and closing the menu puts it back with the same date.
+    /// A request to the helper has an exact date: a later one is another.
+    func testWithExactDatesEveryLaterWaitIsNew() {
+        var policy = Policy(announces: [.approval], sameWait: 0)
+        XCTAssertEqual(read(&policy, [], -60), Policy.Step())
+        XCTAssertEqual(
+            banners(&policy, [
+                (0, [session(.approval)]), (3, [session(.approval)]), (6, [session(.approval)]),
+                (9, [session(.approval, since: 0.5)]), (12, [session(.approval, since: 0.5)]),
+            ]),
+            ["+a", "-a", "+a"])
+    }
+
     func testAMenuOpenedAndClosedDoesNotRepeatTheBanner() {
         var policy = started()
         let finished = [session(.finished)], menu = [session(nil, since: 20)]

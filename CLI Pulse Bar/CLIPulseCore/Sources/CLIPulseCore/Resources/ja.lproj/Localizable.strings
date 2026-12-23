@@ -153,7 +153,7 @@
 "settings.session_quota_notifications" = "セッションのクォータ通知";
 "settings.session_quota_hint" = "5時間のセッションクォータを使い切ったときに通知";
 "settings.session_waiting_notifications" = "セッションがあなたを待っているとき";
-"settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したときに通知";
+"settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したとき、および CLI Pulse が開始したセッションが承認を求めたときに通知";
 "settings.session_finished_notifications" = "セッションの応答が終わったとき";
 "settings.session_finished_hint" = "ターミナルの Claude Code セッションが応答を終え、次のメッセージを待っているときに通知";
 "settings.session_notifications_need_notebook" = "ターミナルのセッションが対象になるのは、セッションノートがオンの間だけです（「設定 › プライバシー」）。";
@@ -2299,6 +2299,8 @@
 "session_banner.question" = "%@ から質問があります";
 "session_banner.error" = "%@ がエラーで停止しました";
 "session_banner.finished" = "%@ の応答が終わりました";
+"session_banner.managed_needs_approval" = "%@ が承認を待っています";
+"session_banner.managed_body" = "%@。1 分以内に応答がないと、リクエストは拒否されます。";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

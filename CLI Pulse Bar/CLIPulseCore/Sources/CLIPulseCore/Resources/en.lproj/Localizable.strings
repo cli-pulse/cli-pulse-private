@@ -153,7 +153,7 @@
 "settings.session_quota_notifications" = "Session quota notifications";
 "settings.session_quota_hint" = "Notify when the 5-hour session quota runs out";
 "settings.session_waiting_notifications" = "Session needs you";
-"settings.session_waiting_hint" = "Notify when a Claude Code session in a terminal asks for approval, asks a question or stops on an error";
+"settings.session_waiting_hint" = "Notify when a Claude Code session in a terminal asks for approval, asks a question or stops on an error, and when a session CLI Pulse started asks for approval";
 "settings.session_finished_notifications" = "Session finished its turn";
 "settings.session_finished_hint" = "Notify when a Claude Code session in a terminal is done and waits for your next message";
 "settings.session_notifications_need_notebook" = "Sessions in a terminal are followed only while the session notebook is on (Settings › Privacy).";
@@ -2298,6 +2298,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_banner.question" = "%@ asked you a question";
 "session_banner.error" = "%@ stopped on an error";
 "session_banner.finished" = "%@ finished its turn";
+"session_banner.managed_needs_approval" = "%@ needs your approval";
+"session_banner.managed_body" = "%@. Without an answer within a minute, the request is denied.";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

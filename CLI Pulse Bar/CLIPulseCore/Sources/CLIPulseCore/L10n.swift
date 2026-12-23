@@ -1412,12 +1412,19 @@ public enum L10n {
         public static var deleteFailed: String { tr("session_notebook.delete_failed") }
     }
 
-    /// 1.67: the banners about sessions (`SessionBanners`). `tool` is "Claude".
+    /// 1.67: the banners about sessions (`SessionBanners`, and `managed…` for
+    /// those CLI Pulse started, `ManagedApprovalBanners`). `tool` is "Claude"
+    /// or, for those, "Codex".
     public enum sessionBanner {
         public static func needsApproval(_ tool: String) -> String { tr("session_banner.needs_approval", tool) }
         public static func question(_ tool: String) -> String { tr("session_banner.question", tool) }
         public static func error(_ tool: String) -> String { tr("session_banner.error", tool) }
         public static func finished(_ tool: String) -> String { tr("session_banner.finished", tool) }
+        public static func managedNeedsApproval(_ tool: String) -> String {
+            tr("session_banner.managed_needs_approval", tool)
+        }
+        /// `project`, and that the helper denies what nobody answers.
+        public static func managedBody(_ project: String) -> String { tr("session_banner.managed_body", project) }
     }
 
 

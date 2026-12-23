@@ -153,7 +153,7 @@
 "settings.session_quota_notifications" = "Notificaciones de cuota de sesión";
 "settings.session_quota_hint" = "Notificar cuando se agote la cuota de 5 horas";
 "settings.session_waiting_notifications" = "Una sesión te necesita";
-"settings.session_waiting_hint" = "Notificar cuando una sesión de Claude Code en un terminal pida aprobación, haga una pregunta o se detenga por un error";
+"settings.session_waiting_hint" = "Notificar cuando una sesión de Claude Code en un terminal pida aprobación, haga una pregunta o se detenga por un error, y cuando una sesión iniciada por CLI Pulse pida aprobación";
 "settings.session_finished_notifications" = "Una sesión terminó su turno";
 "settings.session_finished_hint" = "Notificar cuando una sesión de Claude Code en un terminal termine y espere tu próximo mensaje";
 "settings.session_notifications_need_notebook" = "Las sesiones de terminal solo se siguen mientras el cuaderno de sesiones está activado (Ajustes › Privacidad).";
@@ -2270,6 +2270,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "session_banner.question" = "%@ te hizo una pregunta";
 "session_banner.error" = "%@ se detuvo por un error";
 "session_banner.finished" = "%@ terminó su turno";
+"session_banner.managed_needs_approval" = "%@ necesita tu aprobación";
+"session_banner.managed_body" = "%@. Si no respondes en un minuto, la solicitud se rechaza.";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

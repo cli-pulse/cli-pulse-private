@@ -113,6 +113,19 @@ final class ClaudeLiveSessionsTests: XCTestCase {
         XCTAssertNotNil(ClaudeLiveSessions.systemProcessStart(pid))
         XCTAssertNil(ClaudeLiveSessions.systemProcessStart(Int32.max))
     }
+
+    func test_the_process_table_names_the_parent() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate() }
+        XCTAssertEqual(
+            ClaudeLiveSessions.systemParentName(child.processIdentifier),
+            String(ProcessInfo.processInfo.processName.prefix(16)))
+        XCTAssertNil(ClaudeLiveSessions.systemParentName(Int32.max))
+        XCTAssertLessThanOrEqual(ClaudeLiveSessions.helperName.utf8.count, 16, "macOS keeps no more of a name")
+    }
 }
 
 #endif
