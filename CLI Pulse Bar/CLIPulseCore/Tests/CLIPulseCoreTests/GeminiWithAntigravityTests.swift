@@ -29,16 +29,23 @@ final class GeminiWithAntigravityTests: XCTestCase {
             : (200, limits)
     }
 
+    private static let live = Data(
+        #"{"access_token":"invented-token","refresh_token":"invented","expiry_date":4102444800000}"#.utf8)
+
     /// - Parameter login: whether `oauth_creds.json` holds a live sign-in.
     private func collector(
         login: Bool, antigravity: Bool = true, google: @escaping Google = serving
     ) -> GeminiCollector {
+        collector(file: login ? Self.live : nil, antigravity: antigravity, google: google)
+    }
+
+    /// - Parameter file: what `oauth_creds.json` holds.
+    private func collector(
+        file: Data?, antigravity: Bool = true, google: @escaping Google = serving
+    ) -> GeminiCollector {
         GeminiCollector(onAntigravityQuota: nil, environment: .init(
             ownTokens: { _, _ in nil },
-            read: { path in
-                guard login, path.hasSuffix("/.gemini/oauth_creds.json") else { return nil }
-                return Data(#"{"access_token":"invented-token","refresh_token":"invented","expiry_date":4102444800000}"#.utf8)
-            },
+            read: { $0.hasSuffix("/.gemini/oauth_creds.json") ? file : nil },
             antigravityIsUsed: { antigravity },
             load: { request in
                 let url = try XCTUnwrap(request.url)
@@ -105,6 +112,97 @@ final class GeminiWithAntigravityTests: XCTestCase {
         for code in [URLError.Code.notConnectedToInternet, .timedOut] {
             let shown = await outcome(collector(login: true, google: { _ in throw URLError(code) }))
             XCTAssertEqual(shown, .failed(.network), "\(code)")
+        }
+    }
+
+    // MARK: - A login that has to be renewed first
+
+    /// `oauth_creds.json` with an expired token. `hd`: the company or school of
+    /// a Workspace account; a personal one has none. The refresh token is new
+    /// each time, because a renewed token is kept for as long as the tests run.
+    private func expired(hd: String?, canBeRenewed: Bool = true) -> Data {
+        var file: [String: Any] = [
+            "access_token": "expired-token", "expiry_date": 1000,
+            "id_token": GeminiAPITestHelpers.makeIDToken(email: "someone@example.com", hostedDomain: hd),
+        ]
+        if canBeRenewed { file["refresh_token"] = "invented-\(UUID().uuidString)" }
+        return GeminiAPITestHelpers.jsonData(file)
+    }
+
+    /// Google's answer to every renewal; the limits would be served.
+    private func renewal(_ status: Int) -> Google {
+        { path in try path == "/token" ? (status, Data(#"{"error":"invented"}"#.utf8)) : Self.serving(path) }
+    }
+
+    /// Somebody who moved from the Gemini CLI to Antigravity still has the old
+    /// login file, and Google renews it no more. "Sign in again" cannot work.
+    func testAPersonalLoginThatGoogleRenewsNoMoreSaysItToo() async {
+        for file in [expired(hd: nil), expired(hd: nil, canBeRenewed: false)] {
+            for status in [400, 401] {
+                // Every refresh, not only the first.
+                let gemini = collector(file: file, google: renewal(status))
+                for _ in 0..<2 {
+                    let used = await outcome(gemini)
+                    XCTAssertEqual(used, .notReady(.antigravityNotShown), "HTTP \(status)")
+                }
+                let notUsed = await outcome(collector(file: file, antigravity: false, google: renewal(status)))
+                XCTAssertEqual(notUsed, .failed(.retired), "HTTP \(status)")
+            }
+        }
+    }
+
+    /// A Workspace account's login should work: signing in again is the fix.
+    func testAWorkspaceLoginThatGoogleRenewsNoMoreAsksToSignIn() async {
+        do {
+            _ = try await collector(file: expired(hd: "example.com"), google: renewal(400)).collect(config: mine)
+            XCTFail("there is no live token")
+        } catch CollectorError.missingCredentials(let problem) {
+            XCTAssertEqual(problem.issue, .sessionExpiredSignInAgain)
+        } catch {
+            XCTFail("\(error)")
+        }
+        let nothingToRenewWith = await outcome(
+            collector(file: expired(hd: "example.com", canBeRenewed: false), google: renewal(400)))
+        XCTAssertEqual(nothingToRenewWith, .failed(.auth))
+    }
+
+    /// Google not reached, or without an answer, while the token is renewed: it
+    /// said nothing about the login, a personal account's included.
+    func testARenewalWithoutAnAnswerIsNotAnExpiredLogin() async {
+        for hd in ["example.com", nil] {
+            for status in [500, 503, 429] {
+                let shown = await outcome(collector(file: expired(hd: hd), google: renewal(status)))
+                XCTAssertEqual(shown, .failed(.http), "HTTP \(status)")
+            }
+            for code in [URLError.Code.notConnectedToInternet, .timedOut] {
+                let shown = await outcome(collector(file: expired(hd: hd), google: { _ in throw URLError(code) }))
+                XCTAssertEqual(shown, .failed(.network), "\(code)")
+            }
+        }
+        // None of that has silenced what a later refresh finds out.
+        do {
+            _ = try await collector(file: expired(hd: "example.com"), google: renewal(400)).collect(config: mine)
+            XCTFail("there is no live token")
+        } catch CollectorError.missingCredentials(let problem) {
+            XCTAssertEqual(problem.issue, .sessionExpiredSignInAgain)
+        } catch {
+            XCTFail("\(error)")
+        }
+    }
+
+    /// The same for CLI Pulse's own sign-in, whose renewal has its own errors.
+    func testWhichRenewalErrorsSayNothingAboutTheLogin() {
+        func category(_ error: Error) -> CollectorFailureCategory? {
+            GeminiCollector.unansweredRenewal(error).map(CollectorFailureCategory.categorize)
+        }
+        XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(503)), .http)
+        XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(429)), .http)
+        XCTAssertEqual(category(URLError(.timedOut)), .network)
+        for refused in [
+            GeminiOAuthError.tokenRefreshFailed(400), GeminiOAuthError.tokenRefreshFailed(401),
+            GeminiOAuthError.noRefreshToken, CollectorError.httpError(status: 400, provider: "Gemini"),
+        ] as [Error] {
+            XCTAssertNil(category(refused), "\(refused)")
         }
     }
 

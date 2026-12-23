@@ -242,9 +242,10 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     ///
     /// 1.67: where neither can give any and Antigravity is used, the limits the
     /// user works under are Antigravity's, and the card says that they are not
-    /// shown. Only "no login" and "ended for personal accounts" give way to
-    /// that sentence: any other error is about a login that should work, and
-    /// stays visible.
+    /// shown. Only "no login" and "ended for personal accounts" (a login Google
+    /// no longer renews for such an account included) give way to that
+    /// sentence: any other error is about a login that should work, and stays
+    /// visible.
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
         do {
             return try await collectWithALogin(config: config)
@@ -254,8 +255,8 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         }
     }
 
-    /// "No credentials found", and Google's answer to a personal account's
-    /// Gemini CLI login (`GeminiConsumerTierShutdown`).
+    /// "No credentials found", and a personal account's Gemini CLI login, which
+    /// Google has ended (`GeminiConsumerTierShutdown`).
     private static func saysThereIsNoGeminiLogin(_ error: CollectorError) -> Bool {
         switch error {
         case .missingCredentials(let problem): return problem.issue == .noCredentials
@@ -279,16 +280,30 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         // the credential sources in priority order: the one readCredentials
         // picked, then the Gemini CLI's file. Either maps to the same
         // account/project/quota, so the first that yields a live token wins.
-        guard let creds = await resolveUsableToken(
+        let resolved = await resolveUsableToken(
             initial: initial,
             accountID: config.accountID,
             allowSharedFallback:
                 config.sharedCredentialFallbackDisabled != true
-        ),
+        )
+        guard let creds = resolved.creds,
               let token = creds.accessToken else {
             // v1.23.0 G3: try the dark/opt-in CLI-probe fallback BEFORE
             // recording a failure — a probe rescue is not a failure.
             if let probed = await probeFallbackResult(config: config) { return probed }
+            // 1.67: no answer about the login is not "sign in again". The next
+            // refresh asks once more, so there is no backoff either.
+            if let unanswered = resolved.renewalErrors.lazy.compactMap(Self.unansweredRenewal).first {
+                throw unanswered
+            }
+            // 1.67: Google refuses to renew the Gemini CLI's login of a personal
+            // account. Signing in to that CLI again cannot work: it has ended
+            // for these accounts, and the login file outlives it.
+            if initial.source == .file,
+               GeminiConsumerTierShutdown.isPersonalAccount(idToken: initial.idToken),
+               resolved.renewalErrors.contains(where: Self.refusesTheLogin) {
+                throw CollectorError.retired(.geminiCLIPersonalAccounts)
+            }
             // v1.16 §2.2: backoff to avoid log spam every collector tick,
             // keyed on the primary (highest-priority present) source. First
             // failure emits the normal error; subsequent failures within the
@@ -352,16 +367,43 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         }
     }
 
+    /// The error to show when Google was not reached for a renewal, or could
+    /// not answer it: that says nothing about the login. nil for any other.
+    static func unansweredRenewal(_ error: Error) -> Error? {
+        func couldNotAnswer(_ status: Int) -> Bool { status == 429 || status >= 500 }
+        switch error {
+        case is URLError:
+            return error
+        case CollectorError.httpError(let status, _) where couldNotAnswer(status):
+            return error
+        case GeminiOAuthError.tokenRefreshFailed(let status) where couldNotAnswer(status):
+            return CollectorError.httpError(status: status, provider: "Gemini")
+        default:
+            return nil
+        }
+    }
+
+    /// Google said no to renewing a login file's token, or the file has
+    /// nothing to renew it with.
+    private static func refusesTheLogin(_ error: Error) -> Bool {
+        switch error {
+        case CollectorError.httpError(let status, _): return status == 400 || status == 401
+        case CollectorError.missingCredentials: return true
+        default: return false
+        }
+    }
+
     /// Resolve creds whose access token is valid (refreshing if expired),
-    /// trying `initial`'s source first and then the Gemini CLI's file. Returns
-    /// nil only when no source can produce a live token. A refreshed file token
+    /// trying `initial`'s source first and then the Gemini CLI's file. The
+    /// creds are nil only when no source can produce a live token;
+    /// `renewalErrors` then says why, in the order tried. A refreshed file token
     /// is kept in memory, so that later ticks short-circuit the refresh
     /// (`RenewedGeminiTokenCache`); the file is not written.
     private func resolveUsableToken(
         initial: GeminiCreds,
         accountID: UUID,
         allowSharedFallback: Bool
-    ) async -> GeminiCreds? {
+    ) async -> (creds: GeminiCreds?, renewalErrors: [Error]) {
         var candidates: [GeminiCreds] = [initial]
         // Preserve the historical keychain→gemini-cli-file fallback.
         if initial.source != .file,
@@ -374,20 +416,23 @@ public struct GeminiCollector: ProviderCollector, Sendable {
            f.accessToken != nil || f.refreshToken != nil {
             candidates.append(f)
         }
+        var renewalErrors: [Error] = []
         for creds in candidates {
-            if !creds.isExpired, creds.accessToken != nil { return creds }
+            if !creds.isExpired, creds.accessToken != nil { return (creds, []) }
             // A refresh that returns an access token is a success regardless of
             // expiry bookkeeping — `isExpired` is how we got here, and a missing
             // `expires_in` must not cause us to throw away a live token.
-            if let refreshed = try? await refreshToken(
-                creds: creds,
-                accountID: accountID
-            ),
-               refreshed.accessToken != nil {
-                return refreshed
+            do {
+                let refreshed = try await refreshToken(
+                    creds: creds,
+                    accountID: accountID
+                )
+                if refreshed.accessToken != nil { return (refreshed, []) }
+            } catch {
+                renewalErrors.append(error)
             }
         }
-        return nil
+        return (nil, renewalErrors)
     }
 
     // MARK: - Credentials
