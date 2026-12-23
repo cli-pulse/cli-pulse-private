@@ -251,6 +251,11 @@ struct SettingsTab: View {
                 PrivacySettingsSection()
             }
 
+            if accountSections.notifications {
+                Divider()
+                NotificationSettingsRows()
+            }
+
             advancedWithoutPicker
         }
     }
@@ -370,6 +375,12 @@ struct SettingsTab: View {
                 // since the underlying keychain bug affects both.
                 Divider()
                 PrivacySettingsSection()
+            }
+
+            // 1.67: a paired account's are in General.
+            if accountSections.notifications {
+                Divider()
+                NotificationSettingsRows()
             }
 
             if accountSections.pairedAccountSettings {

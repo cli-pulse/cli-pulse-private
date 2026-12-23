@@ -214,7 +214,9 @@ struct GeneralSection: View {
     }
 }
 
-/// Settings › Notifications: the switches and the quota alert thresholds.
+/// Settings › Notifications: the switches and the quota alert thresholds. In
+/// General for a paired account, on its own for every other Mac that reads
+/// something (`SettingsAccountSections.notifications`).
 struct NotificationSettingsRows: View {
     @EnvironmentObject var state: AppState
     @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
