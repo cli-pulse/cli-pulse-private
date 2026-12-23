@@ -72,9 +72,8 @@ class ProviderAdapter(abc.ABC):
     def emit_local_fallback(self, parsed: ParsedHookInput, reason: str) -> dict[str, Any]:
         """Hook output that asks the local CLI to handle the prompt itself.
 
-        Used when the remote decision channel is unavailable, times out, or the
-        request is high-risk and we choose to fail closed. Default is shared
-        across providers but may be overridden.
+        Used when the app could not be asked, or nobody answered in time.
+        Default is shared across providers but may be overridden.
         """
         return self.emit_hook_output(
             AdapterDecision(decision="fallback", scope="once", reason=reason),

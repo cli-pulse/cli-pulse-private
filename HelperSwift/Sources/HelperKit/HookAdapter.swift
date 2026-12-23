@@ -169,10 +169,9 @@ public enum HookAdapter {
         // see. Both paths now end in the same fallback — this is a message
         // distinction, not a gate.
         //
-        // Note the divergence from Python, which gates before the LOCAL arm
-        // too: the shipped Swift managed-local flow has always allowed
-        // high-risk approval from the Mac app's local surface (same-user,
-        // same-machine trust), and that is unchanged.
+        // The local arm has always asked about high-risk requests too
+        // (same-user, same-machine trust). Python does the same after
+        // Companion CLI 1.34.0, which denied them before asking.
         if parsed.risk == "high" {
             emit(Decision(behavior: .fallback,
                           message: "High-risk action requires local approval"),

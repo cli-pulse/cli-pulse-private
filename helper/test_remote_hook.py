@@ -6,7 +6,7 @@ These tests exercise:
   - Secrets in tool_input get «REDACTED»
   - run_hook timing-out emits a local-fallback `ask`
   - run_hook approve/deny round-trip emits the right Claude hook output
-  - run_hook fail-closed shortcut on high-risk shell commands
+  - run_hook asks the app about high-risk shell commands, and denies them when it cannot
 
 No network, no real helper config — everything is injected through the
 keyword arguments to run_hook.
@@ -15,7 +15,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shutil
+import socket
+import struct
 import sys
+import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -311,9 +317,79 @@ def test_local_first_approve_skips_supabase(monkeypatch):
     assert out["hookSpecificOutput"]["decision"]["behavior"] == "allow"
 
 
-def test_run_hook_high_risk_short_circuits_to_local_fallback(monkeypatch):
+class _FakeApp:
+    """The helper's UDS socket with a user behind it who answers `status`."""
+
+    def __init__(self, status):
+        self.status = status
+        self.asked = []
+        self.dir = tempfile.mkdtemp(prefix="cph-", dir="/tmp")  # short: sun_path is 104 bytes
+        self.path = os.path.join(self.dir, "h.sock")
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(self.path)
+        self.server.listen(1)
+        self.server.settimeout(5)
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        try:
+            conn, _ = self.server.accept()
+        except OSError:
+            return
+        with conn:
+            while True:
+                header = remote_hook._recv_exact(conn, 4)
+                if header is None:
+                    return
+                body = remote_hook._recv_exact(conn, struct.unpack("!I", header)[0])
+                request = json.loads(body)
+                if request["method"] == "hook_create_approval":
+                    self.asked.append(request["params"])
+                    result = {"approval_id": "a-1"}
+                else:
+                    result = {"status": self.status}
+                reply = json.dumps({"id": request["id"], "ok": True, "result": result}).encode()
+                conn.sendall(struct.pack("!I", len(reply)) + reply)
+
+    def close(self):
+        self.server.close()
+        self.thread.join(timeout=5)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+@pytest.mark.parametrize("status, behavior", [("approved", "allow"), ("rejected", "deny")])
+def test_run_hook_high_risk_is_asked_in_the_app(monkeypatch, status, behavior):
+    """A high-risk command in a managed session is the user's to decide, as with
+    the app's bundled helper. Until 1.34.0 it was denied before anyone was asked."""
     buf = _capture_stdout(monkeypatch)
-    _mark_managed(monkeypatch)  # managed session → high-risk fails CLOSED (deny)
+    app = _FakeApp(status)
+    monkeypatch.setenv("CLI_PULSE_LOCAL_HELPER_SOCK", app.path)
+    monkeypatch.setenv("CLI_PULSE_LOCAL_SESSION_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("CLI_PULSE_LOCAL_HOOK_TOKEN", "token")
+    try:
+        rc = remote_hook.run_hook(
+            "claude",
+            stdin_payload={"tool_name": "Bash", "tool_input": {"command": "sudo rm -rf build"},
+                           "cwd": "/Users/dev/x"},
+            helper_config=_StubHelperConfig(),
+            rpc_caller=lambda name, _params: pytest.fail(f"called {name}"),
+            user_secret_loader=lambda: "user-hmac-secret",
+            sleep_fn=lambda _s: None,
+        )
+    finally:
+        app.close()
+    assert rc == 0
+    # The prompt says what it is about, and that it is high-risk.
+    assert [a["summary"] for a in app.asked] == ["$ sudo rm -rf build"]
+    assert app.asked[0]["tool_metadata"]["risk"] == AdapterRisk.HIGH
+    out = json.loads(buf.getvalue())
+    assert out["hookSpecificOutput"]["decision"]["behavior"] == behavior
+
+
+def test_run_hook_high_risk_is_denied_when_the_app_cannot_be_asked(monkeypatch):
+    buf = _capture_stdout(monkeypatch)
+    _mark_managed(monkeypatch)  # managed session → fails CLOSED (deny)
     rpc_called = []
 
     def fake_rpc(name, params, **_kwargs):
@@ -335,11 +411,10 @@ def test_run_hook_high_risk_short_circuits_to_local_fallback(monkeypatch):
         sleep_fn=lambda _s: None,
     )
     assert rc == 0
-    # No RPC calls made because we short-circuited before the network round-trip.
     assert rpc_called == []
     out = json.loads(buf.getvalue())
     assert out["hookSpecificOutput"]["decision"]["behavior"] == "deny"
-    assert out["hookSpecificOutput"]["decision"]["message"]
+    assert out["hookSpecificOutput"]["decision"]["message"] == "High-risk action requires local approval"
 
 
 def test_run_hook_create_failure_falls_back(monkeypatch):
@@ -376,7 +451,7 @@ def test_run_hook_unexpected_crash_emits_raw_deny_fallback(monkeypatch):
     # raises a non-Exception subclass, helper config attr missing, etc.) the
     # top-level wrapper should still leave stdout in a parseable state so
     # Claude doesn't hang. Simulate by passing a helper_config that crashes
-    # on attribute access — that path runs after the high-risk shortcut.
+    # on attribute access.
     buf = _capture_stdout(monkeypatch)
     _mark_managed(monkeypatch)  # managed session → mid-run crash fails CLOSED
 

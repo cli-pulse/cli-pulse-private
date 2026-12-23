@@ -62,8 +62,9 @@ class HookConfig:
     # surfaced as a SyncError after 2.5s and the next poll iteration
     # gets a fresh shot before `timeout_s` expires.
     request_timeout_s: float = 2.5
-    # If True, high-risk requests skip the remote round-trip and immediately
-    # fall back to local prompt. Phase 1 default = True (fail closed).
+    # Which message a high-risk request gets when the app could not be asked.
+    # It gates nothing: the app is asked first either way, and a managed
+    # session that cannot ask is denied either way.
     fail_closed_on_high_risk: bool = True
     # M1: when True, EXTERNAL (hand-launched, non-managed) sessions fail OPEN —
     # a remote-channel timeout/outage defers to Claude's own permission rules
@@ -314,12 +315,6 @@ def _run_hook_inner(
     parsed = _safe_parse(adapter, raw, cwd_hmac)
     _apply_event_policy(parsed, raw, cfg)
 
-    # High-risk fail-closed shortcut: do not even emit a remote request.
-    if cfg.fail_closed_on_high_risk and parsed.risk == AdapterRisk.HIGH:
-        logger.info("high-risk %s call — falling back to local prompt", parsed.tool_name)
-        _emit(adapter.emit_local_fallback(parsed, "High-risk action requires local approval"))
-        return 0
-
     # Phase 3 Iter 2B local-first fast path. When the helper spawned this
     # Claude session, it set three env vars on the child:
     #
@@ -353,6 +348,14 @@ def _run_hook_inner(
         return 0
     if local_outcome is not None:
         _emit(adapter.emit_hook_output(local_outcome, parsed))
+        return 0
+
+    # High-risk commands are asked in the app like any other (above), the way the
+    # app's bundled helper does it. This is only the message for when the app
+    # could not be asked: a managed session is still denied.
+    if cfg.fail_closed_on_high_risk and parsed.risk == AdapterRisk.HIGH:
+        logger.info("high-risk %s call — no local surface to ask", parsed.tool_name)
+        _emit(adapter.emit_local_fallback(parsed, "High-risk action requires local approval"))
         return 0
 
     # v1.52.1: the remote (Supabase) arm is retired, matching the Swift
@@ -624,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--request-timeout", type=float, default=2.5,
                         help="Per-RPC HTTP timeout in seconds (default 2.5) — caps a single Supabase call so a hung request can't burn the whole --timeout budget")
     parser.add_argument("--allow-high-risk", action="store_true",
-                        help="Allow high-risk requests to round-trip remotely (default: fail closed)")
+                        help="Kept so existing hook commands still run. High-risk requests are asked in the app either way; this only changes the message when the app cannot be asked")
     args = parser.parse_args(argv)
 
     config = HookConfig(
