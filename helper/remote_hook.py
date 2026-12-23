@@ -627,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--request-timeout", type=float, default=2.5,
                         help="Per-RPC HTTP timeout in seconds (default 2.5) — caps a single Supabase call so a hung request can't burn the whole --timeout budget")
     parser.add_argument("--allow-high-risk", action="store_true",
-                        help="No effect: high-risk requests are asked in the app like any other. Kept so existing hook commands still run")
+                        help="Kept so existing hook commands still run. High-risk requests are asked in the app either way; this only changes the message when the app cannot be asked")
     args = parser.parse_args(argv)
 
     config = HookConfig(
