@@ -644,13 +644,12 @@ def _fetch_claude_usage() -> dict | None:
     local collector (ClaudeWebStrategy) to use as fallback when OAuth fails.
     """
     token = None
-    refresh_token = None
     plan_type = None
     tier_raw = ""
 
     # Step 1: Read OAuth token + plan from Keychain, unless Settings › Privacy
-    # says not to (`privacy_switches`). Skipped, there is no token and no
-    # refresh; the web and CLI steps below still run, as in the app.
+    # says not to (`privacy_switches`). Skipped, there is no token; the web and
+    # CLI steps below still run, as in the app.
     try:
         proc = (
             subprocess.run(
@@ -665,19 +664,17 @@ def _fetch_claude_usage() -> dict | None:
             # Support both camelCase and snake_case credential formats
             oauth = data.get("claudeAiOauth", {}) or data.get("claude_ai_oauth", {})
             token = oauth.get("accessToken") or oauth.get("access_token")
-            refresh_token = oauth.get("refreshToken") or oauth.get("refresh_token")
             tier_raw = (oauth.get("rateLimitTier") or oauth.get("rate_limit_tier") or "").lower()
             sub_type = (oauth.get("subscriptionType") or "").lower()
             plan_type = _infer_claude_plan(tier_raw, sub_type)
-            # Check token expiry and refresh if needed
+            # An expired token is not sent, and not renewed here: the login is
+            # Claude Code's, which renews it when it next runs.
             exp_ms = oauth.get("expiresAt") or oauth.get("expires_at") or 0
             if isinstance(exp_ms, (int, float)) and exp_ms > 1e12:
                 exp_ms = exp_ms / 1000
             if exp_ms and datetime.now(timezone.utc).timestamp() > exp_ms:
-                logger.debug("Claude OAuth token expired, attempting refresh")
-                refreshed = _refresh_claude_token(refresh_token)
-                if refreshed:
-                    token = refreshed
+                logger.debug("Claude OAuth token expired, skipping the OAuth step")
+                token = None
     except (FileNotFoundError, subprocess.TimeoutExpired, Exception) as e:
         logger.debug(f"Keychain read failed: {e}")
 
@@ -709,46 +706,6 @@ def _fetch_claude_usage() -> dict | None:
             "plan_type": plan_type,
             "reset_time": None, "tiers": [],
         }
-    return None
-
-
-def _refresh_claude_token(refresh_token: str | None) -> str | None:
-    """Try to refresh an expired Claude OAuth token using the refresh_token.
-
-    Returns the new access_token on success, None on failure.
-    Does NOT update the keychain (Claude CLI owns keychain writes).
-    """
-    if not refresh_token:
-        return None
-    if not _cycle_still_allowed("Claude token refresh"):
-        return None
-    # Try known Anthropic OAuth token endpoints
-    endpoints = [
-        "https://api.anthropic.com/v1/oauth/token",
-        "https://console.anthropic.com/v1/oauth/token",
-    ]
-    for endpoint in endpoints:
-        try:
-            body = _json.dumps({
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-            }).encode()
-            req = urllib.request.Request(
-                endpoint,
-                data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": "CLI-Pulse-Helper/0.2",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = _json.loads(resp.read())
-            new_token = data.get("access_token", "")
-            if new_token and new_token.startswith("sk-ant-oat"):
-                logger.debug(f"Claude token refresh succeeded via {endpoint}")
-                return new_token
-        except Exception as e:
-            logger.debug(f"Claude token refresh failed via {endpoint}: {e}")
     return None
 
 
@@ -1237,7 +1194,7 @@ def _fetch_claude_cli(plan_type: str | None) -> dict | None:
     Asks the cycle gate first: the Claude CLI can refresh its own OAuth token
     while it runs, which rewrites its Keychain item or
     ~/.claude/.credentials.json, so a "Not now" given mid-cycle must stop it
-    like the token refreshes above.
+    like the token refresh below.
     """
     if not _cycle_still_allowed("claude /usage probe"):
         return None

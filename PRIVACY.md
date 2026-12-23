@@ -581,7 +581,11 @@ server, with its program, the name of its project folder and its label, and
 posts what the session prints, with secrets redacted, its status and short
 notes about it, such as an exit code. Our server accepts these only while
 "Mac control requests from your other devices" is on for the paired account,
-and no CLI Pulse app shows them any more.
+and no CLI Pulse app shows them any more. When it starts a Claude session it
+reads Claude Code's sign-in, whatever you answered, to sign the session in:
+`~/.claude/.credentials.json`, or Claude Code's Keychain item if that file holds
+no renewal token and neither Privacy switch below is on. If the token has
+expired or is about to, it renews it and rewrites that file.
 
 **Which versions follow your answer.** Companion CLI 1.30.0 and earlier versions
 do not read the app's answer, its
