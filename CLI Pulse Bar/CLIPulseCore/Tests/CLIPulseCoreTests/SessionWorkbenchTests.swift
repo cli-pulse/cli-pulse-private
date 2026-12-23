@@ -524,8 +524,8 @@ final class SessionWorkbenchTests: XCTestCase {
     }
 
     func testTheHandOffPrompt() throws {
-        let notes = ["codex:0a1b": SessionNotebook.SessionNote(nextStep: "Wait for CI, then merge")]
-        XCTAssertEqual(try XCTUnwrap(handOff(make([handOffDigest()], notes: notes))).prompt, """
+        let prompt = try XCTUnwrap(handOff(make([handOffDigest()]))).prompt(nextStep: "Wait for CI, then merge")
+        XCTAssertEqual(prompt, """
             I started this work with Codex and want you to continue it.
 
             Session title: "Fix the login redirect loop"
@@ -546,17 +546,17 @@ final class SessionWorkbenchTests: XCTestCase {
             and wait for my go-ahead before you change anything. Answer in the language of my last request.
             """)
 
-        let claude = try XCTUnwrap(SessionWorkbench.handOff(for: handOffDigest(tool: .claude), nextStep: "")).prompt
+        let claude = try XCTUnwrap(SessionWorkbench.handOff(for: handOffDigest(tool: .claude))).prompt(nextStep: "")
         XCTAssertTrue(claude.hasPrefix("I started this work with Claude Code and want you to continue it.\n\n"), claude)
         let archived = handOffDigest(log: "/Users/sample/logs/rollout-demo.jsonl.zst")
-        let compressed = try XCTUnwrap(SessionWorkbench.handOff(for: archived, nextStep: "")).prompt
+        let compressed = try XCTUnwrap(SessionWorkbench.handOff(for: archived)).prompt(nextStep: "")
         XCTAssertTrue(compressed.contains(
             "one JSON record per line, oldest first, compressed with zstd:\n/Users/sample/logs/rollout-demo.jsonl.zst\n\n"), compressed)
     }
 
     func testTheHandOffPromptLeavesOutWhatIsMissing() throws {
         func blocks(_ d: SessionDigest) throws -> [String] {
-            try XCTUnwrap(SessionWorkbench.handOff(for: d, nextStep: " \n")).prompt.components(separatedBy: "\n\n")
+            try XCTUnwrap(SessionWorkbench.handOff(for: d)).prompt(nextStep: " \n").components(separatedBy: "\n\n")
         }
         var bare = digest("0a1b", cwd: nil)
         bare.logPaths = ["/Users/sample/logs/a.jsonl"]
@@ -583,7 +583,8 @@ final class SessionWorkbenchTests: XCTestCase {
 
     func testTheHandOffPromptRedactsTheNote() throws {
         let token = "ghp_" + String(repeating: "F", count: 36)
-        let prompt = try XCTUnwrap(SessionWorkbench.handOff(for: handOffDigest(), nextStep: "Push with \(token)\nthen merge")).prompt
+        let prompt = try XCTUnwrap(SessionWorkbench.handOff(for: handOffDigest()))
+            .prompt(nextStep: "Push with \(token)\nthen merge")
         XCTAssertFalse(prompt.contains("ghp_"), prompt)
         XCTAssertTrue(prompt.contains("My note on what comes next: \"Push with "), prompt)
         XCTAssertTrue(prompt.contains(" then merge\"\n"), "in one line")

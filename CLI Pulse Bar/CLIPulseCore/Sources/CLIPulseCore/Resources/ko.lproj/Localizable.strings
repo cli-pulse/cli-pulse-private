@@ -2200,7 +2200,7 @@
 "session_notebook.open_pull_request" = "PR 열기";
 "session_notebook.copy_session_id" = "세션 ID 복사";
 "session_notebook.copy_hand_off" = "인계 프롬프트 복사";
-"session_notebook.hand_off_warning" = "붙여 넣은 서비스가 이 세션의 로그를 읽습니다";
+"session_notebook.hand_off_warning" = "프롬프트를 붙여 넣은 서비스가 이 세션의 로그를 읽습니다";
 "session_notebook.copied" = "복사됨";
 "session_notebook.show_details" = "세부 정보 보기";
 "session_notebook.hide_details" = "세부 정보 숨기기";

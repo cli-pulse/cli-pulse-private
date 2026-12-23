@@ -731,7 +731,12 @@ struct SessionWorkbenchCardView: View {
             Button(L10n.sessionNotebook.copySessionID) { copy(id) }
         case .copyHandOff(let handOff):
             Section(L10n.sessionNotebook.handOffWarning) {
-                Button(L10n.sessionNotebook.copyHandOff) { copy(handOff.prompt) }
+                Button(L10n.sessionNotebook.copyHandOff) {
+                    // Opening the menu does not end the editing: the step in
+                    // the field counts, saved or not.
+                    commit()
+                    copy(handOff.prompt(nextStep: draft))
+                }
             }
         }
     }

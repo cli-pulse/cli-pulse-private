@@ -223,6 +223,18 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(views.contains("struct ProjectNoteEditor: View { @Binding private var text: String"))
     }
 
+    /// The hand-off prompt carries the next step in the card's field, also
+    /// one still being typed: the menu opens without ending the editing.
+    func testTheHandOffPromptCarriesTheStepInTheField() throws {
+        let views = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(views.contains("commit() copy(handOff.prompt(nextStep: draft)) }"))
+        // The stored step when nothing is typed.
+        XCTAssertTrue(views.contains(".onAppear { draft = card.nextStep ?? \"\" baseline = draft }"))
+    }
+
     /// Delete All Notes empties every open editor: none writes a deleted note
     /// back.
     func testDeletingAllNotesEmptiesTheOpenEditors() throws {

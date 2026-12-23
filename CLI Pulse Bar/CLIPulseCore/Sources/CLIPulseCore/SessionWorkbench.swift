@@ -140,17 +140,16 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     /// What another agent needs to go on with a session: what it is about,
-    /// where it works, how it ended, and where its log is. Kept as it is until
-    /// it is copied: the next step is redacted only then.
+    /// where it works, how it ended, and where its log is.
     public struct HandOff: Equatable, Sendable {
         let digest: SessionDigest
-        let nextStep: String
 
         /// In English whatever the app's language: a coding agent reads it,
         /// and its last sentence asks for an answer in the user's. What comes
-        /// from the log was redacted and cut when it was read; the folder and
-        /// the log's path are as they are, or they would lead nowhere.
-        public var prompt: String {
+        /// from the log was redacted and cut when it was read; `nextStep`, as
+        /// the user typed it, is redacted and cut here. The folder and the
+        /// log's path are as they are, or they would lead nowhere.
+        public func prompt(nextStep: String) -> String {
             func quoted(_ label: String, _ value: String?) -> String? {
                 value.map { label + ": \"" + $0 + "\"" }
             }
@@ -363,7 +362,7 @@ public struct SessionWorkbench: Equatable, Sendable {
         folderExists: (String) -> Bool
     ) -> Card {
         let hide = options.hidePersonalInfo
-        let handOff = hide ? nil : Self.handOff(for: digest, nextStep: note.nextStep)
+        let handOff = hide ? nil : Self.handOff(for: digest)
         return Card(
             id: opaqueID("s-", digest.key),
             tool: digest.tool,
@@ -483,9 +482,9 @@ public struct SessionWorkbench: Equatable, Sendable {
 
     /// The hand-off of a session a person started whose log can be named; nil
     /// for any other.
-    static func handOff(for digest: SessionDigest, nextStep: String) -> HandOff? {
+    static func handOff(for digest: SessionDigest) -> HandOff? {
         guard digest.origin != .automated, let log = digest.logPaths.first, isPlainPath(log) else { return nil }
-        return HandOff(digest: digest, nextStep: nextStep)
+        return HandOff(digest: digest)
     }
 
     /// An absolute path that can be put in one line.
