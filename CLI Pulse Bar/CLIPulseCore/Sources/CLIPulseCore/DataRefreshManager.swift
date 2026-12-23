@@ -426,8 +426,8 @@ internal final class DataRefreshManager {
     /// (Codex v1.10.1 P2 finding). Backed by UserDefaults; bounded because
     /// the set is overwritten each cycle with only the IDs still in the
     /// feed (resolved/aged-out alerts drop off naturally) and the quota
-    /// thresholds usage is past (`announce`); on the local route, for the
-    /// quota windows it read (`announceLocal`).
+    /// thresholds usage is past (`announce`). A quota window that was not read
+    /// keeps its IDs; the local route keeps the account's other ones too.
     private static let previousAlertIDsKey = "cli_pulse_previous_alert_ids_v1"
     private static let previousSuppressionKeysKey = "cli_pulse_previous_alert_suppression_keys_v1"
     private var previousAlertIDs: Set<String> = {
@@ -478,7 +478,8 @@ internal final class DataRefreshManager {
 
     /// Shows the banners of `new` that the settings let through and remembers
     /// `all` as seen. `forgets`: whether an alert seen before that is not in
-    /// `all` is over; if it comes back, it is new.
+    /// `all` is over; if it comes back, it is new. That of a quota window that
+    /// was not read is not over.
     ///
     /// `passed`: `AlertGenerator.passedQuotaAlertIDs`. A window's alert is for
     /// the highest threshold it is past, so the lower ones are recorded with
@@ -490,7 +491,7 @@ internal final class DataRefreshManager {
     @discardableResult
     private func announce(
         _ new: [AlertRecord], of all: [AlertRecord], passed: Set<String>, context: Context, callbacks: Callbacks,
-        forgets: (String) -> Bool = { _ in true }
+        forgets: (String) -> Bool
     ) -> Bool {
         guard callbacks.announcesAlerts() else { return false }
         if context.notificationsEnabled {
@@ -1171,8 +1172,10 @@ internal final class DataRefreshManager {
                 )
             }
             #endif
+            let readQuotaWindows = Set(costAdjustedProviders.flatMap(AlertGenerator.quotaAlertPrefixes))
             announce(
-                newAlerts, of: augmentedAlerts, passed: passedQuotaAlertIDs, context: context, callbacks: callbacks)
+                newAlerts, of: augmentedAlerts, passed: passedQuotaAlertIDs, context: context, callbacks: callbacks,
+                forgets: { id in !id.hasPrefix("quota-") || readQuotaWindows.contains { id.hasPrefix($0) } })
 
             // Evaluate budget alerts server-side as a structured best-effort
             // child. UI/loading still finish first, but the refresh cannot

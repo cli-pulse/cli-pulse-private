@@ -120,13 +120,23 @@ final class NotificationSettingsTests: XCTestCase {
     }
 
     /// The local route with what it reads given: the share used of each
-    /// provider's weekly window. A provider that is not in it was not read.
+    /// provider's weekly window ("Claude"), or of another one ("Claude/Opus
+    /// only"). A provider or window that is not in it was not read.
     /// With an account, the same readings come from the server, and nothing of
     /// this Mac is read.
     @MainActor
     private final class LocalMac {
         private final class Reading: @unchecked Sendable {
             var used: [String: Int] = [:]
+
+            var windows: [String: [TierDTO]] {
+                Dictionary(grouping: used) { String($0.key.prefix { $0 != "/" }) }.mapValues { windows in
+                    windows.map { key, used in
+                        let name = key.split(separator: "/").dropFirst().first.map(String.init) ?? "Weekly"
+                        return TierDTO(name: name, quota: 100, remaining: 100 - used)
+                    }
+                }
+            }
         }
 
         private let reading = Reading()
@@ -146,9 +156,10 @@ final class NotificationSettingsTests: XCTestCase {
                 case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
                 case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
                 case "/rest/v1/rpc/provider_summary":
-                    let rows = reading.used.map { name, used in
-                        #"{"provider":"\#(name)","today_usage":0,"total_usage":0,"quota":100,"remaining":\#(100 - used),"#
-                            + #""tiers":[{"name":"Weekly","quota":100,"remaining":\#(100 - used)}]}"#
+                    let rows = reading.windows.map { name, windows in
+                        let tiers = windows.map { #"{"name":"\#($0.name)","quota":100,"remaining":\#($0.remaining)}"# }
+                        return #"{"provider":"\#(name)","today_usage":0,"total_usage":0,"quota":100,"remaining":100,"#
+                            + #""tiers":[\#(tiers.joined(separator: ","))]}"#
                     }
                     return .status(200, "[\(rows.joined(separator: ","))]")
                 default: return .status(200, "[]")
@@ -168,7 +179,7 @@ final class NotificationSettingsTests: XCTestCase {
                     readHelperSnapshot: { _ in .empty },
                     scanLocal: {
                         LocalScanResult(
-                            sessions: [], providers: reading.used.map { provider($0.key, used: $0.value) }, totalUsage: 0, totalCost: 0,
+                            sessions: [], providers: reading.windows.map { provider($0.key, tiers: $0.value) }, totalUsage: 0, totalCost: 0,
                             activeSessionCount: 0)
                     },
                     scanCostUsage: { CostUsageScanResult(entries: []) },
@@ -182,11 +193,11 @@ final class NotificationSettingsTests: XCTestCase {
                     reporter: RecordingUploadReporter(), defaults: defaults, log: { _ in }))
         }
 
-        private nonisolated static func provider(_ name: String, used: Int) -> ProviderUsage {
+        private nonisolated static func provider(_ name: String, tiers: [TierDTO]) -> ProviderUsage {
             ProviderUsage(
                 provider: name, today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
                 cost_status_today: "normal", cost_status_week: "normal", quota: nil, remaining: nil,
-                tiers: [TierDTO(name: "Weekly", quota: 100, remaining: 100 - used)], status_text: "ok",
+                tiers: tiers, status_text: "ok",
                 trend: [], recent_sessions: [], recent_errors: [])
         }
 
@@ -294,6 +305,8 @@ final class NotificationSettingsTests: XCTestCase {
         let courses = [
             Course(used: [96, 85], banners: [[95], []]),
             Course(used: [50, 85, 96, 85, 96, 50, 85], banners: [[], [80], [95], [], [95], [], [80]]),
+            Course(used: [96, nil, 85], banners: [[95], [], []]),
+            Course(used: [85, nil, 85, nil, 50, 85], banners: [[80], [], [], [], [], [80]]),
         ]
         for course in courses {
             for relaunched in [false, true] {
@@ -343,18 +356,26 @@ final class NotificationSettingsTests: XCTestCase {
     }
 
     /// Without an answer from the provider the alert goes from the list, but
-    /// it is not over.
+    /// it is not over. Nor is that of a window the answer does not have: the
+    /// ways to read Claude do not all report the weeks of single models.
     @MainActor
     func testAFailedReadDoesNotRepeatTheBanner() async {
-        let mac = LocalMac()
-        _ = await mac.refresh(["Claude": 50, "Codex": 50])
-        var shown = await mac.refresh(["Claude": 85, "Codex": 50])
-        XCTAssertEqual(shown, ["quota-Claude-Weekly-80"])
-        shown = await mac.refresh(["Codex": 50])
-        XCTAssertEqual(shown, [])
-        mac.restart()
-        shown = await mac.refresh(["Claude": 85, "Codex": 50])
-        XCTAssertEqual(shown, [])
+        for account in ["", Self.account] {
+            for (window, name) in [("Claude", "Weekly"), ("Claude/Opus only", "Opus only")] {
+                setUpAgain()
+                let mac = LocalMac(account: account)
+                let others = ["Claude/5h Window": 50, "Codex": 50]
+                let missing = window == "Claude" ? ["Codex": 50] : others
+                _ = await mac.refresh(others.merging([window: 50]) { $1 })
+                var shown = await mac.refresh(others.merging([window: 85]) { $1 })
+                XCTAssertEqual(shown, ["quota-Claude-\(name)-80"])
+                shown = await mac.refresh(missing)
+                XCTAssertEqual(shown, [])
+                mac.restart()
+                shown = await mac.refresh(others.merging([window: 85]) { $1 })
+                XCTAssertEqual(shown, [], "\(name), account \(!account.isEmpty)")
+            }
+        }
     }
 
     /// The local route knows only this Mac's quotas. The account's alerts stay
@@ -370,6 +391,19 @@ final class NotificationSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.stringArray(forKey: "cli_pulse_previous_alert_suppression_keys_v1"), ["project-1"])
         let shown = await mac.refresh(["Claude": 85])
         XCTAssertEqual(shown, ["quota-Claude-Weekly-80"], "over since, so it is new")
+    }
+
+    /// The account's route has the whole list of its other alerts. One that is
+    /// not in it is over, and new if it comes back.
+    @MainActor
+    func testTheAccountsOtherAlertsAreOverWhenTheyLeaveItsList() async {
+        let defaults = UserDefaults.standard
+        defaults.set(["alert-1", "quota-Claude-Weekly-80"], forKey: "cli_pulse_previous_alert_ids_v1")
+        defaults.set(["project-1", "quota-Claude-Weekly-80"], forKey: "cli_pulse_previous_alert_suppression_keys_v1")
+        _ = await LocalMac(account: Self.account).refresh(["Codex": 50])
+        for key in ["cli_pulse_previous_alert_ids_v1", "cli_pulse_previous_alert_suppression_keys_v1"] {
+            XCTAssertEqual(defaults.stringArray(forKey: key), ["quota-Claude-Weekly-80"], key)
+        }
     }
 
     @MainActor
