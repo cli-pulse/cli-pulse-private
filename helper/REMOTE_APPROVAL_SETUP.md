@@ -92,7 +92,7 @@ Restart Claude Code after saving.
 | Managed session, helper reachable, approvals advertised | Approve / Reject appear on that row in the Sessions tab. Approve → the tool call proceeds. |
 | Managed session, helper down | Fail-closed: `deny` with an explainer. A broken helper never auto-approves. |
 | Hand-launched (external) session | The hook abstains and Claude's own prompt runs. Never blocked by CLI Pulse. |
-| High-risk shell command (`rm -rf`, `sudo`, `curl`, …), managed session | Denied without asking; run it yourself in a terminal. (The app's bundled helper asks in the Sessions tab instead.) |
+| High-risk shell command (`rm -rf`, `sudo`, `curl`, …), managed session | Approve / Reject in the Sessions tab, like any other request. Denied if the app cannot be asked. (Companion CLI 1.34.0 and earlier denied it without asking.) |
 | High-risk shell command, external session | The hook abstains and Claude's own prompt runs. |
 
 ## Diagnose "Always Allow keeps re-prompting"

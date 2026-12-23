@@ -29,8 +29,9 @@ Decisions therefore follow the docs exactly:
     or timed out     → behavior: "deny",  message: "Remote approval
                                                     unavailable; please
                                                     retry locally"
-  - High-risk
-    fail-closed      → behavior: "deny",  message: "High-risk action
+  - High-risk and
+    the app cannot
+    be asked         → behavior: "deny",  message: "High-risk action
                                                     requires local approval"
 
 Always-Allow / `permissionUpdates` is intentionally never emitted in Phase 1.

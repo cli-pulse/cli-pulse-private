@@ -1590,7 +1590,7 @@ def main() -> None:
     remote_hook_parser.add_argument("--poll-interval", type=float, default=1.0,
                                     help="seconds between poll attempts (default 1)")
     remote_hook_parser.add_argument("--allow-high-risk", action="store_true",
-                                    help="allow high-risk requests to round-trip (default: fail closed)")
+                                    help="no effect: high-risk requests are asked in the app like any other; kept so existing hook commands still run")
     remote_hook_parser.set_defaults(func=_remote_approval_hook_cmd)
 
     # Diagnostic / setup helpers for the Remote Approvals feature.
