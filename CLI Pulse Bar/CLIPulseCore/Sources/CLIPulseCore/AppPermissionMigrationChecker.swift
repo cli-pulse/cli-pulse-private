@@ -28,8 +28,8 @@ private let permMigrationLog = Logger(
 /// show a banner pointing the user to System Settings.
 ///
 /// **No requestAuthorization here** — that's owned by DataRefreshManager
-/// and runs on its own schedule. This class is read-only: it observes,
-/// compares, and surfaces a flag for the UI to consume.
+/// and `MacNotificationPermission`, on their own schedule. This class is
+/// read-only: it observes, compares, and surfaces a flag for the UI to consume.
 public final class AppPermissionMigrationChecker: ObservableObject, @unchecked Sendable {
 
     public struct Snapshot: Codable, Equatable, Sendable {

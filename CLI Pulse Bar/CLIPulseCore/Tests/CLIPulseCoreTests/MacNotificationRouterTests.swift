@@ -39,8 +39,8 @@ final class MacNotificationRouterTests: XCTestCase {
         }
     }
 
-    private func makeState() -> AppState {
-        // Nothing live: no helper, no Keychain, no network.
+    /// Nothing live: no helper, no Keychain, no network.
+    static func inertState() -> AppState {
         AppState(
             runtimeEnvironment: .init(
                 channel: .production, bundleIdentifier: "test.notification-router",
@@ -62,7 +62,7 @@ final class MacNotificationRouterTests: XCTestCase {
     }
 
     func testAClickOpensItsPlace() {
-        let state = makeState(), router = Router()
+        let state = Self.inertState(), router = Router()
         router.start(state: state)
         var opened: [String] = []
         router.openWindow = { opened.append($0) }
@@ -96,7 +96,7 @@ final class MacNotificationRouterTests: XCTestCase {
 
     /// A click can launch the app, before the menu bar label is there.
     func testAClickBeforeTheWindowActionIsKept() {
-        let state = makeState(), router = Router()
+        let state = Self.inertState(), router = Router()
         state.selectedTab = .overview
         router.start(state: state)
         router.open(.alerts)

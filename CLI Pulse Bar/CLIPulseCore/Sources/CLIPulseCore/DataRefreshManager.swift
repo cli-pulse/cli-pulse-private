@@ -3553,10 +3553,20 @@ extension AppState {
     /// never asked twice.
     public func alertsTabDidAppear() {
         guard AlertNotificationPolicy.shouldRequestAuthorization(
-            isAuthenticated: isAuthenticated,
+            isAuthenticated: mayAskToNotify,
             notificationsEnabled: notificationsEnabled
         ) else { return }
         requestNotificationPermission()
+    }
+
+    /// The sign-in rule below is about the push token, which a Mac doesn't
+    /// have. A Mac in local mode has alerts of its own (1.67).
+    var mayAskToNotify: Bool {
+        #if os(macOS)
+        isAuthenticated || isLocalMode
+        #else
+        isAuthenticated
+        #endif
     }
 
     /// Ask the user for local notification permission and (on iOS) trigger
@@ -3570,7 +3580,7 @@ extension AppState {
     /// launches. Callers (`alertsTabDidAppear`, post-auth replay from
     /// `applyAuthenticatedState`) gate on the right product moment.
     public func requestNotificationPermission() {
-        guard isAuthenticated else {
+        guard mayAskToNotify else {
             // Don't prompt unauthenticated users — alerts are a
             // server-side feature they have no rows for yet, and the downstream
             // registerForRemoteNotifications → syncPushToken chain would
@@ -3601,7 +3611,11 @@ extension AppState {
         // callback). On `.authorized` we skip straight to APNs
         // registration; on `.denied` we no-op so we don't keep nagging
         // the platform; on `.notDetermined` we run the original prompt.
+        #if os(macOS)
+        guard let center = LiveMacNotices.center else { return }
+        #else
         let center = UNUserNotificationCenter.current()
+        #endif
         center.getNotificationSettings { settings in
             switch settings.authorizationStatus {
             case .notDetermined:

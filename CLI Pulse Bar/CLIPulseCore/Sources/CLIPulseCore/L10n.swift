@@ -1486,6 +1486,8 @@ public enum L10n {
         public static var desktopNotificationsHint: String { tr("settings.desktop_notifications_hint") }
         public static var sessionQuotaNotifications: String { tr("settings.session_quota_notifications") }
         public static var sessionQuotaHint: String { tr("settings.session_quota_hint") }
+        public static var notificationsDenied: String { tr("settings.notifications_denied") }
+        public static var openNotificationSettings: String { tr("settings.open_notification_settings") }
         public static var alertNotifications: String { tr("settings.alert_notifications") }
         public static var sessionQuotaAlerts: String { tr("settings.session_quota_alerts") }
         public static var checkProviderStatus: String { tr("settings.check_provider_status") }

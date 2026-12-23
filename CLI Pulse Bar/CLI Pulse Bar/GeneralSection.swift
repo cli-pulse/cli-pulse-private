@@ -220,12 +220,15 @@ struct GeneralSection: View {
 struct NotificationSettingsRows: View {
     @EnvironmentObject var state: AppState
     @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
+    /// What macOS says (`MacNotificationPermission`); nil until it was asked.
+    @State private var isAllowed: Bool?
+    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: L10n.settings.notifications, icon: "bell")
 
-            Toggle(isOn: $state.notificationsEnabled) {
+            Toggle(isOn: asking($state.notificationsEnabled)) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.settings.desktopNotifications)
                         .font(.system(size: 11))
@@ -238,7 +241,25 @@ struct NotificationSettingsRows: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
-            Toggle(isOn: $state.sessionQuotaNotifications) {
+            if state.notificationsEnabled && isAllowed == false {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(L10n.settings.notificationsDenied)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L10n.settings.openNotificationSettings) {
+                        if let url = AppPermissionMigrationChecker.systemSettingsURL(for: "Notifications") {
+                            // Off-main: NSWorkspace.open does a blocking
+                            // LaunchServices XPC round-trip.
+                            Task.detached { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                    .buttonStyle(.link)
+                    .font(.system(size: 10))
+                }
+            }
+
+            Toggle(isOn: asking($state.sessionQuotaNotifications)) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.settings.sessionQuotaNotifications)
                         .font(.system(size: 11))
@@ -253,6 +274,22 @@ struct NotificationSettingsRows: View {
 
             alertThresholdRow
         }
+        // Again when the popover comes back to the front, which keeps its
+        // content: the user may have been in System Settings.
+        .task(id: controlActiveState) { isAllowed = await MacNotificationPermission.current() }
+    }
+
+    /// A switch that has macOS ask the user when it is turned on. Not while
+    /// "Desktop notifications" is off, which silences everything: macOS asks
+    /// only once (`AlertNotificationPolicy.shouldRequestAuthorization`).
+    private func asking(_ isOn: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { isOn.wrappedValue },
+            set: {
+                isOn.wrappedValue = $0
+                guard $0, state.notificationsEnabled else { return }
+                Task { isAllowed = await MacNotificationPermission.ask() }
+            })
     }
 
     private var alertThresholdRow: some View {

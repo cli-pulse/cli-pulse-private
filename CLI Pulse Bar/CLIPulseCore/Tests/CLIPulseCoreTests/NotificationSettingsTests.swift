@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import CLIPulseCore
 
@@ -54,6 +55,46 @@ final class NotificationSettingsTests: XCTestCase {
         }
         XCTAssertEqual(settings.components(separatedBy: block).count, 3)
         XCTAssertEqual(try source("GeneralSection.swift").components(separatedBy: block).count, 2)
+    }
+
+    // MARK: - Asking macOS
+
+    func testEachSwitchAsksWhenTurnedOn() throws {
+        let general = try source("GeneralSection.swift")
+        let start = try XCTUnwrap(general.range(of: "struct NotificationSettingsRows: View {"))
+        let end = try XCTUnwrap(general.range(of: "\n}\n", range: start.upperBound..<general.endIndex))
+        let rows = String(general[start.upperBound..<end.lowerBound])
+        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: ").count, 3, "the switches")
+        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: asking($state.").count, 3, "each of them")
+        // When one is turned on, and never because Settings is on screen.
+        let asking = try member("private func asking(", of: rows)
+        XCTAssertTrue(asking.contains("guard $0, state.notificationsEnabled else { return }"))
+        XCTAssertTrue(asking.contains("MacNotificationPermission.ask()"))
+        XCTAssertEqual(rows.components(separatedBy: "MacNotificationPermission.ask()").count, 2)
+        XCTAssertTrue(rows.contains(".task(id: controlActiveState) { isAllowed = await MacNotificationPermission.current() }"))
+    }
+
+    /// The Alerts tab asks too. The iPhone's sign-in rule is for its push
+    /// token; a Mac in local mode has alerts and no account.
+    @MainActor
+    func testTheAlertsTabMayAskInLocalMode() {
+        let state = MacNotificationRouterTests.inertState()
+        for (signedIn, localMode) in [(false, false), (false, true), (true, false)] {
+            state.isAuthenticated = signedIn
+            state.isLocalMode = localMode
+            XCTAssertEqual(state.mayAskToNotify, signedIn || localMode, "signed in \(signedIn), local mode \(localMode)")
+        }
+    }
+
+    @MainActor
+    func testOnlyADenialIsANo() async {
+        XCTAssertNil(MacNotificationPermission.allowed(.notDetermined))
+        XCTAssertEqual(MacNotificationPermission.allowed(.denied), false)
+        for status in [UNAuthorizationStatus.authorized, .provisional] {
+            XCTAssertEqual(MacNotificationPermission.allowed(status), true)
+        }
+        let answer = await MacNotificationPermission.ask()
+        XCTAssertNil(answer, "a test run asks nobody")
     }
 }
 

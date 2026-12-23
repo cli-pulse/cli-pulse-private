@@ -152,6 +152,8 @@
 "settings.desktop_notifications_hint" = "Alertar cuando la cuota sea baja o haya errores";
 "settings.session_quota_notifications" = "Notificaciones de cuota de sesión";
 "settings.session_quota_hint" = "Notificar cuando se agote la cuota de 5 horas";
+"settings.notifications_denied" = "macOS no permite las notificaciones de CLI Pulse.";
+"settings.open_notification_settings" = "Abrir Ajustes del Sistema";
 "settings.alert_notifications" = "Notificaciones de alertas";
 "settings.session_quota_alerts" = "Alertas de cuota de sesión";
 "settings.check_provider_status" = "Verificar estado del proveedor";

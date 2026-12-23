@@ -152,6 +152,8 @@
 "settings.desktop_notifications_hint" = "配額不足或出錯時傳送提醒";
 "settings.session_quota_notifications" = "工作階段配額通知";
 "settings.session_quota_hint" = "5 小時工作階段配額用完時通知";
+"settings.notifications_denied" = "macOS 未允許 CLI Pulse 傳送通知。";
+"settings.open_notification_settings" = "打開系統設定";
 "settings.alert_notifications" = "警示通知";
 "settings.session_quota_alerts" = "工作階段配額警示";
 "settings.check_provider_status" = "檢查服務商狀態";
