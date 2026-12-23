@@ -170,6 +170,37 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         }
     }
 
+    /// 1.67: the account's own row, too, where the server sends one: it still
+    /// has the limits a paired Mac uploaded while the sign-in worked.
+    func testAWaitingCodexAccountLosesTheLimitsThatHaveReset() async throws {
+        let account = UUID()
+        func time(_ hours: Double) -> String {
+            sharedISO8601Formatter.string(from: Date().addingTimeInterval(hours * 3600))
+        }
+        let accounts = #"[{"provider":"Codex","accounts":[{"id":"\#(account)","provider":"Codex","#
+            + #""quota":100,"remaining":2,"reset_time":"\#(time(-1))","observed_at":"\#(time(-6))","tiers":["#
+            + #"{"name":"5h Window","quota":100,"remaining":2,"reset_time":"\#(time(-1))"},"#
+            + #"{"name":"Weekly","quota":100,"remaining":60,"reset_time":"\#(time(30))"}]}]}]"#
+        RefreshUploadOutcomeTests.answerCloudReads(accountSummary: accounts)
+
+        for waiting in [false, true] {
+            let gate = RefreshOutcomeGate()
+            let harness = await RefreshUploadOutcomeTests.Harness(
+                collectorGate: gate, collectorPassDeadline: 0.3, readsAccounts: true)
+            var context = RefreshUploadOutcomeTests.context(
+                isAuthenticated: true, isPaired: true, configs: [ProviderConfig(kind: .codex, accountID: account)])
+            context.collectorOutcomes = waiting ? [.codex: .notReady(.loginExpired)] : [:]
+            await bounded("refresh") { await harness.refresh(context) }
+
+            let row = try XCTUnwrap(harness.payloads.last?.providerAccounts.first, "waiting: \(waiting)")
+            XCTAssertEqual(row.id, account)
+            XCTAssertEqual(row.tiers.map(\.name), waiting ? ["Weekly"] : ["5h Window", "Weekly"])
+            // What "Most constrained" goes by.
+            XCTAssertEqual(ProviderState.remainingFraction(for: row), waiting ? 0.6 : 0.02)
+            await gate.open()
+        }
+    }
+
     func testAPassThatReturnsInTime_isUsed() async {
         let gate = RefreshOutcomeGate()
         let harness = await RefreshUploadOutcomeTests.Harness(

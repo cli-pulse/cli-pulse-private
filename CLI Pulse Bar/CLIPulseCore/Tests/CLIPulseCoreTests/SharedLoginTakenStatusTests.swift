@@ -137,15 +137,46 @@ final class SharedLoginTakenStatusTests: XCTestCase {
         XCTAssertNil(ProviderAccountRowStatus.needsReconnect.hint)
     }
 
+    /// A paired Mac uploaded limits while the sign-in worked, and the server
+    /// still sends them: the row says that Codex waits all the same.
+    func testTheRowSaysThatCodexWaitsAboveTheLimitsItStillHas() {
+        func usage(_ kind: ProviderKind) -> ProviderAccountUsage {
+            ProviderAccountUsage(
+                id: mine, provider: kind, accountLabel: "Demo",
+                planEvidence: ProviderPlanEvidence(
+                    rawValue: nil, displayValue: nil, source: .unknown, confidence: .unavailable, observedAt: nil),
+                quota: 100, remaining: 60, tiers: [], resetTime: nil, observedAt: nil, sourceDeviceID: nil,
+                statusText: "Operational")
+        }
+        func line(_ outcome: CollectorOutcome?, _ usage: ProviderAccountUsage?) -> ProviderAccountRowStatus? {
+            ProviderAccountRowStatus.line(
+                usage?.provider ?? .codex, usage: usage, loginIsTaken: false, outcome: outcome)
+        }
+        XCTAssertEqual(line(.notReady(.loginExpired), usage(.codex)), .waitingForCodex)
+        XCTAssertEqual(line(.notReady(.loginExpired), nil), .waitingForCodex)
+        // Otherwise limits need no line, and a row without any has one.
+        for outcome: CollectorOutcome? in [nil, .producedData, .failed(.network), .notReady(.missingCredentials)] {
+            XCTAssertNil(line(outcome, usage(.codex)), String(describing: outcome))
+            XCTAssertNil(line(outcome, usage(.claude)), String(describing: outcome))
+        }
+        XCTAssertEqual(line(.producedData, nil), .connected)
+        XCTAssertEqual(line(.notReady(.missingCredentials), nil), .needsReconnect)
+    }
+
     /// Both rows ask the rule, and draw its hint: the card has the provider's
     /// outcome, which is never "taken" while another account has the login.
     func testBothRowsShowTheStatusAndItsHint() throws {
         let app = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "CLI Pulse Bar")
-        for file in ["ProvidersTab.swift", "ProviderSettingsSection.swift"] {
+        // The Providers tab draws the limits as well, and the line whether or
+        // not there are any: not in an `else`.
+        for (file, rule) in [
+            ("ProvidersTab.swift", ["ProviderAccountRowStatus.line(", "\n        if let status {\n"]),
+            ("ProviderSettingsSection.swift", ["ProviderAccountRowStatus.of("]),
+        ] {
             let src = try String(contentsOf: app.appending(path: file), encoding: .utf8)
-            for text in ["ProviderAccountRowStatus.of(", "Text(status.label)", "status.hint"] {
+            for text in rule + ["Text(status.label)", "status.hint"] {
                 XCTAssertTrue(src.contains(text), "\(file) has no `\(text)`")
             }
             XCTAssertFalse(src.contains("L10n.providers.needsReconnect"), "\(file) decides it on its own")

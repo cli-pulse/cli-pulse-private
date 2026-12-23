@@ -48,6 +48,42 @@ extension ProviderUsage {
     }
 }
 
+extension ProviderAccountUsage {
+    /// The same rule for the row of one of a provider's accounts.
+    func withoutPastLimits(now: Date) -> ProviderAccountUsage {
+        let row = ProviderUsage(
+            provider: provider.rawValue,
+            today_usage: 0,
+            week_usage: 0,
+            estimated_cost_today: 0,
+            estimated_cost_week: 0,
+            cost_status_today: "",
+            cost_status_week: "",
+            quota: quota,
+            remaining: remaining,
+            reset_time: resetTime,
+            tiers: tiers,
+            status_text: statusText,
+            trend: [],
+            recent_sessions: [],
+            recent_errors: []
+        ).withoutPastLimits(now: now)
+        return ProviderAccountUsage(
+            id: id,
+            provider: provider,
+            accountLabel: accountLabel,
+            planEvidence: planEvidence,
+            quota: row.quota,
+            remaining: row.remaining,
+            tiers: row.tiers,
+            resetTime: row.reset_time,
+            observedAt: observedAt,
+            sourceDeviceID: sourceDeviceID,
+            statusText: row.status_text
+        )
+    }
+}
+
 /// 1.67: when this Mac last read Codex's limits, for the card that waits for
 /// Codex (`CollectorNotReadyReason.loginExpired`). Only a read by this version
 /// or later is known; without one the card says nothing about it.

@@ -102,6 +102,58 @@ final class PastLimitsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(waiting.first).tiers, [])
     }
 
+    // MARK: - An account's row
+
+    private static func account(
+        _ id: UUID = UUID(), provider: ProviderKind = .codex, quota: Int? = 100, remaining: Int?, resets: String?,
+        tiers: [TierDTO], status: String = "Operational"
+    ) -> ProviderAccountUsage {
+        ProviderAccountUsage(
+            id: id, provider: provider, accountLabel: "Demo",
+            planEvidence: ProviderPlanEvidence(
+                rawValue: "plus", displayValue: "Plus", source: .unknown, confidence: .low, observedAt: now),
+            quota: quota, remaining: remaining, tiers: tiers, resetTime: resets,
+            observedAt: time(-6), sourceDeviceID: id, statusText: status)
+    }
+
+    private static func shown(
+        _ accounts: [ProviderAccountUsage], _ outcome: CollectorOutcome = .notReady(.loginExpired)
+    ) -> [ProviderAccountUsage] {
+        DataRefreshManager.withoutPastLimits(accounts, outcomes: [.codex: outcome], now: now)
+    }
+
+    func testTheRowOfAWaitingAccountFollowsTheSameRule() {
+        let id = UUID()
+        let half = Self.account(id, remaining: 2, resets: Self.time(-1), tiers: [Self.fiveHour(-1), Self.weekly(30)])
+        XCTAssertEqual(
+            Self.shown([half]),
+            [Self.account(id, remaining: 80, resets: Self.time(30), tiers: [Self.weekly(30)], status: "")],
+            "only the limits change")
+        let past = Self.account(id, remaining: 2, resets: Self.time(-1), tiers: [Self.fiveHour(-3), Self.weekly(-1)])
+        XCTAssertEqual(
+            Self.shown([past]),
+            [Self.account(id, quota: nil, remaining: nil, resets: nil, tiers: [], status: "")],
+            "the row itself stays: it has the plan")
+
+        // Limits still ahead, another provider, or a sign-in that works.
+        let ahead = Self.account(id, remaining: 35, resets: Self.time(1), tiers: [Self.fiveHour(1), Self.weekly(30)])
+        XCTAssertEqual(Self.shown([ahead]), [ahead])
+        let claude = Self.account(id, provider: .claude, remaining: 2, resets: Self.time(-1), tiers: [Self.weekly(-1)])
+        XCTAssertEqual(Self.shown([claude]), [claude])
+        for outcome in [CollectorOutcome.producedData, .failed(.network), .notReady(.missingCredentials)] {
+            XCTAssertEqual(Self.shown([past], outcome), [past], "\(outcome)")
+        }
+    }
+
+    /// "Most constrained" is not an account whose tight limit has reset.
+    func testALimitThatHasResetDoesNotMakeAnAccountTheMostConstrained() {
+        let reset = Self.account(remaining: 2, resets: Self.time(-1), tiers: [Self.weekly(-1, remaining: 2)])
+        let tight = Self.account(remaining: 40, resets: Self.time(30), tiers: [Self.weekly(30, remaining: 40)])
+        XCTAssertEqual(ProviderState.mostConstrainedAccount(in: [reset, tight])?.id, reset.id, "control")
+        XCTAssertEqual(ProviderState.mostConstrainedAccount(in: Self.shown([reset, tight]))?.id, tight.id)
+        XCTAssertNil(ProviderState.mostConstrainedAccount(in: Self.shown([reset])))
+    }
+
     // MARK: - When the limits were last read
 
     func testOnlyAReadThatWorkedIsRemembered() throws {

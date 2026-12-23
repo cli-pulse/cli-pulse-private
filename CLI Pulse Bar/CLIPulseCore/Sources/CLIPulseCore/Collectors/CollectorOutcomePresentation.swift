@@ -315,6 +315,19 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
         return isConnected ? .connected : .needsReconnect
     }
 
+    /// What a row that also draws the account's limits (`usage`) says above
+    /// them, or in their place. `nil`: the limits say enough. They do not say
+    /// that Codex's sign-in waits: the server can still have the last ones.
+    public static func line(
+        _ kind: ProviderKind,
+        usage: ProviderAccountUsage?,
+        loginIsTaken: Bool,
+        outcome: CollectorOutcome?
+    ) -> ProviderAccountRowStatus? {
+        let status = of(kind, isConnected: usage != nil, loginIsTaken: loginIsTaken, outcome: outcome)
+        return usage != nil && status == .connected ? nil : status
+    }
+
     public var label: String {
         switch self {
         case .connected: return L10n.providers.connected

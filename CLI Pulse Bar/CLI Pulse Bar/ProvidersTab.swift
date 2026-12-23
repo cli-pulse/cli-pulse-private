@@ -348,6 +348,23 @@ struct ProviderAccountQuotaSummaryView: View {
         _ usage: ProviderAccountUsage?,
         accountID: UUID
     ) -> some View {
+        let status = ProviderAccountRowStatus.line(
+            provider,
+            usage: usage,
+            loginIsTaken: providerState.codexAccountsWithoutTheLogin.contains(accountID),
+            outcome: outcome
+        )
+        if let status {
+            Text(status.label)
+                .font(.caption2)
+                .foregroundStyle(status == .needsReconnect ? .orange : .secondary)
+            if let hint = status.hint {
+                Text(hint)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         if let usage {
             let validTiers = CodexCreditsBalance.displayedTiers(
                 usage.tiers,
@@ -393,26 +410,10 @@ struct ProviderAccountQuotaSummaryView: View {
                     color: quotaColor(fraction),
                     detail: "\(remaining) / \(quota)"
                 )
-            } else {
+            } else if status == nil {
                 Text(L10n.providers.localizedStatusText(usage.statusText))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-            }
-        } else {
-            let status = ProviderAccountRowStatus.of(
-                provider,
-                isConnected: false,
-                loginIsTaken: providerState.codexAccountsWithoutTheLogin.contains(accountID),
-                outcome: outcome
-            )
-            Text(status.label)
-                .font(.caption2)
-                .foregroundStyle(status == .needsReconnect ? .orange : .secondary)
-            if let hint = status.hint {
-                Text(hint)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -817,7 +817,7 @@ internal final class DataRefreshManager {
                 Self.providerCompatibilityResults(
                     from: cloudOwnedAccountResults
                 )
-            let providerAccounts = Self.mergeProviderAccounts(
+            let mergedProviderAccounts = Self.mergeProviderAccounts(
                 cloud: cloudProviderAccounts,
                 local: localProviderAccounts
             )
@@ -842,6 +842,7 @@ internal final class DataRefreshManager {
             // nothing warns about a limit that has started again.
             let outcomes = collectedPass?.providerOutcomes ?? context.collectorOutcomes
             let currentProviders = Self.withoutPastLimits(resolvedProviders, outcomes: outcomes, now: Date())
+            let providerAccounts = Self.withoutPastLimits(mergedProviderAccounts, outcomes: outcomes, now: Date())
 
             // Scan local JSONL logs for precise token counts and costs.
             // v1.9.4: uses the sandbox-aware entry point so bookmarks are
@@ -2557,6 +2558,19 @@ internal final class DataRefreshManager {
         rows.map { row in
             guard let kind = row.providerKind, outcomes[kind] == .notReady(.loginExpired) else { return row }
             return row.withoutPastLimits(now: now)
+        }
+    }
+
+    /// The same for the accounts' rows: the server still has the last good
+    /// read's for the account that waits.
+    nonisolated static func withoutPastLimits(
+        _ accounts: [ProviderAccountUsage],
+        outcomes: [ProviderKind: CollectorOutcome],
+        now: Date
+    ) -> [ProviderAccountUsage] {
+        accounts.map { account in
+            guard outcomes[account.provider] == .notReady(.loginExpired) else { return account }
+            return account.withoutPastLimits(now: now)
         }
     }
 

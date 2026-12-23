@@ -460,7 +460,9 @@ final class RefreshUploadOutcomeTests: XCTestCase {
 
     /// The five reads and the budget evaluation of the cloud route, all
     /// answered, except `failing`.
-    static func answerCloudReads(failing: String? = nil, status: Int = 500, providerSummary: String = "[]") {
+    static func answerCloudReads(
+        failing: String? = nil, status: Int = 500, providerSummary: String = "[]", accountSummary: String = "[]"
+    ) {
         UploadOutcomeStubProtocol.respond { request in
             let path = request.url?.path ?? ""
             if path == failing { return .status(status, #"{"message":"boom"}"#) }
@@ -468,6 +470,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
             case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
             case "/rest/v1/rpc/provider_summary": return .status(200, providerSummary)
+            case "/rest/v1/rpc/provider_account_summary": return .status(200, accountSummary)
             default: return .status(200, "[]")
             }
         }
@@ -506,6 +509,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         ///   - scanGate: 1.64 (SEN-1): holds the cost scan, which every refresh
         ///     that reads this Mac reaches after its pass.
         ///   - quotas: 1.65 (A4): what the two quota uploads answer.
+        ///   - readsAccounts: 1.67: the server's rows come account by account.
         init(
             costEntries: [CostUsageScanResult.DailyEntry] = [],
             unreadableLogs: Set<String> = [],
@@ -515,7 +519,8 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             collectorPassDeadline: TimeInterval? = nil,
             passProbe: PassProbe? = nil,
             scanGate: RefreshOutcomeGate? = nil,
-            quotas: QuotaAnswers = QuotaAnswers()
+            quotas: QuotaAnswers = QuotaAnswers(),
+            readsAccounts: Bool = false
         ) async {
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UploadOutcomeStubProtocol.self]
@@ -523,7 +528,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
                 supabaseURL: "https://refresh-outcome.test",
                 supabaseAnonKey: "anon",
                 session: URLSession(configuration: config),
-                providerAccountFlags: .init(readV2: false, writeV2: false)
+                providerAccountFlags: .init(readV2: readsAccounts, writeV2: false)
             )
             _ = await api.beginExternalAuthorizationTransition(generation: 1)
             _ = await api.installExternalAuthenticatedSession(
