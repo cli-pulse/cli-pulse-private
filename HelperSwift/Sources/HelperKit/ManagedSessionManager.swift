@@ -1233,6 +1233,8 @@ public final class ManagedSessionManager: @unchecked Sendable {
     /// How many more reads a session gets once its child is gone: about five
     /// seconds at the default pace. What the child left normally takes far
     /// fewer, but a process it started can hold the terminal open and write on.
+    /// At the default size this is about 400 KB; a tmux session that ends with
+    /// more than that unread loses the rest.
     private static let maxReadsAfterExit = 100
 
     /// Hand a piece of terminal output to the broadcast publisher and the
@@ -1311,7 +1313,7 @@ public final class ManagedSessionManager: @unchecked Sendable {
         var readsLeft: Int?
         while !stopFlag.get() {
             // Has the session been removed from the map (stop
-            // called)? Drain a final chunk + exit.
+            // called)? Then it is over at once: no further read.
             lock.lock()
             let stillManaged = sessions[record.sessionId] === record
             lock.unlock()

@@ -327,7 +327,8 @@ final class StreamingTests: XCTestCase {
     }
 
     /// A process left behind can go on writing for as long as it likes. Here a
-    /// backlog that would take minutes to read stands in for it.
+    /// tmux backlog that would take minutes to read stands in for it. The limit
+    /// cuts such a backlog too: what is beyond it is lost.
     func testEndlessOutputDoesNotKeepAnEndedSessionOpen() throws {
         let broker = EventBroker()
         let log = EventLog(broker)
