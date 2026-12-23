@@ -176,6 +176,8 @@ struct ProviderAccountQuotaSummaryView: View {
     let provider: ProviderKind
     let configs: [ProviderConfig]
     let usages: [ProviderAccountUsage]
+    /// `AppState.collectorOutcomes` for `provider`.
+    let outcome: CollectorOutcome?
     let showProviderCostNote: Bool
     let showsToggles: Bool
     let onToggle: (UUID, Bool) -> Void
@@ -187,7 +189,10 @@ struct ProviderAccountQuotaSummaryView: View {
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
 
     private var scopedUsages: [ProviderAccountUsage] {
+        // 1.67: up to 1.66 a Codex account without the login got the other
+        // one's limits, and the server may still have them.
         let accountIDs = Set(configs.map(\.accountID))
+            .subtracting(providerState.codexAccountsWithoutTheLogin)
         return usages.filter {
             $0.provider == provider
                 && accountIDs.contains($0.id)
@@ -393,14 +398,22 @@ struct ProviderAccountQuotaSummaryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-        } else if providerState.codexAccountsWithoutTheLogin.contains(accountID) {
-            Text(L10n.collectorStatus.sharedLoginTaken)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         } else {
-            Text(L10n.providers.needsReconnect)
+            let status = ProviderAccountRowStatus.of(
+                provider,
+                isConnected: false,
+                loginIsTaken: providerState.codexAccountsWithoutTheLogin.contains(accountID),
+                outcome: outcome
+            )
+            Text(status.label)
                 .font(.caption2)
-                .foregroundStyle(.orange)
+                .foregroundStyle(status == .needsReconnect ? .orange : .secondary)
+            if let hint = status.hint {
+                Text(hint)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -1168,6 +1181,7 @@ struct EnhancedProviderCard: View {
                     provider: config.kind,
                     configs: accountConfigs,
                     usages: accountUsages,
+                    outcome: state.collectorOutcomes[config.kind],
                     showProviderCostNote: showCost,
                     showsToggles: true,
                     onToggle: onAccountToggle

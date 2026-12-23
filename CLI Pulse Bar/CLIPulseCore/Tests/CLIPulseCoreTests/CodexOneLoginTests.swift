@@ -95,6 +95,30 @@ final class CodexOneLoginTests: XCTestCase {
         _ = try await codex.collect(config: second)
         XCTAssertEqual(reads.count, 2)
     }
+
+    /// The account rows' "Shared login in use" goes with the login at once: no
+    /// refresh follows a change of the accounts.
+    @MainActor
+    func testTheRowsFollowTheLogin() {
+        let state = AppState(
+            runtimeEnvironment: HelperRegisteringTestRuntime.runtime,
+            defaults: UploadOutcomeTests.freshDefaults(), performLaunchSetup: false)
+        state.providerConfigs = [first, second]
+        state.saveProviderConfigMetadata()
+        XCTAssertEqual(state.providerState.codexAccountsWithoutTheLogin, [second.accountID])
+
+        state.setProviderAccountEnabled(first.accountID, isEnabled: false)
+        XCTAssertEqual(state.providerState.codexAccountsWithoutTheLogin, [first.accountID])
+
+        // After a pass too: it settles who has the login itself.
+        let refreshed = AppState(
+            runtimeEnvironment: RefreshAfterSessionRestoreTests.refreshOnlyRuntime,
+            defaults: UploadOutcomeTests.freshDefaults(), performLaunchSetup: false)
+        refreshed.providerConfigs = [first, second]
+        XCTAssertEqual(refreshed.providerState.codexAccountsWithoutTheLogin, [], "control")
+        refreshed.refreshCallbacks().setCollectorOutcomes([.codex: .notReady(.loginExpired)])
+        XCTAssertEqual(refreshed.providerState.codexAccountsWithoutTheLogin, [first.accountID])
+    }
 }
 
 extension XCTestCase {

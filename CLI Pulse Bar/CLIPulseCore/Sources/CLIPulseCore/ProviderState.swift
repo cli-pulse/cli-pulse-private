@@ -29,10 +29,9 @@ public final class ProviderState: ObservableObject {
     /// so every caller must route the account UUID end to end.
     @Published public var editingProviderAccountID: UUID?
     @Published public private(set) var draftProviderAccountIDs: Set<UUID> = []
-    /// 1.67: Codex accounts another one keeps from this Mac's login, as of the
-    /// last collector pass
-    /// (`CollectorReadinessProbe.codexAccountsWithoutTheLogin`). Their rows say
-    /// "Shared login in use", not "Needs reconnect".
+    /// 1.67: Codex accounts another one keeps from this Mac's login
+    /// (`AppState.updateCodexAccountsWithoutTheLogin`). Their rows say "Shared
+    /// login in use", not "Needs reconnect" (`ProviderAccountRowStatus`).
     @Published public var codexAccountsWithoutTheLogin: Set<UUID> = []
 
     public init() {}

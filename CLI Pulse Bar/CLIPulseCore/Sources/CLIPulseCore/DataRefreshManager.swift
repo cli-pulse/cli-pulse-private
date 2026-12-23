@@ -4614,8 +4614,7 @@ extension AppState {
                 self.collectorOutcomes = outcomes
                 #if os(macOS)
                 CodexLimitsReading.note(outcomes)
-                self.providerState.codexAccountsWithoutTheLogin =
-                    CollectorReadinessProbe.codexAccountsWithoutTheLogin(in: self.providerConfigs)
+                self.updateCodexAccountsWithoutTheLogin()
                 // Detached: the RPC has a network timeout and this runs inside
                 // the refresh path. `reportCollectorStatusIfNeeded` self-gates
                 // on pairing and throttles itself, so a fire-and-forget here is

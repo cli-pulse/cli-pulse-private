@@ -2514,6 +2514,9 @@ public final class AppState: ObservableObject {
             runtimeEnvironment.capabilities.allowsHelperRegistration
         if allowsHelperMirror {
             ProviderSharedCredentialOwner.reconcile(configs: providerConfigs)
+            #if os(macOS)
+            updateCodexAccountsWithoutTheLogin()
+            #endif
         }
         return ProviderConfigMetadataStore(
             defaults: providerConfigDefaults,
@@ -2522,6 +2525,16 @@ public final class AppState: ObservableObject {
                 : nil
         ).save(providerConfigs)
     }
+
+    #if os(macOS)
+    /// 1.67: after each collector pass, and whenever the accounts change: the
+    /// login may have gone to another one, and no refresh follows.
+    func updateCodexAccountsWithoutTheLogin() {
+        let accounts = CollectorReadinessProbe.codexAccountsWithoutTheLogin(in: providerConfigs)
+        guard accounts != providerState.codexAccountsWithoutTheLogin else { return }
+        providerState.codexAccountsWithoutTheLogin = accounts
+    }
+    #endif
 
     public func buildProviderDetails() {
         providerDetails = Self.computedProviderDetails(

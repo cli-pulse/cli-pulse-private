@@ -638,11 +638,11 @@ public enum CollectorReadinessProbe {
         owner: ((ProviderKind) -> UUID?)? = nil
     ) -> Set<UUID> {
         let codex = configs.filter { $0.kind == .codex }
-        // The usual case, answered without the lock the lookup takes.
-        guard codex.count > 1 else { return [] }
-        return Set(codex.map(\.accountID).filter {
-            sharedCredentialConflict(kind: .codex, accountID: $0, owner: owner) != nil
-        })
+        let lookup = owner ?? { ProviderSharedCredentialOwner.owner(kind: $0) }
+        // One account is the usual case, answered without the lock the lookup
+        // takes. With more it is taken once, for all of them.
+        guard codex.count > 1, let holder = lookup(.codex) else { return [] }
+        return Set(codex.map(\.accountID)).subtracting([holder])
     }
 
     /// Distinguish "the tool was never installed" from "it is installed and we

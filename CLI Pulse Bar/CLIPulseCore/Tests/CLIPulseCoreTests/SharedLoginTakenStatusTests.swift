@@ -94,6 +94,66 @@ final class SharedLoginTakenStatusTests: XCTestCase {
     }
     #endif
 
+    // MARK: - What a row says
+
+    private func status(
+        _ outcome: CollectorOutcome?, kind: ProviderKind = .codex, connected: Bool = false, taken: Bool = false
+    ) -> ProviderAccountRowStatus {
+        .of(kind, isConnected: connected, loginIsTaken: taken, outcome: outcome)
+    }
+
+    /// "Needs reconnect" sends the user to sign in again, for nothing while
+    /// Codex only has to run.
+    func testTheRowOfAWaitingCodexAccountDoesNotAskToReconnect() {
+        XCTAssertEqual(status(.notReady(.loginExpired)), .waitingForCodex)
+        // A key saved in a Codex account does not read the limits.
+        XCTAssertEqual(status(.notReady(.loginExpired), connected: true), .waitingForCodex)
+        XCTAssertEqual(ProviderAccountRowStatus.waitingForCodex.label, L10n.collectorStatus.waitingFor("Codex"))
+        XCTAssertEqual(ProviderAccountRowStatus.waitingForCodex.hint, L10n.collectorStatus.waitingForCodexHint)
+    }
+
+    func testARowWithoutTheLoginSaysSoWhateverTheProviderSays() {
+        for outcome: CollectorOutcome? in [
+            nil, .producedData, .notReady(.loginExpired), .notReady(.missingCredentials), .failed(.network),
+        ] {
+            for connected in [false, true] {
+                XCTAssertEqual(
+                    status(outcome, connected: connected, taken: true), .sharedLoginTaken, String(describing: outcome))
+            }
+        }
+        XCTAssertEqual(ProviderAccountRowStatus.sharedLoginTaken.label, L10n.collectorStatus.sharedLoginTaken)
+        XCTAssertEqual(ProviderAccountRowStatus.sharedLoginTaken.hint, L10n.collectorStatus.sharedLoginTakenCodexHint)
+    }
+
+    func testARowWithoutASignInStillAsksToReconnect() {
+        for outcome: CollectorOutcome? in [nil, .disabled, .notReady(.missingCredentials), .failed(.auth)] {
+            XCTAssertEqual(status(outcome), .needsReconnect, String(describing: outcome))
+            XCTAssertEqual(status(outcome, connected: true), .connected, String(describing: outcome))
+        }
+        // The account that got the login a moment ago has no limits yet.
+        XCTAssertEqual(status(.producedData), .connected)
+        // Elsewhere one account's figures say nothing about another's sign-in.
+        XCTAssertEqual(status(.producedData, kind: .claude), .needsReconnect)
+        XCTAssertNil(ProviderAccountRowStatus.needsReconnect.hint)
+    }
+
+    /// Both rows ask the rule, and draw its hint: the card has the provider's
+    /// outcome, which is never "taken" while another account has the login.
+    func testBothRowsShowTheStatusAndItsHint() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "CLI Pulse Bar")
+        for file in ["ProvidersTab.swift", "ProviderSettingsSection.swift"] {
+            let src = try String(contentsOf: app.appending(path: file), encoding: .utf8)
+            for text in ["ProviderAccountRowStatus.of(", "Text(status.label)", "status.hint"] {
+                XCTAssertTrue(src.contains(text), "\(file) has no `\(text)`")
+            }
+            XCTAssertFalse(src.contains("L10n.providers.needsReconnect"), "\(file) decides it on its own")
+        }
+        let overview = try String(contentsOf: app.appending(path: "OverviewTab.swift"), encoding: .utf8)
+        XCTAssertTrue(overview.contains("outcome: state.collectorOutcomes[kind]"))
+    }
+
     // MARK: - Telemetry keeps its own vocabulary
 
     func test_theReasonHasItsOwnTelemetryToken() {
