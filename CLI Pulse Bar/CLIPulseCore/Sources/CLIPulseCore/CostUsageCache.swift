@@ -86,7 +86,14 @@ import Foundation
 ///       (`ClaudePricingTable.fastMultipliers`), not the standard one. A cache
 ///       written under 7 holds costs at the old table.
 ///  12 — not used for Claude. It is the Codex cache's (1.67).
-let costUsageCachePricingVersion: Int = 11
+///  13 — 1.67: a Claude response found in several logs counts in one. Branching
+///       a conversation copies its lines into the new log, and a subagent's log
+///       can start with its parent's; each copy used to count again, in tokens,
+///       cost and messages. The first log that counts a response keeps it, the
+///       oldest file on a first read, and the others skip its lines
+///       (`CostUsageFileUsage.responses` and `copiesFrom`). A cache written
+///       under 11 counts every copy, and does not say which log owns what.
+let costUsageCachePricingVersion: Int = 13
 
 /// Cache-rules version for the Codex cache (`codex-v2.json`). Bump it when
 /// `CodexPricingTable` changes (a row added, removed or repriced, a dated rate,
@@ -156,6 +163,7 @@ let costUsageCachePricingVersion: Int = 11
 ///       (`CodexPricingTable.ultrafastMultiplier`), not the standard one; and a
 ///       model with no row borrows its own family's rate first (Terra from
 ///       Terra). A cache written under 10 holds costs at the old table.
+///  13 — not used for Codex. It is the Claude cache's (1.67).
 let costUsageCodexCacheRulesVersion: Int = 12
 
 enum CostUsageCacheRules {
