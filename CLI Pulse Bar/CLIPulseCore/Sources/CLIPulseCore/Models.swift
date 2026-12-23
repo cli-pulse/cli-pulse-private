@@ -565,6 +565,14 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
         return min(1.0, Double(used) / Double(quota))
     }
 
+    /// Whether `today_usage` / `week_usage` are tokens the provider's own
+    /// collector counted, so that 0 is a count. A quota provider's are a
+    /// percentage. A row without metadata comes from the process scan
+    /// (`LocalScanner`), which counts nothing.
+    public var countsItsOwnTokens: Bool {
+        metadata.map { !$0.supports_quota } ?? false
+    }
+
     public init(
         provider: String, today_usage: Int, week_usage: Int,
         estimated_cost_today: Double, estimated_cost_week: Double,

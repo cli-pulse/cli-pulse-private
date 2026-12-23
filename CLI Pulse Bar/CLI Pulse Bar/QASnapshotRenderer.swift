@@ -1989,7 +1989,7 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
             scanEntries: state.costUsageScanResult?.entries ?? [],
             cloudRows: state.dailyUsage,
             readsCloud: state.isAuthenticated,
-            usesProviderTokenCounts: !(usage?.metadata?.supports_quota ?? false)
+            usesProviderTokenCounts: usage?.countsItsOwnTokens ?? false
         )
         let metric = ProviderCardUsage.chartMetric(
             storedMetric: UserDefaults.standard.string(forKey: UsageChartMetric.defaultsKey),

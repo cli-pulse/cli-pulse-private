@@ -309,6 +309,20 @@ final class ProviderCardUsageTests: XCTestCase {
         XCTAssertNil(quota.today.ioTokens, "a quota provider's today_usage is a percentage, not tokens")
     }
 
+    /// Which rows that is: a collector's without quota windows. Not a quota
+    /// provider's, and not the process scan's, the one row without metadata.
+    func testOnlyACollectorsRowWithoutAQuotaCountsItsOwnTokens() {
+        func row(_ metadata: ProviderMetadata?) -> ProviderUsage {
+            ProviderUsage(
+                provider: "OpenRouter", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: nil, remaining: nil,
+                status_text: "", trend: [], recent_sessions: [], recent_errors: [], metadata: metadata)
+        }
+        XCTAssertTrue(row(.init(display_name: "OpenRouter", category: "cloud", supports_quota: false)).countsItsOwnTokens)
+        XCTAssertFalse(row(.init(display_name: "OpenRouter", category: "cloud", supports_quota: true)).countsItsOwnTokens)
+        XCTAssertFalse(row(nil).countsItsOwnTokens)
+    }
+
     // MARK: - The chart's measure
 
     /// The chart follows the panel's Token/Cost choice, but never shows cost
@@ -938,7 +952,7 @@ final class DemoProviderCardHistoryTests: XCTestCase {
         let codex = ProviderCardUsageBuilder.build(
             provider: "Codex", usage: usage,
             scanEntries: [], cloudRows: state.dailyUsage, readsCloud: state.isAuthenticated,
-            usesProviderTokenCounts: !(usage?.metadata?.supports_quota ?? false))
+            usesProviderTokenCounts: usage?.countsItsOwnTokens ?? false)
         XCTAssertEqual(codex.scope, .allDevices)
         XCTAssertTrue(codex.hasScope)
         XCTAssertTrue(codex.chart(.tokens).hasData)
@@ -1103,6 +1117,22 @@ final class DemoProviderCardHistoryTests: XCTestCase {
         // Nothing on the card prints the summary's token counts past them.
         for summary in ["provider.today_usage", "provider.week_usage", "ProviderUsageDays.fromCloud("] {
             XCTAssertFalse(tab.contains(summary), "iOSProvidersTab reads \(summary) again")
+        }
+    }
+
+    /// The same for the Mac: its card, and the panel drawn for the review set,
+    /// take a row's own counts as `testDemoOnTheMacGivesTheCardsTheAccountsRows`
+    /// does.
+    func testTheMacTakesARowsOwnCountsAsTheseTestsDo() throws {
+        for (file, code) in [
+            ("ProvidersTab.swift", "private var isQuotaProvider: Bool { !provider.countsItsOwnTokens }"),
+            ("ProvidersTab.swift", "usesProviderTokenCounts: !isQuotaProvider"),
+            ("QASnapshotRenderer.swift", "usesProviderTokenCounts: usage?.countsItsOwnTokens ?? false"),
+        ] {
+            let source = Self.codeOnly(try String(
+                contentsOf: Self.coreRoot.deletingLastPathComponent().appendingPathComponent("CLI Pulse Bar/\(file)"),
+                encoding: .utf8))
+            XCTAssertTrue(source.contains(code), "\(file) takes a 0 nothing counted for a count")
         }
     }
 

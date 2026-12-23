@@ -295,7 +295,7 @@ final class DemoMatchesProductionTests: XCTestCase {
             encoding: .utf8))
         XCTAssertTrue(scanner.contains("max(500, Int(Double(elapsed) * 1.5))"), "LocalScanner counts usage another way")
         XCTAssertTrue(scanner.contains("max(1, elapsed / 45)"), "LocalScanner counts requests another way")
-        XCTAssertTrue(scanner.contains("started_at: sharedISO8601Formatter.string(from: Date().addingTimeInterval(-Double(elapsed)))"),
+        XCTAssertTrue(scanner.contains("started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt - elapsed)))"),
                       "LocalScanner dates a session's start another way")
         XCTAssertTrue(scanner.contains("last_active_at: now,"), "LocalScanner dates a session's last activity another way")
 

@@ -742,7 +742,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
             },
             readHelperSnapshot: { _ in .empty },
             scanLocal: {
-                LocalScanResult(sessions: [], providers: [], totalUsage: 0, totalCost: 0, activeSessionCount: 0)
+                LocalScanResult(sessions: [], providers: [], totalUsage: 0, activeSessionCount: 0)
             },
             scanCostUsage: {
                 uploadLog.noteScan()

@@ -216,10 +216,11 @@ final class LocalScannerTests: XCTestCase {
         XCTAssertEqual(seconds, expected, accuracy: expected * 0.1)
     }
 
-    /// The whole scan over one real process whose command line names Claude: a
-    /// session that has run a moment, without a cost, and a provider row that
-    /// says one session runs and has no other figure.
-    func testAScannedProcessHasNoCostAndItsProviderNoFigures() throws {
+    // MARK: - The whole scan, over one process
+
+    /// Runs `check` while the process list holds one real process, whose
+    /// command line names Claude.
+    private func withOneClaudeProcess(_ check: (pid_t) throws -> Void) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "read line", "claude"]
@@ -234,24 +235,59 @@ final class LocalScannerTests: XCTestCase {
             buffer?.pointee = pid
             return (Int32(MemoryLayout<pid_t>.size), 0)
         }
-        let result = scanner.scan()
+        try check(pid)
+    }
 
-        let session = try XCTUnwrap(result.sessions.first, "the scan did not list the process")
-        XCTAssertEqual(session.id, "local-\(pid)")
-        XCTAssertEqual(session.provider, "Claude")
-        XCTAssertEqual(session.total_usage, 500, "the floor; it has run a moment")
-        XCTAssertEqual(session.estimated_cost, 0)
-        XCTAssertEqual(session.cost_status, "normal")
+    /// A session that has run a moment, without a cost, and a provider row that
+    /// says one session runs and has no other figure: not on its card either,
+    /// where a count of 0 would read as the provider's own.
+    func testAScannedProcessHasNoCostAndItsProviderNoFigures() throws {
+        try withOneClaudeProcess { pid in
+            let result = scanner.scan()
 
-        XCTAssertEqual(result.providers.map(\.provider), ["Claude"])
-        let row = try XCTUnwrap(result.providers.first)
-        XCTAssertEqual(row.today_usage, 0)
-        XCTAssertEqual(row.week_usage, 0)
-        XCTAssertEqual(row.estimated_cost_today, 0)
-        XCTAssertEqual(row.estimated_cost_week, 0)
-        XCTAssertEqual(row.cost_status_today, "Unavailable")
-        XCTAssertEqual(row.cost_status_week, "Unavailable")
-        XCTAssertEqual(row.status_text, CollectorStatusText.activeSessions(1))
+            let session = try XCTUnwrap(result.sessions.first, "the scan did not list the process")
+            XCTAssertEqual(session.id, "local-\(pid)")
+            XCTAssertEqual(session.provider, "Claude")
+            XCTAssertEqual(session.total_usage, 500, "the floor; it has run a moment")
+            XCTAssertEqual(session.estimated_cost, 0)
+            XCTAssertEqual(session.cost_status, "normal")
+
+            XCTAssertEqual(result.providers.map(\.provider), ["Claude"])
+            let row = try XCTUnwrap(result.providers.first)
+            XCTAssertEqual(row.today_usage, 0)
+            XCTAssertEqual(row.week_usage, 0)
+            XCTAssertEqual(row.estimated_cost_today, 0)
+            XCTAssertEqual(row.estimated_cost_week, 0)
+            XCTAssertEqual(row.cost_status_today, "Unavailable")
+            XCTAssertEqual(row.cost_status_week, "Unavailable")
+            XCTAssertEqual(row.status_text, CollectorStatusText.activeSessions(1))
+            let card = ProviderCardUsageBuilder.build(
+                provider: row.provider, usage: row, scanEntries: [], cloudRows: [], readsCloud: false,
+                usesProviderTokenCounts: row.countsItsOwnTokens)
+            XCTAssertFalse(card.hasAnyFigure, "the card shows a figure nothing counted: \(card.today)")
+        }
+    }
+
+    /// An alert's id is made from its session's start. A scan that takes more
+    /// than a second must not move it, or the same process gets a second alert.
+    func testAProcessKeepsItsStartHoweverLongTheScanTakes() throws {
+        try withOneClaudeProcess { pid in
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+            XCTAssertEqual(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size), size)
+            let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
+            let expected = [sharedISO8601Formatter.string(from: started)]
+            // A process is taken to have run for at least a second.
+            while Date().timeIntervalSince(started) < 1 { Thread.sleep(forTimeInterval: 0.05) }
+
+            XCTAssertEqual(scanner.scan().sessions.map(\.started_at), expected)
+            let list = LocalScanner.procListAllPidsImpl
+            LocalScanner.procListAllPidsImpl = { buffer, size in
+                Thread.sleep(forTimeInterval: 1.1)
+                return list(buffer, size)
+            }
+            XCTAssertEqual(scanner.scan().sessions.map(\.started_at), expected, "a slow scan moved the start")
+        }
     }
 
     // MARK: - LocalScanner rough-edges (2026-04-25 iter1)

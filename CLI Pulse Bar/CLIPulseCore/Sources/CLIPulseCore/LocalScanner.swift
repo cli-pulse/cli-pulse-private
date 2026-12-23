@@ -177,11 +177,16 @@ public final class LocalScanner: @unchecked Sendable {
 
     /// Scan running processes and return detected AI sessions + provider summary.
     public func scan() -> LocalScanResult {
-        let rows = listProcesses()
+        // One reading of the clock for the whole scan, in whole seconds as the
+        // kernel dates a process's start, so that a session's `started_at` is
+        // the same in every scan: an alert's id is made from it
+        // (`AlertGenerator.alertSessionIDSuffix`).
+        let scannedAt = Int(Date().timeIntervalSince1970)
+        let rows = listProcesses(nowEpoch: scannedAt)
         var sessions: [SessionRecord] = []
         var sessionCPU: [String: Double] = [:]
         var providerSessions: [String: Int] = [:]
-        let now = sharedISO8601Formatter.string(from: Date())
+        let now = sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt)))
         let hostName = ProcessInfo.processInfo.hostName
 
         // Track best match per PID to deduplicate
@@ -235,7 +240,7 @@ public final class LocalScanner: @unchecked Sendable {
                 provider: match.provider,
                 project: project,
                 device_name: hostName,
-                started_at: sharedISO8601Formatter.string(from: Date().addingTimeInterval(-Double(elapsed))),
+                started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt - elapsed))),
                 last_active_at: now,
                 status: "Running",
                 total_usage: usage,
@@ -272,7 +277,6 @@ public final class LocalScanner: @unchecked Sendable {
         }.sorted { $0.provider < $1.provider }
 
         let totalUsage = sessions.reduce(0) { $0 + $1.total_usage }
-        let totalCost = sessions.reduce(0) { $0 + $1.estimated_cost }
 
         Self.scanLogger.info("scan produced \(sessions.count) sessions across \(providers.count) providers")
 
@@ -280,7 +284,6 @@ public final class LocalScanner: @unchecked Sendable {
             sessions: sessions,
             providers: providers,
             totalUsage: totalUsage,
-            totalCost: totalCost,
             activeSessionCount: sessions.count,
             sessionCPU: sessionCPU
         )
@@ -315,8 +318,7 @@ public final class LocalScanner: @unchecked Sendable {
     /// pattern-matching on the path alone misses them. We additionally read
     /// `KERN_PROCARGS2` via sysctl to get argv[0..n] and match on the full
     /// command line, which is what the original `ps`-based scanner saw.
-    private func listProcesses() -> [ProcessRow] {
-        let nowEpoch = Int(Date().timeIntervalSince1970)
+    private func listProcesses(nowEpoch: Int) -> [ProcessRow] {
         var pidBuf = [pid_t](repeating: 0, count: 8192)
         let bufSize = Int32(pidBuf.count * MemoryLayout<pid_t>.size)
         let (bytesWritten, errnoCode) = Self.procListAllPidsImpl(&pidBuf, bufSize)
@@ -702,7 +704,6 @@ public struct LocalScanResult: Sendable {
     public let sessions: [SessionRecord]
     public let providers: [ProviderUsage]
     public let totalUsage: Int
-    public let totalCost: Double
     public let activeSessionCount: Int
     /// Per-session average CPU% over the process's lifetime (per-core units,
     /// 100% = one full core). Keyed by `SessionRecord.id`. Consumed by
@@ -713,14 +714,12 @@ public struct LocalScanResult: Sendable {
         sessions: [SessionRecord],
         providers: [ProviderUsage],
         totalUsage: Int,
-        totalCost: Double,
         activeSessionCount: Int,
         sessionCPU: [String: Double] = [:]
     ) {
         self.sessions = sessions
         self.providers = providers
         self.totalUsage = totalUsage
-        self.totalCost = totalCost
         self.activeSessionCount = activeSessionCount
         self.sessionCPU = sessionCPU
     }
