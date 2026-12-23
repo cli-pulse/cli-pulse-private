@@ -121,7 +121,8 @@ public struct ZaiCollector: ProviderCollector, Sendable {
         let reset: Date?
 
         var used: Int { quota - remaining }
-        var percentLeft: Int { Int((Double(remaining) / Double(quota) * 100).rounded()) }
+        /// The rule of the bars and the quota alert, so the status line says the same.
+        var percentLeft: Int { QuotaPercent.usedAndLeft(quota: quota, remaining: remaining)?.left ?? 0 }
 
         /// nil when z.ai sent neither counts nor a percentage: nobody measured it.
         init?(_ limit: ZaiLimit) {

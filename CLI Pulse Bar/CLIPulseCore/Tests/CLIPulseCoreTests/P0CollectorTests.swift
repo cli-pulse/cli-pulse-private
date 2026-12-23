@@ -84,6 +84,16 @@ final class ZaiCollectorTests: XCTestCase {
         XCTAssertEqual(u.status_text, "5h 95% left · Weekly 90% left")
     }
 
+    /// 92.5% used: rounding what is left on its own would say 8 beside a bar that says 7.
+    func testTheStatusLineSaysThePercentageTheBarsShow() throws {
+        let u = try usage(limits: """
+        {"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":1850},
+        {"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":10000,"currentValue":1000}
+        """)
+        XCTAssertEqual(u.tiers.map { WatchRingMath.remainingPercentInt(quota: $0.quota, remaining: $0.remaining) }, [7, 90])
+        XCTAssertEqual(u.status_text, "5h 7% left · Weekly 90% left")
+    }
+
     func testTheUsedAmountMayFollowFromWhatIsLeft() throws {
         let u = try usage(limits: #"{"type":"TOKENS_LIMIT","unit":3,"number":5,"usage":800,"remaining":600}"#)
         XCTAssertEqual(u.quota, 800)
