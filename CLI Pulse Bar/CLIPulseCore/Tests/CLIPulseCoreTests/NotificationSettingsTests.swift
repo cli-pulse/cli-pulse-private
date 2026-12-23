@@ -338,9 +338,9 @@ final class NotificationSettingsTests: XCTestCase {
         }
     }
 
-    /// The end of a snooze sends the notification again, whether or not the
-    /// window was read in the meantime. The lower threshold stays seen, and a
-    /// dismissed alert sends nothing.
+    /// The end of a snooze sends the notification again if there was a refresh
+    /// in the meantime, whether or not that read the window. The lower
+    /// threshold stays seen, and a dismissed alert sends nothing.
     @MainActor
     func testASnoozeEndsTheSameWhenTheQuotaWasNotRead() async {
         let critical = "quota-Claude-Weekly-95"

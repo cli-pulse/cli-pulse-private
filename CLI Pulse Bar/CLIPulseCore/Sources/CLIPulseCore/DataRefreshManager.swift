@@ -485,7 +485,8 @@ internal final class DataRefreshManager {
     /// `passed`: `AlertGenerator.passedQuotaAlertIDs`. A window's alert is for
     /// the highest threshold it is past, so the lower ones are recorded with
     /// it: usage that falls from 96% to 85% has crossed nothing. Without the
-    /// alerts the user dismissed or snoozed: after a snooze an alert is new.
+    /// alerts the user dismissed or snoozed: this refresh forgets them, so
+    /// that after a snooze an alert is new.
     ///
     /// 1.67: both or neither. An alert recorded as seen without its
     /// banner would never get one. False: this refresh may not announce.
