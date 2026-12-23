@@ -115,6 +115,7 @@ public struct SessionWorkbenchView: View {
 
     @ObservedObject private var feed: SessionDigestFeed
     @ObservedObject private var store: SessionNotebookStore
+    @ObservedObject private var router = MacNotificationRouter.shared
     @AppStorage(SessionWorkbenchView.onlyWaitingKey) private var onlyWaiting = false
     @AppStorage(SessionWorkbenchView.showAutomatedKey) private var showAutomated = false
     @State private var query = ""
@@ -162,6 +163,9 @@ public struct SessionWorkbenchView: View {
                 showsCost: showsCost,
                 now: context.date,
                 onOpenWindow: onOpenWindow,
+                // Only the window: the popover's board would take the card
+                // before the window that opens for it is there.
+                focus: onOpenWindow == nil ? $router.focusedCard : .constant(nil),
                 reading: !feed.hasRead,
                 // Asked only when there is nothing to show.
                 lacksFolderAccess: workbench.projects.isEmpty
@@ -170,7 +174,11 @@ public struct SessionWorkbenchView: View {
         }
         // A file that could not be read when the store was made may be
         // readable now.
-        .onAppear { store.retryIfReadOnly() }
+        .onAppear {
+            store.retryIfReadOnly()
+            router.boardsOnScreen += 1
+        }
+        .onDisappear { router.boardsOnScreen -= 1 }
     }
 }
 
@@ -186,6 +194,7 @@ public struct SessionWorkbenchBoard: View {
     private let showsCost: Bool
     private let now: Date
     private let onOpenWindow: (() -> Void)?
+    @Binding private var focus: String?
     private let reading: Bool
     private let lacksFolderAccess: Bool
     @Binding private var query: String
@@ -198,7 +207,8 @@ public struct SessionWorkbenchBoard: View {
     @State private var noteDraft = ""
 
     /// `expanded` (card ids) and `openDone` (project ids) are where the view
-    /// starts; QA renders open some. `reading`: the logs have not been read
+    /// starts; QA renders open some. `focus`: a card to open and scroll to,
+    /// nil again once that is done. `reading`: the logs have not been read
     /// yet since the notebook started. `lacksFolderAccess`: the App Store
     /// build may read none of the log folders. `query`: what `workbench` was
     /// filtered by.
@@ -212,6 +222,7 @@ public struct SessionWorkbenchBoard: View {
         showsCost: Bool,
         now: Date,
         onOpenWindow: (() -> Void)? = nil,
+        focus: Binding<String?> = .constant(nil),
         reading: Bool = false,
         lacksFolderAccess: Bool = false,
         expanded: Set<String> = [],
@@ -227,6 +238,7 @@ public struct SessionWorkbenchBoard: View {
         self.showsCost = showsCost
         self.now = now
         self.onOpenWindow = onOpenWindow
+        _focus = focus
         self.reading = reading
         self.lacksFolderAccess = lacksFolderAccess
         _expanded = State(initialValue: expanded)
@@ -238,6 +250,59 @@ public struct SessionWorkbenchBoard: View {
     private var canEdit: Bool { !hidePersonalInfo && !store.isReadOnly }
 
     public var body: some View {
+        let step = Self.focusStep(focus, in: workbench, onlyWaiting: onlyWaiting, reading: reading)
+        ScrollViewReader { proxy in
+            board
+                .onAppear { follow(step, proxy) }
+                .onChange(of: step) { follow($0, proxy) }
+        }
+    }
+
+    /// What the card to go to asks of the board.
+    enum FocusStep: Equatable {
+        /// There is none, or it may come once the logs are read.
+        case nothing
+        case show(card: String, project: String, done: Bool)
+        /// It doesn't wait any more, and only waiting sessions are shown.
+        case showAll
+        /// It is not there any more.
+        case forget
+    }
+
+    static func focusStep(
+        _ focus: String?, in workbench: SessionWorkbench, onlyWaiting: Bool, reading: Bool
+    ) -> FocusStep {
+        guard let focus else { return .nothing }
+        for project in workbench.projects {
+            for (cards, done) in [(project.cards, false), (project.done, true)]
+            where cards.contains(where: { $0.id == focus }) {
+                return .show(card: focus, project: project.id, done: done)
+            }
+        }
+        if reading { return .nothing }
+        return onlyWaiting ? .showAll : .forget
+    }
+
+    private func follow(_ step: FocusStep, _ proxy: ScrollViewProxy) {
+        switch step {
+        case .nothing:
+            break
+        case .show(let card, let project, let done):
+            expanded.insert(card)
+            if done { openDone.insert(project) }
+            // In two steps: a lazy list has no cards until it built the
+            // section they are in.
+            proxy.scrollTo(project)
+            DispatchQueue.main.async { proxy.scrollTo(card, anchor: .center) }
+            focus = nil
+        case .showAll:
+            onlyWaiting = false
+        case .forget:
+            focus = nil
+        }
+    }
+
+    private var board: some View {
         VStack(alignment: .leading, spacing: 10) {
             filters
             // Not while personal information is hidden: the workbench then
@@ -451,6 +516,7 @@ public struct SessionWorkbenchBoard: View {
             expanded: Binding(
                 get: { expanded.contains(card.id) },
                 set: { if $0 { expanded.insert(card.id) } else { expanded.remove(card.id) } }))
+            .id(card.id)
     }
 }
 

@@ -1,4 +1,6 @@
 #if os(macOS)
+import AppKit
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import CLIPulseCore
@@ -191,6 +193,134 @@ final class MacNotificationRouterTests: XCTestCase {
             }
         }
         XCTAssertEqual(files.sorted(), ["DataRefreshManager.swift", "MacNotifications.swift"])
+    }
+
+    // MARK: - The card in the notebook
+
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func digest(_ id: String, project: String = "app", _ state: SessionDigestState = .idle) -> SessionDigest {
+        SessionDigest(
+            key: "claude:\(id)", aliasKeys: [], tool: .claude, sessionId: id, cwd: "/work/\(project)",
+            state: state, stateSince: now, waitReason: state == .needsYou ? .finished : nil, lastActivity: now,
+            origin: .terminal, logPaths: [])
+    }
+
+    private func workbench(
+        _ digests: [SessionDigest], onlyWaiting: Bool = false, done: Set<String> = []
+    ) -> SessionWorkbench {
+        SessionWorkbench.make(
+            digests: digests, options: .init(onlyWaiting: onlyWaiting),
+            note: { key, _ in
+                var note = SessionNotebook.SessionNote()
+                note.done = done.contains(key)
+                return note
+            },
+            projectNote: { _ in "" }, folderExists: { _ in false })
+    }
+
+    private func card(_ id: String, in workbench: SessionWorkbench) throws -> (id: String, project: String) {
+        for project in workbench.projects {
+            for card in project.cards + project.done where card.key == "claude:\(id)" { return (card.id, project.id) }
+        }
+        return try XCTUnwrap(nil, "no card for \(id)")
+    }
+
+    func testAFocusTurnsOffOnlyWaiting() throws {
+        typealias Board = SessionWorkbenchBoard
+        let digests = [digest("waits", .needsYou), digest("idle"), digest("done", .needsYou)]
+        let all = workbench(digests, done: ["claude:done"])
+        let waiting = workbench(digests, onlyWaiting: true, done: ["claude:done"])
+        let (waits, idle, done) = (try card("waits", in: all), try card("idle", in: all), try card("done", in: all))
+        func step(_ focus: String?, _ workbench: SessionWorkbench, onlyWaiting: Bool, reading: Bool = false) -> Board.FocusStep {
+            Board.focusStep(focus, in: workbench, onlyWaiting: onlyWaiting, reading: reading)
+        }
+
+        XCTAssertEqual(step(nil, waiting, onlyWaiting: true), .nothing)
+        // It still waits: the filter stays.
+        XCTAssertEqual(
+            step(waits.id, waiting, onlyWaiting: true), .show(card: waits.id, project: waits.project, done: false))
+        // It doesn't any more, or was marked done.
+        for focus in [idle, done] { XCTAssertEqual(step(focus.id, waiting, onlyWaiting: true), .showAll) }
+        XCTAssertEqual(step(idle.id, all, onlyWaiting: false), .show(card: idle.id, project: idle.project, done: false))
+        XCTAssertEqual(step(done.id, all, onlyWaiting: false), .show(card: done.id, project: done.project, done: true))
+        // Not there: later, while the logs are being read; then never.
+        XCTAssertEqual(step("s-gone", waiting, onlyWaiting: true, reading: true), .nothing)
+        XCTAssertEqual(step("s-gone", all, onlyWaiting: false), .forget)
+    }
+
+    private final class Model: ObservableObject {
+        @Published var focus: String?
+        @Published var onlyWaiting = false
+    }
+
+    private struct Harness: View {
+        @ObservedObject var model: Model
+        let store: SessionNotebookStore
+        let now: Date
+        let make: (Bool) -> SessionWorkbench
+
+        var body: some View {
+            ScrollView {
+                SessionWorkbenchBoard(
+                    workbench: make(model.onlyWaiting), store: store, onlyWaiting: $model.onlyWaiting,
+                    showAutomated: .constant(false), hidePersonalInfo: false, usage: [], showsCost: false, now: now,
+                    focus: $model.focus)
+            }
+        }
+    }
+
+    /// The board itself, off screen: a click on a banner scrolls to the card
+    /// of a project far down the list, also when the window has only opened.
+    func testTheBoardScrollsToTheCard() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("router-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let digests = (0..<40).flatMap { index in
+            [digest("a\(index)", project: "p\(index)", .needsYou), digest("b\(index)", project: "p\(index)")]
+        }
+        let done: Set<String> = ["claude:b39"]
+        let all = workbench(digests, done: done)
+        let last = try XCTUnwrap(all.projects.last)
+        let far = try XCTUnwrap((last.cards + last.done).first { !$0.waitsForUser }, "in the last project")
+
+        for clickedFirst in [true, false] {
+            let model = Model()
+            model.onlyWaiting = true
+            if clickedFirst { model.focus = far.id }
+            let window = NSWindow(
+                contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 300),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = NSHostingView(rootView: Harness(
+                model: model, store: SessionNotebookStore(directory: folder), now: now,
+                make: { self.workbench(digests, onlyWaiting: $0, done: done) }))
+            window.orderFrontRegardless()
+            func pump(_ timeout: TimeInterval, until reached: () -> Bool) {
+                let deadline = Date().addingTimeInterval(timeout)
+                repeat {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                } while !reached() && Date() < deadline
+            }
+            func offset() -> CGFloat {
+                func find(_ view: NSView?) -> NSScrollView? {
+                    guard let view else { return nil }
+                    if let scroll = view as? NSScrollView { return scroll }
+                    return view.subviews.lazy.compactMap(find).first
+                }
+                return find(window.contentView)?.contentView.bounds.minY ?? -1
+            }
+            if !clickedFirst {
+                pump(0.3) { false }
+                XCTAssertEqual(offset(), 0, "nothing was clicked")
+                model.focus = far.id
+            }
+            pump(3) { model.focus == nil && offset() > 1_000 }
+            XCTAssertNil(model.focus, "done with it")
+            XCTAssertFalse(model.onlyWaiting, "the card doesn't wait any more")
+            XCTAssertGreaterThan(offset(), 1_000, "clicked first: \(clickedFirst)")
+        }
     }
 }
 #endif
