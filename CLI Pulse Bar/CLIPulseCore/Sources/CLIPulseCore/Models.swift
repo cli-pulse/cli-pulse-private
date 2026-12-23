@@ -755,9 +755,12 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
     /// Whether the row's `total_usage` / `estimated_cost` / `requests`
     /// fields are derived from heuristics rather than parsed usage.
     /// True for every process-scan row (`isProcessScanRow`), where:
-    ///   total_usage = max(500, elapsed_seconds * (1.5 + cpu))
+    ///   total_usage = max(500, elapsed_seconds * 1.5)
     ///   requests    = max(1, elapsed_seconds // 45)
-    /// and the cost, where there is one, is that usage at a flat rate.
+    /// and there is no cost. (The Companion CLI's and the desktop app's usage,
+    /// and LocalScanner's until 1.66, is elapsed_seconds * (cpu + 1) where that
+    /// is more; and until 1.66 LocalScanner priced it at a flat rate, so rows
+    /// synced by an older Mac have a cost.)
     /// All grow with how long the process has been alive, with no
     /// relationship to actual API/token usage: Claude.app open 8 h reads
     /// "Requests 640". They are not even labelled as estimates.

@@ -184,6 +184,76 @@ final class LocalScannerTests: XCTestCase {
         XCTAssertFalse(args?.first?.isEmpty ?? true, "argv[0] must be non-empty")
     }
 
+    // MARK: - The CPU figure
+
+    func testMachTimeIsConvertedWithTheTimebase() {
+        let appleSilicon = mach_timebase_info_data_t(numer: 125, denom: 3)
+        XCTAssertEqual(LocalScanner.nanoseconds(machTime: 24_000_000, timebase: appleSilicon), 1e9, accuracy: 1)
+        let intel = mach_timebase_info_data_t(numer: 1, denom: 1)
+        XCTAssertEqual(LocalScanner.nanoseconds(machTime: 24_000_000, timebase: intel), 24e6, accuracy: 1)
+    }
+
+    /// `proc_taskinfo`'s figure for this process, converted, against
+    /// `getrusage`, which counts in microseconds. On Intel the two units are
+    /// the same, so only Apple silicon can fail this.
+    func testTheCPUFigureOfThisProcessMatchesGetrusage() throws {
+        func measuredByGetrusage() -> Double {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+                + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+        }
+        let start = measuredByGetrusage()
+        var x = 1.0
+        while measuredByGetrusage() - start < 0.3 { for _ in 0..<10_000 { x = (x + 1).squareRoot() } }
+        XCTAssertGreaterThan(x, 0)
+
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.stride)
+        XCTAssertEqual(proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &info, size), size)
+        let expected = measuredByGetrusage()
+        let seconds = LocalScanner.nanoseconds(machTime: info.pti_total_user + info.pti_total_system) / 1e9
+        XCTAssertEqual(seconds, expected, accuracy: expected * 0.1)
+    }
+
+    /// The whole scan over one real process whose command line names Claude: a
+    /// session that has run a moment, without a cost, and a provider row that
+    /// says one session runs and has no other figure.
+    func testAScannedProcessHasNoCostAndItsProviderNoFigures() throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "read line", "claude"]
+        process.standardInput = Pipe()
+        try process.run()
+        defer { process.terminate() }
+
+        let saved = LocalScanner.procListAllPidsImpl
+        defer { LocalScanner.procListAllPidsImpl = saved }
+        let pid = process.processIdentifier
+        LocalScanner.procListAllPidsImpl = { buffer, _ in
+            buffer?.pointee = pid
+            return (Int32(MemoryLayout<pid_t>.size), 0)
+        }
+        let result = scanner.scan()
+
+        let session = try XCTUnwrap(result.sessions.first, "the scan did not list the process")
+        XCTAssertEqual(session.id, "local-\(pid)")
+        XCTAssertEqual(session.provider, "Claude")
+        XCTAssertEqual(session.total_usage, 500, "the floor; it has run a moment")
+        XCTAssertEqual(session.estimated_cost, 0)
+        XCTAssertEqual(session.cost_status, "normal")
+
+        XCTAssertEqual(result.providers.map(\.provider), ["Claude"])
+        let row = try XCTUnwrap(result.providers.first)
+        XCTAssertEqual(row.today_usage, 0)
+        XCTAssertEqual(row.week_usage, 0)
+        XCTAssertEqual(row.estimated_cost_today, 0)
+        XCTAssertEqual(row.estimated_cost_week, 0)
+        XCTAssertEqual(row.cost_status_today, "Unavailable")
+        XCTAssertEqual(row.cost_status_week, "Unavailable")
+        XCTAssertEqual(row.status_text, CollectorStatusText.activeSessions(1))
+    }
+
     // MARK: - LocalScanner rough-edges (2026-04-25 iter1)
 
     /// The Claude desktop app installs a Chrome native-messaging host bridge

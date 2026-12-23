@@ -180,31 +180,27 @@ internal enum DemoDataProvider {
         // max(1.5, CPU% + 1), and the cost is left out (`exact_cost` null,
         // which helper_sync stores as 0). Seven hours of a quiet process is
         // therefore 37.8K and $0.00. Demo showed 12.8K and $0.10, a Gemini
-        // dollar figure no producer writes: even the Mac helper's flat Gemini
-        // rate ($0.001 per 1K, LocalScanner) would have made 12.8K one cent.
+        // dollar figure no producer writes.
         // `testDemoSessionsKeepTheProcessScanFloors` and
         // `testASessionOffAMacCarriesNoCost` hold it to that.
         //
         // Every session's figures are ones a process scan writes for its
-        // runtime (last_active_at - started_at): a request per 45 s and at
-        // least 1.5 usage per second. On a Mac the cost is the LoginItem
-        // helper's flat rate (usage/1000 x ProviderKind.defaultCostRate;
-        // HelperDaemon scans with no rate lookup), or none from the Companion
-        // CLI. Demo had about six times that rate (Codex on the MacBook Pro: $0.29 for
-        // 24.5K Codex, where the helper writes $0.05) and fewer requests than
-        // the runtime gives (142 over two hours, where a scan counts 160).
-        // `testASessionOnAMacCostsTheHelpersFlatRateOrNothing` holds the cost.
+        // runtime (last_active_at - started_at): a request per 45 s, 1.5 usage
+        // per second from the LoginItem helper (`LocalScanner`), at least that
+        // from the others, and no cost. Until 1.66 the helper's usage also
+        // followed the process's CPU and was priced at a flat rate, and Demo's
+        // two Mac sessions had such a cost.
+        // `testNoDemoSessionCarriesACost`.
         //
         // Every session is a process-scan row with its producer's id, as
         // every session in the cloud is: the MacBook Pro's rows come from
-        // the LoginItem helper (`local-<pid>`, the flat-rate cost above),
-        // lab-server-01's from the desktop app (`proc-<pid>`).
+        // the LoginItem helper (`local-<pid>`), lab-server-01's from the
+        // desktop app (`proc-<pid>`).
         // So each reads Running, with its provider and project for a title
         // (or "Gemini process", above)
         // and none of the figures above, which the Sessions tab hides for a
         // scan row (`SessionRecord.hasProcessHeuristicMetrics`); they are
-        // still the ones a scan writes, because the Overview's tiles and the
-        // CPU alert below read them. The rows had ids no producer writes
+        // still the ones a scan writes. The rows had ids no producer writes
         // ("s1"), so the Sessions tab drew them as log activity, "Recent
         // activity" with Usage, Cost and Requests, as it drew a Developer ID
         // Mac's rows while it tested for `proc-` alone.
@@ -234,7 +230,7 @@ internal enum DemoDataProvider {
             SessionRecord(id: "local-48213", name: "codex", provider: "Codex",
                           project: "cli-pulse-ios", device_name: "MacBook Pro",
                           started_at: timestamp(busyStarted), last_active_at: timestamp(),
-                          status: "Running", total_usage: 24500, estimated_cost: 0.049,
+                          status: "Running", total_usage: 10800, estimated_cost: 0,
                           cost_status: "Estimated", requests: 160, error_count: 0,
                           collection_confidence: "high"),
             SessionRecord(id: "proc-3120", name: "gemini", provider: "Gemini",
@@ -246,7 +242,7 @@ internal enum DemoDataProvider {
             SessionRecord(id: "local-48977", name: "claude", provider: "Claude",
                           project: "provider-layer", device_name: "MacBook Pro",
                           started_at: timestamp(-3600), last_active_at: timestamp(),
-                          status: "Running", total_usage: 6200, estimated_cost: 0.0186,
+                          status: "Running", total_usage: 5400, estimated_cost: 0,
                           cost_status: "Estimated", requests: 80, error_count: 0,
                           collection_confidence: "low"),
         ]
@@ -349,22 +345,20 @@ internal enum DemoDataProvider {
             // not set a device name.
             //
             // The rule compares LocalScanner's CPU figure, a session's average
-            // over its whole life, with 40% of the machine, and the same figure
-            // sets the session's usage: runtime x (CPU% + 1), so 100 per
-            // CPU-second plus one per second. helper_sync keeps an alert's
-            // first created_at and updates only its text. So a session caught
-            // at 46% of ten cores T seconds into its life had burned 4.6 x T
-            // CPU-seconds by then, and shows at least 460 x T usage on top of
-            // its runtime. Raised 30 minutes ago, 90 minutes in, that is 2.5M;
-            // the Codex session shows 24.5K. Raised at the helper's first scan, 30
-            // seconds in (a burst at launch, quiet since), 24.5K holds it.
+            // over its whole life, with 40% of the machine, once the session is
+            // a minute old (`AlertGenerator.sessionCPUMinimumAge`). helper_sync
+            // keeps an alert's first created_at and updates only its text. So
+            // the row dates from the scan that first saw it: 90 seconds in, a
+            // burst at launch, quiet since. (Until 1.66 the CPU figure also set
+            // the session's usage, and the rule had no minimum age: it was
+            // raised 30 seconds in.)
             // `testTheSessionCPUAlertComesFromASessionThatCouldRaiseIt`.
             // Its id and suppression key carry the session's id and a digest
             // of it and its start (`AlertGenerator.alertSessionIDSuffix`).
             AlertRecord(id: "session-spike-\(busy.id)-3f9a2c1e", type: "Usage Spike", severity: "Warning",
                         title: "\(busy.name) is consuming high CPU",
                         message: "Using ~46% of total system CPU (10 cores) for \(busy.provider).",
-                        created_at: timestamp(busyStarted + 30), is_read: false, is_resolved: false,
+                        created_at: timestamp(busyStarted + 90), is_read: false, is_resolved: false,
                         acknowledged_at: nil, snoozed_until: nil,
                         related_project_id: nil, related_project_name: busy.project,
                         related_session_id: busy.id, related_session_name: busy.name,

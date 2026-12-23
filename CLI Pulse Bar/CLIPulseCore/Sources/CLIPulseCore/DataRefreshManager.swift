@@ -1524,9 +1524,9 @@ internal final class DataRefreshManager {
             return .authorizationChanged
         }
 
-        // The process scan's rows, then the collectors' over them, then a row
-        // from this Mac's log scan for an enabled provider that has neither
-        // (v1.59, 59-15 F1), priced from the scan (v1.9.3). Display only:
+        // The collectors' rows, then one from this Mac's log scan for an
+        // enabled provider without one (v1.59, 59-15 F1), then the process
+        // scan's, priced from the log scan (v1.9.3). Display only:
         // the uploads below read the collector results and the scan itself.
         let outcomes = collectedPass?.providerOutcomes ?? context.collectorOutcomes
         let providers = Self.localDisplayProviders(
@@ -2416,10 +2416,11 @@ internal final class DataRefreshManager {
     }
 
     /// The providers a local refresh shows, from its three sources: the
-    /// process scan's rows (`LocalScanner`: a running `claude` or `codex`,
-    /// Developer ID only, as the App Store sandbox denies the process list),
-    /// the collectors that returned, which win over those, and this Mac's
-    /// session-log scan. Sorted and priced from the scan (`applyCostScan`).
+    /// collectors that returned, this Mac's session-log scan for a provider
+    /// without a collector row, and the process scan's rows (`LocalScanner`: a
+    /// running `claude` or `codex`, Developer ID only, as the App Store sandbox
+    /// denies the process list) for one that has neither. Sorted and priced
+    /// from the log scan (`applyCostScan`).
     ///
     /// v1.59 (59-15 F1): the log scan used to price only rows that already
     /// existed, so a Mac whose logs were read but whose collector was not
@@ -2428,9 +2429,11 @@ internal final class DataRefreshManager {
     /// providers" right under it. The collector's not-ready reason was drawn
     /// nowhere, because only a provider card draws it, and on the App Store
     /// build an install that detected nothing in its first session never did.
-    /// Now an enabled provider with scan rows in the rolling week and no row
-    /// of its own gets one from the scan (`scanBackedProviders`). 1.67: so does
-    /// one in `keptKinds`, without figures (`CollectorOutcome.keepsTheCard`).
+    /// Now an enabled provider with scan rows in the rolling week and no
+    /// collector row gets one from the scan (`scanBackedProviders`). 1.67: the
+    /// log scan's row wins over the process scan's, which has no figures; and
+    /// one in `keptKinds` that none of the three has gets an empty row
+    /// (`CollectorOutcome.keepsTheCard`).
     ///
     /// Display only. The uploads read the collector results and the scan
     /// itself, never this list.
@@ -2443,11 +2446,11 @@ internal final class DataRefreshManager {
         now: Date = Date()
     ) -> [ProviderUsage] {
         var merged: [String: ProviderUsage] = [:]
-        for row in processRows { merged[row.provider] = row }
-        for row in collectorRows { merged[row.provider] = row }
         let scanRows = scanBackedProviders(
-            scan: scan, excluding: Set(merged.keys), enabledKinds: enabledKinds, now: now)
+            scan: scan, excluding: Set(collectorRows.map(\.provider)), enabledKinds: enabledKinds, now: now)
+        for row in processRows { merged[row.provider] = row }
         for row in scanRows { merged[row.provider] = row }
+        for row in collectorRows { merged[row.provider] = row }
         for kind in keptKinds.intersection(enabledKinds) where merged[kind.rawValue] == nil {
             merged[kind.rawValue] = emptyRow(kind.rawValue)
         }

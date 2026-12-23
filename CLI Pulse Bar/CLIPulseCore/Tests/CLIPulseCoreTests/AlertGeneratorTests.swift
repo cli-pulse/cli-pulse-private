@@ -177,6 +177,32 @@ final class AlertGeneratorTests: XCTestCase {
         XCTAssertTrue(alerts.isEmpty)
     }
 
+    /// The figure is an average over the process's whole life, so a compiler's
+    /// first seconds would raise an alert for each new process.
+    func testAProcessYoungerThanAMinuteRaisesNoCPUAlert() throws {
+        let cores = ProcessInfo.processInfo.processorCount
+        let snap = DeviceMetrics.Snapshot(cpuUsage: 10, memoryUsage: 40)
+        let session = makeSession(id: "local-4242")
+        let started = try XCTUnwrap(sharedISO8601Parse(session.started_at))
+        func alerts(_ session: SessionRecord, age: TimeInterval) -> [String] {
+            AlertGenerator.generate(
+                device: snap, sessions: [session],
+                sessionCPU: [session.id: Double(cores) * 100.0 * 0.6],
+                now: started.addingTimeInterval(age)
+            ).compactMap { $0["type"] as? String }
+        }
+        XCTAssertEqual(alerts(session, age: 59), [], "a process that has just started raised an alert")
+        XCTAssertEqual(alerts(session, age: 61), ["Usage Spike"], "the same process never raises one")
+
+        let undated = SessionRecord(
+            id: session.id, name: session.name, provider: session.provider,
+            project: session.project, device_name: session.device_name,
+            started_at: "", last_active_at: session.last_active_at,
+            status: session.status, total_usage: 100, estimated_cost: 0, cost_status: "normal",
+            requests: 0, error_count: 0)
+        XCTAssertEqual(alerts(undated, age: 61), [], "a process of unknown age raised an alert")
+    }
+
     // MARK: - generate(): long-run session rule
 
     /// A session the way `LocalScanner.scan()` writes it, the only kind the

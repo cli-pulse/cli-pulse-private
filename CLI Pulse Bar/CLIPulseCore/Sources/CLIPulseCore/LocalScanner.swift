@@ -12,6 +12,11 @@ import os
 ///
 /// For real quota/tier data, the app relies on the backend/helper cloud path
 /// (`APIClient.providers()` → `provider_summary` RPC).
+///
+/// A process list has no tokens and no cost either, so a provider row says only
+/// how many sessions run, and a session's `total_usage` is how long it has run
+/// (`SessionRecord.hasProcessHeuristicMetrics`). Until 1.66 both also followed
+/// the CPU figure, and were priced at a flat rate per provider.
 public final class LocalScanner: @unchecked Sendable {
     public static let shared = LocalScanner()
 
@@ -171,13 +176,11 @@ public final class LocalScanner: @unchecked Sendable {
     }
 
     /// Scan running processes and return detected AI sessions + provider summary.
-    /// - Parameter costRateLookup: Optional closure to look up cost rate per 1K tokens by provider name.
-    ///   Falls back to `ProviderKind.defaultCostRate` if nil or if the closure returns nil.
-    public func scan(costRateLookup: ((String) -> Double?)? = nil) -> LocalScanResult {
+    public func scan() -> LocalScanResult {
         let rows = listProcesses()
         var sessions: [SessionRecord] = []
         var sessionCPU: [String: Double] = [:]
-        var providerUsage: [String: (usage: Int, sessions: Int, cost: Double)] = [:]
+        var providerSessions: [String: Int] = [:]
         let now = sharedISO8601Formatter.string(from: Date())
         let hostName = ProcessInfo.processInfo.hostName
 
@@ -209,8 +212,7 @@ public final class LocalScanner: @unchecked Sendable {
             let row = match.row
             let elapsed = elapsedToSeconds(row.etime)
             let cpu = Double(row.pcpu) ?? 0
-            let usage = max(500, Int(Double(elapsed) * max(1.5, cpu + 1.0)))
-            let cost = estimateCost(provider: match.provider, usage: usage, rateLookup: costRateLookup)
+            let usage = max(500, Int(Double(elapsed) * 1.5))
             // Prefer the basename of the discovered project root when a repo
             // marker (.git/package.json/...) was found nearby — that's strictly
             // a better label than what `guessProject` can derive from argv
@@ -237,8 +239,8 @@ public final class LocalScanner: @unchecked Sendable {
                 last_active_at: now,
                 status: "Running",
                 total_usage: usage,
-                estimated_cost: cost,
-                cost_status: cost > 1 ? "warning" : "normal",
+                estimated_cost: 0,
+                cost_status: "normal",
                 requests: max(1, elapsed / 45),
                 error_count: 0,
                 collection_confidence: match.confidence,
@@ -247,36 +249,32 @@ public final class LocalScanner: @unchecked Sendable {
             sessions.append(session)
             sessionCPU[session.id] = cpu
 
-            var entry = providerUsage[match.provider] ?? (usage: 0, sessions: 0, cost: 0)
-            entry.usage += usage
-            entry.sessions += 1
-            entry.cost += cost
-            providerUsage[match.provider] = entry
+            providerSessions[match.provider, default: 0] += 1
         }
 
-        let providers = providerUsage.map { (name, data) in
+        let providers = providerSessions.map { (name, count) in
             ProviderUsage(
                 provider: name,
-                today_usage: data.usage,
-                week_usage: data.usage,
-                estimated_cost_today: data.cost,
-                estimated_cost_week: data.cost,
-                cost_status_today: "normal",
-                cost_status_week: "normal",
+                today_usage: 0,
+                week_usage: 0,
+                estimated_cost_today: 0,
+                estimated_cost_week: 0,
+                cost_status_today: "Unavailable",
+                cost_status_week: "Unavailable",
                 quota: nil,
                 remaining: nil,
-                status_text: CollectorStatusText.activeSessions(data.sessions),
+                status_text: CollectorStatusText.activeSessions(count),
                 trend: [],
                 recent_sessions: [],
                 recent_errors: [],
                 metadata: nil
             )
-        }.sorted { $0.today_usage > $1.today_usage }
+        }.sorted { $0.provider < $1.provider }
 
         let totalUsage = sessions.reduce(0) { $0 + $1.total_usage }
         let totalCost = sessions.reduce(0) { $0 + $1.estimated_cost }
 
-        Self.scanLogger.info("scan produced \(sessions.count) sessions across \(providerUsage.count) providers")
+        Self.scanLogger.info("scan produced \(sessions.count) sessions across \(providers.count) providers")
 
         return LocalScanResult(
             sessions: sessions,
@@ -392,7 +390,7 @@ public final class LocalScanner: @unchecked Sendable {
             }
             var pcpu = 1.0
             if taskRead == taskSize, etime > 0 {
-                let cpuNanos = Double(taskInfo.pti_total_user) + Double(taskInfo.pti_total_system)
+                let cpuNanos = Self.nanoseconds(machTime: taskInfo.pti_total_user + taskInfo.pti_total_system)
                 let elapsedNanos = Double(etime) * 1_000_000_000
                 pcpu = min(max(cpuNanos / elapsedNanos * 100.0, 0), 10_000)
             }
@@ -407,6 +405,22 @@ public final class LocalScanner: @unchecked Sendable {
         }
         Self.scanLogger.info("libproc enumeration: \(count) pids, \(rows.count) rows")
         return rows
+    }
+
+    private static let timebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+
+    /// `proc_taskinfo` counts CPU time in Mach time units: nanoseconds on
+    /// Intel, 125/3 ns each on Apple silicon. Until 1.66 they were read as
+    /// nanoseconds on both, so on Apple silicon the CPU figure came out about
+    /// 42 times too small.
+    static func nanoseconds(
+        machTime: UInt64, timebase: mach_timebase_info_data_t = LocalScanner.timebase
+    ) -> Double {
+        Double(machTime) * Double(timebase.numer) / Double(timebase.denom)
     }
 
     /// Read `argv` of a running process via sysctl(KERN_PROCARGS2).
@@ -548,13 +562,6 @@ public final class LocalScanner: @unchecked Sendable {
         default: break
         }
         return max(1, seconds)
-    }
-
-    private func estimateCost(provider: String, usage: Int, rateLookup: ((String) -> Double?)? = nil) -> Double {
-        let rate = rateLookup?(provider)
-            ?? ProviderKind(rawValue: provider)?.defaultCostRate
-            ?? 0.001
-        return Double(usage) / 1000.0 * rate
     }
 
     /// Pure version strings like `1.0.1`, `v2.3.4-beta` — never useful as a

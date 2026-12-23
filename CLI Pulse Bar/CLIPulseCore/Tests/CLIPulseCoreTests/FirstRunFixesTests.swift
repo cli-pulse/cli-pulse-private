@@ -69,9 +69,9 @@ final class FirstRunFixesTests: XCTestCase {
     /// What `LocalScanner` makes of a running CLI (Developer ID only).
     private static func processRow(_ kind: ProviderKind) -> ProviderUsage {
         ProviderUsage(
-            provider: kind.rawValue, today_usage: 900, week_usage: 900,
-            estimated_cost_today: 0.02, estimated_cost_week: 0.02,
-            cost_status_today: "normal", cost_status_week: "normal",
+            provider: kind.rawValue, today_usage: 0, week_usage: 0,
+            estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Unavailable", cost_status_week: "Unavailable",
             quota: nil, remaining: nil,
             status_text: CollectorStatusText.activeSessions(1),
             trend: [], recent_sessions: [], recent_errors: [], metadata: nil)
@@ -125,20 +125,46 @@ final class FirstRunFixesTests: XCTestCase {
         XCTAssertEqual(codex.estimated_cost_today, 2.25, accuracy: 1e-9, "the scan no longer prices the row")
     }
 
-    /// Developer ID: a running CLI's process row wins too.
-    func testAProcessRowWinsOverTheScan() throws {
+    /// Developer ID: a running CLI's process row has no figures, so it does not
+    /// hide the ones in its logs. Without logs it is the provider's row.
+    func testTheScanWinsOverAProcessRow() throws {
         let scan = CostUsageScanResult(entries: [
             Self.entry(Self.day(0), "Claude", input: 1_000, output: 100, cost: 1.00),
         ])
         let providers = DataRefreshManager.localDisplayProviders(
-            processRows: [Self.processRow(.claude)], collectorRows: [], scan: scan,
+            processRows: [Self.processRow(.claude), Self.processRow(.codex)], collectorRows: [], scan: scan,
             enabledKinds: Self.allKinds, now: Self.now)
 
-        XCTAssertEqual(providers.map(\.provider), ["Claude"])
+        XCTAssertEqual(providers.map(\.provider), ["Claude", "Codex"])
         let claude = try XCTUnwrap(providers.first)
-        XCTAssertEqual(claude.today_usage, 900, "the process row was replaced")
-        XCTAssertEqual(claude.status_text, CollectorStatusText.activeSessions(1))
+        XCTAssertEqual(claude.today_usage, 1_100, "a running CLI hid its own tokens")
         XCTAssertEqual(claude.estimated_cost_today, 1.00, accuracy: 1e-9)
+        let codex = try XCTUnwrap(providers.last)
+        XCTAssertEqual(codex.status_text, CollectorStatusText.activeSessions(1))
+        XCTAssertEqual(codex.today_usage, 0)
+    }
+
+    /// Collector, log scan, process, and the empty row of a kept card only
+    /// where none of the three has the provider.
+    func testEachSourceIsShownBeforeTheNextAndTheKeptCardLast() throws {
+        let scan = CostUsageScanResult(entries: [
+            Self.entry(Self.day(0), "Codex", input: 3_000, output: 300, cost: 2.25),
+        ])
+        func codex(process: Bool, collector: Bool, scan: CostUsageScanResult?) throws -> ProviderUsage {
+            let rows = DataRefreshManager.localDisplayProviders(
+                processRows: process ? [Self.processRow(.codex)] : [],
+                collectorRows: collector ? [Self.collectorRow(.codex)] : [],
+                scan: scan, enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now)
+            XCTAssertEqual(rows.map(\.provider), ["Codex"])
+            return try XCTUnwrap(rows.first)
+        }
+        XCTAssertEqual(try codex(process: true, collector: true, scan: scan).quota, 100)
+        let fromLogs = try codex(process: true, collector: false, scan: scan)
+        XCTAssertNil(fromLogs.quota)
+        XCTAssertEqual(fromLogs.today_usage, 3_300)
+        XCTAssertEqual(try codex(process: true, collector: false, scan: nil).status_text,
+                       CollectorStatusText.activeSessions(1), "the empty row replaced the running session's")
+        XCTAssertEqual(try codex(process: false, collector: false, scan: nil).status_text, "")
     }
 
     /// The rolling week: rows six days back count, rows older do not (the
