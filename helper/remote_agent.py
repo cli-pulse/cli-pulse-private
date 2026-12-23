@@ -49,6 +49,7 @@ Privacy / security posture (unchanged from Phase 1):
 """
 from __future__ import annotations
 
+import codecs
 import json
 import logging
 import os
@@ -206,6 +207,10 @@ class _ManagedSession:
     # next tick can retry).
     stdout_buffer: bytearray = field(default_factory=bytearray)
     stdout_batcher: "EventBatcher" = field(default_factory=lambda: EventBatcher())
+    # A read can end inside a UTF-8 character. The decoder keeps those bytes
+    # until the next read brings the rest.
+    stdout_decoder: codecs.IncrementalDecoder = field(
+        default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace"))
     # Per-session monotonic counter so `seq` is dense and ordered within
     # a session lifetime. Resets to 0 on every new spawn. After a helper
     # restart a fresh session can collide with stale rows for a deleted
@@ -791,9 +796,11 @@ class RemoteAgentManager:
         # but whose flag never flipped still left a row behind.
         was_shared = sess.cloud_shared or sess.cloud_row_minted
         sess.cloud_shared = False
-        # Drop anything the batcher still holds: it is output the user just
-        # revoked consent for, so it must not be flushed on a later tick.
+        # Drop anything the batcher and the decoder still hold: it is output
+        # the user just revoked consent for, so it must not be flushed on a
+        # later tick.
         sess.stdout_batcher.drain()
+        sess.stdout_decoder.reset()
         sess.stdout_buffer.clear()
         if not was_shared:
             logger.info("unshare(%s): nothing minted — nothing to revoke", session_id)
@@ -1444,10 +1451,7 @@ class RemoteAgentManager:
                 logger.warning("read_stdout(%s) failed: %s", session_id, exc)
                 continue
             if chunk:
-                # Decode tolerantly — a multi-byte UTF-8 character may
-                # straddle the 4 KB read boundary; `errors="replace"`
-                # picks the next chunk back up cleanly.
-                text = chunk.decode("utf-8", errors="replace")
+                text = sess.stdout_decoder.decode(chunk)
                 total += len(chunk)
                 payload = sess.stdout_batcher.add(text)
                 if payload is not None:
@@ -1542,9 +1546,10 @@ class RemoteAgentManager:
     ) -> None:
         """Force-drain a session's batcher and post the result. Used on
         exit observation so the last few lines of output reach the app
-        before the lifecycle event lands.
+        before the lifecycle event lands, with whatever the decoder still
+        holds: the rest of that character is not coming.
         """
-        chunk = sess.stdout_batcher.drain()
+        chunk = (sess.stdout_batcher.drain() or "") + sess.stdout_decoder.decode(b"", final=True)
         if chunk:
             self._post_stdout_chunk(session_id, chunk)
 
