@@ -976,6 +976,16 @@ struct SessionsTab: View {
         // payloads from the broker yet, so showing them in this banner
         // would be misleading).
         return VStack(alignment: .leading, spacing: 6) {
+            // What Approve and Reject below answer. The helper wrote it on one
+            // line and redacted it ("$ rm -rf build", "Edit main.swift").
+            if localApprovalsAvailable, let pendingApproval = localPending {
+                Text(PersonalInfoMask.homeFolder(
+                    in: pendingApproval.summary.isEmpty ? pendingApproval.title : pendingApproval.summary,
+                    hidePersonalInfo: hidePersonalInfo))
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 6) {
                 TextField(
                     promptPlaceholder(
