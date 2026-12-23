@@ -7,8 +7,8 @@ struct CodexLogDigest: Codable, Equatable {
     var lastPrompt: String?
     var lastAssistantText: String?
     var lastEvent: SessionEventAt?
-    /// Whether the model's last question to the user has had no message after
-    /// it.
+    /// Whether the model's last question to the user has had neither a message
+    /// nor a new turn after it.
     var hasOpenQuestion: Bool?
     /// Input tokens of the last request (`cached_input_tokens` is part of
     /// them), and the window.
@@ -171,6 +171,8 @@ struct CodexLogDigestParser {
         case "task_started":
             set(\.contextWindow, (payload["model_context_window"] as? NSNumber)?.intValue)
             setEvent(.turnStarted, at: at)
+            // Also when the message that began it was too long to read.
+            set(\.hasOpenQuestion, false)
         case "task_complete":
             let error = payload["error"].flatMap { $0 is NSNull ? nil : $0 }
             setEvent(error == nil ? .turnEnded : .failed, at: at)
@@ -242,9 +244,9 @@ extension CodexLogDigest {
     /// A line longer than `SessionLogTail.maxLineLength` is skipped unread
     /// (measured 2026-12-08: 494 of them in 1336 rollouts, up to 6 MB, mostly
     /// items holding images). None was a rollout's newest event, and a turn's
-    /// items come after its `task_started`, so the state stays right; when the
-    /// newest prompt is one (2 of 184 sessions a person started), the prompt
-    /// shown is the one before.
+    /// items come after its `task_started`, which also closes the question
+    /// before it, so the state stays right; when the newest prompt is one (2 of
+    /// 184 sessions a person started), the prompt shown is the one before.
     static func read(fileURL: URL, needsPrompt: Bool) throws -> CodexLogDigest {
         if LogByteReader.isCompressed(fileURL) {
             let reader = try LogByteReader(fileURL: fileURL)
