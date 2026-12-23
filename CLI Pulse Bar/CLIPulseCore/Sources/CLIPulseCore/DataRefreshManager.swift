@@ -3583,17 +3583,20 @@ extension AppState {
 
     /// Called when the user opens the Alerts tab.
     ///
-    /// This is the trigger for notification authorization. It is deliberately
+    /// This is the trigger for notification authorization, on the Mac together
+    /// with the switches in Settings › Notifications (1.67,
+    /// `MacNotificationPermission.ask`). It is deliberately
     /// *not* app launch (iter8: prompting pre-auth printed "Session expired"
     /// onto the login screen) and no longer the Remote Control switch (which,
     /// since approvals were retired, sends no notification of any kind).
     ///
     /// Opening Alerts is the moment that satisfies every constraint at once:
-    /// the app is foreground, the user is signed in, and they are looking at
-    /// precisely the thing the notifications would be about. Consulting it on
-    /// every appearance is safe — `requestNotificationPermission()` only calls
-    /// through on `.notDetermined`, so a user who has already answered is
-    /// never asked twice.
+    /// the app is foreground, the user is signed in (or on a Mac in local
+    /// mode), and they are looking at precisely the thing the notifications
+    /// would be about. Consulting it on every appearance is safe —
+    /// `requestNotificationPermission()` only calls through on
+    /// `.notDetermined`, so a user who has already answered is never asked
+    /// twice.
     public func alertsTabDidAppear() {
         guard AlertNotificationPolicy.shouldRequestAuthorization(
             isAuthenticated: mayAskToNotify,
@@ -3620,7 +3623,8 @@ extension AppState {
     /// registration that follows here would race the JWT and fail.
     /// We now refuse to even prompt unless the user is signed in, so
     /// the system permission alert never appears for unauthenticated
-    /// launches. Callers (`alertsTabDidAppear`, post-auth replay from
+    /// launches; a Mac in local mode may ask too (`mayAskToNotify`).
+    /// Callers (`alertsTabDidAppear`, post-auth replay from
     /// `applyAuthenticatedState`) gate on the right product moment.
     public func requestNotificationPermission() {
         guard mayAskToNotify else {
