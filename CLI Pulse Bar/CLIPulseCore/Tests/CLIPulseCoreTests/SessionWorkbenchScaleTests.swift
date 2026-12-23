@@ -76,11 +76,15 @@ final class SessionWorkbenchScaleTests: XCTestCase {
         let hidden = secondsPerBuild(
             sessions, options: .init(hidePersonalInfo: true, numbers: ProjectNameNumbers(numbersByName: [:])),
             folderExists: { _ in true })
-        print(String(format: "workbench, 500 sessions: %.1f ms; folders checked on disk %.1f ms; hidden %.1f ms",
-                     checked * 1000, onDisk * 1000, hidden * 1000))
+        // The most a filter costs: a word that is nowhere is looked for
+        // everywhere.
+        let filtered = secondsPerBuild(sessions, options: .init(query: "nowhere"), folderExists: { _ in true })
+        print(String(format: "workbench, 500 sessions: %.1f ms; folders checked on disk %.1f ms; hidden %.1f ms; filtered %.1f ms",
+                     checked * 1000, onDisk * 1000, hidden * 1000, filtered * 1000))
         XCTAssertLessThan(checked, 0.25)
         XCTAssertLessThan(onDisk, 0.5)
         XCTAssertLessThan(hidden, 0.25)
+        XCTAssertLessThan(filtered, 0.25)
     }
 
     /// Building from twice the sessions takes about twice as long, not four

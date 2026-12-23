@@ -27,17 +27,24 @@ public struct SessionWorkbench: Equatable, Sendable {
         public var hidePersonalInfo: Bool
         /// The numbers Projects gives this Mac's projects, for "Project N".
         public var numbers: ProjectNameNumbers
+        /// Only the sessions with every word of this in their project's name
+        /// or note, their title, branch, last prompt, last answer or next
+        /// step. Ignored while personal information is hidden: a match would
+        /// tell what the page leaves out.
+        public var query: String
 
         public init(
             showAutomated: Bool = false,
             onlyWaiting: Bool = false,
             hidePersonalInfo: Bool = false,
-            numbers: ProjectNameNumbers = .none
+            numbers: ProjectNameNumbers = .none,
+            query: String = ""
         ) {
             self.showAutomated = showAutomated
             self.onlyWaiting = onlyWaiting
             self.hidePersonalInfo = hidePersonalInfo
             self.numbers = numbers
+            self.query = query
         }
     }
 
@@ -132,7 +139,8 @@ public struct SessionWorkbench: Equatable, Sendable {
     /// off).
     public let hiddenAutomated: Int
     /// Sessions that wait for the user and are not marked done, among those
-    /// not left out as automated, whether or not `onlyWaiting` is on.
+    /// not left out as automated, whether or not `onlyWaiting` is on and
+    /// whatever the `query`.
     public let waiting: Int
 
     public static let empty = SessionWorkbench(projects: [], hiddenAutomated: 0, waiting: 0)
@@ -185,12 +193,9 @@ public struct SessionWorkbench: Equatable, Sendable {
                 options: options, note: sessionNote, folderExists: folderExists))
         }
 
+        let words = options.hidePersonalInfo ? [] : options.query.split(whereSeparator: \.isWhitespace).map(String.init)
         var projects: [Project] = []
         for (id, cards) in cardsByProject {
-            let open = cards.filter { !$0.done }.sorted {
-                ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
-            }
-            let done = cards.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
             let name = names[id] ?? ""
             let named = namePrefix + name
             var noteKey = id
@@ -205,6 +210,16 @@ public struct SessionWorkbench: Equatable, Sendable {
                 noteKey = named
             }
             let text = projectNote(noteKey)
+            let found = words.isEmpty ? cards : cards.filter { card in
+                let fields = [name, text, card.title, card.branch, card.lastPrompt, card.lastAnswer, card.nextStep]
+                    .compactMap { $0 }
+                return words.allSatisfy { ProviderSearchFilter.matches(query: $0, in: fields) }
+            }
+            guard !found.isEmpty else { continue }
+            let open = found.filter { !$0.done }.sorted {
+                ($0.pinned ? 1 : 0, $0.lastActivity, $1.key) > ($1.pinned ? 1 : 0, $1.lastActivity, $0.key)
+            }
+            let done = found.filter(\.done).sorted { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
             projects.append(Project(
                 id: opaqueID("p-", id),
                 name: names[id].flatMap {
@@ -212,6 +227,8 @@ public struct SessionWorkbench: Equatable, Sendable {
                 },
                 note: options.hidePersonalInfo || text.isEmpty ? nil : text,
                 cards: open, done: done,
+                // Of all its sessions: projects keep their places while the
+                // user types.
                 lastActivity: cards.map(\.lastActivity).max() ?? .distantPast,
                 noteKey: noteKey))
         }
