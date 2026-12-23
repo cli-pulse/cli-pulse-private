@@ -425,7 +425,8 @@ internal final class DataRefreshManager {
     /// alert in the feed would re-fire every time the app is reopened
     /// (Codex v1.10.1 P2 finding). Backed by UserDefaults; bounded because
     /// the set is overwritten each cycle with only the IDs still in the
-    /// feed (resolved/aged-out alerts drop off naturally).
+    /// feed (resolved/aged-out alerts drop off naturally); on the local route,
+    /// for the quota windows it read (`announceLocal`).
     private static let previousAlertIDsKey = "cli_pulse_previous_alert_ids_v1"
     private static let previousSuppressionKeysKey = "cli_pulse_previous_alert_suppression_keys_v1"
     private var previousAlertIDs: Set<String> = {
@@ -454,6 +455,85 @@ internal final class DataRefreshManager {
         previousSuppressionKeys = keys
         UserDefaults.standard.set(Array(keys), forKey: Self.previousSuppressionKeysKey)
     }
+
+    /// The alerts no earlier refresh had.
+    ///
+    /// v1.10.6: dedupe by BOTH alert.id AND suppression_key. Groups
+    /// of related alerts sharing a suppression_key (same project,
+    /// same quota window, repeated CPU spikes) notify only once per
+    /// group until the group ages out of the feed. This prevents
+    /// "I know I'm working on this project, stop telling me" spam.
+    private func unseen(_ alerts: [AlertRecord]) -> [AlertRecord] {
+        var seenSuppressionThisCycle: Set<String> = previousSuppressionKeys
+        return alerts.filter { alert in
+            guard !alert.is_resolved, !previousAlertIDs.contains(alert.id) else { return false }
+            if let suppKey = alert.suppression_key, !suppKey.isEmpty {
+                if seenSuppressionThisCycle.contains(suppKey) { return false }
+                seenSuppressionThisCycle.insert(suppKey)
+            }
+            return true
+        }
+    }
+
+    /// Shows the banners of `new` that the settings let through and remembers
+    /// `all` as seen. `forgets`: whether an alert seen before that is not in
+    /// `all` is over; if it comes back, it is new.
+    ///
+    /// 1.67: both or neither. An alert recorded as seen without its
+    /// banner would never get one. False: this refresh may not announce.
+    @discardableResult
+    private func announce(
+        _ new: [AlertRecord], of all: [AlertRecord], context: Context, callbacks: Callbacks,
+        forgets: (String) -> Bool = { _ in true }
+    ) -> Bool {
+        guard callbacks.announcesAlerts() else { return false }
+        if context.notificationsEnabled {
+            for alert in new where AlertNotificationPolicy.shouldNotify(
+                alertType: alert.type,
+                notificationsEnabled: true,
+                sessionQuotaNotificationsEnabled: context.sessionQuotaNotificationsEnabled
+            ) {
+                callbacks.sendNotification(alert)
+            }
+        }
+        updatePreviousAlertIDs(previousAlertIDs.filter { !forgets($0) }.union(all.map(\.id)))
+        // Persist the suppression keys that are still ACTIVE in this
+        // cycle's feed. Resolved alerts are intentionally excluded so a
+        // legitimate later recurrence can notify again.
+        updatePreviousSuppressionKeys(
+            previousSuppressionKeys.filter { !forgets($0) }.union(
+                all
+                    .filter { !$0.is_resolved }
+                    .compactMap { $0.suppression_key }
+                    .filter { !$0.isEmpty })
+        )
+        return true
+    }
+
+    #if os(macOS)
+    private static let localQuotaWindowsKey = "cli_pulse_local_quota_windows_v1"
+
+    /// 1.67: the quota banners of a Mac that is signed out or not paired. Up
+    /// to 1.66 it only listed the alerts.
+    ///
+    /// Only a threshold crossed from now on gets one:
+    /// - The first reading of a window announces nothing: it may have been
+    ///   past a threshold for days.
+    /// - A provider that could not be read has no alerts in this refresh. They
+    ///   are not over, and are not new when the next reading has them again.
+    private func announceLocal(
+        _ alerts: [AlertRecord], of providers: [ProviderUsage], context: Context, callbacks: Callbacks
+    ) {
+        let read = Set(providers.flatMap(AlertGenerator.quotaAlertPrefixes))
+        let known = Set(UserDefaults.standard.stringArray(forKey: Self.localQuotaWindowsKey) ?? [])
+        let new = unseen(alerts).filter { alert in known.contains { alert.id.hasPrefix($0) } }
+        guard announce(
+            new, of: alerts, context: context, callbacks: callbacks,
+            forgets: { id in read.contains { id.hasPrefix($0) } }
+        ), !read.isSubset(of: known) else { return }
+        UserDefaults.standard.set(Array(known.union(read)), forKey: Self.localQuotaWindowsKey)
+    }
+    #endif
 
     #if os(macOS)
     private var helperSyncObserver: NSObjectProtocol?
@@ -991,20 +1071,7 @@ internal final class DataRefreshManager {
                 }
             }
 
-            // v1.10.6: dedupe by BOTH alert.id AND suppression_key. Groups
-            // of related alerts sharing a suppression_key (same project,
-            // same quota window, repeated CPU spikes) notify only once per
-            // group until the group ages out of the feed. This prevents
-            // "I know I'm working on this project, stop telling me" spam.
-            var seenSuppressionThisCycle: Set<String> = previousSuppressionKeys
-            let newAlerts = augmentedAlerts.filter { alert in
-                guard !alert.is_resolved, !previousAlertIDs.contains(alert.id) else { return false }
-                if let suppKey = alert.suppression_key, !suppKey.isEmpty {
-                    if seenSuppressionThisCycle.contains(suppKey) { return false }
-                    seenSuppressionThisCycle.insert(suppKey)
-                }
-                return true
-            }
+            let newAlerts = unseen(augmentedAlerts)
             // iter22 + iter23: drop stale/artifact cloud rows and
             // merge fresh local JSONL synthesized sessions so paired
             // macOS users see Codex/Claude activity even on the
@@ -1093,29 +1160,7 @@ internal final class DataRefreshManager {
                 )
             }
             #endif
-            // 1.67: both or neither. An alert recorded as seen without its
-            // banner would never get one.
-            if callbacks.announcesAlerts() {
-                if context.notificationsEnabled {
-                    for alert in newAlerts where AlertNotificationPolicy.shouldNotify(
-                        alertType: alert.type,
-                        notificationsEnabled: true,
-                        sessionQuotaNotificationsEnabled: context.sessionQuotaNotificationsEnabled
-                    ) {
-                        callbacks.sendNotification(alert)
-                    }
-                }
-                updatePreviousAlertIDs(Set(augmentedAlerts.map(\.id)))
-                // Persist the suppression keys that are still ACTIVE in this
-                // cycle's feed. Resolved alerts are intentionally excluded so a
-                // legitimate later recurrence can notify again.
-                updatePreviousSuppressionKeys(
-                    Set(augmentedAlerts
-                        .filter { !$0.is_resolved }
-                        .compactMap { $0.suppression_key }
-                        .filter { !$0.isEmpty })
-                )
-            }
+            announce(newAlerts, of: augmentedAlerts, context: context, callbacks: callbacks)
 
             // Evaluate budget alerts server-side as a structured best-effort
             // child. UI/loading still finish first, but the refresh cannot
@@ -1682,11 +1727,9 @@ internal final class DataRefreshManager {
             costUsageScanResult: costScanResult
         )
 
-        // v1.10.1 P2 fix (Gemini-caught): persist the IDs of alerts that are
-        // actually in this local-mode refresh, NOT an empty set. Previously
-        // this reset the dedupe cache, so a brief local-mode detour would
-        // wipe UserDefaults and make the NEXT cloud refresh re-fire every
-        // unresolved alert on cold launch or mode switch.
+        // v1.10.1 P2 fix (Gemini-caught): a brief local-mode detour must not
+        // wipe the dedupe cache, or the NEXT cloud refresh re-fires every
+        // unresolved alert on cold launch or mode switch (`announceLocal`).
         let runtime = localRuntime
         let uploaded = await withTaskGroup(
             of: LocalUpload.self,
@@ -1726,7 +1769,7 @@ internal final class DataRefreshManager {
                 }
             }
 
-            updatePreviousAlertIDs(Set(alerts.map(\.id)))
+            announceLocal(alerts, of: providers, context: context, callbacks: callbacks)
             callbacks.applyPayload(payload)
             callbacks.afterRefresh()
             callbacks.setLoading(false)
@@ -3981,7 +4024,11 @@ extension AppState {
         content.sound = alert.alertSeverity == .critical ? .defaultCritical : .default
 
         let request = UNNotificationRequest(identifier: alert.id, content: content, trigger: nil)
+        #if os(macOS)
+        LiveMacNotices.center?.add(request)
+        #else
         UNUserNotificationCenter.current().add(request)
+        #endif
 
         // Iter2: webhook fan-out moved server-side (alerts INSERT trigger →
         // webhook_jobs → cron → edge). Inline call here is retained behind
