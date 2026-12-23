@@ -2400,9 +2400,18 @@ public enum CostUsageScanner {
         return ClaudeParseResult(days: days, parsedBytes: parsedBytes, state: newState)
     }
 
-    private static func processClaudeFile(url: URL, size: Int64, mtimeMs: Int64, cache: inout CostUsageCache, touched: inout Set<String>, range: DayRange, stateSinceMs: Int64) {
-        let path = url.path
-        touched.insert(path)
+    /// A Claude log in the scan's window, as `scanClaudeRoot` lists it.
+    private struct ClaudeLog {
+        let url: URL
+        let path: String
+        let size: Int64
+        let mtimeMs: Int64
+        /// When the file was made; `.distantPast` where the disk does not say.
+        let created: Date
+    }
+
+    private static func processClaudeFile(_ log: ClaudeLog, cache: inout CostUsageCache, range: DayRange, stateSinceMs: Int64) {
+        let (url, path, size, mtimeMs) = (log.url, log.path, log.size, log.mtimeMs)
         // Only a log written to recently can still receive more lines of a
         // response it already holds.
         let keepsState = mtimeMs >= stateSinceMs
@@ -2440,27 +2449,16 @@ public enum CostUsageScanner {
         applyFileDays(cache: &cache, fileDays: usage.days, sign: 1)
     }
 
-    private static func scanClaudeRoot(root: URL, cache: inout CostUsageCache, touched: inout Set<String>, range: DayRange, stateSinceMs: Int64) {
-        let rootPath = root.path
-        // Handle /var/ vs /private/var/ paths
-        let rootCandidates = rootPath.hasPrefix("/var/") ? ["/private" + rootPath, rootPath]
-            : rootPath.hasPrefix("/private/var/") ? [rootPath, String(rootPath.dropFirst("/private".count))]
-            : [rootPath]
-        guard rootCandidates.contains(where: { FileManager.default.fileExists(atPath: $0) }) else {
-            let prefixes = Set(rootCandidates).map { $0.hasSuffix("/") ? $0 : "\($0)/" }
-            for path in cache.files.keys where prefixes.contains(where: { path.hasPrefix($0) }) {
-                if let old = cache.files[path] { applyFileDays(cache: &cache, fileDays: old.days, sign: -1) }
-                cache.files.removeValue(forKey: path)
-            }
-            return
-        }
+    /// The logs under a Claude projects root that the window can use. None for
+    /// a root that is missing or cannot be read.
+    private static func scanClaudeRoot(root: URL, range: DayRange) -> [ClaudeLog] {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
 
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-
+        var logs: [ClaudeLog] = []
         for case let url as URL in enumerator {
             guard url.pathExtension.lowercased() == "jsonl",
-                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true else { continue }
             let size = Int64(values.fileSize ?? 0)
             if size <= 0 { continue }
@@ -2474,15 +2472,18 @@ public enum CostUsageScanner {
             // written to is parsed from its start, and its older lines are
             // dropped by `add` in `parseClaudeFile`, not kept.
             //
-            // Not touched ⇒ dropped from the cache below, with its days, which
-            // are all older than the window anyway.
+            // Not listed ⇒ dropped from the cache (`scanClaudeProvider`), with
+            // its days, which are all older than the window anyway.
             if let modified = values.contentModificationDate,
                modified < range.firstReportedInstant {
                 continue
             }
             let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
-            processClaudeFile(url: url, size: size, mtimeMs: Int64(mtime * 1000), cache: &cache, touched: &touched, range: range, stateSinceMs: stateSinceMs)
+            logs.append(ClaudeLog(
+                url: url, path: url.path, size: size, mtimeMs: Int64(mtime * 1000),
+                created: values.creationDate ?? .distantPast))
         }
+        return logs
     }
 
     private static func scanClaudeProvider(range: DayRange, now: Date, options: Options) -> CostUsageCache {
@@ -2492,16 +2493,21 @@ public enum CostUsageScanner {
         let shouldRefresh = options.forceRescan || refreshMs == 0 || cache.lastScanUnixMs == 0 || nowMs - cache.lastScanUnixMs > refreshMs
 
         let roots = defaultClaudeProjectsRoots(options: options)
-        var touched: Set<String> = []
 
         if shouldRefresh {
             if options.forceRescan { cache = CostUsageCache() }
             let stateSinceMs = nowMs - Int64(claudeLogStateIdleSeconds * 1000)
-            for root in roots { scanClaudeRoot(root: root, cache: &cache, touched: &touched, range: range, stateSinceMs: stateSinceMs) }
-            for key in cache.files.keys where !touched.contains(key) {
+            // Oldest first, whatever the folders are called.
+            let logs = roots.flatMap { scanClaudeRoot(root: $0, range: range) }
+                .sorted { ($0.created, $0.path) < ($1.created, $1.path) }
+            // A log that is gone, or left the window, is dropped before any is
+            // read.
+            let listed = Set(logs.map(\.path))
+            for key in cache.files.keys where !listed.contains(key) {
                 if let old = cache.files[key] { applyFileDays(cache: &cache, fileDays: old.days, sign: -1) }
                 cache.files.removeValue(forKey: key)
             }
+            for log in logs { processClaudeFile(log, cache: &cache, range: range, stateSinceMs: stateSinceMs) }
             pruneDays(cache: &cache, sinceKey: range.scanSinceKey, untilKey: range.scanUntilKey)
             // 1.58: the folder each project directory was made from, found
             // once and kept with the cache, so its transcripts are not opened
