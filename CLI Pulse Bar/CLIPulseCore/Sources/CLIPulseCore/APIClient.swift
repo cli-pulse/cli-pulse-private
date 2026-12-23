@@ -3952,6 +3952,8 @@ public actor APIClient {
     /// limits. 1.66 sent them, no Mac sends new ones at each refresh now, and a
     /// device without 1.67 would show them for good. The row is read first, as
     /// the server has it: any other Gemini row is somebody's current reading.
+    /// One that another Mac sends between that read and the write is emptied
+    /// with it, and is back when that Mac sends its next.
     func emptyAntigravityLimits(authorizationLease: APIAuthorizationLease) async -> AntigravityRowAnswer {
         // The write below would not be sent (`upsertProviderQuotas`).
         guard !providerAccountFlags.writeV2 else { return .failed }

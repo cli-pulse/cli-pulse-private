@@ -2277,15 +2277,16 @@ internal final class DataRefreshManager {
                     )
                 }
 
+                guard let result = collectorResult(
+                    provider: kind.rawValue,
+                    payload: account.usage,
+                    dataKind: collectorDataKind(account.dataKind),
+                    legacyDefaults: false
+                ) else { return nil }
                 return AccountScopedCollectorResult(
                     accountID: account.accountID,
                     config: config,
-                    result: collectorResult(
-                        provider: kind.rawValue,
-                        payload: account.usage,
-                        dataKind: collectorDataKind(account.dataKind),
-                        legacyDefaults: false
-                    ),
+                    result: result,
                     planDetectionStartedAt:
                         account.planDetectionStartedAt,
                     observedAt: envelopeObservedAt
@@ -2297,15 +2298,15 @@ internal final class DataRefreshManager {
                 var projectedNames = Set(providerResults.map(\.usage.provider))
                 for providerName in providers.keys.sorted()
                 where !projectedNames.contains(providerName) {
-                    guard let payload = providers[providerName] else { continue }
-                    providerResults.append(
-                        collectorResult(
-                            provider: providerName,
-                            payload: payload,
-                            dataKind: .quota,
-                            legacyDefaults: false
-                        )
-                    )
+                    guard let payload = providers[providerName],
+                          let result = collectorResult(
+                              provider: providerName,
+                              payload: payload,
+                              dataKind: .quota,
+                              legacyDefaults: false
+                          )
+                    else { continue }
+                    providerResults.append(result)
                     projectedNames.insert(providerName)
                 }
             }
@@ -2316,12 +2317,17 @@ internal final class DataRefreshManager {
         }
     }
 
+    /// 1.67: nil for a result with Antigravity's limits. No helper of this
+    /// version reads them: one of 1.66 did, minutes before the update or because
+    /// it still runs. Taken from here they would reach the card, the alerts and
+    /// the widgets, and be sent to the account again.
     nonisolated private static func collectorResult(
         provider: String,
         payload: HelperIPC.CollectorUsagePayload,
         dataKind: CollectorDataKind,
         legacyDefaults: Bool
-    ) -> CollectorResult {
+    ) -> CollectorResult? {
+        guard !(payload.tiers ?? []).contains(where: AntigravityLimits.isOne) else { return nil }
         let quota = legacyDefaults ? (payload.quota ?? 100) : payload.quota
         let remaining = legacyDefaults ? (payload.remaining ?? 100) : payload.remaining
         let metadata: ProviderMetadata?
