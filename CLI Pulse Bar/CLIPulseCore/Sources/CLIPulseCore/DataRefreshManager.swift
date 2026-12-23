@@ -4238,25 +4238,28 @@ extension AppState {
     /// webhook event filter from the server. Internal so a test can run the
     /// read the refresh runs.
     func refreshYieldScore() async {
-        let account = userId
+        // A sign-out, another account or Demo can come while a read is out. What
+        // the read brings is then dropped and nothing more is read: a session
+        // that is signed in runs a refresh of its own. The account's id alone
+        // does not tell: the same account can be back before the read is.
+        let generation = sessionGeneration
         let rows = await api.fetchYieldScoreDaily(days: 90)
+        guard sessionGeneration == generation else { return }
         #if os(macOS)
         // Without a rollup row no provider is listed, so nothing needs a cost.
         // One day more than the longest range, whose first day is 90 days ago.
         let costs = rows.isEmpty
             ? nil : await api.fetchDailyUsageRows(days: YieldScoreRange.ninetyDays.days + 1)
+        guard sessionGeneration == generation else { return }
         #else
         // Only the Mac has the Yield Score card.
         let costs: [DailyUsage]? = nil
         #endif
-        // The account can change while a read is suspended.
-        if userId == account {
-            // A failed read keeps the last costs, as `adoptFetchedDailyUsage` does.
-            if let costs { yieldScoreCosts = costs }
-            yieldScoreDailyRows = rows
-        }
+        // A failed read keeps the last costs, as `adoptFetchedDailyUsage` does.
+        if let costs { yieldScoreCosts = costs }
+        yieldScoreDailyRows = rows
         let webhookFilterEpoch = webhookEventFilterEpoch
-        if let snapshot = try? await api.settings() {
+        if let snapshot = try? await api.settings(), sessionGeneration == generation {
             // The saved webhook filter comes with the same read (1.58). The
             // Mac used to start every launch with no chips selected and save
             // those chips over the account's filter at the first change.

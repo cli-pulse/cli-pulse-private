@@ -135,25 +135,52 @@ final class DailyUsageFetchTests: XCTestCase {
         XCTAssertEqual(state.yieldScoreCosts.map(\.cost), [1.5], "a failed read emptied the costs")
     }
 
-    /// Signing out clears the rows and the costs; a read still on its way then
-    /// must not put the previous account's back.
+    /// The dollars must be the account's whose commits are shown, and nobody's
+    /// after a sign-out. A sign-out or a sign-in while a read is out ends the
+    /// refresh, also when the first account is back before the read is.
     @MainActor
-    func test_a_yield_read_that_outlives_its_account_is_dropped() async throws {
-        let (state, clean) = state(api: await api(signedIn: true))
-        defer { clean() }
-        DailyUsageStubProtocol.handler = { request in
-            switch request.url?.path {
-            case "/rest/v1/yield_score_daily": return (200, Data(Self.rollup.utf8))
-            case "/rest/v1/rpc/get_daily_usage":
-                DispatchQueue.main.sync { MainActor.assumeIsolated { state.userId = "" } }
-                return (200, Data(Self.daily.utf8))
-            default: return (200, Data("[]".utf8))
+    func test_a_yield_refresh_that_outlives_its_session_is_dropped() async throws {
+        let commits = "/rest/v1/yield_score_daily"
+        let costs = "/rest/v1/rpc/get_daily_usage"
+        let settings = "/rest/v1/user_settings"
+        // `switches`: who signs in ("": a sign-out) while the read is out.
+        let cases: [(name: String, switches: [String: [String]], reads: [String], shown: Bool, applied: Bool)] = [
+            ("control: nobody", [:], [commits, costs, settings], true, true),
+            ("a sign-out during the costs", [costs: [""]], [commits, costs], false, false),
+            ("B during the commits, A again during the costs",
+             [commits: ["user-b"], costs: ["user-a"]], [commits], false, false),
+            ("B and A again during the commits", [commits: ["user-b", "user-a"]], [commits], false, false),
+            ("B and A again during the costs", [costs: ["user-b", "user-a"]], [commits, costs], false, false),
+            ("B during the settings", [settings: ["user-b"]], [commits, costs, settings], true, false),
+        ]
+        for (name, switches, reads, shown, applied) in cases {
+            DailyUsageStubProtocol.reset()
+            let (state, clean) = state(api: await api(signedIn: true))
+            defer { clean() }
+            DailyUsageStubProtocol.handler = { request in
+                let path = request.url?.path ?? ""
+                for user in switches[path] ?? [] {
+                    // As `applySignedOutState` and `applyAuthenticatedState` do.
+                    DispatchQueue.main.sync {
+                        MainActor.assumeIsolated {
+                            state.beginSessionGeneration()
+                            state.userId = user
+                        }
+                    }
+                }
+                switch path {
+                case commits: return (200, Data(Self.rollup.utf8))
+                case costs: return (200, Data(Self.daily.utf8))
+                default: return (200, Data(#"[{"user_id":"user-a","track_git_activity":true}]"#.utf8))
+                }
             }
+            await state.refreshYieldScore()
+            XCTAssertEqual(state.yieldScoreDailyRows.count, shown ? 1 : 0, "\(name): the commits")
+            XCTAssertEqual(state.yieldScoreCosts.count, shown ? 1 : 0, "\(name): the costs")
+            XCTAssertEqual(state.gitTrackingEnabled, applied, "\(name): the settings")
+            XCTAssertEqual(DailyUsageStubProtocol.recordedRequests().compactMap(\.url?.path), reads,
+                           "\(name): the reads")
         }
-        await state.refreshYieldScore()
-        XCTAssertEqual(try dailyUsageReads().count, 1)
-        XCTAssertTrue(state.yieldScoreDailyRows.isEmpty)
-        XCTAssertTrue(state.yieldScoreCosts.isEmpty)
     }
 }
 
