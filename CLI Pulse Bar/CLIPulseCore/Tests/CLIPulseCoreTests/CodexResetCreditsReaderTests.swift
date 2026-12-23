@@ -426,6 +426,8 @@ final class CodexResetCreditsReaderTests: XCTestCase {
 
     /// A `CODEX_HOME` for an auth.json shaped like the Codex CLI's.
     private func codexHome() throws -> URL {
+        // The collector asks who has this Mac's Codex login.
+        try isolateSharedCredentialOwner()
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("clipulse-reset-credits-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

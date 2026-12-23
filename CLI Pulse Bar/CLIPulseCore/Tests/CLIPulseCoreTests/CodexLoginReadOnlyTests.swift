@@ -12,6 +12,10 @@ import XCTest
 final class CodexLoginReadOnlyTests: XCTestCase {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    override func setUpWithError() throws {
+        try isolateSharedCredentialOwner()
+    }
+
     /// The access tokens the usage request was given.
     private final class Sent: @unchecked Sendable {
         private let lock = NSLock()

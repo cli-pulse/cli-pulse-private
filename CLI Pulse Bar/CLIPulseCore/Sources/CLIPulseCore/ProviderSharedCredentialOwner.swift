@@ -17,6 +17,7 @@ enum ProviderSharedCredentialOwner {
 
     private static let supportedKinds: Set<ProviderKind> = [
         .claude,
+        .codex,
         .gemini,
     ]
     private static let lock = NSLock()

@@ -1,4 +1,4 @@
-// A provider whose credentials are ONE machine-wide login (Claude, Gemini) can
+// A provider whose credentials are ONE machine-wide login (Claude, Codex, Gemini) can
 // only be read by one CLI Pulse account entry. The entry that does not hold it
 // used to fall to the default `.notReady(.unknown)`, which renders as
 // "Not set up — Open Settings to connect this provider": false, because the
@@ -70,15 +70,15 @@ final class SharedLoginTakenStatusTests: XCTestCase {
                           "the fleet cannot tell the two apart")
     }
 
-    // MARK: - Both governed collectors ask
+    // MARK: - Every governed collector asks
 
     /// `ProviderSharedCredentialOwner.supportedKinds` is exactly {claude,
-    /// gemini}; a collector that stops asking silently goes back to
+    /// codex, gemini}; a collector that stops asking silently goes back to
     /// "Not set up".
-    func test_bothGovernedCollectorsConsultTheProbe() throws {
+    func test_everyGovernedCollectorConsultsTheProbe() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        for file in ["ClaudeCollector.swift", "GeminiCollector.swift"] {
+        for file in ["ClaudeCollector.swift", "CodexCollector.swift", "GeminiCollector.swift"] {
             let src = try String(
                 contentsOf: root.appending(path: "Sources/CLIPulseCore/Collectors/\(file)"),
                 encoding: .utf8)

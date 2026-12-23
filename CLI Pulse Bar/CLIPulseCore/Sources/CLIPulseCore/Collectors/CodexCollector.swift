@@ -49,8 +49,17 @@ public struct CodexCollector: ProviderCollector, Sendable {
     /// The collector the main app's refresh runs (`LocalRefreshRuntime.live`).
     static let mainApp = CodexCollector(resetCredits: .live)
 
+    /// 1.67: Codex keeps one login at a time, so one account entry reads it;
+    /// two showed the same limits as if they were two accounts'. Asks who has
+    /// the login and never claims it: when that cannot be read, Codex is read
+    /// as before.
+    private func conflict(_ config: ProviderConfig) -> CollectorReadiness? {
+        CollectorReadinessProbe.sharedCredentialConflict(kind: .codex, accountID: config.accountID)
+    }
+
     /// Available when `~/.codex/auth.json` contains an access token.
     public func isAvailable(config: ProviderConfig) -> Bool {
+        guard conflict(config) == nil else { return false }
         let auth = readAuthFile()
         return auth?.accessToken != nil
     }
@@ -63,10 +72,17 @@ public struct CodexCollector: ProviderCollector, Sendable {
     /// then says that (`folderAccess`).
     public func readiness(config: ProviderConfig) -> CollectorReadiness {
         if isAvailable(config: config) { return .ready }
+        if let conflict = conflict(config) { return conflict }
         return CollectorReadinessProbe.fromConfigDirectory(path: codexHomePath())
     }
 
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
+        guard conflict(config) == nil else {
+            resetCredits?.clear(account: config.accountID)
+            throw CollectorNotReadyFailure(
+                reason: .sharedCredentialTaken, providerName: "Codex",
+                underlying: CollectorError.missingCredentials(CredentialProblem("Codex", .noCredentials)))
+        }
         guard let auth = readAuthFile(), let accessToken = auth.accessToken else {
             resetCredits?.clear(account: config.accountID)
             throw CollectorError.missingCredentials(CredentialProblem(nil, .authFileMissingAccessToken("Codex")))

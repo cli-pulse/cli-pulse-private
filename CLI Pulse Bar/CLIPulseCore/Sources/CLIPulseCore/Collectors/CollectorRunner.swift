@@ -129,7 +129,7 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// supply `COPILOT_API_TOKEN` — so telling them to sign in to the Copilot
     /// app and that "no key is needed here" is advice that cannot work.
     case missingApiKey = "missing_api_key"
-    /// A provider whose credentials are one machine-wide login (Claude,
+    /// A provider whose credentials are one machine-wide login (Claude, Codex,
     /// Gemini) can only be read by ONE account entry — otherwise two entries
     /// would report the same quota as if it were two. This entry is not the
     /// one holding it.
