@@ -97,7 +97,7 @@ pass through our servers.
 | **Daily usage** (per day, provider and model: input, cached and output token counts and a cost estimate; which of your Macs it came from, once that Mac is paired) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So iPhone, Apple Watch and the Android app show the same history as your Mac |
 | **Provider quota state** (remaining, limit, plan, reset times; for a provider that sells prepaid credit, such as OpenRouter, DeepSeek or Venice, the credit balance and, where the provider reports it, how much credit was bought; the label you gave the account, if any; which Mac reported it) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So mobile clients display current quotas without running the scanner themselves |
 | **AI CLI sessions running on your Mac** (the program's name; the name of its project folder, never the full path; a keyed hash of that folder's path; when it started and was last active; an activity estimate based on how long it has run and its CPU use) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in and this Mac is paired | So iPhone, Apple Watch and the Android app can show what is running on your Mac. The App Store build's sandbox usually hides other programs from it, and then it has none to send. The Companion CLI sends more; see its section |
-| **Alerts**: your Mac or a program using a lot of CPU (with that program's name, provider and folder name; CLI Pulse 1.56 and earlier also raised one for a session running a long time), budget alerts our server works out from your daily usage, and whether and when you acknowledged each one (which marks it read), whether you resolved it, and until when you snoozed it | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So your other devices can show them |
+| **Alerts**: your Mac or a program using a lot of CPU (with that program's name, provider and folder name; CLI Pulse 1.56 and earlier also raised one for a session running a long time), and whether and when you acknowledged each one (which marks it read), whether you resolved it, and until when you snoozed it. The apps also ask our server to check your budget; it currently makes no alert from that | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So your other devices can show them |
 | **Your alert webhook**, if you add one: the address, and which alerts go to it | Supabase, linked to your CLI Pulse account | ✅ Yes | Our server posts each matching alert (its title, message, type, severity and provider) to that address |
 | **Settings kept with your account** (such as alert thresholds and budget, how many days ended sessions and alerts are kept, and whether Yield Score and remote control are on) | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in | So every device uses the same settings |
 | **This Mac's helper readings**: CPU and memory load, how many AI CLI sessions are running, whether each installed AI CLI is signed in with a subscription or an API key (where the built-in agent or the Companion CLI can tell), and whether each provider's check worked, or why not (for example not signed in, keychain access declined or, in the App Store build, no access to that tool's folder); from 1.65 also whether the last scan of your session logs found usage, found none or, in the App Store build, had no folder access, and whether the app or its background helper sent these results | Supabase, linked to your CLI Pulse account | ✅ Yes, while signed in and this Mac is paired | Load and session count show on your other devices. The rest are diagnostics for us, such as why a provider shows nothing |
@@ -162,8 +162,9 @@ Overview totals, and the first time after you sign in it adds the phone to your
 account. Each request for totals sends the phone's current date (the day only),
 so that "today" matches your calendar; our server uses it to answer and does
 not keep it. While the app is open, the screen you are on refreshes from our
-server every 30 to 60 seconds, and the Alerts tab asks our server, at most every
-5 minutes, to work out budget alerts from your daily usage. Two things happen
+server every 30 to 60 seconds, and the Alerts tab sends our server, at most
+every 5 minutes, a request to check your budget, from which the server
+currently makes no alert. Two things happen
 whether or not you are signed in, in Try Demo too: Sentry receives a record of
 each app session and any crash report (see *Crash reports*), and Google's
 Firebase registers the app with Google and gets it a notification token when
@@ -266,11 +267,11 @@ servers — it goes directly from your Mac to the provider.
 The Android app runs no scanner and holds no provider keys. It reads what your
 account holds and sends back the changes you make in it: settings, alert
 states, a webhook and its test, and your linked sign-in methods. It also sends
-the record of the phone, sometimes its notification token, and requests for our
-server to work out budget alerts. It sends its crash reports to Sentry and
-registers with Google's Firebase for its notification token. Since 1.64.0 it
-does not ask Google Play about subscriptions (see *Third-party
-sub-processors*).
+the record of the phone, sometimes its notification token, and requests to
+check your budget, from which our server currently makes no alert. It sends its
+crash reports to Sentry and registers with Google's Firebase for its
+notification token. Since 1.64.0 it does not ask Google Play about
+subscriptions (see *Third-party sub-processors*).
 
 ---
 
