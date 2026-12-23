@@ -291,15 +291,15 @@
       "reasons": {
         "NSPrivacyAccessedAPICategoryUserDefaults": {
           "CA92.1": {
-            "why": "the app's own settings (@AppStorage) and Sentry's; DataRefreshManager's UserDefaults(suiteName: \"group.yyh.CLI-Pulse\") is the app's own too: the Watch app has no application-groups entitlement, so no group container is shared and the named suite is stored in the Watch app's own container, readable by nothing else (not observed on a device in this PR)",
+            "why": "the app's own settings (@AppStorage) and Sentry's; AppState's UserDefaults(suiteName: \"group.yyh.CLI-Pulse\") is the app's own too: the Watch app has no application-groups entitlement, so no group container is shared and the named suite is stored in the Watch app's own container, readable by nothing else (not observed on a device in this PR)",
             "evidence": [
               {
                 "file": "CLI Pulse Bar/CLI Pulse Bar Watch/WatchSessionsView.swift",
                 "match": "@AppStorage"
               },
               {
-                "file": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift",
-                "match": "UserDefaults\\(suiteName:"
+                "file": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/AppState.swift",
+                "match": "let group = UserDefaults\\(suiteName:"
               },
               {
                 "sdk": "sentry-cocoa"

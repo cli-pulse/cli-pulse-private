@@ -1,9 +1,6 @@
 import Foundation
 import UserNotifications
 import os
-#if canImport(WidgetKit)
-import WidgetKit
-#endif
 // UIApplication.registerForRemoteNotifications lives in UIKit; iOS-only.
 #if canImport(UIKit) && os(iOS)
 import UIKit
@@ -91,6 +88,9 @@ internal final class DataRefreshManager {
         let setServerOnline: (Bool) -> Void
         let applyPayload: (RefreshPayload) -> Void
         let sendNotification: (AlertRecord) -> Void
+        /// 1.67: whether this refresh may announce new alerts, asked once they
+        /// are known. After a no they are still new to the next refresh.
+        var announcesAlerts: () -> Bool = { true }
         let afterRefresh: () -> Void
         let handleTokenExpired: (String) -> Void
         /// v1.9.3: returns the set of alert IDs the user resolved/snoozed
@@ -131,6 +131,7 @@ internal final class DataRefreshManager {
                 setServerOnline: setServerOnline,
                 applyPayload: applyPayload,
                 sendNotification: sendNotification,
+                announcesAlerts: announcesAlerts,
                 afterRefresh: afterRefresh,
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
@@ -154,6 +155,7 @@ internal final class DataRefreshManager {
                 setServerOnline: setServerOnline,
                 applyPayload: applyPayload,
                 sendNotification: sendNotification,
+                announcesAlerts: announcesAlerts,
                 afterRefresh: afterRefresh,
                 handleTokenExpired: handleTokenExpired,
                 activeSuppressedAlertIDs: activeSuppressedAlertIDs,
@@ -1047,25 +1049,29 @@ internal final class DataRefreshManager {
                 )
             }
             #endif
-            if context.notificationsEnabled {
-                for alert in newAlerts where AlertNotificationPolicy.shouldNotify(
-                    alertType: alert.type,
-                    notificationsEnabled: true,
-                    sessionQuotaNotificationsEnabled: context.sessionQuotaNotificationsEnabled
-                ) {
-                    callbacks.sendNotification(alert)
+            // 1.67: both or neither. An alert recorded as seen without its
+            // banner would never get one.
+            if callbacks.announcesAlerts() {
+                if context.notificationsEnabled {
+                    for alert in newAlerts where AlertNotificationPolicy.shouldNotify(
+                        alertType: alert.type,
+                        notificationsEnabled: true,
+                        sessionQuotaNotificationsEnabled: context.sessionQuotaNotificationsEnabled
+                    ) {
+                        callbacks.sendNotification(alert)
+                    }
                 }
+                updatePreviousAlertIDs(Set(augmentedAlerts.map(\.id)))
+                // Persist the suppression keys that are still ACTIVE in this
+                // cycle's feed. Resolved alerts are intentionally excluded so a
+                // legitimate later recurrence can notify again.
+                updatePreviousSuppressionKeys(
+                    Set(augmentedAlerts
+                        .filter { !$0.is_resolved }
+                        .compactMap { $0.suppression_key }
+                        .filter { !$0.isEmpty })
+                )
             }
-            updatePreviousAlertIDs(Set(augmentedAlerts.map(\.id)))
-            // Persist the suppression keys that are still ACTIVE in this
-            // cycle's feed. Resolved alerts are intentionally excluded so a
-            // legitimate later recurrence can notify again.
-            updatePreviousSuppressionKeys(
-                Set(augmentedAlerts
-                    .filter { !$0.is_resolved }
-                    .compactMap { $0.suppression_key }
-                    .filter { !$0.isEmpty })
-            )
 
             // Evaluate budget alerts server-side as a structured best-effort
             // child. UI/loading still finish first, but the refresh cannot
@@ -2989,6 +2995,14 @@ extension AppState {
         dataRefreshManager.requestRefresh(interaction, using: refreshRequest())
     }
 
+    /// Until no refresh is running. False when cancelled meanwhile.
+    func waitForCurrentRefresh() async -> Bool {
+        while isLoading {
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return false }   // cancelled
+        }
+        return true
+    }
+
     #if os(macOS)
     /// 1.65: whether this Mac's logs may be read now: the refresh's own rule.
     public var mayScanThisMac: Bool {
@@ -3055,14 +3069,6 @@ extension AppState {
     public func refreshAfterCurrent() async {
         guard await waitForCurrentRefresh() else { return }
         await refreshAll()
-    }
-
-    /// Until no refresh is running. False when cancelled meanwhile.
-    func waitForCurrentRefresh() async -> Bool {
-        while isLoading {
-            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return false }   // cancelled
-        }
-        return true
     }
 
     /// 1.65 (A3): `needsScannerFolderAccess`, worked out now from the grants.
@@ -3731,12 +3737,8 @@ extension AppState {
 
         // Off the main thread: the synchronous app-group set() + timeline
         // reload was the APPLE-MACOS-9 main-thread block.
-        Self.widgetWriteQueue.async {
-            UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.set(encoded, forKey: "widgetData")
-            #if canImport(WidgetKit)
-            WidgetCenter.shared.reloadAllTimelines()
-            #endif
-        }
+        let store = storeWidgetData
+        Self.widgetWriteQueue.async { store(encoded) }
     }
 
     /// 1.65: takes back what `publishWidgetData` wrote. Up to 1.64 the widgets
@@ -3751,12 +3753,8 @@ extension AppState {
         }
         // On the writes' own serial queue: a publish submitted before this
         // cannot land after it.
-        Self.widgetWriteQueue.async {
-            UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.removeObject(forKey: "widgetData")
-            #if canImport(WidgetKit)
-            WidgetCenter.shared.reloadAllTimelines()
-            #endif
-        }
+        let store = storeWidgetData
+        Self.widgetWriteQueue.async { store(nil) }
     }
 
     /// What `publishWidgetData` writes, without writing it.
@@ -4029,8 +4027,10 @@ extension AppState {
         updateCostSummary()
         applyCostSummaryToDashboard()
         publishWidgetData()
-        Task { await refreshCostForecast() }
-        Task { await refreshYieldScore() }
+        readsAfterRefresh = [
+            Task { await refreshCostForecast() },
+            Task { await refreshYieldScore() },
+        ]
     }
 
     /// v1.9.4: overwrite server-side dashboard fields with the Cost Summary's
@@ -4552,6 +4552,7 @@ extension AppState {
                 #endif
             },
             sendNotification: { [weak self] in self?.sendNotification(for: $0) },
+            announcesAlerts: { [weak self] in !(self?.answersWidgetPush ?? false) },
             afterRefresh: { [weak self] in self?.completeRefresh() },
             handleTokenExpired: { [weak self] message in
                 self?.signOut(onItsOwn: true)
