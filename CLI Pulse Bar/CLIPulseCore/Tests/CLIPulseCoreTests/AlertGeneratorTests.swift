@@ -459,6 +459,54 @@ final class AlertGeneratorTests: XCTestCase {
         XCTAssertEqual(alerts[0]["severity"] as? String, "Critical")
     }
 
+    /// 1.67: the windows the alerts look at are also those a limit's notice
+    /// is planned for (`AlertGenerator.quotaWindows`). Recorded before the two
+    /// shared them.
+    func testTheAlertsWindowsDidNotChange() {
+        func row(_ provider: String, quota: Int? = nil, remaining: Int? = nil, reset: String? = nil,
+                 _ tiers: [TierDTO] = []) -> ProviderUsage {
+            ProviderUsage(
+                provider: provider, today_usage: 0, week_usage: 0,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "normal", cost_status_week: "normal",
+                quota: quota, remaining: remaining, reset_time: reset, tiers: tiers,
+                status_text: "ok", trend: [], recent_sessions: [], recent_errors: [])
+        }
+        let alerts = AlertGenerator.evaluateQuotaAlerts(
+            providers: [
+                row("Claude", quota: 100, remaining: 1, [
+                    TierDTO(name: "5h Window", quota: 100, remaining: 4, reset_time: "2026-04-20T15:00:00Z"),
+                    TierDTO(name: "Weekly", quota: 100, remaining: 15),
+                    TierDTO(name: "Designs", quota: 100, remaining: 0),
+                    TierDTO(name: "Daily Routines", quota: 100, remaining: 0),
+                    TierDTO(name: "Opus only", quota: 100, remaining: 60),
+                    TierDTO(name: "Empty", quota: 0, remaining: 0),
+                ]),
+                row("Cursor", [TierDTO(name: "Designs", quota: 200, remaining: -20)]),
+                row("Warp", quota: 100, remaining: 0, [TierDTO(name: "Credits", quota: 0, remaining: 0)]),
+                row("Kilo", quota: 300, remaining: 30, reset: "in 5 days"),
+                row("Ollama", quota: 100),
+                row("OpenRouter", quota: 0, remaining: 0),
+            ],
+            thresholds: [80, 95],
+            now: Date(timeIntervalSince1970: 1_776_679_200))
+
+        XCTAssertEqual(alerts.map { "\($0["id"] ?? "")|\($0["severity"] ?? "")|\($0["title"] ?? "")|\($0["message"] ?? "")" }, [
+            "quota-Claude-5h Window-95|Critical|Claude 5h Window at 96%|"
+                + "Quota window '5h Window' is 96% used (4% remaining) (resets 2026-04-20T15:00:00Z).",
+            "quota-Claude-Weekly-80|Warning|Claude Weekly at 85%|"
+                + "Quota window 'Weekly' is 85% used (15% remaining).",
+            "quota-Cursor-Designs-95|Critical|Cursor Designs at 110%|"
+                + "Quota window 'Designs' is 110% used (0% remaining).",
+            "quota-Kilo-Overall-80|Warning|Kilo Overall at 90%|"
+                + "Quota window 'Overall' is 90% used (10% remaining) (resets in 5 days).",
+        ])
+        XCTAssertEqual(alerts.map { "\($0["related_provider"] ?? "") \($0["created_at"] ?? "")" }, [
+            "Claude 2026-04-20T10:00:00Z", "Claude 2026-04-20T10:00:00Z",
+            "Cursor 2026-04-20T10:00:00Z", "Kilo 2026-04-20T10:00:00Z",
+        ])
+    }
+
     // MARK: - makeAlertRecord()
 
     func testMakeAlertRecordFromValidDict() {
