@@ -109,6 +109,28 @@ final class MacNotificationRouterTests: XCTestCase {
         XCTAssertEqual(opened, [Router.windowID], "once")
     }
 
+    /// In local mode every launch ends its restore on the Overview, which can
+    /// be after the click that launched the app was followed.
+    func testALaunchInLocalModeKeepsTheTabOfTheClick() {
+        defer { UserDefaults.standard.removeObject(forKey: AppState.localModeEnabledKey) }
+        let clicks: [(Router.Destination, AppState.Tab)] = [
+            (.alerts, .alerts), (.providers, .providers), (.managedSession("local-7"), .sessions),
+        ]
+        for (destination, tab) in clicks {
+            let state = Self.inertState(), router = Router()
+            router.start(state: state)
+            router.open(destination)
+            router.openWindow = { _ in }
+            state.applyColdLaunchLanding(.localMode, startRefreshing: false)
+            XCTAssertTrue(state.isLocalMode)
+            XCTAssertEqual(state.selectedTab, tab)
+        }
+
+        let state = Self.inertState()
+        state.applyColdLaunchLanding(.localMode, startRefreshing: false)
+        XCTAssertEqual(state.selectedTab, .overview, "without a click")
+    }
+
     // MARK: - The notification center
 
     func testATestRunHasNoNotificationCenter() async {

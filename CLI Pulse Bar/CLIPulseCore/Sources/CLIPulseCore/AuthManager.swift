@@ -960,9 +960,13 @@ extension AppState {
     ) {
         switch landing {
         case .localMode:
+            // 1.67: a click on a notification can launch the app, and may have
+            // chosen its tab before the restore got here.
+            let chosen = selectedTab
             continueWithoutAccount(
                 startRefreshing: startRefreshing
             )
+            if chosen != .settings { selectedTab = chosen }
         case .signIn:
             selectedTab = .settings
             // No session to restore and no local mode: signed out, whatever
