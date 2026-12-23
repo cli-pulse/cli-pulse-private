@@ -152,6 +152,11 @@
 "settings.desktop_notifications_hint" = "クォータ不足やエラー発生時に通知";
 "settings.session_quota_notifications" = "セッションのクォータ通知";
 "settings.session_quota_hint" = "5時間のセッションクォータを使い切ったときに通知";
+"settings.session_waiting_notifications" = "セッションがあなたを待っているとき";
+"settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したときに通知";
+"settings.session_finished_notifications" = "セッションの応答が終わったとき";
+"settings.session_finished_hint" = "ターミナルの Claude Code セッションが応答を終え、次のメッセージを待っているときに通知";
+"settings.session_notifications_need_notebook" = "ターミナルのセッションが対象になるのは、セッションノートがオンの間だけです（「設定 › プライバシー」）。";
 "settings.notifications_denied" = "macOS が CLI Pulse からの通知を許可していません。";
 "settings.open_notification_settings" = "システム設定を開く";
 "settings.alert_notifications" = "アラート通知";
@@ -2288,6 +2293,12 @@
 "session_notebook.delete_body" = "この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
 "session_notebook.delete_body_read_only" = "新しいバージョンの CLI Pulse が書いたメモのファイルも含め、この Mac のすべての次のステップ、プロジェクトのメモ、ピン留め、完了の印を削除します。もう一方の CLI Pulse（App Store 版または直接ダウンロード版）も使っている場合、そちらのメモは残ります。この操作は取り消せません。";
 "session_notebook.delete_failed" = "一部のメモを削除できませんでした。";
+
+/* ── 1.67: the banners about sessions (SessionBanners); %@ is the tool ── */
+"session_banner.needs_approval" = "%@ が承認を待っています";
+"session_banner.question" = "%@ から質問があります";
+"session_banner.error" = "%@ がエラーで停止しました";
+"session_banner.finished" = "%@ の応答が終わりました";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

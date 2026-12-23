@@ -152,6 +152,11 @@
 "settings.desktop_notifications_hint" = "할당량 부족 또는 오류 발생 시 알림";
 "settings.session_quota_notifications" = "세션 할당량 알림";
 "settings.session_quota_hint" = "5시간 세션 할당량 소진 시 알림";
+"settings.session_waiting_notifications" = "세션이 나를 기다릴 때";
+"settings.session_waiting_hint" = "터미널의 Claude Code 세션이 승인을 요청하거나, 질문하거나, 오류로 멈추면 알림";
+"settings.session_finished_notifications" = "세션이 응답을 마쳤을 때";
+"settings.session_finished_hint" = "터미널의 Claude Code 세션이 응답을 마치고 다음 메시지를 기다리면 알림";
+"settings.session_notifications_need_notebook" = "터미널 세션은 세션 노트가 켜져 있는 동안에만 확인합니다(설정 › 개인정보 보호).";
 "settings.notifications_denied" = "macOS에서 CLI Pulse 알림이 허용되어 있지 않습니다.";
 "settings.open_notification_settings" = "시스템 설정 열기";
 "settings.alert_notifications" = "알림 받기";
@@ -2246,6 +2251,12 @@
 "session_notebook.delete_body" = "이 Mac의 모든 다음 단계, 프로젝트 메모, 고정 및 완료 표시를 삭제합니다. 다른 버전의 CLI Pulse(App Store 버전 또는 직접 다운로드 버전)도 있다면 그쪽 메모는 남습니다. 되돌릴 수 없습니다.";
 "session_notebook.delete_body_read_only" = "최신 버전의 CLI Pulse가 쓴 메모 파일을 포함해 이 Mac의 모든 다음 단계, 프로젝트 메모, 고정 및 완료 표시를 삭제합니다. 다른 버전의 CLI Pulse(App Store 버전 또는 직접 다운로드 버전)도 있다면 그쪽 메모는 남습니다. 되돌릴 수 없습니다.";
 "session_notebook.delete_failed" = "일부 메모를 삭제하지 못했습니다.";
+
+/* ── 1.67: the banners about sessions (SessionBanners); %@ is the tool ── */
+"session_banner.needs_approval" = "%@에 승인이 필요합니다";
+"session_banner.question" = "%@의 질문이 있습니다";
+"session_banner.error" = "%@ 세션이 오류로 멈췄습니다";
+"session_banner.finished" = "%@ 세션이 응답을 마쳤습니다";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

@@ -1412,6 +1412,14 @@ public enum L10n {
         public static var deleteFailed: String { tr("session_notebook.delete_failed") }
     }
 
+    /// 1.67: the banners about sessions (`SessionBanners`). `tool` is "Claude".
+    public enum sessionBanner {
+        public static func needsApproval(_ tool: String) -> String { tr("session_banner.needs_approval", tool) }
+        public static func question(_ tool: String) -> String { tr("session_banner.question", tool) }
+        public static func error(_ tool: String) -> String { tr("session_banner.error", tool) }
+        public static func finished(_ tool: String) -> String { tr("session_banner.finished", tool) }
+    }
+
 
     // MARK: - Alerts
 
@@ -1491,6 +1499,11 @@ public enum L10n {
         public static var desktopNotificationsHint: String { tr("settings.desktop_notifications_hint") }
         public static var sessionQuotaNotifications: String { tr("settings.session_quota_notifications") }
         public static var sessionQuotaHint: String { tr("settings.session_quota_hint") }
+        public static var sessionWaitingNotifications: String { tr("settings.session_waiting_notifications") }
+        public static var sessionWaitingHint: String { tr("settings.session_waiting_hint") }
+        public static var sessionFinishedNotifications: String { tr("settings.session_finished_notifications") }
+        public static var sessionFinishedHint: String { tr("settings.session_finished_hint") }
+        public static var sessionNotificationsNeedNotebook: String { tr("settings.session_notifications_need_notebook") }
         public static var notificationsDenied: String { tr("settings.notifications_denied") }
         public static var openNotificationSettings: String { tr("settings.open_notification_settings") }
         public static var alertNotifications: String { tr("settings.alert_notifications") }
