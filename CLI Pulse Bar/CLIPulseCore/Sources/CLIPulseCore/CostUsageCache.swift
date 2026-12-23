@@ -237,6 +237,16 @@ struct CostUsageFileUsage: Codable {
     /// response once. Kept while the log is being written to; nil otherwise,
     /// and a Claude log without it is read again from the start when it grows.
     var claude: CostUsageClaudeLogState? = nil
+    /// Claude only (1.67): the responses this log is counted for
+    /// (`CostUsageClaudeResponses`). The log of a branched conversation starts
+    /// with a copy of the original's responses; this is how a scan knows which
+    /// log counts them. Kept while the log is in the window, unlike `claude`.
+    /// nil when the log is counted for none.
+    var responses: Data? = nil
+    /// Claude only (1.67): the logs that count the responses this one repeats.
+    /// When one of them is deleted or gives a response up, this log is read
+    /// again (`CostUsageScanner.readClaudeCopiesAgain`). nil for none.
+    var copiesFrom: [String]? = nil
     /// Codex only (1.58, P1-4): where the session ran, from its first line.
     /// nil until that line has been read for it: an entry written before 1.58
     /// is given it by one more read of the first line
@@ -324,6 +334,28 @@ struct CostUsageClaudeLogState: Codable, Equatable {
             }
         }
         return Data(bytes)
+    }
+}
+
+/// How `CostUsageFileUsage.responses` is stored: 8 bytes for each response, the
+/// `CostUsageClaudeLogState.stableHash` of its key, little-endian, sorted.
+enum CostUsageClaudeResponses {
+    static func pack(_ hashes: Set<UInt64>) -> Data? {
+        guard !hashes.isEmpty else { return nil }
+        var data = Data(capacity: hashes.count * 8)
+        for hash in hashes.sorted() {
+            withUnsafeBytes(of: hash.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    static func hashes(in data: Data?) -> [UInt64] {
+        guard let data, data.count % 8 == 0 else { return [] }
+        return data.withUnsafeBytes { bytes in
+            stride(from: 0, to: bytes.count, by: 8).map {
+                UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: $0, as: UInt64.self))
+            }
+        }
     }
 }
 
