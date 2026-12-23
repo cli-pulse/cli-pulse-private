@@ -82,6 +82,14 @@ public enum CollectorOutcome: Sendable, Equatable {
         }
     }
 
+    /// 1.67: the provider keeps its card, with or without figures: the card is
+    /// the only place that says this reason. An expired Codex sign-in means
+    /// Codex has not run for days, so its logs, which otherwise bring the card,
+    /// have nothing recent (`DataRefreshManager.localDisplayProviders`).
+    var keepsTheCard: Bool {
+        self == .notReady(.loginExpired)
+    }
+
     /// How many characters of `telemetryToken` the server keeps
     /// (`helper_report_app_version`, `left(v, 24)`).
     public static let telemetryTokenStoredLength = 24
@@ -174,6 +182,11 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// for the browser's cookie key, which only a refresh the user starts lets
     /// it do. Nothing was sent, so nothing was rejected: not `failed_auth`.
     case noBrowserSession = "no_session"
+    /// 1.67: the tool's own sign-in has expired, and only the tool renews it:
+    /// CLI Pulse reads it and nothing else. Not `missingCredentials`: the user
+    /// is signed in, and running the tool is all it takes. Only Codex reports
+    /// this today.
+    case loginExpired = "login_expired"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }

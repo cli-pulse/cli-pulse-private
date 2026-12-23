@@ -486,6 +486,9 @@ struct CollectorOutcomeRow: View {
     /// 1.65 (A3): "Connect Claude Code" under the text, where that is the next
     /// step (`ClaudeOutcomeRow`). nil: no button.
     var onConnectClaude: (() -> Void)?
+    /// 1.67: when this Mac last read the limits, under the text, for an outcome
+    /// that waits for the tool (`CodexLimitsReading`). nil: not known, no line.
+    var lastRead: Date?
 
     var body: some View {
         let presentation = CollectorOutcomePresentation.of(outcome, providerName: providerName)
@@ -502,6 +505,11 @@ struct CollectorOutcomeRow: View {
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let lastRead {
+                    Text(L10n.collectorStatus.lastRead(RelativeTime.format(lastRead, now: Date())))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
                 }
                 if let onConnectClaude {
                     Button(L10n.providerConfig.connectClaudeCode) { onConnectClaude() }
@@ -1003,7 +1011,10 @@ struct EnhancedProviderCard: View {
             if kind == .claude {
                 ClaudeOutcomeRow(outcome: outcome)
             } else {
-                CollectorOutcomeRow(outcome: outcome, providerName: provider.provider)
+                CollectorOutcomeRow(
+                    outcome: outcome,
+                    providerName: provider.provider,
+                    lastRead: outcome == .notReady(.loginExpired) ? CodexLimitsReading.lastRead() : nil)
             }
         }
     }

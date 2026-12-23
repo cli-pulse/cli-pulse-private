@@ -1079,6 +1079,10 @@
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "키체인 접근 허용 필요";
 "collector_status.keychain_approval_needed_hint" = "'Claude Code 연결'을 클릭하고 Mac 로그인 암호를 입력한 다음 '항상 허용'을 클릭하세요. 그러면 CLI Pulse가 Claude Code 로그인 정보를 읽어 할당량을 표시할 수 있습니다. 더 이상 묻지 않게 하려면 설정 › 개인정보 보호에서 'Claude Code 키체인 접근 건너뛰기'를 켜세요.";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "%@ 실행 대기 중";
+"collector_status.waiting_for_codex_hint" = "이 Mac의 Codex 로그인을 갱신해야 하며, 갱신은 Codex만 할 수 있습니다. 다음에 Codex를 실행하면 이 한도도 업데이트됩니다.";
+"collector_status.last_read" = "이 Mac에서 마지막으로 읽음: %@";
 "collector_status.not_set_up" = "설정되지 않음";
 "collector_status.not_set_up_hint" = "설정을 열어 이 공급자를 연결하세요.";
 "collector_status.no_data" = "데이터 없음";

@@ -170,6 +170,18 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .attention
             )
 
+        case .notReady(.loginExpired):
+            // 1.67. Nothing is wrong and nothing has to be set up: Codex renews
+            // its sign-in the next time it runs. "Not signed in" would send
+            // the user to sign in again for nothing. Only Codex reports this
+            // today, so the hint names it; a second producer needs its own
+            // text here.
+            return .init(
+                label: L10n.collectorStatus.waitingFor(providerName),
+                nextStep: L10n.collectorStatus.waitingForCodexHint,
+                severity: .normal
+            )
+
         case .notReady(.notConnected), .notReady(.unknown):
             // `.unknown`: we could not tell why. Do not guess a cause — point
             // at the one screen that can resolve any of them.

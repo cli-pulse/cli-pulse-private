@@ -68,6 +68,11 @@ internal final class DataRefreshManager {
         /// routine 30 days be read. Decides whether the one-time usage-history
         /// backfill may run (`LocalCollectionPolicy.allowsReadingBeyondRoutineWindow`).
         let localScanConsentV2: LocalScanConsent
+        /// 1.67: what the last collector pass that came back said. A refresh
+        /// whose own pass misses its deadline has nothing newer to decide by,
+        /// and without it a card kept for its reason (`keepsTheCard`) would go
+        /// for that refresh.
+        var collectorOutcomes: [ProviderKind: CollectorOutcome] = [:]
     }
 
     struct RefreshPayload {
@@ -833,6 +838,10 @@ internal final class DataRefreshManager {
                 cloud: providerData,
                 local: localResults
             )
+            // 1.67: before the alerts and the widgets read the list, so that
+            // nothing warns about a limit that has started again.
+            let outcomes = collectedPass?.providerOutcomes ?? context.collectorOutcomes
+            let currentProviders = Self.withoutPastLimits(resolvedProviders, outcomes: outcomes, now: Date())
 
             // Scan local JSONL logs for precise token counts and costs.
             // v1.9.4: uses the sandbox-aware entry point so bookmarks are
@@ -884,9 +893,10 @@ internal final class DataRefreshManager {
             // given its folder still read "No providers". Display only: the
             // uploads below read the collector results and the scan itself.
             let shownProviders = Self.withScanBackedRows(
-                resolvedProviders,
+                currentProviders,
                 scan: scanResult,
-                enabledKinds: Set(context.providerConfigs.filter(\.isEnabled).map(\.kind))
+                enabledKinds: Set(context.providerConfigs.filter(\.isEnabled).map(\.kind)),
+                keptKinds: Set(outcomes.filter(\.value.keepsTheCard).keys)
             )
             let supplementedProviders = supplementedByCollectors.union(
                 Set(shownProviders.map(\.provider)).subtracting(resolvedProviders.map(\.provider))
@@ -1320,6 +1330,7 @@ internal final class DataRefreshManager {
     /// would be false.
     nonisolated static func foundATool(_ outcomes: [ProviderKind: CollectorOutcome]) -> Bool {
         outcomes.contains { kind, outcome in
+            if outcome.keepsTheCard { return true }
             switch outcome {
             case .notReady(.keychainApprovalNeeded), .notReady(.keychainDenied):
                 return true
@@ -1516,11 +1527,13 @@ internal final class DataRefreshManager {
         // from this Mac's log scan for an enabled provider that has neither
         // (v1.59, 59-15 F1), priced from the scan (v1.9.3). Display only:
         // the uploads below read the collector results and the scan itself.
+        let outcomes = collectedPass?.providerOutcomes ?? context.collectorOutcomes
         let providers = Self.localDisplayProviders(
             processRows: scanResult.providers,
             collectorRows: collectorResults.map(\.usage),
             scan: costScanResult,
-            enabledKinds: Set(context.providerConfigs.filter(\.isEnabled).map(\.kind))
+            enabledKinds: Set(context.providerConfigs.filter(\.isEnabled).map(\.kind)),
+            keptKinds: Set(outcomes.filter(\.value.keepsTheCard).keys)
         )
         let devices = [DeviceRecord(
             id: "local",
@@ -2415,7 +2428,8 @@ internal final class DataRefreshManager {
     /// nowhere, because only a provider card draws it, and on the App Store
     /// build an install that detected nothing in its first session never did.
     /// Now an enabled provider with scan rows in the rolling week and no row
-    /// of its own gets one from the scan (`scanBackedProviders`).
+    /// of its own gets one from the scan (`scanBackedProviders`). 1.67: so does
+    /// one in `keptKinds`, without figures (`CollectorOutcome.keepsTheCard`).
     ///
     /// Display only. The uploads read the collector results and the scan
     /// itself, never this list.
@@ -2424,6 +2438,7 @@ internal final class DataRefreshManager {
         collectorRows: [ProviderUsage],
         scan: CostUsageScanResult?,
         enabledKinds: Set<ProviderKind>,
+        keptKinds: Set<ProviderKind> = [],
         now: Date = Date()
     ) -> [ProviderUsage] {
         var merged: [String: ProviderUsage] = [:]
@@ -2432,6 +2447,9 @@ internal final class DataRefreshManager {
         let scanRows = scanBackedProviders(
             scan: scan, excluding: Set(merged.keys), enabledKinds: enabledKinds, now: now)
         for row in scanRows { merged[row.provider] = row }
+        for kind in keptKinds.intersection(enabledKinds) where merged[kind.rawValue] == nil {
+            merged[kind.rawValue] = emptyRow(kind.rawValue)
+        }
         let sorted = merged.values.sorted {
             if $0.today_usage != $1.today_usage { return $0.today_usage > $1.today_usage }
             return $0.provider < $1.provider
@@ -2441,16 +2459,22 @@ internal final class DataRefreshManager {
 
     /// 1.65 (A3): `rows`, and one from this Mac's log scan for each enabled
     /// provider that has none (`scanBackedProviders`), in
-    /// `mergeCloudWithLocal`'s order. Not priced: `applyCostScan` is. For the
-    /// screen only, as `localDisplayProviders` is.
+    /// `mergeCloudWithLocal`'s order. 1.67: then an empty one for each enabled
+    /// provider in `keptKinds` that still has none. Not priced:
+    /// `applyCostScan` is. For the screen only, as `localDisplayProviders` is.
     nonisolated static func withScanBackedRows(
         _ rows: [ProviderUsage],
         scan: CostUsageScanResult?,
         enabledKinds: Set<ProviderKind>,
+        keptKinds: Set<ProviderKind> = [],
         now: Date = Date()
     ) -> [ProviderUsage] {
-        let added = scanBackedProviders(
+        var added = scanBackedProviders(
             scan: scan, excluding: Set(rows.map(\.provider)), enabledKinds: enabledKinds, now: now)
+        let present = Set((rows + added).map(\.provider))
+        added += keptKinds.intersection(enabledKinds).map(\.rawValue)
+            .filter { !present.contains($0) }
+            .map { emptyRow($0) }
         guard !added.isEmpty else { return rows }
         return (rows + added).sorted {
             if $0.today_usage != $1.today_usage { return $0.today_usage > $1.today_usage }
@@ -2491,27 +2515,48 @@ internal final class DataRefreshManager {
         }
         return tokens.keys.sorted().map { name in
             let sums = tokens[name] ?? (today: 0, week: 0)
-            return ProviderUsage(
-                provider: name,
-                today_usage: sums.today,
-                week_usage: sums.week,
-                estimated_cost_today: 0,
-                estimated_cost_week: 0,
-                cost_status_today: "Unavailable",
-                cost_status_week: "Unavailable",
-                quota: nil,
-                remaining: nil,
-                status_text: "",
-                trend: [],
-                recent_sessions: [],
-                recent_errors: [],
-                metadata: ProviderMetadata(
-                    display_name: name,
-                    category: "cloud",
-                    supports_exact_cost: false,
-                    supports_quota: true
-                )
+            return emptyRow(name, today: sums.today, week: sums.week)
+        }
+    }
+
+    /// A row without a quota: the card says that none is available and why
+    /// (`collectorOutcomes`).
+    nonisolated private static func emptyRow(_ name: String, today: Int = 0, week: Int = 0) -> ProviderUsage {
+        ProviderUsage(
+            provider: name,
+            today_usage: today,
+            week_usage: week,
+            estimated_cost_today: 0,
+            estimated_cost_week: 0,
+            cost_status_today: "Unavailable",
+            cost_status_week: "Unavailable",
+            quota: nil,
+            remaining: nil,
+            status_text: "",
+            trend: [],
+            recent_sessions: [],
+            recent_errors: [],
+            metadata: ProviderMetadata(
+                display_name: name,
+                category: "cloud",
+                supports_exact_cost: false,
+                supports_quota: true
             )
+        )
+    }
+
+    /// 1.67: `rows`, without the limits that have reset since they were read
+    /// (`ProviderUsage.withoutPastLimits`), for a provider this Mac cannot read
+    /// because its sign-in waits for the tool. Its row is still the last good
+    /// read's. Other providers' rows are left as they are.
+    nonisolated static func withoutPastLimits(
+        _ rows: [ProviderUsage],
+        outcomes: [ProviderKind: CollectorOutcome],
+        now: Date
+    ) -> [ProviderUsage] {
+        rows.map { row in
+            guard let kind = row.providerKind, outcomes[kind] == .notReady(.loginExpired) else { return row }
+            return row.withoutPastLimits(now: now)
         }
     }
 
@@ -4502,7 +4547,8 @@ extension AppState {
             tierResolutionState: subscriptionManager.tierResolutionState,
             isLocalMode: isLocalMode,
             localScanConsent: localScanConsent,
-            localScanConsentV2: localScanConsentV2
+            localScanConsentV2: localScanConsentV2,
+            collectorOutcomes: collectorOutcomes
         )
     }
 
@@ -4567,6 +4613,7 @@ extension AppState {
                 guard let self else { return }
                 self.collectorOutcomes = outcomes
                 #if os(macOS)
+                CodexLimitsReading.note(outcomes)
                 // Detached: the RPC has a network timeout and this runs inside
                 // the refresh path. `reportCollectorStatusIfNeeded` self-gates
                 // on pairing and throttles itself, so a fire-and-forget here is

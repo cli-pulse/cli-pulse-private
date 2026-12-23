@@ -1178,6 +1178,10 @@
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "鑰匙圈存取需要授權";
 "collector_status.keychain_approval_needed_hint" = "點「連線 Claude Code」，輸入這台 Mac 的登入密碼，再點「永遠允許」，CLI Pulse 就能讀取你的 Claude Code 登入資訊並顯示配額。如果不想再被詢問，請在「設定 › 隱私」中開啟「略過 Claude Code 鑰匙圈存取」。";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "等待 %@ 執行";
+"collector_status.waiting_for_codex_hint" = "這台 Mac 上的 Codex 登入需要續期，而且只有 Codex 自己能續期。下次執行 Codex 時，這些限額就會更新。";
+"collector_status.last_read" = "上次在這台 Mac 上讀取：%@";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "開啟設定來連接這個服務商。";
 "collector_status.no_data" = "沒有回傳資料";

@@ -221,7 +221,75 @@ final class FirstRunFixesTests: XCTestCase {
             enabledKinds: Self.allKinds, now: Self.now).isEmpty)
     }
 
+    // MARK: - 1.67: a card kept for its reason
+
+    /// Codex's sign-in has expired: Codex has not run for days, so nothing in
+    /// this week's logs brings its card back, and only the card says why.
+    func testAWaitingCodexKeepsItsCard() throws {
+        XCTAssertTrue(CollectorOutcome.notReady(.loginExpired).keepsTheCard)
+        XCTAssertFalse(CollectorOutcome.notReady(.missingCredentials).keepsTheCard)
+        XCTAssertFalse(CollectorOutcome.producedData.keepsTheCard)
+
+        let old = CostUsageScanResult(entries: [
+            Self.entry(Self.day(-10), "Codex", input: 5_000, output: 500, cost: 3.00),
+        ])
+        for scan in [old, nil] {
+            let local = DataRefreshManager.localDisplayProviders(
+                processRows: [], collectorRows: [Self.collectorRow(.claude)], scan: scan,
+                enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now)
+            let cloud = DataRefreshManager.withScanBackedRows(
+                [Self.collectorRow(.claude)], scan: scan,
+                enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now)
+            for rows in [local, cloud] {
+                XCTAssertEqual(rows.map(\.provider), ["Claude", "Codex"], "no card is left to say what Codex waits for")
+                let codex = try XCTUnwrap(rows.last)
+                XCTAssertNil(codex.quota)
+                XCTAssertTrue(codex.tiers.isEmpty)
+                XCTAssertEqual(codex.week_usage, 0)
+            }
+        }
+    }
+
+    /// A row with figures is not replaced by the empty one, nor doubled.
+    func testAKeptKindThatHasARowKeepsThatRow() {
+        let scan = CostUsageScanResult(entries: [
+            Self.entry(Self.day(-6), "Codex", input: 5_000, output: 500, cost: 3.00),
+        ])
+        for rows in [
+            DataRefreshManager.localDisplayProviders(
+                processRows: [], collectorRows: [], scan: scan,
+                enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now),
+            DataRefreshManager.withScanBackedRows(
+                [], scan: scan, enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now),
+        ] {
+            XCTAssertEqual(rows.map(\.week_usage), [5_500])
+        }
+        let cloud = DataRefreshManager.withScanBackedRows(
+            [Self.collectorRow(.codex)], scan: nil, enabledKinds: Self.allKinds, keptKinds: [.codex], now: Self.now)
+        XCTAssertEqual(cloud.map(\.quota), [100])
+    }
+
+    func testAKeptKindThatIsSwitchedOffGetsNoCard() {
+        let enabled = Self.allKinds.subtracting([.codex])
+        XCTAssertTrue(DataRefreshManager.localDisplayProviders(
+            processRows: [], collectorRows: [], scan: nil,
+            enabledKinds: enabled, keptKinds: [.codex], now: Self.now).isEmpty)
+        XCTAssertTrue(DataRefreshManager.withScanBackedRows(
+            [], scan: nil, enabledKinds: enabled, keptKinds: [.codex], now: Self.now).isEmpty)
+    }
+
     #if os(macOS)
+    /// The same through a local refresh, and "No AI tools detected" is not
+    /// said beside it.
+    @MainActor
+    func testALocalRefreshShowsAWaitingCodex() async throws {
+        XCTAssertTrue(DataRefreshManager.foundATool([.codex: .notReady(.loginExpired)]))
+        let payload = try await Self.localRefreshPayload(
+            costEntries: [], configs: [ProviderConfig(kind: .codex)], outcome: .notReady(.loginExpired))
+        XCTAssertEqual(payload.providers.map(\.provider), ["Codex"])
+        XCTAssertEqual(payload.dashboard.risk_signals, [])
+    }
+
     // MARK: - F1 + F4 through a local refresh
 
     /// The App Store first run end to end: signed out, scan consent given, no

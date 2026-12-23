@@ -3276,13 +3276,14 @@ struct QASetupStates: View {
 }
 
 /// The reason lines `QARenderSurface.collectorReasons` draws: the card's own
-/// row (`CollectorOutcomeRow`) for the reasons 1.65 tells apart.
+/// row (`CollectorOutcomeRow`) for the reasons told apart since 1.65.
 struct QACollectorReasons: View {
     static let rows: [(kind: ProviderKind, reason: CollectorNotReadyReason)] = [
         (.codex, .folderAccess),
         (.gemini, .notInstalled),
         (.cursor, .needsCookie),
         (.cursor, .noBrowserSession),
+        (.codex, .loginExpired),
     ]
 
     var body: some View {

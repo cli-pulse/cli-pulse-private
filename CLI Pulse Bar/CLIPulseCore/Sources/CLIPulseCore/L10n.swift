@@ -723,6 +723,17 @@ public enum L10n {
         public static var keychainApprovalNeeded: String { tr("collector_status.keychain_approval_needed") }
         /// Names Claude Code, Connect Claude Code and Always Allow: Claude is the only producer.
         public static var keychainApprovalNeededHint: String { tr("collector_status.keychain_approval_needed_hint") }
+        /// 1.67: the tool's sign-in has expired and only the tool renews it
+        /// (`CollectorNotReadyReason.loginExpired`).
+        public static func waitingFor(_ provider: String) -> String {
+            tr("collector_status.waiting_for", provider)
+        }
+        /// Names Codex: it is the only producer of the reason.
+        public static var waitingForCodexHint: String { tr("collector_status.waiting_for_codex_hint") }
+        /// Takes a relative time ("3d ago"), already in the app's language.
+        public static func lastRead(_ time: String) -> String {
+            tr("collector_status.last_read", time)
+        }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
         public static var noData: String { tr("collector_status.no_data") }

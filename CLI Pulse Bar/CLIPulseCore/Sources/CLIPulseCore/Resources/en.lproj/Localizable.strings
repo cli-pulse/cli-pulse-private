@@ -1187,6 +1187,10 @@ This switch used to also enable remote CLI sessions and remote permission approv
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "Keychain access needs approval";
 "collector_status.keychain_approval_needed_hint" = "Click Connect Claude Code, type your Mac password, and choose Always Allow. CLI Pulse can then read your Claude Code login and show your quota. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "Waiting for %@";
+"collector_status.waiting_for_codex_hint" = "Codex's sign-in on this Mac needs renewing, and only Codex does that. These limits update the next time Codex runs.";
+"collector_status.last_read" = "Last read on this Mac: %@";
 "collector_status.not_set_up" = "Not set up";
 "collector_status.not_set_up_hint" = "Open Settings to connect this provider.";
 "collector_status.no_data" = "No data returned";
