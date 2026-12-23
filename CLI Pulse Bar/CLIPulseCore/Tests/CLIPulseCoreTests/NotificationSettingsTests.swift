@@ -226,9 +226,11 @@ final class NotificationSettingsTests: XCTestCase {
                 announcesAlerts: { announces }, afterRefresh: {}, handleTokenExpired: { _ in },
                 activeSuppressedAlertIDs: { dismissed }, setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in },
                 publishScanFirst: { _ in }, setCollectorOutcomes: { _ in }))
-            let warning = AlertThresholdsStore.load().warning
+            // Only the alert of the highest threshold is dismissed in these tests.
+            let thresholds = AlertThresholdsStore.load()
+            let end = dismissed.isEmpty ? Int.max : thresholds.critical
             XCTAssertEqual(
-                listed?.count, dismissed.isEmpty ? used.values.filter { $0 >= warning }.count : 0, "control: listed in Alerts")
+                listed?.count, used.values.filter { $0 >= thresholds.warning && $0 < end }.count, "control: listed in Alerts")
             return banners.sorted()
         }
     }
@@ -332,6 +334,41 @@ final class NotificationSettingsTests: XCTestCase {
                 XCTAssertEqual(shown, [])
                 shown = await mac.refresh(["Claude": next])
                 XCTAssertEqual(shown, next == 96 ? [critical] : [], "at \(next)%, account \(!account.isEmpty)")
+            }
+        }
+    }
+
+    /// The end of a snooze sends the notification again, whether or not the
+    /// window was read in the meantime. The lower threshold stays seen, and a
+    /// dismissed alert sends nothing.
+    @MainActor
+    func testASnoozeEndsTheSameWhenTheQuotaWasNotRead() async {
+        let critical = "quota-Claude-Weekly-95"
+        let failed: [String: Int] = [:]
+        let withoutTheWindow = ["Claude/5h Window": 50]
+        for account in ["", Self.account] {
+            for relaunched in [false, true] {
+                for snoozed in [[failed], [withoutTheWindow], [["Claude": 96]], [["Claude": 96], failed], [failed, ["Claude": 96]]] {
+                    // What is read when it is over, or while the dismissal lasts.
+                    for (next, isOver, banners) in [(96, true, [critical]), (85, true, []), (96, false, []), (85, false, [])] {
+                        setUpAgain()
+                        let mac = LocalMac(account: account)
+                        let step = "\(snoozed), then \(next)%, over \(isOver), account \(!account.isEmpty), relaunched \(relaunched)"
+                        _ = await mac.refresh(["Claude": 50])
+                        var shown = await mac.refresh(["Claude": 96])
+                        XCTAssertEqual(shown, [critical], step)
+                        for used in snoozed {
+                            if relaunched { mac.restart() }
+                            shown = await mac.refresh(used, dismissed: [critical])
+                            XCTAssertEqual(shown, [], step)
+                        }
+                        for expected in [banners, []] {
+                            if relaunched { mac.restart() }
+                            shown = await mac.refresh(["Claude": next], dismissed: isOver ? [] : [critical])
+                            XCTAssertEqual(shown, expected, step)
+                        }
+                    }
+                }
             }
         }
     }
