@@ -109,7 +109,7 @@ final class Claude5PricingTests: XCTestCase {
             "display name must survive an unpriced model"
         )
         XCTAssertEqual(
-            P.claudePricingKey("claude-opus-6"), "claude-opus-5-5",
+            P.claudePricingKey("claude-opus-6"), "claude-opus-5-6",
             "…while still being charged at the newest priced sibling's rate"
         )
         // `gpt-5.6-sol` has its own row since 1.56; `gpt-5.7` is the unknown
@@ -129,11 +129,11 @@ final class Claude5PricingTests: XCTestCase {
 
     /// A generation bump must outrank any minor: `claude-opus-5` (5, 0) beats
     /// `claude-opus-4-8` (4, 8). Getting this backwards is subtle and cheap to
-    /// pin. With `claude-opus-5-5` (5, 5) priced, an unknown `claude-opus-6`
+    /// pin. With `claude-opus-5-6` (5, 6) priced, an unknown `claude-opus-6`
     /// borrows it, and an unknown `claude-opus-5-1` (5, 1) still takes
     /// `claude-opus-5` (5, 0) over `claude-opus-4-8` (4, 8).
     func testGenerationOutranksMinor() {
-        XCTAssertEqual(P.claudePricingKey("claude-opus-6"), "claude-opus-5-5")
+        XCTAssertEqual(P.claudePricingKey("claude-opus-6"), "claude-opus-5-6")
         XCTAssertEqual(P.claudePricingKey("claude-opus-5-1"), "claude-opus-5")
     }
 
@@ -147,7 +147,7 @@ final class Claude5PricingTests: XCTestCase {
     /// the comparison against real minors. This trap is called out in the
     /// original code and is preserved.
     func testDatedLegacyKeyCannotWinTheFallback() {
-        XCTAssertEqual(P.claudePricingKey("claude-sonnet-9"), "claude-sonnet-5-5")
+        XCTAssertEqual(P.claudePricingKey("claude-sonnet-9"), "claude-sonnet-5-6")
     }
 
     /// A family that has never been priced gets nothing, and that is correct.
@@ -200,7 +200,7 @@ final class Claude5PricingTests: XCTestCase {
     func testFallbackTieBreakIsDeterministic() {
         for _ in 0..<50 {
             XCTAssertEqual(P.codexPricingKey("gpt-5.7"), "gpt-5.6-sol")
-            XCTAssertEqual(P.claudePricingKey("claude-opus-6"), "claude-opus-5-5")
+            XCTAssertEqual(P.claudePricingKey("claude-opus-6"), "claude-opus-5-6")
         }
     }
 

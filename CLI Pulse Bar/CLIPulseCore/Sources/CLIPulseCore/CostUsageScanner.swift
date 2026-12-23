@@ -1170,6 +1170,10 @@ public enum CostUsageScanner {
         /// decided by its whole prompt (`ClaudePricingTable.requestCostUSD`).
         /// `cacheCreation1hInputTokens` is the part of the cache writes that
         /// went to the 1-hour cache, charged 2x input instead of 1.25x.
+        ///
+        /// 1.67: `fast` is a response that ran in Fast mode, charged at the
+        /// Fast multiple of the rate (`ClaudePricingTable.fastMultipliers`),
+        /// only for a row the model is exactly, never a borrowed one.
         static func claudeCostUSD(
             model: String,
             inputTokens: Int,
@@ -1177,11 +1181,12 @@ public enum CostUsageScanner {
             cacheCreationInputTokens: Int,
             cacheCreation1hInputTokens: Int = 0,
             outputTokens: Int,
+            fast: Bool = false,
             at date: Date? = nil
         ) -> Double? {
-            guard let key = claudePricingKey(model),
-                  let rates = ClaudePricingTable.rates(forKey: key, at: date) else { return nil }
-            return ClaudePricingTable.requestCostUSD(
+            guard let resolution = claudePriceResolution(model),
+                  let rates = ClaudePricingTable.rates(forKey: resolution.key, at: date) else { return nil }
+            let cost = ClaudePricingTable.requestCostUSD(
                 rates: rates,
                 inputTokens: inputTokens,
                 cacheReadTokens: cacheReadInputTokens,
@@ -1189,6 +1194,9 @@ public enum CostUsageScanner {
                 cacheWrite1hTokens: cacheCreation1hInputTokens,
                 outputTokens: outputTokens
             )
+            guard fast, !resolution.isApproximate,
+                  let multiplier = ClaudePricingTable.fastMultipliers[resolution.key] else { return cost }
+            return cost * multiplier
         }
 
         /// What a day's SUM of Claude responses would cost at today's
@@ -1219,17 +1227,21 @@ public enum CostUsageScanner {
             "claude-haiku-4-5-20251001", "claude-opus-4-1-20250805",
             "claude-opus-6", "claude-opus-5-9", "claude-fable-6", "claude-sonnet-6", "claude-sonnet-4-9",
             "claude-haiku-5", "claude-brandnew-1", "<synthetic>",
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6",
+            "claude-haiku-5-5", "claude-haiku-6",
         ]
 
         /// Everything a stored Claude cost depends on, as text: every key and
         /// rate of `ClaudePricingTable.current`, every dated entry in
-        /// `superseded` (in the order the lookup reads them), and how each of
-        /// `claudeFingerprintModelNames` resolves to a row. The tables are
-        /// parameters only so a test can show that a change to either changes
-        /// the fingerprint; the name lines always use the real resolution.
+        /// `superseded` (in the order the lookup reads them), every Fast
+        /// multiple, and how each of `claudeFingerprintModelNames` resolves to
+        /// a row. The tables are parameters only so a test can show that a
+        /// change to any of them changes the fingerprint; the name lines always
+        /// use the real resolution.
         static func claudeRatesFingerprint(
             current: [String: ClaudePricingTable.Rates] = ClaudePricingTable.current,
-            superseded: [String: [ClaudePricingTable.DatedRates]] = ClaudePricingTable.superseded
+            superseded: [String: [ClaudePricingTable.DatedRates]] = ClaudePricingTable.superseded,
+            fastMultipliers: [String: Double] = ClaudePricingTable.fastMultipliers
         ) -> String {
             func number(_ value: Double) -> String { String(format: "%.17g", value) }
             func prices(_ r: ClaudePricingTable.TokenRates?) -> String {
@@ -1248,6 +1260,10 @@ public enum CostUsageScanner {
             for name in claudeFingerprintModelNames {
                 let resolution = claudePriceResolution(name)
                 lines.append("name \(name) -> \(normalizeClaudeModel(name)) -> \(resolution?.key ?? "nil") \(resolution?.isApproximate == true ? "approximate" : "exact")")
+            }
+            // 1.67: what a response in Fast mode costs.
+            for key in fastMultipliers.keys.sorted() {
+                lines.append("fast \(key) x\(number(fastMultipliers[key] ?? 1))")
             }
             return lines.joined(separator: "\n")
         }
@@ -2150,13 +2166,14 @@ public enum CostUsageScanner {
         }
 
         /// What pricing a line needs beyond its row: when it was written (a
-        /// response is charged the rate in force then) and how many of its
-        /// cache writes went to the 1-hour cache.
+        /// response is charged the rate in force then), how many of its cache
+        /// writes went to the 1-hour cache, and whether it ran in Fast mode.
         struct LinePricing {
             var at: Date?
             var cacheCreate1h: Int
+            var fast: Bool
             /// For a row whose cost is already in it; `priced` is not called on it.
-            static var alreadyPriced: LinePricing { LinePricing(at: nil, cacheCreate1h: 0) }
+            static var alreadyPriced: LinePricing { LinePricing(at: nil, cacheCreate1h: 0, fast: false) }
         }
 
         /// The row with its cost in slot 4. A response is priced once, for
@@ -2172,6 +2189,7 @@ public enum CostUsageScanner {
                 cacheCreationInputTokens: p[safeIdx: 2] ?? 0,
                 cacheCreation1hInputTokens: line.cacheCreate1h,
                 outputTokens: p[safeIdx: 3] ?? 0,
+                fast: line.fast,
                 at: line.at
             )
             while row.packed.count < 5 { row.packed.append(0) }
@@ -2252,11 +2270,13 @@ public enum CostUsageScanner {
                 let output = max(0, toInt(usage["output_tokens"]))
                 if input == 0, cacheCreate == 0, cacheRead == 0, output == 0 { return }
                 // Claude Code splits the writes by cache lifetime; a log
-                // without the split is charged at the 5-minute rate.
+                // without the split is charged at the 5-minute rate. `speed` is
+                // the one the response ran at, "fast" or "standard".
                 let cacheCreation = usage["cache_creation"] as? [String: Any]
                 let pricing = LinePricing(
                     at: instant,
-                    cacheCreate1h: max(0, toInt(cacheCreation?["ephemeral_1h_input_tokens"]))
+                    cacheCreate1h: max(0, toInt(cacheCreation?["ephemeral_1h_input_tokens"])),
+                    fast: (usage["speed"] as? String) == "fast"
                 )
 
                 let incomplete = CostUsageAccountingRules.isPreliminaryClaudeProxyUsage(

@@ -9,11 +9,11 @@ import Foundation
 ///
 /// Source: Anthropic's pricing page,
 /// https://platform.claude.com/docs/en/about-claude/pricing, read on
-/// 2026-10-03 ("Model pricing", "Prompt caching" and "Long context pricing"),
-/// and the API release notes, https://platform.claude.com/docs/en/release-notes/api,
-/// for the dates. Each row is written in the page's column order, per million
-/// tokens: base input, 5-minute cache write, 1-hour cache write, cache hit,
-/// output (`row`).
+/// 2026-12-23 ("Model pricing", "Fast mode pricing" and "Long context
+/// pricing"), and the release notes,
+/// https://platform.claude.com/docs/en/release-notes/overview, for the dates.
+/// Each row is written in the page's column order, per million tokens: base
+/// input, 5-minute cache write, 1-hour cache write, cache hit, output (`row`).
 ///
 /// Until 1.56 the Mac table stopped at Claude Opus 5, Sonnet 5 and Fable 5.
 /// Claude Opus 5.5 ($4 / $20, cache hits $0.20) borrowed Opus 5's $5 / $25
@@ -32,8 +32,8 @@ public enum ClaudePricingTable {
         /// Writing to the 1-hour cache: 2x input.
         public let cacheWrite1h: Double
         /// A cache hit (which also refreshes the entry): 0.1x input, except
-        /// 0.05x on Claude Opus 5.5 and 0.025x on Claude Fable 5.1 and
-        /// Mythos 5.1.
+        /// 0.05x on Claude Opus 5.6 and 5.5 and Sonnet 5.6 and 5.5, and
+        /// 0.025x on Claude Fable 5.2 and 5.1 and Mythos 5.2 and 5.1.
         public let cacheRead: Double
         public let output: Double
 
@@ -84,9 +84,15 @@ public enum ClaudePricingTable {
     /// https://web.archive.org/web/20260301150515/https://platform.claude.com/docs/en/about-claude/pricing:
     /// Opus 4.6 $10 / $37.50, Sonnet 4.6 / 4.5 / 4 $6 / $22.50), with
     /// "prompt caching multipliers ... on top of long context pricing".
-    private static func tiered(_ standard: TokenRates, above: TokenRates) -> Rates {
-        Rates(standard: standard, longContextThreshold: longContextThreshold, longContext: above)
+    /// Haiku 5.5's step is at 100K instead.
+    private static func tiered(_ standard: TokenRates, above: TokenRates, over threshold: Int = longContextThreshold) -> Rates {
+        Rates(standard: standard, longContextThreshold: threshold, longContext: above)
     }
+
+    /// Claude Haiku 5.5: "a request whose prompt is over 100,000 tokens pays
+    /// higher prices" ("Long context pricing"), where the prompt counts cache
+    /// reads and writes and each request is priced on its own.
+    public static let haiku55LongContextThreshold = 100_000
 
     private static let opus4 = row(5, 6.25, 10, 0.50, 25)
     private static let opus4LongContext = row(10, 12.50, 20, 1, 37.50)
@@ -94,6 +100,8 @@ public enum ClaudePricingTable {
     private static let sonnet4LongContext = row(6, 7.50, 12, 0.60, 22.50)
     private static let opus41 = row(15, 18.75, 30, 1.50, 75)
     private static let haiku45 = row(1, 1.25, 2, 0.10, 5)
+    private static let haiku55 = row(0.10, 0.125, 0.20, 0.01, 0.50)
+    private static let haiku55LongContext = row(0.50, 0.625, 1, 0.05, 2.50)
 
     // MARK: - Rates in force today
 
@@ -101,17 +109,23 @@ public enum ClaudePricingTable {
     /// `CostUsageScanner.Pricing.normalizeClaudeModel` drops a provider prefix
     /// or a date suffix the base of which has a row).
     ///
-    /// Every row matches the page's "Model pricing" table on 2026-10-03. The
-    /// page lists no long-context tier for any current model: "Claude 4.6 and
-    /// later models ... include the full 1M token context window at standard
-    /// pricing."
+    /// Every row matches the page's "Model pricing" table on 2026-12-23. Of
+    /// the current models only Haiku 5.5 has a long-context tier: "Claude 4.6
+    /// and later models (except Claude Haiku 5.5) ... include the full 1M token
+    /// context window at standard pricing."
     public static let current: [String: Rates] = [
+        // Fable and Mythos 5.2 (released 2026-11-09): $8 / $40, cache hits at
+        // 0.025x input ($0.20).
+        "claude-fable-5-2": Rates(standard: row(8, 10, 16, 0.20, 40)),
+        "claude-mythos-5-2": Rates(standard: row(8, 10, 16, 0.20, 40)),
         // Fable and Mythos 5.1 (released 2026-09-01): Fable 5's prices, with
         // cache hits at 0.025x input ($0.25), "a quarter of Claude Fable 5's".
         "claude-fable-5-1": Rates(standard: row(10, 12.50, 20, 0.25, 50)),
         "claude-mythos-5-1": Rates(standard: row(10, 12.50, 20, 0.25, 50)),
         "claude-fable-5": Rates(standard: row(10, 12.50, 20, 1, 50)),
         "claude-mythos-5": Rates(standard: row(10, 12.50, 20, 1, 50)),
+        // Opus 5.6 (released 2026-12-21): Opus 5.5's prices.
+        "claude-opus-5-6": Rates(standard: row(4, 5, 8, 0.20, 20)),
         // Opus 5.5 (released 2026-09-22): $4 / $20, cache hits at 0.05x
         // input ($0.20).
         "claude-opus-5-5": Rates(standard: row(4, 5, 8, 0.20, 20)),
@@ -124,8 +138,12 @@ public enum ClaudePricingTable {
         "claude-opus-4-5-20251101": Rates(standard: opus4),
         "claude-opus-4-1": Rates(standard: opus41),
         "claude-opus-4-20250514": Rates(standard: opus41),
-        // Sonnet 5.5 (released 2026-09-28): Sonnet 5's prices.
-        "claude-sonnet-5-5": Rates(standard: row(2, 2.50, 4, 0.20, 10)),
+        // Sonnet 5.6 (released 2026-12-21): Sonnet 5.5's prices.
+        "claude-sonnet-5-6": Rates(standard: row(2, 2.50, 4, 0.10, 10)),
+        // Sonnet 5.5 (released 2026-09-28): Sonnet 5's prices, with cache hits
+        // at 0.05x input ($0.10) since 2026-10-07; the $0.20 before is in
+        // `superseded`.
+        "claude-sonnet-5-5": Rates(standard: row(2, 2.50, 4, 0.10, 10)),
         // Sonnet 5 launched on 2026-06-30 at $2 / $10, "introductory" through
         // 2026-08-31; on 2026-08-10 that became the standard price and "the
         // previously scheduled increase to $3 / $15 ... on September 1, 2026
@@ -141,6 +159,9 @@ public enum ClaudePricingTable {
         "claude-sonnet-4-5": tiered(sonnet4, above: sonnet4LongContext),
         "claude-sonnet-4-5-20250929": tiered(sonnet4, above: sonnet4LongContext),
         "claude-sonnet-4-20250514": tiered(sonnet4, above: sonnet4LongContext),
+        // Haiku 5.5 (released 2026-10-07): $0.10 / $0.50 for a prompt of up to
+        // 100,000 tokens, five times that for a longer one.
+        "claude-haiku-5-5": tiered(haiku55, above: haiku55LongContext, over: haiku55LongContextThreshold),
         "claude-haiku-4-5": Rates(standard: haiku45),
         "claude-haiku-4-5-20251001": Rates(standard: haiku45),
     ]
@@ -151,6 +172,14 @@ public enum ClaudePricingTable {
     /// Sonnet 4.6, at standard pricing" (API release notes, March 13, 2026).
     /// Dated 00:00 UTC, the convention of `CodexPricingTable`'s dates.
     public static let longContextAtStandardPricing = Date(timeIntervalSince1970: 1_773_360_000)
+
+    /// "We've lowered the price of prompt cache reads on Claude Sonnet 5.5 from
+    /// $0.20 USD to $0.10 USD per million tokens" (release notes, October 7,
+    /// 2026). The pricing page still listed $0.20 on October 6 and listed $0.10
+    /// on October 9 (https://web.archive.org/web/20261006160118/ and
+    /// https://web.archive.org/web/20261009103426/, each followed by the page's
+    /// address). Dated 00:00 UTC like the date above.
+    public static let sonnet55CacheReadCut = Date(timeIntervalSince1970: 1_791_331_200)
 
     /// A rate that applied until `until` (exclusive).
     public struct DatedRates: Sendable {
@@ -165,10 +194,40 @@ public enum ClaudePricingTable {
     ///
     /// Opus 4.6 (1M beta from 2026-02-05) and Sonnet 4.6 (from its release on
     /// 2026-02-17) paid the long-context tier above 200K until 2026-03-13.
+    /// Sonnet 5.5's cache hits cost twice today's price until 2026-10-07.
     public static let superseded: [String: [DatedRates]] = [
         "claude-opus-4-6": [DatedRates(until: longContextAtStandardPricing, rates: tiered(opus4, above: opus4LongContext))],
         "claude-opus-4-6-20260205": [DatedRates(until: longContextAtStandardPricing, rates: tiered(opus4, above: opus4LongContext))],
         "claude-sonnet-4-6": [DatedRates(until: longContextAtStandardPricing, rates: tiered(sonnet4, above: sonnet4LongContext))],
+        "claude-sonnet-5-5": [DatedRates(until: sonnet55CacheReadCut, rates: Rates(standard: row(2, 2.50, 4, 0.20, 10)))],
+    ]
+
+    // MARK: - Fast mode
+
+    /// What a response that ran in Fast mode costs, as a multiple of the
+    /// standard rate, per row. One multiple covers every kind of token: Fast
+    /// prices "apply across the full context window" and the caching
+    /// multipliers "apply on top of fast mode prices" ("Fast mode pricing").
+    ///
+    /// Today's: Fable and Mythos 5.2 $16 / $80, Opus 5.6 and 5.5 $8 / $40, Opus
+    /// 5 $10 / $50 (pricing page, 2026-12-23). No longer listed: Opus 4.8 $10 /
+    /// $50 (that page on 2026-11-11,
+    /// https://web.archive.org/web/20261111034421/https://platform.claude.com/docs/en/about-claude/pricing);
+    /// Opus 4.7 and 4.6 $30 / $150 (the Fast mode page on 2026-05-19,
+    /// https://web.archive.org/web/20260519163139/https://platform.claude.com/docs/en/build-with-claude/fast-mode).
+    /// In February 2026 that page also listed $60 / $225 above 200K for Opus
+    /// 4.6, which is 6x its long-context tier of then, so the multiple holds
+    /// for its earlier rates too.
+    ///
+    /// No dates: the log says which speed a response really ran at, and Fast
+    /// mode was removed from the older models, not repriced. A row not listed
+    /// here is charged the standard rate.
+    public static let fastMultipliers: [String: Double] = [
+        "claude-fable-5-2": 2, "claude-mythos-5-2": 2,
+        "claude-opus-5-6": 2, "claude-opus-5-5": 2, "claude-opus-5": 2,
+        "claude-opus-4-8": 2,
+        "claude-opus-4-7": 6,
+        "claude-opus-4-6": 6, "claude-opus-4-6-20260205": 6,
     ]
 
     // MARK: - Lookup

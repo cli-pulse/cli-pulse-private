@@ -77,7 +77,15 @@ import Foundation
 ///   8 — not used for Claude. It is the Codex cache's (1.56, P0-1b).
 ///   9 — not used for Claude. It is the Codex cache's (1.59.1, N1).
 ///  10 — not used for Claude. It is the Codex cache's (1.60, A4/A5).
-let costUsageCachePricingVersion: Int = 7
+///  11 — 1.67: Anthropic's prices on 2026-12-23. Rows for Fable 5.2 and
+///       Mythos 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5, which had borrowed an
+///       older model's rate (Haiku 5.5 ten times its own input price), with
+///       Haiku 5.5's step at a prompt of 100,000 tokens; Sonnet 5.5's cache
+///       hits at $0.10 from 2026-10-07 (it was $0.20 throughout); and a
+///       response in Fast mode (`usage.speed`) at the Fast price
+///       (`ClaudePricingTable.fastMultipliers`), not the standard one. A cache
+///       written under 7 holds costs at the old table.
+let costUsageCachePricingVersion: Int = 11
 
 /// Cache-rules version for the Codex cache (`codex-v2.json`). Bump it when
 /// `CodexPricingTable` changes (a row added, removed or repriced, a dated rate,
@@ -239,8 +247,8 @@ struct CostUsageClaudeOpenRow: Codable, Equatable {
 
     /// A stable 64-bit hash of what the row adds, cost aside: the cost follows
     /// from the model and the tokens under the cache's rules version (and
-    /// from the line's time and 1-hour cache writes, which a repeat of the
-    /// same line shares).
+    /// from the line's time, 1-hour cache writes and speed, which a repeat of
+    /// the same line shares).
     var fingerprint: UInt64 {
         let p = packed
         let text = "\(day)\u{1F}\(model)\u{1F}\(p[safeIdx: 0] ?? 0),\(p[safeIdx: 1] ?? 0),\(p[safeIdx: 2] ?? 0),\(p[safeIdx: 3] ?? 0)\u{1F}\(incomplete ? 1 : 0)"

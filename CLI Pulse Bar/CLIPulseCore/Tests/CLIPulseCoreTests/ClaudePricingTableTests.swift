@@ -11,9 +11,10 @@ import XCTest
 /// 5-minute rate although Claude Code writes much of its cache for an hour.
 ///
 /// The rows are Anthropic's, checked against
-/// https://platform.claude.com/docs/en/about-claude/pricing on 2026-10-03.
+/// https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-23.
 /// Dated rates: Opus 4.6 and Sonnet 4.6 paid the 200K long-context tier until
-/// their 1M window went to standard pricing on 2026-03-13 (API release notes).
+/// their 1M window went to standard pricing on 2026-03-13, and Sonnet 5.5's
+/// cache hits cost $0.20 until 2026-10-07 (release notes).
 final class ClaudePricingTableTests: XCTestCase {
 
     private typealias T = ClaudePricingTable
@@ -26,7 +27,7 @@ final class ClaudePricingTableTests: XCTestCase {
     /// USD per million tokens of each kind at standard rates, in the page's
     /// column order: base input, 5-minute cache write, 1-hour cache write,
     /// cache hit, output. Measured on 100K-token requests, under every 200K
-    /// tier.
+    /// tier and the last size at Haiku 5.5's lower price.
     private func perMillion(_ rates: T.Rates) -> [Double] {
         let n = 100_000
         return [
@@ -41,23 +42,29 @@ final class ClaudePricingTableTests: XCTestCase {
 
     // MARK: - Today's rates
 
-    /// The "Model pricing" table on Anthropic's page, 2026-10-03, row by row.
+    /// The "Model pricing" table on Anthropic's page, 2026-12-23, row by row.
     /// Every row of `current` has to be listed here, so a row added to the
     /// table without being read against the page fails.
     func test_publishedRatesPerMillionTokens() {
+        let fable52 = [8, 10, 16, 0.2, 40]
         let fable51 = [10, 12.5, 20, 0.25, 50]
         let fable5 = [10, 12.5, 20, 1, 50]
+        let opus55 = [4, 5, 8, 0.2, 20]
         let opus4 = [5, 6.25, 10, 0.5, 25]
         let opus41 = [15, 18.75, 30, 1.5, 75]
+        let sonnet55 = [2, 2.5, 4, 0.1, 10]
         let sonnet5 = [2, 2.5, 4, 0.2, 10]
         let sonnet4 = [3, 3.75, 6, 0.3, 15]
         let haiku45 = [1, 1.25, 2, 0.1, 5]
         let expected: [String: [Double]] = [
+            "claude-fable-5-2": fable52,
+            "claude-mythos-5-2": fable52,
             "claude-fable-5-1": fable51,
             "claude-mythos-5-1": fable51,
             "claude-fable-5": fable5,
             "claude-mythos-5": fable5,
-            "claude-opus-5-5": [4, 5, 8, 0.2, 20],
+            "claude-opus-5-6": opus55,
+            "claude-opus-5-5": opus55,
             "claude-opus-5": opus4,
             "claude-opus-4-8": opus4,
             "claude-opus-4-7": opus4,
@@ -67,12 +74,14 @@ final class ClaudePricingTableTests: XCTestCase {
             "claude-opus-4-5-20251101": opus4,
             "claude-opus-4-1": opus41,
             "claude-opus-4-20250514": opus41,
-            "claude-sonnet-5-5": sonnet5,
+            "claude-sonnet-5-6": sonnet55,
+            "claude-sonnet-5-5": sonnet55,
             "claude-sonnet-5": sonnet5,
             "claude-sonnet-4-6": sonnet4,
             "claude-sonnet-4-5": sonnet4,
             "claude-sonnet-4-5-20250929": sonnet4,
             "claude-sonnet-4-20250514": sonnet4,
+            "claude-haiku-5-5": [0.1, 0.125, 0.2, 0.01, 0.5],
             "claude-haiku-4-5": haiku45,
             "claude-haiku-4-5-20251001": haiku45,
         ]
@@ -87,12 +96,14 @@ final class ClaudePricingTableTests: XCTestCase {
     }
 
     /// The page's caching multipliers: a 5-minute write is 1.25x input, a
-    /// 1-hour write 2x, a cache hit 0.1x — except 0.05x on Opus 5.5 and 0.025x
-    /// on Fable 5.1 and Mythos 5.1. Cache hits are most of a Claude Code day's
-    /// tokens, which is why the two exceptions matter.
+    /// 1-hour write 2x, a cache hit 0.1x — except 0.05x on Opus 5.6 and 5.5
+    /// and Sonnet 5.6 and 5.5, and 0.025x on Fable and Mythos 5.2 and 5.1.
+    /// Cache hits are most of a Claude Code day's tokens, which is why the
+    /// exceptions matter.
     func test_cacheRatesFollowThePagesMultipliers() {
         let hitMultiplier: [String: Double] = [
-            "claude-opus-5-5": 0.05, "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025,
+            "claude-opus-5-6": 0.05, "claude-opus-5-5": 0.05, "claude-sonnet-5-6": 0.05, "claude-sonnet-5-5": 0.05,
+            "claude-fable-5-2": 0.025, "claude-mythos-5-2": 0.025, "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025,
         ]
         for (model, rates) in T.current {
             let tiers: [(String, T.TokenRates?)] = [("standard", rates.standard), ("long context", rates.longContext)]
@@ -106,19 +117,41 @@ final class ClaudePricingTableTests: XCTestCase {
         }
     }
 
-    /// "Claude 4.6 and later models ... include the full 1M token context
-    /// window at standard pricing." Only Sonnet 4 and 4.5, whose 1M beta was
-    /// retired on 2026-04-30, keep a tier today, and it is 2x input and 1.5x
-    /// output above 200K.
-    func test_onlySonnet4And45HaveALongContextTierToday() {
-        let tiered = Set(T.current.filter { $0.value.longContextThreshold != nil }.keys)
-        XCTAssertEqual(tiered, ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929", "claude-sonnet-4-20250514"])
-        for key in tiered {
-            let rates = T.current[key]!
-            XCTAssertEqual(rates.longContextThreshold, 200_000)
-            XCTAssertEqual(rates.longContext?.input ?? 0, rates.standard.input * 2, accuracy: 1e-15, key)
-            XCTAssertEqual(rates.longContext?.output ?? 0, rates.standard.output * 1.5, accuracy: 1e-15, key)
+    /// "Claude 4.6 and later models (except Claude Haiku 5.5) ... include the
+    /// full 1M token context window at standard pricing." Only Sonnet 4 and
+    /// 4.5, whose 1M beta was retired on 2026-04-30, and Haiku 5.5 have a tier
+    /// today: 2x input and 1.5x output above 200K, and 5x both above 100K.
+    func test_onlySonnet4And45AndHaiku55HaveALongContextTierToday() {
+        let tiers: [String: (threshold: Int, input: Double, output: Double)] = [
+            "claude-sonnet-4-5": (200_000, 2, 1.5),
+            "claude-sonnet-4-5-20250929": (200_000, 2, 1.5),
+            "claude-sonnet-4-20250514": (200_000, 2, 1.5),
+            "claude-haiku-5-5": (100_000, 5, 5),
+        ]
+        XCTAssertEqual(Set(T.current.filter { $0.value.longContextThreshold != nil }.keys), Set(tiers.keys))
+        for (key, tier) in tiers {
+            guard let rates = T.current[key] else { continue }
+            XCTAssertEqual(rates.longContextThreshold, tier.threshold, key)
+            XCTAssertEqual(rates.longContext?.input ?? 0, rates.standard.input * tier.input, accuracy: 1e-15, key)
+            XCTAssertEqual(rates.longContext?.output ?? 0, rates.standard.output * tier.output, accuracy: 1e-15, key)
         }
+    }
+
+    /// Haiku 5.5: a prompt of 100,000 tokens is still at the lower price, and
+    /// one more token moves the whole request, output included. The prompt
+    /// counts cache reads and writes; output does not count toward it.
+    func test_haiku55PaysTheHigherPriceOver100KPromptTokens() throws {
+        let haiku = try XCTUnwrap(T.current["claude-haiku-5-5"])
+        func cost(_ input: Int, read: Int = 0, write: Int = 0, output: Int) -> Double {
+            T.requestCostUSD(rates: haiku, inputTokens: input, cacheReadTokens: read, cacheWriteTokens: write, outputTokens: output)
+        }
+        XCTAssertEqual(cost(100_000, output: 1_000), 100_000 * 1e-7 + 1_000 * 5e-7, accuracy: 1e-12)
+        XCTAssertEqual(cost(100_001, output: 1_000), 100_001 * 5e-7 + 1_000 * 2.5e-6, accuracy: 1e-12)
+        XCTAssertEqual(cost(1, read: 60_000, write: 39_999, output: 0),
+                       1 * 1e-7 + 60_000 * 1e-8 + 39_999 * 1.25e-7, accuracy: 1e-12)
+        XCTAssertEqual(cost(1, read: 60_000, write: 40_000, output: 0),
+                       1 * 5e-7 + 60_000 * 5e-8 + 40_000 * 6.25e-7, accuracy: 1e-12)
+        XCTAssertEqual(cost(1, output: 200_000), 1 * 1e-7 + 200_000 * 5e-7, accuracy: 1e-12)
     }
 
     // MARK: - Rates a model had before
@@ -142,6 +175,46 @@ final class ClaudePricingTableTests: XCTestCase {
             XCTAssertEqual(try cost(at: before), 0.3 * long, accuracy: 1e-9, "\(model) before 03-13")
             XCTAssertEqual(try cost(at: from), 0.3 * standard, accuracy: 1e-9, "\(model) from 03-13")
         }
+    }
+
+    /// 1M Sonnet 5.5 cache hits cost $0.20 until 2026-10-07 and $0.10 from
+    /// then on; the other rates did not change.
+    func test_sonnet55CacheReadsCostHalfFromOctober7() throws {
+        XCTAssertEqual(T.sonnet55CacheReadCut, iso("2026-10-07T00:00:00Z"))
+        let before = try XCTUnwrap(T.rates(forKey: "claude-sonnet-5-5", at: T.sonnet55CacheReadCut.addingTimeInterval(-1)))
+        let from = try XCTUnwrap(T.rates(forKey: "claude-sonnet-5-5", at: T.sonnet55CacheReadCut))
+        for (rates, hit) in [(before, 0.2), (from, 0.1)] {
+            for (actual, expected) in zip(perMillion(rates), [2, 2.5, 4, hit, 10]) {
+                XCTAssertEqual(actual, expected, accuracy: 1e-9)
+            }
+        }
+    }
+
+    // MARK: - Fast mode
+
+    /// Each multiple against the Fast price Anthropic listed for the model:
+    /// the pricing page's "Fast mode pricing" on 2026-12-23 for the first five,
+    /// archived pages for the models it no longer lists (see
+    /// `ClaudePricingTable.fastMultipliers`).
+    func test_fastMultipliersMatchThePublishedPrices() throws {
+        let published: [String: (input: Double, output: Double)] = [
+            "claude-fable-5-2": (16, 80), "claude-mythos-5-2": (16, 80),
+            "claude-opus-5-6": (8, 40), "claude-opus-5-5": (8, 40), "claude-opus-5": (10, 50),
+            "claude-opus-4-8": (10, 50), "claude-opus-4-7": (30, 150),
+            "claude-opus-4-6": (30, 150), "claude-opus-4-6-20260205": (30, 150),
+        ]
+        XCTAssertEqual(Set(T.fastMultipliers.keys), Set(published.keys))
+        for (model, fast) in published {
+            let rates = try XCTUnwrap(T.current[model], "\(model) has a standard row to multiply").standard
+            let multiplier = T.fastMultipliers[model] ?? 1
+            XCTAssertEqual(rates.input * multiplier * 1e6, fast.input, accuracy: 1e-9, "\(model) input")
+            XCTAssertEqual(rates.output * multiplier * 1e6, fast.output, accuracy: 1e-9, "\(model) output")
+        }
+        // Above 200K, while Opus 4.6 had a long-context tier: $60 / $225.
+        let february = try XCTUnwrap(T.rates(forKey: "claude-opus-4-6", at: iso("2026-02-20T00:00:00Z"))?.longContext)
+        let opus46 = try XCTUnwrap(T.fastMultipliers["claude-opus-4-6"])
+        XCTAssertEqual(february.input * opus46 * 1e6, 60, accuracy: 1e-9)
+        XCTAssertEqual(february.output * opus46 * 1e6, 225, accuracy: 1e-9)
     }
 
     func test_noDateMeansTodaysRate() {
@@ -198,8 +271,8 @@ final class ClaudePricingTableTests: XCTestCase {
 
     // MARK: - Which row a model is charged
 
-    /// The three models this change exists for are charged their own rows, not
-    /// a borrowed one, in every spelling Claude Code or a cloud provider uses.
+    /// The newer models are charged their own rows, not a borrowed one, in
+    /// every spelling Claude Code or a cloud provider uses.
     func test_theNewModelsAreChargedTheirOwnRows() {
         let exact: [(name: String, key: String)] = [
             ("claude-opus-5-5", "claude-opus-5-5"),
@@ -209,6 +282,12 @@ final class ClaudePricingTableTests: XCTestCase {
             ("claude-mythos-5-1", "claude-mythos-5-1"),
             ("claude-sonnet-5-5", "claude-sonnet-5-5"),
             ("us.anthropic.claude-sonnet-5-5-v1:0", "claude-sonnet-5-5"),
+            ("claude-fable-5-2", "claude-fable-5-2"),
+            ("claude-mythos-5-2", "claude-mythos-5-2"),
+            ("claude-opus-5-6", "claude-opus-5-6"),
+            ("claude-opus-5-6-20261221", "claude-opus-5-6"),
+            ("claude-sonnet-5-6", "claude-sonnet-5-6"),
+            ("anthropic.claude-haiku-5-5", "claude-haiku-5-5"),
         ]
         for (name, key) in exact {
             XCTAssertEqual(P.claudePriceResolution(name), P.PriceResolution(key: key, isApproximate: false), name)
@@ -237,14 +316,15 @@ final class ClaudePricingTableTests: XCTestCase {
     }
 
     /// One assistant line, shaped like Claude Code's. `oneHour` nil leaves out
-    /// the `cache_creation` split, as older logs do.
+    /// the `cache_creation` split, as older logs do, and `speed` nil the speed.
     private func line(_ id: String, model: String, at: Date, input: Int, cacheRead: Int,
-                      cacheCreate: Int, oneHour: Int?, output: Int) -> String {
+                      cacheCreate: Int, oneHour: Int?, output: Int, speed: String? = nil) -> String {
         let ts = ISO8601DateFormatter().string(from: at)
         let split = oneHour.map {
             #","cache_creation":{"ephemeral_5m_input_tokens":\#(cacheCreate - $0),"ephemeral_1h_input_tokens":\#($0)}"#
         } ?? ""
-        return #"{"type":"assistant","timestamp":"\#(ts)","requestId":"req-\#(id)","message":{"id":"msg-\#(id)","model":"\#(model)","usage":{"input_tokens":\#(input),"cache_read_input_tokens":\#(cacheRead),"cache_creation_input_tokens":\#(cacheCreate)\#(split),"output_tokens":\#(output)}}}"#
+        let ran = speed.map { #","speed":"\#($0)""# } ?? ""
+        return #"{"type":"assistant","timestamp":"\#(ts)","requestId":"req-\#(id)","message":{"id":"msg-\#(id)","model":"\#(model)","usage":{"input_tokens":\#(input),"cache_read_input_tokens":\#(cacheRead),"cache_creation_input_tokens":\#(cacheCreate)\#(split),"output_tokens":\#(output)\#(ran)}}}"#
     }
 
     /// Scans `projects` with a window reaching back past February 2026: a
@@ -378,6 +458,44 @@ final class ClaudePricingTableTests: XCTestCase {
         XCTAssertEqual(cost(scan(projects, cache: cache, force: false)), 1.084, accuracy: 1e-9)
     }
 
+    /// A response that ran in Fast mode costs the Fast multiple of all its
+    /// tokens: the Opus 5.5 response of $1.084 above costs $2.168. "standard"
+    /// and a log without the field are 1x. The line that counts, the last one,
+    /// says which. A model at a borrowed rate takes no multiple: nothing says
+    /// what its Fast price is.
+    func test_aScannedFastResponseIsChargedTheFastRate() throws {
+        let (projects, project, cache) = try makeProjects()
+        let at = Date().addingTimeInterval(-3_600)
+        func response(_ id: String, _ model: String, output: Int = 10_000, speed: String?) -> String {
+            line(id, model: model, at: at, input: 1_000, cacheRead: million, cacheCreate: 100_000,
+                 oneHour: 60_000, output: output, speed: speed)
+        }
+        let lines = [
+            response("fast", "claude-opus-5-5", speed: "fast"),
+            response("standard", "claude-opus-5-6", speed: "standard"),
+            response("older-log", "claude-opus-5", speed: nil),
+            response("three-lines", "claude-fable-5-2", output: 1, speed: nil),
+            response("three-lines", "claude-fable-5-2", output: 4_000, speed: "standard"),
+            response("three-lines", "claude-fable-5-2", speed: "fast"),
+            response("borrowed", "claude-opus-6", speed: "fast"),
+        ]
+        try (lines.joined(separator: "\n") + "\n")
+            .write(to: project.appendingPathComponent("fast.jsonl"), atomically: true, encoding: .utf8)
+
+        let entries = scan(projects, cache: cache)
+        func cost(_ model: String) throws -> Double {
+            try XCTUnwrap(entries.first { $0.model == model }?.costUSD, model)
+        }
+        XCTAssertEqual(try cost("claude-opus-5-5"), 2.168, accuracy: 1e-9, "Fast: 2x")
+        XCTAssertEqual(try cost("claude-opus-5-6"), 1.084, accuracy: 1e-9, "standard")
+        XCTAssertEqual(try cost("claude-opus-5"), 1.605, accuracy: 1e-9,
+                       "no speed: 1K × $5 + 1M × $0.50 + 40K × $6.25 + 60K × $10 + 10K × $25 per 1M")
+        XCTAssertEqual(try cost("claude-fable-5-2"), 3.936, accuracy: 1e-9,
+                       "the last line's speed: 2 × (1K × $8 + 1M × $0.20 + 40K × $10 + 60K × $16 + 10K × $40) per 1M")
+        XCTAssertEqual(try cost("claude-opus-6"), 1.084, accuracy: 1e-9, "a borrowed rate, Opus 5.6's, at 1x")
+        XCTAssertEqual(entries.filter(\.priceIsApproximate).map(\.model), ["claude-opus-6"])
+    }
+
     /// Claude day rows carry each response's cost, priced when it was read
     /// (slot 4, in nanodollars). So a change to this table reaches days
     /// already cached only through a bump of `costUsageCachePricingVersion`;
@@ -469,17 +587,18 @@ final class ClaudePricingTableTests: XCTestCase {
         }
         XCTAssertEqual(
             [UInt64(costUsageCachePricingVersion), hash],
-            [7, 3_392_943_204_880_634_185],
+            [11, 6_867_782_266_710_739_792],
             "Claude rates changed: bump costUsageCachePricingVersion, then pin the new version and hash"
         )
     }
 
-    /// A repriced row, a new tier, a new row and a dated rate's end each move
-    /// the fingerprint, so none of them can ship without the bump that makes
-    /// every Mac read its Claude logs again.
+    /// A repriced row, a new tier, a new row, a dated rate's end and a Fast
+    /// multiple each move the fingerprint, so none of them can ship without the
+    /// bump that makes every Mac read its Claude logs again.
     func test_aTableChangeChangesTheClaudeFingerprint() throws {
         let real = P.claudeRatesFingerprint()
-        XCTAssertEqual(real, P.claudeRatesFingerprint(current: T.current, superseded: T.superseded))
+        XCTAssertEqual(real, P.claudeRatesFingerprint(current: T.current, superseded: T.superseded,
+                                                      fastMultipliers: T.fastMultipliers))
 
         let row = try XCTUnwrap(T.current["claude-opus-5-5"])
         func copy(_ r: T.Rates, input: Double? = nil, hit: Double? = nil) -> T.Rates {
@@ -506,6 +625,8 @@ final class ClaudePricingTableTests: XCTestCase {
         changes.append(("a dated rate's end", P.claudeRatesFingerprint(superseded: T.superseded.merging([
             "claude-sonnet-4-6": [T.DatedRates(until: sonnetBefore.until.addingTimeInterval(86_400), rates: sonnetBefore.rates)],
         ]) { $1 })))
+        changes.append(("a Fast multiple", P.claudeRatesFingerprint(
+            fastMultipliers: T.fastMultipliers.merging(["claude-opus-5-5": 2.5]) { $1 })))
         for (what, fingerprint) in changes {
             XCTAssertNotEqual(fingerprint, real, what)
         }
