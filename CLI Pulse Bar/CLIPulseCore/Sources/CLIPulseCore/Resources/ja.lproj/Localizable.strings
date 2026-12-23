@@ -2273,11 +2273,11 @@
 "antigravity_hud.title" = "Antigravity HUD";
 "antigravity_hud.section_title" = "Antigravity HUD のセッション";
 "antigravity_hud.connect" = "接続";
-"antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示され、Antigravity HUD でも Antigravity の公式の上限を使えるようになります。";
+"antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示されます。";
 "antigravity_hud.connecting" = "接続中…";
 "antigravity_hud.pairing_hint" = "Antigravity HUD に同じコードが表示されていたら、そこで「Allow」をクリックしてください。";
 "antigravity_hud.not_running" = "ペアリング済みです。Antigravity HUD は動作していません。";
-"antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は Antigravity の上限の使用率、プラン名、リセット時刻を Antigravity HUD に渡し、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を読み取ります。サインイン情報やほかのプロバイダの情報は一切送りません。";
+"antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を Antigravity HUD から読み取ります。上限、サインイン情報、ほかのプロバイダの情報は一切送りません。";
 "antigravity_hud.guide" = "Antigravity HUD は、Antigravity のセッションをリアルタイムで表示する無料のオープンソースツールです。すでに動作している場合は、アップデートして再起動してください。";
 "antigravity_hud.guide_link" = "Antigravity HUD を入手";
 "antigravity_hud.context" = "コンテキスト %d%%";

@@ -3,15 +3,16 @@ import Combine
 import Foundation
 
 /// 1.66: CLI Pulse's end of Pulse Bridge v1, with the Antigravity HUD that
-/// runs on this Mac. It tells the HUD Antigravity's limits each time the
-/// Gemini collector read them (`GeminiCollector.mainApp`), and reads the HUD's
-/// current session while the Gemini card is on screen. The main app only: the
-/// helper login item has no part in it.
+/// runs on this Mac. It reads the HUD's current session while the Gemini card
+/// is on screen, and would tell the HUD Antigravity's limits each time the
+/// Gemini collector read them (`GeminiCollector.mainApp`): since 1.67 nothing
+/// reads them, so it sends none. The main app only: the helper login item has
+/// no part in it.
 ///
-/// Silent by design. On its own it looks for a HUD only once Antigravity's
-/// limits were read, or when it is paired, and after a miss not again for
-/// `probeInterval`; what fails then is not shown, logged or retried. Only
-/// `connect()`, a click, says what went wrong (`problem`).
+/// Silent by design. On its own it looks for a HUD only where Antigravity is
+/// used, or when it is paired, and after a miss not again for `probeInterval`;
+/// what fails then is not shown, logged or retried. Only `connect()`, a click,
+/// says what went wrong (`problem`).
 @MainActor
 public final class AntigravityHUDBridge: ObservableObject {
     public static let shared = AntigravityHUDBridge()
@@ -42,7 +43,8 @@ public final class AntigravityHUDBridge: ObservableObject {
     /// From the click until the HUD's user answered, or the wait for it ended.
     @Published public private(set) var isConnecting = false
     @Published public private(set) var telemetry: AntigravityHUDTelemetry?
-    /// Antigravity's limits were read since CLI Pulse started.
+    /// Antigravity is used on this Mac, as the card's look at it found, or its
+    /// limits were read since CLI Pulse started.
     @Published public private(set) var hasSeenAntigravity = false
 
     static let probeInterval: TimeInterval = 5 * 60
@@ -56,6 +58,7 @@ public final class AntigravityHUDBridge: ObservableObject {
     struct Environment: Sendable {
         var client = AntigravityHUDClient()
         var credentials = AntigravityHUDCredentialStore()
+        var antigravityIsUsed: @Sendable () -> Bool = { GeminiCollector.antigravityIsUsed() }
         var now: @Sendable () -> Date = { Date() }
         var sleep: @Sendable (TimeInterval) async throws -> Void = {
             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
@@ -128,6 +131,7 @@ public final class AntigravityHUDBridge: ObservableObject {
         guard mayRun(), !isReadingTelemetry else { return }
         isReadingTelemetry = true
         defer { isReadingTelemetry = false }
+        if !hasSeenAntigravity, environment.antigravityIsUsed() { hasSeenAntigravity = true }
         await readCredential()
         guard credential != nil || hasSeenAntigravity, let port = await findHUD(), mayRun(),
               let credential, credential.scopes.contains(AntigravityHUDCredential.readScope)

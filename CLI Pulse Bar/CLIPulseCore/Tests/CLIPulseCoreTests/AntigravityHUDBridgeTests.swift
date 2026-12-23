@@ -21,10 +21,13 @@ final class AntigravityHUDBridgeTests: XCTestCase {
         _ = KeychainHelper.delete(key: AntigravityHUDCredentialStore.key)
     }
 
-    private func makeBridge(mayRun: @escaping @MainActor () -> Bool = { true }) -> AntigravityHUDBridge {
+    private func makeBridge(
+        antigravityIsUsed: Bool = false, mayRun: @escaping @MainActor () -> Bool = { true }
+    ) -> AntigravityHUDBridge {
         let clock = clock
         return AntigravityHUDBridge(.init(
             client: client,
+            antigravityIsUsed: { antigravityIsUsed },
             now: { clock.now },
             // Waiting moves the clock, unless a test holds it.
             sleep: { seconds in
@@ -173,10 +176,47 @@ final class AntigravityHUDBridgeTests: XCTestCase {
         await bridge.readTelemetry()
         XCTAssertEqual(hud.requests.count, 0)
         XCTAssertEqual(bridge.link, .unknown)
+        XCTAssertFalse(bridge.hasSeenAntigravity)
+    }
+
+    /// 1.67: its limits are not read, on an App Store Mac or any other, and
+    /// the card can offer to connect all the same.
+    func testAnAppStoreMacCanStillFindTheHUD() async {
+        let bridge = makeBridge(antigravityIsUsed: true)
+        await bridge.readTelemetry()
+        XCTAssertEqual(bridge.link, .found)
+        XCTAssertTrue(bridge.hasSeenAntigravity, "Settings shows its row")
+        hud.port = nil
+        let without = makeBridge(antigravityIsUsed: true)
+        hud.requests = []
+        for _ in 0..<3 { await without.readTelemetry() }
+        XCTAssertEqual(hud.requests.count, 3, "each port once")
+        XCTAssertEqual(without.link, .notFound)
+        XCTAssertNil(without.problem)
+    }
+
+    /// 1.67: connected as before, with the session, and the HUD is told no
+    /// limits: neither at once nor with each look.
+    func testNoLimitsAreSentWithoutAReading() async {
+        let bridge = makeBridge(antigravityIsUsed: true)
+        hud.decision = .approve
+        await bridge.readTelemetry()
+        await bridge.pair()
+        for _ in 0..<3 {
+            clock.advance(AntigravityHUDBridge.telemetryInterval)
+            await bridge.readTelemetry()
+        }
+        XCTAssertEqual(bridge.link, .paired(running: true))
+        XCTAssertEqual(bridge.telemetry?.contextPercent, 42.5)
+        XCTAssertNil(hud.pushed)
+        XCTAssertFalse(hud.requests.contains { $0.url?.path == "/api/bridge/quota" })
+        // Control: a reading would have been sent.
+        await bridge.quotaWasRead(quota(), at: clock.now)
+        XCTAssertNotNil(hud.pushed)
     }
 
     func testNothingIsLookedForAfterNotNow() async {
-        let bridge = makeBridge(mayRun: { false })
+        let bridge = makeBridge(antigravityIsUsed: true, mayRun: { false })
         await bridge.quotaWasRead(quota(), at: clock.now)
         await bridge.readTelemetry()
         await bridge.pair()
