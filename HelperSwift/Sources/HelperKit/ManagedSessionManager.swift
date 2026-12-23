@@ -1230,6 +1230,11 @@ public final class ManagedSessionManager: @unchecked Sendable {
 
     // MARK: - drain loop
 
+    /// How many more reads a session gets once its child is gone: about five
+    /// seconds at the default pace. What the child left normally takes far
+    /// fewer, but a process it started can hold the terminal open and write on.
+    private static let maxReadsAfterExit = 100
+
     /// Hand a piece of terminal output to the broadcast publisher and the
     /// event broker, under the consent flags of this moment.
     private func publishOutput(record: ManagedSessionRecord, bytes: Data) {
@@ -1302,6 +1307,8 @@ public final class ManagedSessionManager: @unchecked Sendable {
         let t = sessTransport(record)
         // The start of a character whose rest has not been read yet.
         var pending = Data()
+        // Reads left since the child was found gone; nil while it lives.
+        var readsLeft: Int?
         while !stopFlag.get() {
             // Has the session been removed from the map (stop
             // called)? Drain a final chunk + exit.
@@ -1311,8 +1318,9 @@ public final class ManagedSessionManager: @unchecked Sendable {
             if !stillManaged {
                 break
             }
+            var chunk = Data()
             do {
-                let chunk = try t.readStdout(record.handle, maxBytes: config.drainChunkBytes)
+                chunk = try t.readStdout(record.handle, maxBytes: config.drainChunkBytes)
                 if !chunk.isEmpty {
                     // v1.24 Phase 2c slice 1: feed the tail buffer
                     // for get_tail_snapshot foreground-recovery.
@@ -1332,7 +1340,10 @@ public final class ManagedSessionManager: @unchecked Sendable {
                 // mid-read; let the next isAlive check confirm.
             }
             observeRemoteControl(record: record, chunk: nil)
-            if !t.isAlive(record.handle) {
+            // An exit does not mean that all output has been read. So the loop
+            // goes on as before, until a read comes back empty: the terminal
+            // has nothing more, or it is closed.
+            if let left = readsLeft, left <= 1 || chunk.isEmpty {
                 // The rest of a held character never came. Send what there is
                 // while the session is still listed and before `session_stopped`.
                 if !pending.isEmpty { publishOutput(record: record, bytes: pending) }
@@ -1371,6 +1382,11 @@ public final class ManagedSessionManager: @unchecked Sendable {
                 broker?.publish(stoppedEvent)
                 registry?.unregisterSession(record.sessionId)
                 break
+            }
+            if let left = readsLeft {
+                readsLeft = left - 1
+            } else if !t.isAlive(record.handle) {
+                readsLeft = Self.maxReadsAfterExit
             }
             usleep(intervalNs)
         }

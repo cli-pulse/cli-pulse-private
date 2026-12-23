@@ -256,8 +256,86 @@ final class StreamingTests: XCTestCase {
         wait { !log.payloads.isEmpty }
         XCTAssertEqual(log.payloads, ["ok"], "two of three bytes are not a character yet")
         XCTAssertTrue(try manager.sendInput(sessionId: session.sessionId, payload: "go"))
-        wait { log.names.contains("session_stopped") }
+        wait(3) { log.names.contains("session_stopped") }       // the first empty read ends it
         XCTAssertEqual(log.names, ["session_started", "output_delta", "output_delta", "session_stopped"])
         XCTAssertEqual(log.payloads, ["ok", "\u{FFFD}"])
+    }
+
+    // MARK: - output still unread when the session ends
+
+    private let mixedText = String(repeating: "漢字かな ┌──┐ 🧪 한글 ", count: 5)
+
+    /// Four bytes a read, so the session is over long before its text is read.
+    private var slowReads: ManagedSessionManager.Config {
+        var config = ManagedSessionManager.Config()
+        config.drainIntervalMs = 10
+        config.drainChunkBytes = 4
+        return config
+    }
+
+    func testOutputLeftByAnExitedSessionArrivesWhole() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        // The process left in the background keeps the terminal open. Without
+        // one, macOS lets the shell exit only when all its output is read.
+        let manager = ManagedSessionManager(
+            broker: broker, config: slowReads,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"sleep 5 & printf '%s' "$1""#, text: mixedText)]))
+        let session = try manager.startSession(provider: "codex", clientLabel: nil)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.payloads.joined(), mixedText)
+        XCTAssertEqual(log.names.last, "session_stopped")
+    }
+
+    /// Attaches to a stand-in for tmux that prints `output` as one line of
+    /// control-mode output. The session is gone as soon as the first piece of
+    /// it has been read.
+    private func attachToEndingTmuxSession(output: String, broker: EventBroker, log: EventLog) throws -> ManagedSessionManager {
+        let gone = sockDir.appendingPathComponent("gone")
+        let text = sockDir.appendingPathComponent("output")
+        try Data("%output %0 \(output)\n".utf8).write(to: text)
+        let tmux = sockDir.appendingPathComponent("tmux")
+        try """
+        #!/bin/sh
+        case "$3" in
+        has-session) [ ! -e '\(gone.path)' ] ;;
+        -C) cat '\(text.path)' ;;
+        esac
+        """.write(to: tmux, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmux.path)
+        let manager = ManagedSessionManager(broker: broker, config: slowReads)
+        XCTAssertTrue(manager.attachWrappedSession(
+            sessionId: "wrapped", tmuxSessionName: "wrapped", tmuxBin: tmux.path,
+            socketPath: sockDir.appendingPathComponent("tmux.sock").path))
+        wait { !log.payloads.isEmpty }
+        try Data().write(to: gone)
+        return manager
+    }
+
+    func testOutputLeftByAnEndedTmuxSessionArrivesWhole() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let manager = try attachToEndingTmuxSession(output: mixedText, broker: broker, log: log)
+        defer { manager.shutdown() }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.payloads.joined(), mixedText)
+        XCTAssertEqual(log.names.last, "session_stopped")
+    }
+
+    /// A process left behind can go on writing for as long as it likes. Here a
+    /// backlog that would take minutes to read stands in for it.
+    func testEndlessOutputDoesNotKeepAnEndedSessionOpen() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let output = String(repeating: "x", count: 100_000)
+        let manager = try attachToEndingTmuxSession(output: output, broker: broker, log: log)
+        defer { manager.shutdown() }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.names.last, "session_stopped")
     }
 }
