@@ -2195,7 +2195,7 @@
 "session_notebook.invite_not_now" = "今はしない";
 "session_notebook.invite_later" = "「設定 › プライバシー」でいつでもオン・オフできます。";
 "session_notebook.only_waiting" = "あなた待ち（%d）";
-"session_notebook.only_waiting_help" = "あなたを待っているセッションだけを表示します（承認、質問、完了または中断した応答、エラー）。Codex は承認のプロンプトを記録しないため、それを待っているセッションは数に入りません。";
+"session_notebook.only_waiting_help" = "あなたを待っているセッションだけを表示します（承認、質問、完了または中断した応答、エラー）。Codex は承認のプロンプトを記録しないため、それを待っているセッションは数に入りません。「ツールまたは承認」のセッションも、時間のかかるコマンドかもしれないため、数に入りません。";
 "session_notebook.show_automated" = "自動実行（%d）";
 "session_notebook.show_automated_help" = "スケジュールされたタスクや codex exec の実行など、自動で動いたセッションを表示します。";
 "session_notebook.open_in_window" = "ウィンドウで開く";

@@ -2182,7 +2182,7 @@
 "session_notebook.invite_not_now" = "暂时不要";
 "session_notebook.invite_later" = "你随时可以在「设置 › 隐私」里打开或关闭它。";
 "session_notebook.only_waiting" = "等你处理（%d）";
-"session_notebook.only_waiting_help" = "只显示在等你的会话：等你批准、向你提问、本轮完成或已中断、出错。Codex 不记录批准请求，所以在等你批准的 Codex 会话不计入。";
+"session_notebook.only_waiting_help" = "只显示在等你的会话：等你批准、向你提问、本轮完成或已中断、出错。Codex 不记录批准请求，所以在等你批准的 Codex 会话不计入。「工具或批准」的会话也不计入，因为那可能只是耗时较长的命令。";
 "session_notebook.show_automated" = "自动运行（%d）";
 "session_notebook.show_automated_help" = "显示自己运行的会话，例如定时任务和 codex exec 运行。";
 "session_notebook.open_in_window" = "在窗口中打开";

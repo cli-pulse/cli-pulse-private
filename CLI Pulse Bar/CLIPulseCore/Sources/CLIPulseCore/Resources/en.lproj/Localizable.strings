@@ -2194,7 +2194,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.invite_not_now" = "Not now";
 "session_notebook.invite_later" = "You can turn it on or off any time in Settings › Privacy.";
 "session_notebook.only_waiting" = "Waiting for you (%d)";
-"session_notebook.only_waiting_help" = "Show only the sessions waiting for you: an approval, a question, a finished or interrupted turn, or an error. Codex doesn't record its approval prompts, so a session waiting at one isn't counted.";
+"session_notebook.only_waiting_help" = "Show only the sessions waiting for you: an approval, a question, a finished or interrupted turn, or an error. Codex doesn't record its approval prompts, so a session waiting at one isn't counted. A session at “Tool or approval” isn't counted either: that may be a long command.";
 "session_notebook.show_automated" = "Automated (%d)";
 "session_notebook.show_automated_help" = "Show sessions that ran on their own, such as scheduled tasks and codex exec runs.";
 "session_notebook.open_in_window" = "Open in Window";

@@ -2182,7 +2182,7 @@
 "session_notebook.invite_not_now" = "暫時不要";
 "session_notebook.invite_later" = "你隨時可以在「設定 › 隱私」裡開啟或關閉它。";
 "session_notebook.only_waiting" = "等你處理（%d）";
-"session_notebook.only_waiting_help" = "只顯示在等你的工作階段：等你核准、向你提問、本輪完成或已中斷、發生錯誤。Codex 不會記錄核准請求，所以在等你核准的 Codex 工作階段不計入。";
+"session_notebook.only_waiting_help" = "只顯示在等你的工作階段：等你核准、向你提問、本輪完成或已中斷、發生錯誤。Codex 不會記錄核准請求，所以在等你核准的 Codex 工作階段不計入。「工具或核准」的工作階段也不計入，因為那可能只是耗時較長的指令。";
 "session_notebook.show_automated" = "自動執行（%d）";
 "session_notebook.show_automated_help" = "顯示自行執行的工作階段，例如排程任務和 codex exec 執行。";
 "session_notebook.open_in_window" = "在視窗中開啟";

@@ -2153,7 +2153,7 @@
 "session_notebook.invite_not_now" = "지금은 안 함";
 "session_notebook.invite_later" = "설정 › 개인정보 보호에서 언제든 켜거나 끌 수 있습니다.";
 "session_notebook.only_waiting" = "나를 기다리는 세션 (%d)";
-"session_notebook.only_waiting_help" = "나를 기다리는 세션만 표시합니다: 승인, 질문, 완료되거나 중단된 응답, 오류. Codex는 승인 프롬프트를 기록하지 않으므로 이를 기다리는 세션은 세지 않습니다.";
+"session_notebook.only_waiting_help" = "나를 기다리는 세션만 표시합니다: 승인, 질문, 완료되거나 중단된 응답, 오류. Codex는 승인 프롬프트를 기록하지 않으므로 이를 기다리는 세션은 세지 않습니다. '도구 또는 승인' 세션도 오래 걸리는 명령일 수 있어 세지 않습니다.";
 "session_notebook.show_automated" = "자동 실행 (%d)";
 "session_notebook.show_automated_help" = "예약된 작업이나 codex exec 실행처럼 스스로 실행된 세션을 표시합니다.";
 "session_notebook.open_in_window" = "창에서 열기";
