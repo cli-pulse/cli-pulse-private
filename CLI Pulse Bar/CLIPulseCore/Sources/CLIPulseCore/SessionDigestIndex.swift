@@ -667,9 +667,9 @@ enum SessionDigestScan {
             guard let head = entry.codexHead else { return entry }
             let needsPrompt = head.startedBy != .automation
             // Looked for again only while the file was shorter than what is
-            // looked through.
+            // looked through, or could not be read at all.
             if needsPrompt, head.firstPrompt == nil,
-               !sameFile || (old?.stamp.size ?? 0) < UInt64(CodexLogHead.promptReadLimit) {
+               !sameFile || old?.codexHead == nil || (old?.stamp.size ?? 0) < UInt64(CodexLogHead.promptReadLimit) {
                 entry.codexHead?.firstPrompt = CodexLogHead.firstPrompt(fileURL: url)
             }
             if LogByteReader.isCompressed(url) {

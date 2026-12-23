@@ -472,6 +472,26 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(digests.first).firstPrompt)
     }
 
+    /// A long rollout that could not be opened at first was not looked
+    /// through: its first prompt is looked for once it can be.
+    func test_a_long_rollout_opened_late_gets_its_first_prompt() async throws {
+        let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        let padding = X.responseItem(String(repeating: "x", count: CodexLogHead.promptReadLimit), at: 1)
+        try write(lines([X.meta(), X.userMessage("add a parser", at: 1), padding]), to: url, at: 3601)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        let index = await started(settings())
+        await index.refresh()
+        let unread = await index.digests
+        XCTAssertEqual(unread, [], "it cannot be opened")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try append(lines([X.userMessage("now test it", at: 2)]), to: url, at: 3602)
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "add a parser")
+        XCTAssertEqual(digests.first?.lastUserInput, "now test it")
+    }
+
     /// A chat a person started in another app through Codex is theirs, but no
     /// link opens it in Codex's app.
     func test_another_apps_codex_session_gets_no_codex_link() async throws {

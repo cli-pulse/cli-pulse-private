@@ -19,8 +19,8 @@ struct CodexLogDigest: Codable, Equatable {
     var lastRecordAt: Date?
 }
 
-/// What a rollout's first line (`session_meta`) says, and its first prompt:
-/// read once per file.
+/// What a rollout's first line (`session_meta`) says, read once per file, and
+/// its first prompt, looked for until there is one (`promptReadLimit`).
 struct CodexLogHead: Codable, Equatable {
     /// The conversation: `session_id` (a subagent's rollout names its
     /// parent's), else the rollout's own `id`. The usage panel's key is
