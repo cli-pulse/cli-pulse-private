@@ -60,6 +60,40 @@ final class SharedLoginTakenStatusTests: XCTestCase {
                       "the hint dropped the provider name, so it cannot say WHICH login is taken: \(step ?? "nil")")
     }
 
+    /// 1.67: an API key does nothing in a Codex account, so the hint must not
+    /// ask for one, in any language.
+    func testTheCodexHintDoesNotOfferAnAPIKey() throws {
+        let previous = LocaleOverrideStore.shared.override
+        defer { LocaleOverrideStore.shared.set(previous) }
+        for localization in LocaleOverrideStore.shippedLocalizations {
+            LocaleOverrideStore.shared.set(localization)
+            let hint = try XCTUnwrap(CollectorOutcomePresentation.of(
+                .notReady(.sharedCredentialTaken), providerName: ProviderKind.codex.rawValue).nextStep)
+            XCTAssertFalse(hint.contains("API"), "\(localization): \(hint)")
+            XCTAssertTrue(hint.contains("Codex"), "\(localization): \(hint)")
+            XCTAssertFalse(hint.contains("collector_status."), "\(localization): a raw key")
+            // Control: the general one does, so "API" is what to look for.
+            let general = try XCTUnwrap(CollectorOutcomePresentation.of(
+                .notReady(.sharedCredentialTaken), providerName: "Claude").nextStep)
+            XCTAssertTrue(general.contains("API"), "\(localization): \(general)")
+        }
+    }
+
+    // MARK: - Which accounts' rows say it
+
+    #if os(macOS)
+    func testOnlyCodexAccountsWithoutTheLoginAreListed() {
+        let codex = [mine, theirs].map { ProviderConfig(kind: .codex, accountID: $0) }
+        let claude = [UUID(), UUID()].map { ProviderConfig(kind: .claude, accountID: $0) }
+        func listed(_ configs: [ProviderConfig], owner: UUID?) -> Set<UUID> {
+            CollectorReadinessProbe.codexAccountsWithoutTheLogin(in: configs, owner: { _ in owner })
+        }
+        XCTAssertEqual(listed(codex + claude, owner: mine), [theirs])
+        XCTAssertEqual(listed(codex + claude, owner: nil), [], "nobody is known to have it")
+        XCTAssertEqual(listed([codex[0]] + claude, owner: theirs), [], "one account has nobody to share with")
+    }
+    #endif
+
     // MARK: - Telemetry keeps its own vocabulary
 
     func test_theReasonHasItsOwnTelemetryToken() {

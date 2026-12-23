@@ -1083,6 +1083,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_status.not_signed_in_hint" = "Inicia sesión en %@ desde su propia app o CLI; aquí no hace falta ninguna clave.";
 "collector_status.shared_login_taken" = "Inicio de sesión en uso";
 "collector_status.shared_login_taken_hint" = "Otra de tus cuentas ya está usando el inicio de sesión de %@ en este Mac. Dale a esta cuenta su propia clave API, o quita la otra.";
+"collector_status.shared_login_taken_codex_hint" = "Otra de tus cuentas ya muestra el inicio de sesión de Codex en este Mac. Codex solo guarda un inicio de sesión a la vez, así que quita esta cuenta o la otra.";
 "collector_status.strict_privacy_mode" = "No se lee en modo de privacidad estricta";
 "collector_status.strict_privacy_mode_cookie_hint" = "En el modo de privacidad estricta, CLI Pulse no importa la cookie de %@ de tu navegador. Cambia «Fuente de cookies» a «Manual» y pega una, o desactiva el modo en Ajustes › Privacidad.";
 "collector_status.strict_privacy_mode_keychain_hint" = "En el modo de privacidad estricta, CLI Pulse no lee el elemento del Llavero de %@. Para que CLI Pulse lo lea, desactiva el modo en Ajustes › Privacidad.";

@@ -1169,6 +1169,7 @@
 "collector_status.not_signed_in_hint" = "在 %@ 自己的 App 或命令列登入即可，不需要在這裡填入金鑰。";
 "collector_status.shared_login_taken" = "共用登入被佔用";
 "collector_status.shared_login_taken_hint" = "這台 Mac 上只能有一個 %@ 登入，已被另一個帳號佔用。為這個帳號單獨填入一組 API 金鑰，或移除另一個帳號。";
+"collector_status.shared_login_taken_codex_hint" = "另一個帳號已經在顯示這台 Mac 上的 Codex 登入。Codex 同一時間只保留一個登入，請移除這個帳號或另一個帳號。";
 "collector_status.strict_privacy_mode" = "嚴格隱私模式下不讀取";
 "collector_status.strict_privacy_mode_cookie_hint" = "嚴格隱私模式下，CLI Pulse 不會從瀏覽器匯入 %@ 的 Cookie。可將它的「Cookie 來源」設為「手動」並貼上 Cookie，或在「設定 › 隱私」中關閉嚴格隱私模式。";
 "collector_status.strict_privacy_mode_keychain_hint" = "嚴格隱私模式下，CLI Pulse 不會讀取 %@ 的鑰匙圈項目。若要讓 CLI Pulse 讀取，請在「設定 › 隱私」中關閉嚴格隱私模式。";

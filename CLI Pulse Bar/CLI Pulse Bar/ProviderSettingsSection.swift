@@ -248,6 +248,10 @@ struct ProviderSettingsSection: View {
             config,
             usage: usage
         )
+        // 1.67: signed in, but through another account's row. Before "Connected":
+        // a Codex account can have a key saved, which nothing uses.
+        let loginIsTaken = usage == nil
+            && providerState.codexAccountsWithoutTheLogin.contains(config.accountID)
         let isLockedByTier =
             !config.isEnabled
             && disabledByTier.contains(config.kind)
@@ -289,13 +293,15 @@ struct ProviderSettingsSection: View {
                     .foregroundStyle(.secondary)
 
                     Text(
-                        isConnected
-                            ? L10n.providers.connected
-                            : L10n.providers.needsReconnect
+                        loginIsTaken
+                            ? L10n.collectorStatus.sharedLoginTaken
+                            : isConnected
+                                ? L10n.providers.connected
+                                : L10n.providers.needsReconnect
                     )
                     .font(.system(size: 7, weight: .medium))
                     .foregroundStyle(
-                        isConnected ? .green : .orange
+                        loginIsTaken ? Color.secondary : isConnected ? .green : .orange
                     )
 
                     if isLockedByTier {

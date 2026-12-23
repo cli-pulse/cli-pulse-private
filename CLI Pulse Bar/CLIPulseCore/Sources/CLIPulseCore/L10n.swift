@@ -704,6 +704,8 @@ public enum L10n {
         public static func sharedLoginTakenHint(_ provider: String) -> String {
             tr("collector_status.shared_login_taken_hint", provider)
         }
+        /// 1.67: for Codex, whose account entry has no API key that is used.
+        public static var sharedLoginTakenCodexHint: String { tr("collector_status.shared_login_taken_codex_hint") }
         /// v1.55: Strict privacy mode stopped the read this provider needs.
         public static var strictPrivacyMode: String { tr("collector_status.strict_privacy_mode") }
         public static func strictPrivacyModeCookieHint(_ provider: String) -> String {

@@ -1178,6 +1178,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_status.not_signed_in_hint" = "Sign in to %@ in its own app or CLI — no key needed here.";
 "collector_status.shared_login_taken" = "Shared login in use";
 "collector_status.shared_login_taken_hint" = "Another account here is already using this Mac's %@ login. Give this one its own API key, or remove the other account.";
+"collector_status.shared_login_taken_codex_hint" = "Another account here already shows this Mac's Codex login. Codex keeps one login at a time, so remove this account or the other one.";
 "collector_status.strict_privacy_mode" = "Not read in Strict privacy mode";
 "collector_status.strict_privacy_mode_cookie_hint" = "Strict privacy mode stops CLI Pulse from importing %@'s cookie from your browser. Set its Cookie source to Manual and paste the cookie yourself, or turn off Strict privacy mode in Settings › Privacy.";
 "collector_status.strict_privacy_mode_keychain_hint" = "Strict privacy mode stops CLI Pulse from reading %@'s keychain item. Turn off Strict privacy mode in Settings › Privacy to let CLI Pulse read it.";

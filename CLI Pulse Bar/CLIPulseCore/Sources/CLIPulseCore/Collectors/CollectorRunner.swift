@@ -630,6 +630,21 @@ public enum CollectorReadinessProbe {
         return .notReady(.sharedCredentialTaken)
     }
 
+    /// 1.67: the Codex accounts in `configs` that have nothing to show because
+    /// another one has this Mac's login. Codex only: a Claude or Gemini account
+    /// can have a sign-in of its own, so there "Needs reconnect" can be true.
+    static func codexAccountsWithoutTheLogin(
+        in configs: [ProviderConfig],
+        owner: ((ProviderKind) -> UUID?)? = nil
+    ) -> Set<UUID> {
+        let codex = configs.filter { $0.kind == .codex }
+        // The usual case, answered without the lock the lookup takes.
+        guard codex.count > 1 else { return [] }
+        return Set(codex.map(\.accountID).filter {
+            sharedCredentialConflict(kind: .codex, accountID: $0, owner: owner) != nil
+        })
+    }
+
     /// Distinguish "the tool was never installed" from "it is installed and we
     /// have no credentials", by asking whether its config directory exists.
     ///

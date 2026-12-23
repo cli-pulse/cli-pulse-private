@@ -1182,6 +1182,7 @@
 "collector_status.not_signed_in_hint" = "%@ のアプリまたは CLI でサインインしてください。ここでキーを入力する必要はありません。";
 "collector_status.shared_login_taken" = "共有ログイン使用中";
 "collector_status.shared_login_taken_hint" = "この Mac の %@ ログインは、すでに別のアカウントが使用しています。このアカウントには専用の API キーを設定するか、そのアカウントを削除してください。";
+"collector_status.shared_login_taken_codex_hint" = "この Mac の Codex ログインは、すでに別のアカウントに表示されています。Codex が保持するログインは一度に 1 つだけなので、このアカウントか、もう一方のアカウントを削除してください。";
 "collector_status.strict_privacy_mode" = "プライバシー強化モード中は読み取りません";
 "collector_status.strict_privacy_mode_cookie_hint" = "プライバシー強化モード中は、CLI Pulse はブラウザから %@ の Cookie を取得しません。「Cookie ソース」を「手動」にして貼り付けるか、「設定 › プライバシー」でこのモードをオフにしてください。";
 "collector_status.strict_privacy_mode_keychain_hint" = "プライバシー強化モード中は、CLI Pulse は %@ のキーチェーン項目を読み取りません。CLI Pulse が読み取れるようにするには、「設定 › プライバシー」でこのモードをオフにしてください。";

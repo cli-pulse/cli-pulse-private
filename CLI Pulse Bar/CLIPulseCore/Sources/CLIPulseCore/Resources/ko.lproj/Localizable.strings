@@ -1070,6 +1070,7 @@
 "collector_status.not_signed_in_hint" = "%@의 앱이나 CLI에서 로그인하세요. 여기에 키를 입력할 필요는 없습니다.";
 "collector_status.shared_login_taken" = "공유 로그인 사용 중";
 "collector_status.shared_login_taken_hint" = "여기에 설정된 다른 계정이 이 Mac의 %@ 로그인을 이미 사용하고 있습니다. 이 계정에는 별도의 API 키를 입력하거나 그 계정을 제거하세요.";
+"collector_status.shared_login_taken_codex_hint" = "여기에 설정된 다른 계정이 이 Mac의 Codex 로그인을 이미 표시하고 있습니다. Codex는 한 번에 하나의 로그인만 유지하므로, 이 계정이나 다른 계정을 제거하세요.";
 "collector_status.strict_privacy_mode" = "엄격한 개인정보 보호 모드에서는 읽지 않음";
 "collector_status.strict_privacy_mode_cookie_hint" = "엄격한 개인정보 보호 모드에서는 CLI Pulse가 브라우저에서 %@ 쿠키를 가져오지 않습니다. 쿠키 소스를 '수동'으로 바꿔 붙여 넣거나, 설정 › 개인정보 보호에서 이 모드를 끄세요.";
 "collector_status.strict_privacy_mode_keychain_hint" = "엄격한 개인정보 보호 모드에서는 CLI Pulse가 %@의 키체인 항목을 읽지 않습니다. CLI Pulse가 읽을 수 있게 하려면 설정 › 개인정보 보호에서 이 모드를 끄세요.";

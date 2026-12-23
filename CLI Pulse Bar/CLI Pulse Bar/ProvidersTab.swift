@@ -180,6 +180,7 @@ struct ProviderAccountQuotaSummaryView: View {
     let showsToggles: Bool
     let onToggle: (UUID, Bool) -> Void
 
+    @EnvironmentObject private var providerState: ProviderState
     @State private var isExpanded = false
     /// Read here rather than through `AppState`, so the rows redraw the
     /// moment the switch changes (see `PersonalInfoMask`).
@@ -330,7 +331,7 @@ struct ProviderAccountQuotaSummaryView: View {
                 }
             }
 
-            accountQuotaContent(usage)
+            accountQuotaContent(usage, accountID: config.accountID)
         }
         .padding(7)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -339,7 +340,8 @@ struct ProviderAccountQuotaSummaryView: View {
 
     @ViewBuilder
     private func accountQuotaContent(
-        _ usage: ProviderAccountUsage?
+        _ usage: ProviderAccountUsage?,
+        accountID: UUID
     ) -> some View {
         if let usage {
             let validTiers = CodexCreditsBalance.displayedTiers(
@@ -391,6 +393,10 @@ struct ProviderAccountQuotaSummaryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+        } else if providerState.codexAccountsWithoutTheLogin.contains(accountID) {
+            Text(L10n.collectorStatus.sharedLoginTaken)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         } else {
             Text(L10n.providers.needsReconnect)
                 .font(.caption2)

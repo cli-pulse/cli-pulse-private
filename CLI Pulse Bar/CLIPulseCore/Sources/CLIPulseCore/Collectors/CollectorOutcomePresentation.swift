@@ -117,7 +117,10 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
             // connect this provider" was false and unactionable here.
             return .init(
                 label: L10n.collectorStatus.sharedLoginTaken,
-                nextStep: L10n.collectorStatus.sharedLoginTakenHint(providerName),
+                // An API key of its own would do nothing for a Codex entry.
+                nextStep: providerName == ProviderKind.codex.rawValue
+                    ? L10n.collectorStatus.sharedLoginTakenCodexHint
+                    : L10n.collectorStatus.sharedLoginTakenHint(providerName),
                 severity: .attention
             )
 
