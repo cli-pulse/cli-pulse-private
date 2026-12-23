@@ -26,16 +26,22 @@ copies both into its app group, and these tests check that:
     cookie stores and reads their "Safe Storage" keychain items: nothing is
     listed, opened or read, checked against a real Chromium-style cookie store
     that the same code does decrypt when the switch is off (the negative
-    control). "Skip Claude Code keychain access" alone does not stop it.
+    control). "Skip Claude Code keychain access" alone does not stop it;
+  * a cookie store is read from a private copy that is gone afterwards: nothing
+    is opened, left or changed in the browser's folder, and the copy holds what
+    the browser has not written into the store itself yet.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import plistlib
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import types
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -818,8 +824,6 @@ def _chromium_cookie_store(path: Path, value: str, password: str) -> None:
     """A Chromium `Cookies` database holding one claude.ai `sessionKey`,
     encrypted the way Chrome on macOS encrypts it ("v10": AES-128-CBC, key
     from PBKDF2 over the browser's "Safe Storage" password)."""
-    import sqlite3
-
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes, padding
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -924,6 +928,62 @@ def test_strict_privacy_mode_reads_no_other_apps_secret_for_claudes_quota(home, 
     h._install_claude_keychain_gate(LocalScanGate())
     assert sc._fetch_claude_usage() is None
     assert browser_store == {"keychain": [], "opened": [], "listed": []}
+
+
+# ── a cookie store is read from a copy ─────────────────────────
+
+
+SELECT_VALUE = "SELECT encrypted_value FROM cookies WHERE name = 'sessionKey'"
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def test_the_cookie_store_is_read_from_a_copy(home, browser_store, tmp_path_factory, monkeypatch):
+    # A store in WAL mode that its browser has closed: opened in place, even
+    # read-only, it leaves `Cookies-wal` and `Cookies-shm` beside it.
+    folder = home / "Library" / "Application Support" / "Google" / "Chrome" / "Default"
+    with closing(sqlite3.connect(folder / "Cookies")) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+    before = _files(folder)
+    assert list(before) == ["Cookies"]
+    temporary = tmp_path_factory.mktemp("temporary")
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    browser_store["opened"].clear()
+
+    assert sc._resolve_claude_session_key() == (SESSION_KEY, "chrome:Default")
+
+    [opened] = browser_store["opened"]
+    assert opened.startswith(str(temporary))
+    assert _files(folder) == before
+    assert list(temporary.iterdir()) == []
+
+
+def test_a_cookie_still_in_the_wal_is_found(home, browser_store):
+    # The browser is running and has not moved its newest rows from
+    # `Cookies-wal` into `Cookies` yet.
+    store = home / "Library" / "Application Support" / "Google" / "Chrome" / "Default" / "Cookies"
+    with closing(sqlite3.connect(store, isolation_level=None)) as browser:
+        [(value,)] = browser.execute(SELECT_VALUE).fetchall()
+        browser.execute("DELETE FROM cookies")
+        browser.execute("PRAGMA journal_mode=WAL")
+        browser.execute("INSERT INTO cookies VALUES ('.claude.ai', 'sessionKey', ?)", (value,))
+        assert sc._resolve_claude_session_key() == (SESSION_KEY, "chrome:Default")
+
+
+def test_a_store_caught_in_the_middle_of_a_write_is_read_as_before_it(home, browser_store):
+    # Without WAL the browser changes `Cookies` itself, and `Cookies-journal`
+    # holds what was there until the write is complete.
+    store = home / "Library" / "Application Support" / "Google" / "Chrome" / "Default" / "Cookies"
+    with closing(sqlite3.connect(store, isolation_level=None)) as browser:
+        browser.execute("PRAGMA cache_size=1")  # so that the write reaches the file early
+        browser.executemany(
+            "INSERT INTO cookies VALUES ('.example.com', ?, zeroblob(2000))", [(str(n),) for n in range(50)])
+        browser.execute("BEGIN")
+        browser.execute("UPDATE cookies SET encrypted_value = zeroblob(2000)")
+        assert sc._resolve_claude_session_key() == (SESSION_KEY, "chrome:Default")
+        browser.execute("ROLLBACK")
 
 
 # ── Strict privacy mode and the claude.ai cookie copied earlier ─

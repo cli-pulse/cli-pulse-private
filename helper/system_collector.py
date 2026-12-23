@@ -8,16 +8,18 @@ import logging
 import math as _math
 import os
 import re
+import shutil
 import sqlite3
 import stat as _stat
 import subprocess
+import tempfile
 import threading as _threading
 import time as _time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid as _uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -969,8 +971,20 @@ def _extract_session_key_from_cookie_db(db_path: Path, keychain_services: list[s
         WHERE name = 'sessionKey' AND host_key LIKE '%claude.ai%'
         ORDER BY host_key DESC
     """
-    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
-        rows = conn.execute(query).fetchall()
+    # Read from a private copy, deleted at once, never in place: even read-only,
+    # opening a browser's store can leave `-wal` and `-shm` files beside it, and
+    # fails while the browser is writing. The newest rows may still be in
+    # `-wal`. `-journal` undoes a write the copy caught half-way, which SQLite
+    # does only in a database it may write to, so the copy is not opened
+    # read-only.
+    with tempfile.TemporaryDirectory(prefix="cli-pulse-") as folder:
+        copy = Path(folder) / "Cookies"
+        shutil.copyfile(db_path, copy)
+        for suffix in ("-wal", "-journal"):
+            with suppress(FileNotFoundError):
+                shutil.copyfile(f"{db_path}{suffix}", f"{copy}{suffix}")
+        with closing(sqlite3.connect(copy)) as conn:
+            rows = conn.execute(query).fetchall()
 
     if not rows:
         return None
@@ -1198,7 +1212,6 @@ def _fetch_claude_cli(plan_type: str | None) -> dict | None:
     """
     if not _cycle_still_allowed("claude /usage probe"):
         return None
-    import shutil
     # Search common Claude CLI locations beyond PATH
     binary = shutil.which("claude")
     if not binary:
