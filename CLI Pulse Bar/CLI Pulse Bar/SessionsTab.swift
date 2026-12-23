@@ -113,7 +113,6 @@ struct SessionsTab: View {
             // this single-arg API, so we cancel ALL local streams
             // (cheap, idempotent). The outer view re-subscribes when
             // showOutput flips back on for the newly-selected row.
-            print("[stream-debug] SessionsTab onChange(selectedManagedSessionId) → \(newId ?? "nil")")
             showOutput = false
             state.unsubscribeAllLocalEvents()
             // When a row gets newly selected and there's already a
@@ -131,7 +130,6 @@ struct SessionsTab: View {
             // currently-selected local-routed row when the user opts
             // into "Show output", and unsubscribe on hide.
             // Subscription is idempotent.
-            print("[stream-debug] SessionsTab onChange(showOutput) → \(newValue) selectedSid=\(selectedManagedSessionId ?? "nil")")
             guard let sid = selectedManagedSessionId else { return }
             // Resolve the row's local-routing decision. If it's a
             // remote-routed row, the existing event-tail polling
@@ -144,22 +142,19 @@ struct SessionsTab: View {
                 state.unsubscribeFromLocalEvents(sessionId: sid)
             }
         }
-        .onDisappear {
-            // v1.16 hotfix: do NOT unsubscribe on disappear. The
-            // menu-bar popup tears down its view tree every time it
-            // loses focus (clicked outside, app switch, screen lock),
-            // so onDisappear fires constantly during normal use. The
-            // pre-fix tear-down here cancelled streams seconds after
-            // they started, hiding Claude's reply behind an empty
-            // preview. Subscriptions are cheap (one UDS connection +
-            // a 32 KB ring buffer per session) and the helper is the
-            // one doing the PTY work — keeping the stream alive across
-            // popup open/close lets the user re-open the popup and
-            // immediately see what arrived while they were elsewhere.
-            // The remaining tear-down sites (selection change, Hide
-            // output, Stop, sign-out) are still authoritative.
-            print("[stream-debug] SessionsTab onDisappear (subs preserved)")
-        }
+        // v1.16 hotfix: no `.onDisappear` that unsubscribes. The
+        // menu-bar popup tears down its view tree every time it
+        // loses focus (clicked outside, app switch, screen lock),
+        // so onDisappear fires constantly during normal use. The
+        // pre-fix tear-down here cancelled streams seconds after
+        // they started, hiding Claude's reply behind an empty
+        // preview. Subscriptions are cheap (one UDS connection +
+        // a 32 KB ring buffer per session) and the helper is the
+        // one doing the PTY work — keeping the stream alive across
+        // popup open/close lets the user re-open the popup and
+        // immediately see what arrived while they were elsewhere.
+        // The remaining tear-down sites (selection change, Hide
+        // output, Stop, sign-out) are still authoritative.
     }
 
     // MARK: - Managed sessions section

@@ -16,7 +16,7 @@ import Foundation
 ///   while a session works, and each change would draw again every view that
 ///   watches `AppState`.
 ///
-/// Nothing turns the notebook on yet (1.66's first PRs are dark).
+/// The Mac app starts it at launch (`CLIPulseBarApp`).
 @MainActor
 public final class SessionDigestFeed: ObservableObject {
     public static let shared = SessionDigestFeed(onDigests: { SessionNotebookStore.shared.adopt($0) })

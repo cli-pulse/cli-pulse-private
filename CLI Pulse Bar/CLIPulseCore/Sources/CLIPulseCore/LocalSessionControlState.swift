@@ -219,9 +219,6 @@ extension AppState {
                     }
                     return false
                 }
-                if !preserved.isEmpty {
-                    Self.localStateLogger.info("[stream-debug] listSessions returned managedIds=\(Array(serverIds).joined(separator: ","), privacy: .public) preservedOptimistic=\(preserved.map(\.id).joined(separator: ","), privacy: .public)")
-                }
                 self.localManagedSessions = serverManaged + preserved
                 self.localDetectedSessions = rows.filter { $0.source == .detected }
                 // Drop optimistic timestamps once the helper has
@@ -270,13 +267,6 @@ extension AppState {
     @MainActor
     public func reconcileLocalStaleSessionState() {
         let owned: Set<String> = Set(localManagedSessions.map(\.id))
-        let activeTaskIds = Set(localEventTasks.keys)
-        let previewIds = Set(localOutputPreview.keys)
-        let staleTasks = activeTaskIds.subtracting(owned)
-        let stalePreview = previewIds.subtracting(owned)
-        if !staleTasks.isEmpty || !stalePreview.isEmpty {
-            Self.localStateLogger.info("[stream-debug] reconcile owned=\(owned.count, privacy: .public) staleTasks=\(staleTasks.count, privacy: .public) stalePreview=\(stalePreview.count, privacy: .public) ownedIds=\(Array(owned).joined(separator: ","), privacy: .public) staleTaskIds=\(Array(staleTasks).joined(separator: ","), privacy: .public)")
-        }
 
         // Cancel + remove subscriptions for stale ids.
         for sid in localEventTasks.keys where !owned.contains(sid) {
@@ -615,7 +605,6 @@ extension AppState {
             // doesn't clobber it before the helper's register_session
             // surfaces it via list_sessions.
             self.localOptimisticAppendedAt[result.sessionId] = Date()
-            Self.localStateLogger.info("[stream-debug] requestLocalClaudeSessionStart appended sessionId=\(result.sessionId, privacy: .public) provider=\(provider, privacy: .public) optimisticTimestamped=true")
             return .started(result.sessionId)
         } catch {
             Self.localStateLogger.warning(
@@ -714,8 +703,6 @@ extension AppState {
     /// recovery.
     @MainActor
     public func subscribeToLocalEvents(sessionId: String) {
-        // v1.16 debug instrumentation — remove once stream issue is closed.
-        Self.localStateLogger.info("[stream-debug] subscribeToLocalEvents sessionId=\(sessionId, privacy: .public) reachable=\(self.localHelperReachable, privacy: .public) ctrlEnabled=\(self.localControlEnabled, privacy: .public) caps.subscribe=\(self.localCapabilities?.subscribeEvents ?? false, privacy: .public) inManaged=\(self.localManagedSessions.contains(where: { $0.id == sessionId }), privacy: .public) taskExists=\(self.localEventTasks[sessionId] != nil, privacy: .public)")
         guard localHelperReachable, localControlEnabled else { return }
         guard localCapabilities?.subscribeEvents == true else { return }
         // Refuse to open a stream for a session id the helper
@@ -737,39 +724,19 @@ extension AppState {
         )
         let task = Task { [weak self, sessionId] in
             do {
-                Self.localStateLogger.info("[stream-debug] task START sessionId=\(sessionId, privacy: .public)")
                 let stream = client.subscribeEvents(sessionId: sessionId)
-                var frameCount = 0
                 for try await event in stream {
                     if Task.isCancelled { break }
-                    frameCount += 1
-                    let kind: String
-                    switch event {
-                    case .subscribed: kind = "subscribed"
-                    case .outputDelta(_, let p, _): kind = "outputDelta(\(p.count)b)"
-                    case .outputRaw(_, let p, _): kind = "outputRaw(\(p.count)b)"
-                    case .sessionStarted: kind = "sessionStarted"
-                    case .sessionStatus: kind = "sessionStatus"
-                    case .sessionStopped: kind = "sessionStopped"
-                    case .approvalRequested: kind = "approvalRequested"
-                    case .approvalResolved: kind = "approvalResolved"
-                    case .sessionRemoteControl: kind = "sessionRemoteControl"
-                    case .heartbeat: kind = "heartbeat"
-                    case .error(let c, _): kind = "error(\(c))"
-                    case .other(let n, _): kind = "other(\(n))"
-                    }
-                    Self.localStateLogger.info("[stream-debug] frame#\(frameCount, privacy: .public) sessionId=\(sessionId, privacy: .public) kind=\(kind, privacy: .public)")
                     await self?.applyLocalSessionEvent(event, sessionId: sessionId)
                     if case .error = event { break }
                 }
-                Self.localStateLogger.info("[stream-debug] task END sessionId=\(sessionId, privacy: .public) totalFrames=\(frameCount, privacy: .public) cancelled=\(Task.isCancelled, privacy: .public)")
             } catch let err as SessionControlError {
                 Self.localStateLogger.info(
-                    "local stream(\(sessionId, privacy: .public)) ended: \(String(describing: err), privacy: .public)"
+                    "local stream(\(sessionId)) ended: \(String(describing: err), privacy: .public)"
                 )
             } catch {
                 Self.localStateLogger.warning(
-                    "local stream(\(sessionId, privacy: .public)) crashed: \(String(describing: error), privacy: .public)"
+                    "local stream(\(sessionId)) crashed: \(String(describing: error), privacy: .public)"
                 )
             }
             await self?.clearLocalEventTask(sessionId: sessionId)
@@ -783,8 +750,6 @@ extension AppState {
     /// subscription. Idempotent.
     @MainActor
     public func unsubscribeFromLocalEvents(sessionId: String) {
-        let had = localEventTasks[sessionId] != nil
-        Self.localStateLogger.info("[stream-debug] unsubscribeFromLocalEvents sessionId=\(sessionId, privacy: .public) hadTask=\(had, privacy: .public)")
         if let t = localEventTasks.removeValue(forKey: sessionId) {
             t.cancel()
         }
@@ -794,7 +759,6 @@ extension AppState {
     /// and when the user disables Local Session Control mid-session.
     @MainActor
     public func unsubscribeAllLocalEvents() {
-        Self.localStateLogger.info("[stream-debug] unsubscribeAllLocalEvents taskCount=\(self.localEventTasks.count, privacy: .public)")
         let tasks = localEventTasks
         localEventTasks.removeAll()
         for (_, t) in tasks { t.cancel() }
@@ -832,7 +796,6 @@ extension AppState {
             }
         case .outputDelta(_, let payload, _):
             var current = self.localOutputPreview[sessionId] ?? ""
-            let beforeLen = current.count
             current += payload
             let cap = AppState.localOutputPreviewCap
             if current.count > cap {
@@ -841,7 +804,6 @@ extension AppState {
                 current = String(current[start...])
             }
             self.localOutputPreview[sessionId] = current
-            Self.localStateLogger.info("[stream-debug] applyOutputDelta sid=\(sessionId, privacy: .public) delta=\(payload.count, privacy: .public)b before=\(beforeLen, privacy: .public)b after=\(current.count, privacy: .public)b storedKeys=\(self.localOutputPreview.keys.count, privacy: .public)")
         case .outputRaw:
             // The raw (un-stripped) stream is for the in-app terminal only.
             // This app-state path drives the redacted SessionsTab preview, which
@@ -871,14 +833,13 @@ extension AppState {
             // Clear local row state when the session ends so a
             // freshly-spawned id with the same uuid (rare) doesn't
             // inherit stale preview text.
-            Self.localStateLogger.info("[stream-debug] sessionStopped sid=\(sessionId, privacy: .public) — wiping preview + approvals")
             self.localPendingApprovals.removeValue(forKey: sessionId)
             self.localOutputPreview.removeValue(forKey: sessionId)
         case .sessionStarted, .sessionStatus, .heartbeat, .other:
             break
         case .error(let code, let message):
             Self.localStateLogger.info(
-                "local stream(\(sessionId, privacy: .public)) error code=\(code, privacy: .public) msg=\(message, privacy: .public)"
+                "local stream(\(sessionId)) error code=\(code, privacy: .public) msg=\(message, privacy: .public)"
             )
         }
     }
