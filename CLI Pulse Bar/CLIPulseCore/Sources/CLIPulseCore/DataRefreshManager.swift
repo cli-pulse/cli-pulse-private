@@ -425,8 +425,9 @@ internal final class DataRefreshManager {
     /// alert in the feed would re-fire every time the app is reopened
     /// (Codex v1.10.1 P2 finding). Backed by UserDefaults; bounded because
     /// the set is overwritten each cycle with only the IDs still in the
-    /// feed (resolved/aged-out alerts drop off naturally); on the local route,
-    /// for the quota windows it read (`announceLocal`).
+    /// feed (resolved/aged-out alerts drop off naturally) and the quota
+    /// thresholds usage is past (`announce`); on the local route, for the
+    /// quota windows it read (`announceLocal`).
     private static let previousAlertIDsKey = "cli_pulse_previous_alert_ids_v1"
     private static let previousSuppressionKeysKey = "cli_pulse_previous_alert_suppression_keys_v1"
     private var previousAlertIDs: Set<String> = {
@@ -479,11 +480,16 @@ internal final class DataRefreshManager {
     /// `all` as seen. `forgets`: whether an alert seen before that is not in
     /// `all` is over; if it comes back, it is new.
     ///
+    /// `passed`: `AlertGenerator.passedQuotaAlertIDs`. A window's alert is for
+    /// the highest threshold it is past, so the lower ones are recorded with
+    /// it: usage that falls from 96% to 85% has crossed nothing. Without the
+    /// alerts the user dismissed or snoozed: after a snooze an alert is new.
+    ///
     /// 1.67: both or neither. An alert recorded as seen without its
     /// banner would never get one. False: this refresh may not announce.
     @discardableResult
     private func announce(
-        _ new: [AlertRecord], of all: [AlertRecord], context: Context, callbacks: Callbacks,
+        _ new: [AlertRecord], of all: [AlertRecord], passed: Set<String>, context: Context, callbacks: Callbacks,
         forgets: (String) -> Bool = { _ in true }
     ) -> Bool {
         guard callbacks.announcesAlerts() else { return false }
@@ -496,7 +502,7 @@ internal final class DataRefreshManager {
                 callbacks.sendNotification(alert)
             }
         }
-        updatePreviousAlertIDs(previousAlertIDs.filter { !forgets($0) }.union(all.map(\.id)))
+        updatePreviousAlertIDs(previousAlertIDs.filter { !forgets($0) }.union(all.map(\.id)).union(passed))
         // Persist the suppression keys that are still ACTIVE in this
         // cycle's feed. Resolved alerts are intentionally excluded so a
         // legitimate later recurrence can notify again.
@@ -522,13 +528,14 @@ internal final class DataRefreshManager {
     /// - A provider that could not be read has no alerts in this refresh. They
     ///   are not over, and are not new when the next reading has them again.
     private func announceLocal(
-        _ alerts: [AlertRecord], of providers: [ProviderUsage], context: Context, callbacks: Callbacks
+        _ alerts: [AlertRecord], passed: Set<String>, of providers: [ProviderUsage], context: Context,
+        callbacks: Callbacks
     ) {
         let read = Set(providers.flatMap(AlertGenerator.quotaAlertPrefixes))
         let known = Set(UserDefaults.standard.stringArray(forKey: Self.localQuotaWindowsKey) ?? [])
         let new = unseen(alerts).filter { alert in known.contains { alert.id.hasPrefix($0) } }
         guard announce(
-            new, of: alerts, context: context, callbacks: callbacks,
+            new, of: alerts, passed: passed, context: context, callbacks: callbacks,
             forgets: { id in read.contains { id.hasPrefix($0) } }
         ), !read.isSubset(of: known) else { return }
         UserDefaults.standard.set(Array(known.union(read)), forKey: Self.localQuotaWindowsKey)
@@ -1058,10 +1065,14 @@ internal final class DataRefreshManager {
             // are both already cross-platform.
             var augmentedAlerts = alertData
             let suppressedIDs = await callbacks.activeSuppressedAlertIDs()
+            let thresholds = AlertThresholdsStore.load().asArray
             let quotaAlertDicts = AlertGenerator.evaluateQuotaAlerts(
                 providers: costAdjustedProviders,
-                thresholds: AlertThresholdsStore.load().asArray
+                thresholds: thresholds
             )
+            let passedQuotaAlertIDs = AlertGenerator.passedQuotaAlertIDs(
+                providers: costAdjustedProviders, thresholds: thresholds
+            ).subtracting(suppressedIDs)
             let existingIDs = Set(alertData.map(\.id))
             for dict in quotaAlertDicts {
                 if let rec = AlertGenerator.makeAlertRecord(from: dict),
@@ -1160,7 +1171,8 @@ internal final class DataRefreshManager {
                 )
             }
             #endif
-            announce(newAlerts, of: augmentedAlerts, context: context, callbacks: callbacks)
+            announce(
+                newAlerts, of: augmentedAlerts, passed: passedQuotaAlertIDs, context: context, callbacks: callbacks)
 
             // Evaluate budget alerts server-side as a structured best-effort
             // child. UI/loading still finish first, but the refresh cannot
@@ -1641,10 +1653,14 @@ internal final class DataRefreshManager {
         // v1.9.3: include local quota-depletion alerts in local-only mode too.
         var alerts: [AlertRecord] = []
         let suppressedIDsLocal = await callbacks.activeSuppressedAlertIDs()
+        let thresholds = AlertThresholdsStore.load().asArray
         let quotaAlertDicts = AlertGenerator.evaluateQuotaAlerts(
             providers: providers,
-            thresholds: AlertThresholdsStore.load().asArray
+            thresholds: thresholds
         )
+        let passedQuotaAlertIDs = AlertGenerator.passedQuotaAlertIDs(
+            providers: providers, thresholds: thresholds
+        ).subtracting(suppressedIDsLocal)
         for dict in quotaAlertDicts {
             if let rec = AlertGenerator.makeAlertRecord(from: dict),
                !suppressedIDsLocal.contains(rec.id) {
@@ -1769,7 +1785,8 @@ internal final class DataRefreshManager {
                 }
             }
 
-            announceLocal(alerts, of: providers, context: context, callbacks: callbacks)
+            announceLocal(
+                alerts, passed: passedQuotaAlertIDs, of: providers, context: context, callbacks: callbacks)
             callbacks.applyPayload(payload)
             callbacks.afterRefresh()
             callbacks.setLoading(false)

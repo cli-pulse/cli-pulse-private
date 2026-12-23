@@ -107,10 +107,11 @@ final class NotificationSettingsTests: XCTestCase {
 
     override func setUp() {
         savedDefaults = Self.touchedDefaults.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        for key in Self.touchedDefaults { UserDefaults.standard.removeObject(forKey: key) }
+        setUpAgain()
     }
 
     override func tearDown() {
+        resetAccount()
         for (key, value) in savedDefaults {
             if let value { UserDefaults.standard.set(value, forKey: key) } else {
                 UserDefaults.standard.removeObject(forKey: key)
@@ -120,6 +121,8 @@ final class NotificationSettingsTests: XCTestCase {
 
     /// The local route with what it reads given: the share used of each
     /// provider's weekly window. A provider that is not in it was not read.
+    /// With an account, the same readings come from the server, and nothing of
+    /// this Mac is read.
     @MainActor
     private final class LocalMac {
         private final class Reading: @unchecked Sendable {
@@ -127,18 +130,38 @@ final class NotificationSettingsTests: XCTestCase {
         }
 
         private let reading = Reading()
+        private let account: String
+        private let api = APIClient(
+            supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon",
+            session: SessionRestoreStub.session(), providerAccountFlags: .init(readV2: false, writeV2: false))
         private var manager: DataRefreshManager
         private(set) var banners: [String] = []
 
-        init() { manager = Self.manager(reading) }
+        init(account: String = "") {
+            self.account = account
+            manager = Self.manager(reading, api)
+            guard !account.isEmpty else { return }
+            SessionRestoreStub.respond { [reading] request in
+                switch request.url?.path {
+                case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
+                case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
+                case "/rest/v1/rpc/provider_summary":
+                    let rows = reading.used.map { name, used in
+                        #"{"provider":"\#(name)","today_usage":0,"total_usage":0,"quota":100,"remaining":\#(100 - used),"#
+                            + #""tiers":[{"name":"Weekly","quota":100,"remaining":\#(100 - used)}]}"#
+                    }
+                    return .status(200, "[\(rows.joined(separator: ","))]")
+                default: return .status(200, "[]")
+                }
+            }
+        }
 
-        func restart() { manager = Self.manager(reading) }
+        func restart() { manager = Self.manager(reading, api) }
 
-        private static func manager(_ reading: Reading) -> DataRefreshManager {
+        private static func manager(_ reading: Reading, _ api: APIClient) -> DataRefreshManager {
             let defaults = UploadOutcomeTests.freshDefaults()
             return DataRefreshManager(
-                api: APIClient(supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon",
-                               session: SessionRestoreStub.session()),
+                api: api,
                 localRuntime: .init(
                     prepareCredentials: {},
                     collectAccountPass: { _ in .empty },
@@ -169,25 +192,32 @@ final class NotificationSettingsTests: XCTestCase {
 
         /// The banners one refresh shows.
         func refresh(
-            _ used: [String: Int], master: Bool = true, quotas: Bool = true, announces: Bool = true
+            _ used: [String: Int], master: Bool = true, quotas: Bool = true, announces: Bool = true,
+            dismissed: Set<String> = []
         ) async -> [String] {
             reading.used = used
             banners = []
             var listed: [String]?
+            // Does nothing without an account.
+            await api.installExternalAuthenticatedSession(
+                accessToken: "access", refreshToken: "refresh-1", userID: account, transitionGeneration: 0)
             let context = DataRefreshManager.Context(
-                isAuthenticated: false, isDemoMode: false, isPaired: false, isLoading: false,
-                notificationsEnabled: master, sessionQuotaNotificationsEnabled: quotas, authenticatedUserID: "",
+                isAuthenticated: !account.isEmpty, isDemoMode: false, isPaired: !account.isEmpty, isLoading: false,
+                notificationsEnabled: master, sessionQuotaNotificationsEnabled: quotas, authenticatedUserID: account,
                 providerConfigs: [], providers: [], maxProviders: 100, currentTierName: "Free",
-                tierResolutionState: .resolvedConfirmed, isLocalMode: true, localScanConsent: .granted,
-                localScanConsentV2: .declined)
+                tierResolutionState: .resolvedConfirmed, isLocalMode: account.isEmpty,
+                localScanConsent: account.isEmpty ? .granted : .declined, localScanConsentV2: .declined)
             await manager.refreshAll(context: context, callbacks: .init(
-                isAuthenticated: { false }, setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
+                isAuthenticated: { [account] in !account.isEmpty },
+                setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
                 applyPayload: { listed = $0.alerts.map(\.id) },
                 sendNotification: { [weak self] in self?.banners.append($0.id) },
                 announcesAlerts: { announces }, afterRefresh: {}, handleTokenExpired: { _ in },
-                activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in },
+                activeSuppressedAlertIDs: { dismissed }, setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in },
                 publishScanFirst: { _ in }, setCollectorOutcomes: { _ in }))
-            XCTAssertEqual(listed?.count, used.values.filter { $0 >= 80 }.count, "control: listed in Alerts")
+            let warning = AlertThresholdsStore.load().warning
+            XCTAssertEqual(
+                listed?.count, dismissed.isEmpty ? used.values.filter { $0 >= warning }.count : 0, "control: listed in Alerts")
             return banners.sorted()
         }
     }
@@ -210,6 +240,87 @@ final class NotificationSettingsTests: XCTestCase {
         XCTAssertEqual(shown, [])
         shown = await mac.refresh(["Claude": 85])
         XCTAssertEqual(shown, ["quota-Claude-Weekly-80"], "after a reset it is new")
+    }
+
+    private static let account = "00000000-0000-0000-0000-00000000000a"
+
+    /// One weekly window read again and again (nil: it could not be read), and
+    /// the thresholds each reading announces.
+    private struct Course {
+        var thresholds = AlertThresholds.defaults
+        let used: [Int?]
+        let banners: [[Int]]
+    }
+
+    @MainActor
+    private func check(_ course: Course, on mac: LocalMac, relaunched: Bool = false) async {
+        AlertThresholdsStore.save(course.thresholds)
+        for (step, used) in course.used.enumerated() {
+            if relaunched { mac.restart() }
+            let shown = await mac.refresh(used.map { ["Claude": $0] } ?? [:])
+            XCTAssertEqual(
+                shown, course.banners[step].map { "quota-Claude-Weekly-\($0)" },
+                "reading \(step + 1) of \(course.used), relaunched \(relaunched)")
+        }
+    }
+
+    /// The alert of a window at 96% is the one for 95%. The 80% it is also past
+    /// is no news at 85%, and is again once usage was below it.
+    @MainActor
+    func testAThresholdStaysSeenUntilUsageIsBelowIt() async {
+        let courses = [
+            Course(used: [96, 85], banners: [[], []]),
+            Course(used: [50, 85, 96, 85], banners: [[], [80], [95], []]),
+            Course(used: [50, 85, 96, 85, 96], banners: [[], [80], [95], [], [95]]),
+            Course(used: [85, 50, 85], banners: [[], [], [80]]),
+            Course(used: [96, 50, 85], banners: [[], [], [80]]),
+            Course(used: [85, nil, 96, 85], banners: [[], [], [95], []]),
+            Course(used: [50, 96, nil, 85], banners: [[], [95], [], []]),
+            Course(
+                thresholds: .init(warning: 60, critical: 90), used: [50, 70, 92, 85, 92, 50, 70],
+                banners: [[], [60], [90], [], [90], [], [60]]),
+        ]
+        for course in courses {
+            for relaunched in [false, true] {
+                setUpAgain()
+                await check(course, on: LocalMac(), relaunched: relaunched)
+            }
+        }
+    }
+
+    /// The account's route announces a first reading. The rest is the same.
+    @MainActor
+    func testAThresholdStaysSeenWithAnAccountToo() async {
+        let courses = [
+            Course(used: [96, 85], banners: [[95], []]),
+            Course(used: [50, 85, 96, 85, 96, 50, 85], banners: [[], [80], [95], [], [95], [], [80]]),
+        ]
+        for course in courses {
+            for relaunched in [false, true] {
+                setUpAgain()
+                await check(course, on: LocalMac(account: Self.account), relaunched: relaunched)
+            }
+        }
+    }
+
+    /// A dismissed or snoozed alert is not listed. The lower threshold is
+    /// passed all the same. After a snooze the alert itself is back.
+    @MainActor
+    func testADismissedAlertDoesNotMakeTheLowerThresholdNew() async {
+        let critical = "quota-Claude-Weekly-95"
+        for account in ["", Self.account] {
+            for next in [85, 96] {
+                setUpAgain()
+                let mac = LocalMac(account: account)
+                _ = await mac.refresh(["Claude": 50])
+                var shown = await mac.refresh(["Claude": 96])
+                XCTAssertEqual(shown, [critical])
+                shown = await mac.refresh(["Claude": 96], dismissed: [critical])
+                XCTAssertEqual(shown, [])
+                shown = await mac.refresh(["Claude": next])
+                XCTAssertEqual(shown, next == 96 ? [critical] : [], "at \(next)%, account \(!account.isEmpty)")
+            }
+        }
     }
 
     /// 1.66 listed these alerts and showed no banner. It kept the ids of its
@@ -286,7 +397,14 @@ final class NotificationSettingsTests: XCTestCase {
     }
 
     private func setUpAgain() {
+        resetAccount()
         for key in Self.touchedDefaults { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    private func resetAccount() {
+        SessionRestoreStub.reset()
+        KeychainHelper.inMemoryStoreForTesting = [:]
+        SessionTokenStore.shared.resetForTesting()
     }
 
     /// `quotaAlertPrefixes` and the ids are written apart.

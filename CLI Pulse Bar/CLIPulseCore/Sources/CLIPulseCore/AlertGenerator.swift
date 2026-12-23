@@ -328,6 +328,14 @@ public enum AlertGenerator {
         return alerts
     }
 
+    /// 1.67: the ids of `evaluateQuotaAlerts` for every threshold a window is
+    /// past. The alert itself is only the one of the highest.
+    static func passedQuotaAlertIDs(providers: [ProviderUsage], thresholds: [Int]) -> Set<String> {
+        Set(thresholds
+            .flatMap { evaluateQuotaAlerts(providers: providers, thresholds: [$0]) }
+            .compactMap { $0["id"] as? String })
+    }
+
     /// 1.67: how the ids of this provider's quota alerts begin, one for each
     /// window it reports; the threshold follows.
     static func quotaAlertPrefixes(_ provider: ProviderUsage) -> [String] {
