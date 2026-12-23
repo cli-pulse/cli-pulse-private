@@ -180,4 +180,84 @@ final class StreamingTests: XCTestCase {
         XCTAssertEqual(dict["ok"] as? Bool, false)
         XCTAssertEqual((dict["error"] as? [String: Any])?["code"] as? String, "unauthenticated")
     }
+
+    // MARK: - characters cut by the end of a read
+
+    /// A session that runs a shell script instead of a CLI. `$1` is the text.
+    struct ScriptSpawner: ProviderSpawner {
+        let name = "codex"
+        let script: String
+        var text = ""
+        func isAvailable() -> Bool { true }
+        func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] {
+            ["/bin/sh", "-c", "stty -echo; " + script, "sh", text]
+        }
+        func supportsRemoteApproval() -> Bool { false }
+    }
+
+    /// The events of one session, in the order they were published.
+    private final class EventLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [[String: Any]] = []
+        init(_ broker: EventBroker) {
+            broker.subscribe(sessionFilter: nil) { [self] e in lock.lock(); events.append(e); lock.unlock() }
+        }
+        var names: [String] {
+            lock.lock(); defer { lock.unlock() }
+            return events.compactMap { $0["event"] as? String }
+        }
+        var payloads: [String] {
+            lock.lock(); defer { lock.unlock() }
+            return events.compactMap { $0["payload"] as? String }
+        }
+    }
+
+    private func wait(_ timeout: TimeInterval = 10, until done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !done(), Date() < deadline { usleep(10_000) }
+    }
+
+    func testACharacterSplitBetweenTwoReadsArrivesWhole() throws {
+        let text = "漢字かな ┌──┐ 🧪 한글"
+        var config = ManagedSessionManager.Config()
+        config.drainIntervalMs = 1
+        config.drainChunkBytes = 4      // three-byte characters: the first read cuts the second one
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let sink = PublishTailSnapshotTests.CapturingSink()
+        let publisher = TerminalBroadcastPublisher(sink: sink)
+        let manager = ManagedSessionManager(
+            broker: broker, config: config,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"printf '%s' "$1"; exec sleep 30"#, text: text)]),
+            broadcastPublisher: publisher)
+        let session = try manager.startSession(provider: "codex", clientLabel: nil, realtimePrivate: false)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { log.payloads.joined().utf8.count >= text.utf8.count }
+        XCTAssertGreaterThan(log.payloads.count, 1, "the text must have come in several reads")
+        XCTAssertEqual(log.payloads.joined(), text)
+
+        // The live mirror gets the same whole characters.
+        wait { sink.captured.map(\.body).joined().utf8.count >= text.utf8.count }
+        XCTAssertEqual(sink.captured.map(\.body).sorted(), log.payloads.sorted())
+    }
+
+    func testHeldBytesAreSentBeforeTheSessionEnds() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let manager = ManagedSessionManager(
+            broker: broker,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"printf 'ok\344\270'; read line"#)]))
+        let session = try manager.startSession(provider: "codex", clientLabel: nil)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { !log.payloads.isEmpty }
+        XCTAssertEqual(log.payloads, ["ok"], "two of three bytes are not a character yet")
+        XCTAssertTrue(try manager.sendInput(sessionId: session.sessionId, payload: "go"))
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.names, ["session_started", "output_delta", "output_delta", "session_stopped"])
+        XCTAssertEqual(log.payloads, ["ok", "\u{FFFD}"])
+    }
 }
