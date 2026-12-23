@@ -316,6 +316,7 @@ final class ManagedApprovalBannersTests: XCTestCase {
         await mac.clock.sleeping(5)
         XCTAssertEqual(mac.helper.connections, 8, "started from the app: asked at once")
         mac.helper.isRunning = true
+        mac.state.localHelperReachable = true
         mac.state.localControlEnabled = true
         await mac.helper.send(snapshot())
         XCTAssertEqual(mac.helper.connections, 9)
@@ -323,6 +324,37 @@ final class ManagedApprovalBannersTests: XCTestCase {
         // A connection that worked starts over at five seconds.
         await mac.helper.hangUp(isRunning: false)
         await mac.clock.sleeping(5)
+
+        // The app sees the helper gone, then back. `localControlEnabled` keeps
+        // its last value all the while.
+        mac.state.localHelperReachable = false
+        _ = await mac.changes()
+        mac.helper.isRunning = true
+        mac.state.localHelperReachable = true
+        await mac.helper.send(snapshot())
+        XCTAssertEqual(mac.helper.connections, 10)
+    }
+
+    /// At launch there can be no helper yet, and the one that starts later can
+    /// listen at another place.
+    func testEachTryLooksForTheHelperAgain() async {
+        final class Places: @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            var asked: Int { lock.withLock { count } }
+            func next() -> String { lock.withLock { count += 1; return "/nonexistent/\(count)" } }
+        }
+        let places = Places()
+        let events = ManagedApprovalBanners.helperEvents(TestRuntimeFixtures.productionApp, basePath: { places.next() })
+        for tries in 1...3 {
+            do {
+                for try await event in events() { XCTFail("\(event)") }
+                XCTFail("nobody is there")
+            } catch {
+                XCTAssertEqual(error as? SessionControlError, .unauthenticated, "no token there, so no connection")
+            }
+            XCTAssertEqual(places.asked, tries)
+        }
     }
 
     func testNotWithoutAPairedHelperOrInDemo() async {

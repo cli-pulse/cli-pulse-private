@@ -61,10 +61,22 @@ public final class ManagedApprovalBanners: ObservableObject {
 
     /// The app calls it once, at launch.
     public func start(state: AppState) {
-        let client = LocalSessionControlClient(runtimeEnvironment: state.runtimeEnvironment)
         start(
             state: state, deviceID: { [weak state] in state?.selfDeviceId },
-            events: { client.subscribeEvents(sessionId: nil) }, notices: LiveMacNotices())
+            events: Self.helperEvents(state.runtimeEnvironment), notices: LiveMacNotices())
+    }
+
+    /// A client of its own for each try: it chooses between the helpers'
+    /// sockets when it is made, so one made while no helper runs would go on
+    /// asking at a place where the Companion CLI never listens.
+    nonisolated static func helperEvents(
+        _ environment: CLIPulseRuntimeEnvironment,
+        basePath: @escaping @Sendable () -> String = { LocalSessionControlClient.resolveBasePath() }
+    ) -> @Sendable () -> AsyncThrowingStream<LocalSessionEvent, Error> {
+        {
+            LocalSessionControlClient(runtimeEnvironment: environment, basePathResolver: basePath)
+                .subscribeEvents(sessionId: nil)
+        }
     }
 
     func start(
@@ -126,9 +138,11 @@ public final class ManagedApprovalBanners: ObservableObject {
 
     private func follow(_ state: AppState, deviceID: @autoclosure () -> String?) {
         let sessions = Set(state.localManagedSessions.map(\.id))
-        // The helper answers the app again: no need to wait any longer.
-        if (state.localControlEnabled && !wasControlOn) || !sessions.isSubset(of: knownSessions) { pause?.cancel() }
-        wasControlOn = state.localControlEnabled
+        // The helper answers the app again: no need to wait any longer. When
+        // it stops, only `localHelperReachable` says so.
+        let isControlOn = state.localHelperReachable && state.localControlEnabled
+        if (isControlOn && !wasControlOn) || !sessions.isSubset(of: knownSessions) { pause?.cancel() }
+        wasControlOn = isControlOn
         knownSessions = sessions
 
         let isWanted = Self.isWanted(state, deviceID: deviceID())
