@@ -854,7 +854,7 @@ struct LANApprovalsBanner: View {
                         }
                     }
                     if !a.summary.isEmpty {
-                        Text(a.summary).font(.system(.footnote, design: .monospaced)).lineLimit(4)
+                        ApprovalRequestView(approval: a).font(.system(.footnote, design: .monospaced))
                     }
                     if expired.contains(a.approvalId) {
                         Text(L10n.remote.approvalExpired).font(.footnote).foregroundStyle(.secondary)

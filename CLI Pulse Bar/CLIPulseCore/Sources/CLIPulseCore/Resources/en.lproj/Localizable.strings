@@ -1387,6 +1387,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "sessions.hint_pending" = "Waiting for helper to consume the start command. Cancel to remove this session.";
 "sessions.hint_resolve_approval" = "Resolve approval first · ⌘↩ to approve";
 "sessions.hint_no_pending_approval" = "Enter to send · no structured permission request pending";
+"sessions.approval_show_request" = "Show the request";
+"sessions.approval_cut_short" = "Cut short here. Read all of it in the terminal before you approve.";
 "sessions.hint_approvals_not_advertised" = "Enter to send · approvals not advertised by this helper";
 "sessions.hint_helper_unreachable" = "CLI Pulse can't reach the helper — restart it to control this session";
 "sessions.hint_enter_to_send" = "Enter to send";

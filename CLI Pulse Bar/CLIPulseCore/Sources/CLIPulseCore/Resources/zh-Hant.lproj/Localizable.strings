@@ -1376,6 +1376,8 @@
 "sessions.hint_pending" = "正在等待 helper 接收啟動指令。取消即可移除此工作階段。";
 "sessions.hint_resolve_approval" = "請先處理批准 · ⌘↩ 批准";
 "sessions.hint_no_pending_approval" = "Enter 傳送 · 沒有待處理的結構化權限請求";
+"sessions.approval_show_request" = "顯示請求內容";
+"sessions.approval_cut_short" = "這裡只顯示了一部分。批准前，請在終端機裡查看完整內容。";
 "sessions.hint_approvals_not_advertised" = "Enter 傳送 · 此 helper 未宣告支援批准";
 "sessions.hint_helper_unreachable" = "CLI Pulse 無法連線 helper——重新啟動 helper 才能控制此工作階段";
 "sessions.hint_enter_to_send" = "Enter 傳送";
