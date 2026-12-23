@@ -1320,7 +1320,14 @@ public enum L10n {
         /// "Claude session", for a session with no title.
         public static func untitled(_ tool: String) -> String { tr("session_notebook.untitled", tool) }
         public static var stateWorking: String { tr("session_notebook.state_working") }
+        public static var stateWorkingCodexHelp: String { tr("session_notebook.state_working_codex_help") }
+        public static var stateNeedsApproval: String { tr("session_notebook.state_needs_approval") }
+        public static var stateAskedQuestion: String { tr("session_notebook.state_asked_question") }
+        public static var stateFinishedTurn: String { tr("session_notebook.state_finished_turn") }
+        public static var stateInterrupted: String { tr("session_notebook.state_interrupted") }
+        /// Claude Code says the session waits, but not for what.
         public static var stateNeedsYou: String { tr("session_notebook.state_needs_you") }
+        public static var stateNeedsYouHelp: String { tr("session_notebook.state_needs_you_help") }
         public static var stateToolOrApproval: String { tr("session_notebook.state_tool_or_approval") }
         public static var stateToolOrApprovalHelp: String { tr("session_notebook.state_tool_or_approval_help") }
         public static var stateErrored: String { tr("session_notebook.state_errored") }

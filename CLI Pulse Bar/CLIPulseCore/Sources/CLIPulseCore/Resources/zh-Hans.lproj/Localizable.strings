@@ -2182,7 +2182,7 @@
 "session_notebook.invite_not_now" = "暂时不要";
 "session_notebook.invite_later" = "你随时可以在「设置 › 隐私」里打开或关闭它。";
 "session_notebook.only_waiting" = "等你处理（%d）";
-"session_notebook.only_waiting_help" = "只显示在等你的会话：轮到你、工具或批准、出错。";
+"session_notebook.only_waiting_help" = "只显示在等你的会话：等你批准、向你提问、本轮完成或已中断、出错。Codex 不记录批准请求，所以在等你批准的 Codex 会话不计入。";
 "session_notebook.show_automated" = "自动运行（%d）";
 "session_notebook.show_automated_help" = "显示自己运行的会话，例如定时任务和 codex exec 运行。";
 "session_notebook.open_in_window" = "在窗口中打开";
@@ -2193,7 +2193,13 @@
 "session_notebook.worktree_help" = "这个会话在项目仓库的一份副本（worktree）里工作。";
 "session_notebook.untitled" = "%@ 会话";
 "session_notebook.state_working" = "工作中";
+"session_notebook.state_working_codex_help" = "Codex 不记录批准请求：在等你批准的会话也会显示为「工作中」，之后变为「空闲」。";
+"session_notebook.state_needs_approval" = "等你批准";
+"session_notebook.state_asked_question" = "向你提问";
+"session_notebook.state_finished_turn" = "本轮完成";
+"session_notebook.state_interrupted" = "已中断";
 "session_notebook.state_needs_you" = "轮到你";
+"session_notebook.state_needs_you_help" = "这个会话在等你。Claude Code 的记录里没有说在等什么。";
 "session_notebook.state_tool_or_approval" = "工具或批准";
 "session_notebook.state_tool_or_approval_help" = "有个工具已经运行了一段时间：可能是耗时较长的命令，也可能是在等你批准。日志里看不出是哪一种。";
 "session_notebook.state_errored" = "出错";

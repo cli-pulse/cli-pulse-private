@@ -2194,7 +2194,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.invite_not_now" = "Not now";
 "session_notebook.invite_later" = "You can turn it on or off any time in Settings › Privacy.";
 "session_notebook.only_waiting" = "Waiting for you (%d)";
-"session_notebook.only_waiting_help" = "Show only the sessions waiting for you: your turn, a tool or an approval, or an error.";
+"session_notebook.only_waiting_help" = "Show only the sessions waiting for you: an approval, a question, a finished or interrupted turn, or an error. Codex doesn't record its approval prompts, so a session waiting at one isn't counted.";
 "session_notebook.show_automated" = "Automated (%d)";
 "session_notebook.show_automated_help" = "Show sessions that ran on their own, such as scheduled tasks and codex exec runs.";
 "session_notebook.open_in_window" = "Open in Window";
@@ -2205,7 +2205,13 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.worktree_help" = "This session works in a copy of the project's repository (a worktree).";
 "session_notebook.untitled" = "%@ session";
 "session_notebook.state_working" = "Working";
+"session_notebook.state_working_codex_help" = "Codex doesn't record its approval prompts: a session waiting at one also shows as working, and later as idle.";
+"session_notebook.state_needs_approval" = "Needs approval";
+"session_notebook.state_asked_question" = "Asked a question";
+"session_notebook.state_finished_turn" = "Finished its turn";
+"session_notebook.state_interrupted" = "Interrupted";
 "session_notebook.state_needs_you" = "Your turn";
+"session_notebook.state_needs_you_help" = "The session waits for you. Claude Code doesn't say for what.";
 "session_notebook.state_tool_or_approval" = "Tool or approval";
 "session_notebook.state_tool_or_approval_help" = "A tool has been running for a while: a long command, or an approval prompt waiting for you. The log doesn't say which.";
 "session_notebook.state_errored" = "Error";

@@ -2153,7 +2153,7 @@
 "session_notebook.invite_not_now" = "지금은 안 함";
 "session_notebook.invite_later" = "설정 › 개인정보 보호에서 언제든 켜거나 끌 수 있습니다.";
 "session_notebook.only_waiting" = "나를 기다리는 세션 (%d)";
-"session_notebook.only_waiting_help" = "나를 기다리는 세션만 표시합니다: 내 차례, 도구 또는 승인, 오류.";
+"session_notebook.only_waiting_help" = "나를 기다리는 세션만 표시합니다: 승인, 질문, 완료되거나 중단된 응답, 오류. Codex는 승인 프롬프트를 기록하지 않으므로 이를 기다리는 세션은 세지 않습니다.";
 "session_notebook.show_automated" = "자동 실행 (%d)";
 "session_notebook.show_automated_help" = "예약된 작업이나 codex exec 실행처럼 스스로 실행된 세션을 표시합니다.";
 "session_notebook.open_in_window" = "창에서 열기";
@@ -2164,7 +2164,13 @@
 "session_notebook.worktree_help" = "이 세션은 프로젝트 저장소의 사본(worktree)에서 작업합니다.";
 "session_notebook.untitled" = "%@ 세션";
 "session_notebook.state_working" = "작업 중";
+"session_notebook.state_working_codex_help" = "Codex는 승인 프롬프트를 기록하지 않습니다. 승인을 기다리는 세션도 '작업 중'으로 표시되다가 나중에 '유휴'로 바뀝니다.";
+"session_notebook.state_needs_approval" = "승인 필요";
+"session_notebook.state_asked_question" = "질문 있음";
+"session_notebook.state_finished_turn" = "응답 완료";
+"session_notebook.state_interrupted" = "중단됨";
 "session_notebook.state_needs_you" = "내 차례";
+"session_notebook.state_needs_you_help" = "세션이 나를 기다리고 있습니다. 무엇을 기다리는지는 Claude Code의 기록에 나와 있지 않습니다.";
 "session_notebook.state_tool_or_approval" = "도구 또는 승인";
 "session_notebook.state_tool_or_approval_help" = "도구가 한동안 실행 중입니다. 오래 걸리는 명령이거나 나를 기다리는 승인 프롬프트입니다. 로그로는 어느 쪽인지 알 수 없습니다.";
 "session_notebook.state_errored" = "오류";
