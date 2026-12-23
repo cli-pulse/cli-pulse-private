@@ -265,7 +265,9 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
                 "SecKeychainSetUserInteractionAllowed": 1,
             ],
             // The data-protection keychain, which has no access-list dialog (checked below).
-            "CredentialBridge.swift": ["SecItemCopyMatching": 1, "SecItemUpdate": 1, "SecItemAdd": 1],
+            "CredentialBridge.swift": [
+                "SecItemCopyMatching": 1, "SecItemUpdate": 1, "SecItemAdd": 1, "SecItemDelete": 1,
+            ],
             // The bundled helper does not link CLIPulseCore. Not safe: an access
             // group does not keep the legacy keychain's dialog away. Reading it
             // quietly needs a "needs approval" answer its callers do not have
@@ -292,7 +294,7 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
         let bridge = try XCTUnwrap(core.first { $0.name == "CredentialBridge.swift" }).lines.joined(separator: "\n")
         XCTAssertTrue(bridge.contains("query[kSecUseDataProtectionKeychain as String] = true"),
                       "CredentialBridge left the data-protection keychain: it needs `KeychainInteraction` now")
-        XCTAssertEqual(bridge.components(separatedBy: "keychainQuery()").count - 1, 3,
+        XCTAssertEqual(bridge.components(separatedBy: "keychainQuery()").count - 1, 4,
                        "a CredentialBridge call no longer starts from the data-protection query")
 
         // Who calls the boundary. A new caller brings a test that its reads are

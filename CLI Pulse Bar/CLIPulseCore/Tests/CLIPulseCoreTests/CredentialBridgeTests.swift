@@ -58,5 +58,50 @@ final class CredentialBridgeTests: XCTestCase {
         XCTAssertNil(CredentialBridge.decodeBridgedCredentials(d, provider: "Claude", now: now, maxAge: 30))
         XCTAssertNotNil(CredentialBridge.decodeBridgedCredentials(d, provider: "Claude", now: now, maxAge: 60))
     }
+
+    // MARK: - What is copied (1.67)
+
+    func testTheBridgeCopiesOnlyWhatCodexNeeds() throws {
+        func auth(_ object: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: object) }
+        let signedIn = try auth([
+            "auth_mode": "chatgpt",
+            "last_refresh": "2026-08-23T05:57:04.859771Z",
+            "tokens": [
+                "access_token": "at-invented", "refresh_token": "rt-invented",
+                "id_token": "it-invented", "account_id": "account-invented",
+            ],
+        ])
+        XCTAssertEqual(CredentialBridge.bridgedCredentials(codexAuth: signedIn),
+                       ["access_token": "at-invented", "account_id": "account-invented"])
+
+        // Without a sign-in there is nothing to copy, and the old copy goes.
+        for data in [
+            nil, Data("not json".utf8), try auth([:]),
+            try auth(["tokens": ["access_token": "", "refresh_token": "rt-invented"]]),
+            try auth(["OPENAI_API_KEY": "sk-invented", "tokens": NSNull()]),
+        ] {
+            XCTAssertNil(CredentialBridge.bridgedCredentials(codexAuth: data))
+        }
+    }
+
+    /// No other tool's sign-in is copied, and the copy that 1.66 made, with
+    /// the renewal tokens in it, goes before the first refresh.
+    func testNoOtherSignInIsCopiedAndTheOldCopyGoes() throws {
+        let project = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let bridge = try String(
+            contentsOf: project.appendingPathComponent("CLIPulseCore/Sources/CLIPulseCore/CredentialBridge.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(bridge.contains("~/.codex/auth.json"), "control: the source was not read")
+        for text in ["oauth_creds", ".credentials.json", "kilo/", "\"refresh_token\"", "refreshToken"] {
+            XCTAssertFalse(bridge.contains(text), "the copy has `\(text)` again")
+        }
+        let app = try String(
+            contentsOf: project.appendingPathComponent("CLI Pulse Bar/CLIPulseBarApp.swift"), encoding: .utf8)
+        let clear = try XCTUnwrap(app.range(of: "CredentialBridge.clear()"), "the old copy stays")
+        let state = try XCTUnwrap(app.range(of: "AppState(runtimeEnvironment: runtimeEnvironment)"))
+        XCTAssertLessThan(clear.lowerBound, state.lowerBound, "removed after the first refresh wrote the new one")
+    }
 }
 #endif

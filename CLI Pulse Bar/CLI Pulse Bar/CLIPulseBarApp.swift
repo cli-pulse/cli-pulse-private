@@ -131,6 +131,14 @@ struct CLIPulseBarApp: App {
             }
         }
 
+        // 1.67: up to 1.66 the copy of the sign-ins kept for the helper held
+        // renewal tokens too. Remove it; a refresh writes the smaller one
+        // (`CredentialBridge`). Before `AppState`, which starts the first
+        // refresh. Live runtimes only: the item is the installed app's.
+        if runtimeEnvironment.capabilities.allowsLiveCollection {
+            CredentialBridge.clear()
+        }
+
         let state = AppState(runtimeEnvironment: runtimeEnvironment)
         _appState = StateObject(wrappedValue: state)
 

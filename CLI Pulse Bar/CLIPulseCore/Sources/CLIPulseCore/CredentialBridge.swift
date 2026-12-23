@@ -3,11 +3,15 @@ import Foundation
 import Security
 import os
 
-/// Bridges credential files from the real filesystem to the app group,
-/// so the sandboxed helper can access them without direct file access.
+/// Bridges Codex's sign-in from the real filesystem to a keychain item that
+/// only CLI Pulse's own programs can read, so the sandboxed helper can ask for
+/// the limits without direct file access.
 ///
-/// Flow: Main app resolves bookmarks → reads credential files → writes
-/// extracted tokens to app group UserDefaults → Helper reads from app group.
+/// Flow: Main app resolves bookmarks → reads `~/.codex/auth.json` → writes the
+/// access token and account ID → Helper reads them (`CodexCollector`).
+///
+/// 1.67: only what is read. Up to 1.66 the item also held Codex's renewal
+/// token and the sign-ins of Claude, Gemini and Kilo, which nothing read.
 public enum CredentialBridge {
 
     private static let logger = Logger(subsystem: "yyh.CLI-Pulse", category: "CredentialBridge")
@@ -17,63 +21,42 @@ public enum CredentialBridge {
 
     // MARK: - Sync (called by main app during refresh)
 
-    /// Read credential files via bookmarks and write tokens to app group.
-    /// Called during each refresh cycle in DataRefreshManager.
+    /// Read Codex's sign-in via its bookmark and keep the copy up to date:
+    /// signed out, the copy goes too. Called during each refresh cycle in
+    /// DataRefreshManager.
     public static func syncCredentialsToAppGroup() {
-        var credentials: [String: [String: Any]] = [:]
-
-        // Codex: ~/.codex/auth.json
-        if let data = SandboxFileAccess.read(path: expandPath("~/.codex/auth.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let tokens = json["tokens"] as? [String: Any] ?? [:]
-            credentials["Codex"] = [
-                "access_token": tokens["access_token"] as? String ?? "",
-                "refresh_token": tokens["refresh_token"] as? String ?? "",
-                "id_token": tokens["id_token"] as? String ?? "",
-                "account_id": tokens["account_id"] as? String ?? "",
-                "last_refresh": json["last_refresh"] as? String ?? "",
-            ]
-        }
-
-        // Gemini: ~/.gemini/oauth_creds.json
-        if let data = SandboxFileAccess.read(path: expandPath("~/.gemini/oauth_creds.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            credentials["Gemini"] = [
-                "access_token": json["access_token"] as? String ?? "",
-                "refresh_token": json["refresh_token"] as? String ?? "",
-                "id_token": json["id_token"] as? String ?? "",
-                "expiry_date": (json["expiry_date"] as? NSNumber)?.doubleValue ?? 0,
-            ]
-        }
-
-        // Claude: ~/.claude/.credentials.json
-        if let data = SandboxFileAccess.read(path: expandPath("~/.claude/.credentials.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            credentials["Claude"] = [
-                "accessToken": json["accessToken"] as? String ?? "",
-                "refreshToken": json["refreshToken"] as? String ?? "",
-                "expiresAt": json["expiresAt"] as? String ?? "",
-                "rateLimitTier": json["rateLimitTier"] as? String ?? "",
-            ]
-        }
-
-        // Kilo: ~/.local/share/kilo/auth.json
-        if let data = SandboxFileAccess.read(path: expandPath("~/.local/share/kilo/auth.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            credentials["Kilo"] = [
-                "access": json["kilo.access"] as? String ?? json["access_token"] as? String ?? "",
-            ]
-        }
-
         // Write to Keychain (shared via access group) instead of UserDefaults
-        if !credentials.isEmpty {
-            if let jsonData = try? JSONSerialization.data(withJSONObject: [
-                "timestamp": sharedISO8601Formatter.string(from: Date()),
-                "credentials": credentials,
-            ]) {
-                saveToKeychain(data: jsonData)
-                logger.debug("Bridged \(credentials.count, privacy: .public) credential sets to Keychain")
-            }
+        if let codex = bridgedCredentials(
+            codexAuth: SandboxFileAccess.read(path: expandPath("~/.codex/auth.json"))),
+           let jsonData = try? JSONSerialization.data(withJSONObject: [
+               "timestamp": sharedISO8601Formatter.string(from: Date()),
+               "credentials": ["Codex": codex],
+           ]) {
+            saveToKeychain(data: jsonData)
+        } else {
+            clear()
+        }
+    }
+
+    /// What the helper needs of an `auth.json` to ask for the limits, or nil
+    /// without a sign-in. Never the renewal token: only Codex renews its
+    /// sign-in.
+    static func bridgedCredentials(codexAuth data: Data?) -> [String: String]? {
+        guard let data,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tokens = json["tokens"] as? [String: Any],
+              let accessToken = tokens["access_token"] as? String, !accessToken.isEmpty
+        else { return nil }
+        return ["access_token": accessToken, "account_id": tokens["account_id"] as? String ?? ""]
+    }
+
+    /// Remove the copy. The app also does this once as it starts, before its
+    /// first refresh writes a new one, so that a copy made by 1.66 does not
+    /// outlive the update on a Mac where no refresh reads Codex any more.
+    public static func clear() {
+        let status = SecItemDelete(keychainQuery() as CFDictionary)
+        if status != errSecSuccess, status != errSecItemNotFound {
+            logger.error("Keychain delete failed: \(status, privacy: .public)")
         }
     }
 
@@ -115,7 +98,7 @@ public enum CredentialBridge {
 
     // MARK: - Keychain Storage
     //
-    // 1.64 (SEN-1): these three calls do not go through `KeychainInteraction`.
+    // 1.64 (SEN-1): these calls do not go through `KeychainInteraction`.
     // The item is in the data-protection keychain, which has no access lists,
     // so there is no dialog to allow or keep away.
 
