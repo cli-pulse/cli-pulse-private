@@ -1361,6 +1361,9 @@ public enum L10n {
         public static var showFolder: String { tr("session_notebook.show_folder") }
         public static var openPullRequest: String { tr("session_notebook.open_pull_request") }
         public static var copySessionID: String { tr("session_notebook.copy_session_id") }
+        public static var copyHandOff: String { tr("session_notebook.copy_hand_off") }
+        /// The menu section over `copyHandOff`.
+        public static var handOffWarning: String { tr("session_notebook.hand_off_warning") }
         public static var copied: String { tr("session_notebook.copied") }
         public static var showDetails: String { tr("session_notebook.show_details") }
         public static var hideDetails: String { tr("session_notebook.hide_details") }

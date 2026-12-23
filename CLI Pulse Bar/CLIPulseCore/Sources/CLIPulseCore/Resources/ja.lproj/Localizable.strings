@@ -2190,7 +2190,7 @@
 "session_notebook.invite_reads_title" = "使用量だけでなく、会話の内容を読み取ります";
 "session_notebook.invite_reads" = "CLI Pulse がすでにスキャンしているセッションログから、各セッションのタイトル、ブランチと PR のリンク、最初のプロンプト、最後のプロンプト、最後の回答の冒頭、圧縮時の要約の冒頭、コンテキストの使用量を読み取ります。~/.codex/session_index.jsonl と ~/.claude/sessions/ も読み取ります。キーやトークンに見えるテキストは、できる限り先に取り除きます。";
 "session_notebook.invite_stays_title" = "この Mac の中だけに残ります";
-"session_notebook.invite_stays" = "アップロードも同期もしません。読み取った内容はこの Mac にキャッシュされ、ノートをオフにしたとき、ローカルスキャンで「今はしない」を選んだとき、サインアウトしたときに削除されます。メモは別のファイルに保存され、削除するまで、サインアウト後も残ります。App Store 版と直接ダウンロード版はそれぞれ別に保存します。コピーした再開コマンドには、セッションのフォルダと ID が含まれます。";
+"session_notebook.invite_stays" = "アップロードも同期もしません。読み取った内容はこの Mac にキャッシュされ、ノートをオフにしたとき、ローカルスキャンで「今はしない」を選んだとき、サインアウトしたときに削除されます。メモは別のファイルに保存され、削除するまで、サインアウト後も残ります。App Store 版と直接ダウンロード版はそれぞれ別に保存します。コピーした再開コマンドには、セッションのフォルダと ID が含まれます。引き継ぎ用プロンプトには、タイトル、フォルダ、ブランチ、PR のリンク、プロンプトと最後の回答の冒頭、次のステップ、ログのパスが含まれます。";
 "session_notebook.invite_turn_on" = "セッションノートをオンにする";
 "session_notebook.invite_not_now" = "今はしない";
 "session_notebook.invite_later" = "「設定 › プライバシー」でいつでもオン・オフできます。";
@@ -2241,6 +2241,8 @@
 "session_notebook.show_folder" = "Finder でフォルダを表示";
 "session_notebook.open_pull_request" = "PR を開く";
 "session_notebook.copy_session_id" = "セッション ID をコピー";
+"session_notebook.copy_hand_off" = "引き継ぎ用プロンプトをコピー";
+"session_notebook.hand_off_warning" = "貼り付け先のサービスがこのセッションのログを読みます";
 "session_notebook.copied" = "コピーしました";
 "session_notebook.show_details" = "詳細を表示";
 "session_notebook.hide_details" = "詳細を隠す";

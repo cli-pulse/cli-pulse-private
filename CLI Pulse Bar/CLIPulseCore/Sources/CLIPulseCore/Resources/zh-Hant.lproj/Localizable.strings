@@ -2177,7 +2177,7 @@
 "session_notebook.invite_reads_title" = "它會讀取對話內容，而不只是用量";
 "session_notebook.invite_reads" = "它會從 CLI Pulse 已在掃描的工作階段日誌中讀取每個工作階段的標題、分支和 PR 連結，你第一則提示詞、最後一則提示詞和最後一段回答的開頭，壓縮摘要的開頭，以及上下文的使用量。它也會讀取 ~/.codex/session_index.jsonl 和 ~/.claude/sessions/。看起來像金鑰或權杖的文字會先被移除（盡力而為）。";
 "session_notebook.invite_stays_title" = "它只留在這台 Mac 上";
-"session_notebook.invite_stays" = "不會上傳，也不會同步。讀到的內容會快取在這台 Mac 上，在你關閉記事本、在本機掃描中選擇「暫時不要」或登出時刪除。你的便條會另存成一個檔案，直到你刪除為止，登出後也會保留；App Store 版和直接下載版各自保存。你複製的恢復指令中含有工作階段的資料夾和 ID。";
+"session_notebook.invite_stays" = "不會上傳，也不會同步。讀到的內容會快取在這台 Mac 上，在你關閉記事本、在本機掃描中選擇「暫時不要」或登出時刪除。你的便條會另存成一個檔案，直到你刪除為止，登出後也會保留；App Store 版和直接下載版各自保存。你複製的恢復指令中含有工作階段的資料夾和 ID。交接提示詞中含有工作階段的標題、資料夾、分支和 PR 連結，你的提示詞和最後一段回答的開頭，你寫的下一步，以及日誌的路徑。";
 "session_notebook.invite_turn_on" = "開啟工作階段記事本";
 "session_notebook.invite_not_now" = "暫時不要";
 "session_notebook.invite_later" = "你隨時可以在「設定 › 隱私」裡開啟或關閉它。";
@@ -2228,6 +2228,8 @@
 "session_notebook.show_folder" = "在 Finder 中顯示資料夾";
 "session_notebook.open_pull_request" = "開啟 PR";
 "session_notebook.copy_session_id" = "複製工作階段 ID";
+"session_notebook.copy_hand_off" = "複製交接提示詞";
+"session_notebook.hand_off_warning" = "貼到哪個服務，哪個服務就會讀到這個工作階段的日誌";
 "session_notebook.copied" = "已複製";
 "session_notebook.show_details" = "顯示詳細資訊";
 "session_notebook.hide_details" = "隱藏詳細資訊";

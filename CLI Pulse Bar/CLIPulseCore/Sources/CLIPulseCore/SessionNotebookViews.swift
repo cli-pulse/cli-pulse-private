@@ -729,6 +729,10 @@ struct SessionWorkbenchCardView: View {
             Button(L10n.sessionNotebook.openPullRequest) { NSWorkspace.shared.open(url) }
         case .copySessionID(let id):
             Button(L10n.sessionNotebook.copySessionID) { copy(id) }
+        case .copyHandOff(let handOff):
+            Section(L10n.sessionNotebook.handOffWarning) {
+                Button(L10n.sessionNotebook.copyHandOff) { copy(handOff.prompt) }
+            }
         }
     }
 

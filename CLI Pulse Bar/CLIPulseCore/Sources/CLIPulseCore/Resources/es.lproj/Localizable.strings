@@ -2161,7 +2161,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "session_notebook.invite_reads_title" = "Lee tus conversaciones, no solo el uso";
 "session_notebook.invite_reads" = "De los registros de sesión que CLI Pulse ya analiza, lee el título, la rama y los enlaces de pull request de cada sesión, el comienzo de tu primer prompt, de tu último prompt y de la última respuesta, el comienzo de un resumen de compactación y cuánto ocupa el contexto. También lee ~/.codex/session_index.jsonl y ~/.claude/sessions/. El texto que parece una clave o un token se quita antes, en la medida en que CLI Pulse lo reconoce.";
 "session_notebook.invite_stays_title" = "Se queda en este Mac";
-"session_notebook.invite_stays" = "No se sube ni se sincroniza nada. Lo que lee se guarda en caché en este Mac y se elimina cuando desactivas el cuaderno, eliges «Ahora no» para el análisis local o cierras sesión. Tus notas se guardan en un archivo aparte hasta que las eliminas, también después de cerrar sesión; la versión de la App Store y la de descarga directa guardan cada una las suyas. Un comando de reanudación que copies contiene la carpeta y el ID de la sesión.";
+"session_notebook.invite_stays" = "No se sube ni se sincroniza nada. Lo que lee se guarda en caché en este Mac y se elimina cuando desactivas el cuaderno, eliges «Ahora no» para el análisis local o cierras sesión. Tus notas se guardan en un archivo aparte hasta que las eliminas, también después de cerrar sesión; la versión de la App Store y la de descarga directa guardan cada una las suyas. Un comando de reanudación que copies contiene la carpeta y el ID de la sesión. Un prompt de traspaso contiene su título, carpeta, rama y enlace de pull request, el comienzo de tus prompts y de la última respuesta, tu siguiente paso y la ruta de su registro.";
 "session_notebook.invite_turn_on" = "Activar el cuaderno de sesiones";
 "session_notebook.invite_not_now" = "Ahora no";
 "session_notebook.invite_later" = "Puedes activarlo o desactivarlo cuando quieras en Ajustes › Privacidad.";
@@ -2212,6 +2212,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "session_notebook.show_folder" = "Mostrar carpeta en el Finder";
 "session_notebook.open_pull_request" = "Abrir pull request";
 "session_notebook.copy_session_id" = "Copiar ID de sesión";
+"session_notebook.copy_hand_off" = "Copiar prompt de traspaso";
+"session_notebook.hand_off_warning" = "El servicio donde lo pegues leerá el registro de esta sesión";
 "session_notebook.copied" = "Copiado";
 "session_notebook.show_details" = "Mostrar detalles";
 "session_notebook.hide_details" = "Ocultar detalles";
