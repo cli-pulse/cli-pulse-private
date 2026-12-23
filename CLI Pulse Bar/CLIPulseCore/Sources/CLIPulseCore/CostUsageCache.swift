@@ -256,13 +256,13 @@ struct CostUsageClaudeOpenRow: Codable, Equatable {
     var packed: [Int]
     var incomplete: Bool
 
-    /// A stable 64-bit hash of what the row adds, cost aside: the cost follows
-    /// from the model and the tokens under the cache's rules version (and
-    /// from the line's time, 1-hour cache writes and speed, which a repeat of
-    /// the same line shares).
+    /// A stable 64-bit hash of what a priced row adds. The cost is part of it:
+    /// two lines with the same tokens can cost different amounts (the speed the
+    /// response ran at, the 1-hour part of its cache writes, the line's time).
+    /// Under one cache rules version the same line always costs the same.
     var fingerprint: UInt64 {
         let p = packed
-        let text = "\(day)\u{1F}\(model)\u{1F}\(p[safeIdx: 0] ?? 0),\(p[safeIdx: 1] ?? 0),\(p[safeIdx: 2] ?? 0),\(p[safeIdx: 3] ?? 0)\u{1F}\(incomplete ? 1 : 0)"
+        let text = "\(day)\u{1F}\(model)\u{1F}\(p[safeIdx: 0] ?? 0),\(p[safeIdx: 1] ?? 0),\(p[safeIdx: 2] ?? 0),\(p[safeIdx: 3] ?? 0),\(p[safeIdx: 4] ?? 0)\u{1F}\(incomplete ? 1 : 0)"
         return CostUsageClaudeLogState.stableHash(text)
     }
 }

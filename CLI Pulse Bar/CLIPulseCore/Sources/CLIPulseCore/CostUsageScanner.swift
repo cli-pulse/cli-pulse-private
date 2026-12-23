@@ -2352,12 +2352,12 @@ public enum CostUsageScanner {
                 } else if let fingerprint = counted[CostUsageClaudeLogState.stableHash(key)] {
                     // An earlier read of this log counted this response, and it
                     // is no longer open.
-                    if fingerprint == row.fingerprint {
+                    let read = priced(row, pricing)
+                    if fingerprint == read.fingerprint {
                         // The same line again: Claude Code writes earlier lines
                         // of a log again further down it. Already in the totals.
-                        let same = priced(row, pricing)
-                        responses[key] = Pending(row: same, priced: true, touched: sequence, line: .alreadyPriced)
-                        alreadyCounted[key] = same
+                        responses[key] = Pending(row: read, priced: true, touched: sequence, line: .alreadyPriced)
+                        alreadyCounted[key] = read
                     } else if !incomplete {
                         // A different line replaces what was counted for this
                         // response, and that is not kept here.

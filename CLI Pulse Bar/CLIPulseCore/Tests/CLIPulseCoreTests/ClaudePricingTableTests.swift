@@ -496,6 +496,82 @@ final class ClaudePricingTableTests: XCTestCase {
         XCTAssertEqual(entries.filter(\.priceIsApproximate).map(\.model), ["claude-opus-6"])
     }
 
+    /// The Opus 5.5 response of $1.084 above, first in a log and followed by
+    /// enough others that it is no longer one of the log's open rows.
+    private func opus55ThenOthers(at: Date, othersOutput: Int = 10_000) -> [String] {
+        [opus55Response(at: at)] + (0...CostUsageScanner.claudeOpenRowLimit).map {
+            line("other-\($0)", model: "claude-sonnet-5-5", at: at, input: 0, cacheRead: 0,
+                 cacheCreate: 0, oneHour: 0, output: othersOutput)
+        }
+    }
+
+    private func opus55Response(at: Date, oneHour: Int = 60_000, speed: String? = nil) -> String {
+        line("first", model: "claude-opus-5-5", at: at, input: 1_000, cacheRead: million,
+             cacheCreate: 100_000, oneHour: oneHour, output: 10_000, speed: speed)
+    }
+
+    private func assertOnlyTheOthersAreOpen(_ cache: URL) {
+        let openRows = CostUsageCacheIO.load(provider: "claude", cacheRoot: cache).files.values.compactMap { $0.claude?.openRows }
+        XCTAssertEqual(openRows.map { $0.map(\.model) },
+                       [Array(repeating: "claude-sonnet-5-5", count: CostUsageScanner.claudeOpenRowLimit)],
+                       "the first response must no longer be open, or this checks the simple case")
+    }
+
+    /// The last line of a response that is no longer open has the same tokens
+    /// as the line counted, and only what they cost differs: it says the
+    /// response ran in Fast mode, or splits the cache writes differently. The
+    /// later read gives what a read of the whole log gives.
+    func test_aLastLineThatChangesOnlyTheCostReachesAResponseNoLongerOpen() throws {
+        let at = Date().addingTimeInterval(-3_600)
+        let lastLines = [
+            ("Fast mode", opus55Response(at: at, speed: "fast"), 2.168),
+            ("every write at the 5-minute rate", opus55Response(at: at, oneHour: 0), 0.904),
+        ]
+        for (name, lastLine, expected) in lastLines {
+            let (projects, project, cache) = try makeProjects()
+            defer { try? FileManager.default.removeItem(at: projects.deletingLastPathComponent()) }
+            let log = project.appendingPathComponent("log.jsonl")
+            func cost(_ entries: [CostUsageScanResult.DailyEntry]) -> Double {
+                entries.filter { $0.model == "claude-opus-5-5" }.reduce(0) { $0 + ($1.costUSD ?? 0) }
+            }
+
+            let lines = opus55ThenOthers(at: at)
+            try (lines.joined(separator: "\n") + "\n").write(to: log, atomically: true, encoding: .utf8)
+            XCTAssertEqual(cost(scan(projects, cache: cache)), 1.084, accuracy: 1e-9, name)
+            assertOnlyTheOthersAreOpen(cache)
+
+            try ((lines + [lastLine]).joined(separator: "\n") + "\n").write(to: log, atomically: true, encoding: .utf8)
+            XCTAssertEqual(cost(scan(projects, cache: cache, force: false)), expected, accuracy: 1e-9, "\(name), a later read")
+            XCTAssertEqual(cost(scan(projects, cache: cache)), expected, accuracy: 1e-9, "\(name), the whole log")
+        }
+    }
+
+    /// The same with a last line that says "standard", which is what no speed
+    /// means: it is the same line again, and the log is not read again from
+    /// its start for it. The other responses are changed in place after the
+    /// first read, so a read from the start would show.
+    func test_aStandardSpeedIsTheSameAsNoneForAResponseNoLongerOpen() throws {
+        let (projects, project, cache) = try makeProjects()
+        let at = Date().addingTimeInterval(-3_600)
+        let log = project.appendingPathComponent("log.jsonl")
+        func outputs(_ entries: [CostUsageScanResult.DailyEntry]) -> [String: Int] {
+            entries.reduce(into: [:]) { $0[$1.model, default: 0] += $1.outputTokens }
+        }
+        let count = CostUsageScanner.claudeOpenRowLimit + 1
+
+        try (opus55ThenOthers(at: at).joined(separator: "\n") + "\n").write(to: log, atomically: true, encoding: .utf8)
+        let first = ["claude-opus-5-5": 10_000, "claude-sonnet-5-5": count * 10_000]
+        XCTAssertEqual(outputs(scan(projects, cache: cache)), first)
+        assertOnlyTheOthersAreOpen(cache)
+
+        let changed = opus55ThenOthers(at: at, othersOutput: 20_000) + [opus55Response(at: at, speed: "standard")]
+        try (changed.joined(separator: "\n") + "\n").write(to: log, atomically: true, encoding: .utf8)
+        XCTAssertEqual(outputs(scan(projects, cache: cache, force: false)), first, "only the new line is read")
+        XCTAssertEqual(outputs(scan(projects, cache: cache)),
+                       ["claude-opus-5-5": 10_000, "claude-sonnet-5-5": count * 20_000],
+                       "a read from the start does see the change")
+    }
+
     /// Claude day rows carry each response's cost, priced when it was read
     /// (slot 4, in nanodollars). So a change to this table reaches days
     /// already cached only through a bump of `costUsageCachePricingVersion`;
