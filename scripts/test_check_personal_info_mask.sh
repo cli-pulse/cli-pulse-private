@@ -78,6 +78,7 @@ DIGEST_OK='struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var hostSessionId: String?
     var title: String?
     var titleSource: TitleSource?
+    var firstPrompt: String?
     var cwd: String?
     var originalCwd: String?
     var branch: String?

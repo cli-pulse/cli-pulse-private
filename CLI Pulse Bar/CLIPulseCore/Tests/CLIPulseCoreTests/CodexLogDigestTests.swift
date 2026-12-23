@@ -144,6 +144,71 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(2)))
     }
 
+    func test_the_prompt_is_what_was_typed_not_the_attached_context() {
+        let files = "# Files mentioned by the user:\n\n## notes.md: /tmp/demo-project/notes.md\n\n"
+        let cases: [(message: String, typed: String?)] = [
+            ("  fix the parser\n", "fix the parser"),
+            (files + "## My request for Codex:\nfix the parser\n", "fix the parser"),
+            (files + "## My request:\nfix the parser\nand the lexer", "fix the parser\nand the lexer"),
+            ("# Review findings:\n\n## Finding 1\nUnused import\n\n## My request:\n\nfix them", "fix them"),
+            ("# Context from my IDE setup:\r\n\r\n## Open tabs:\r\n- a.swift\r\n\r\n## My request for Codex:\r\nfix the parser\r\n",
+             "fix the parser"),
+            // The context quotes an older message: the last heading counts.
+            (files + "## My request:\nan older one\n\n## My request:\nthe new one", "the new one"),
+            ("<page_comment>\nwrong colour\n</page_comment>\n\n## My request:\nfix the colour", "fix the colour"),
+            // The person's own Markdown, whole; the heading only inside a line.
+            ("# Plan\n\n1. parser\n2. lexer", "# Plan\n\n1. parser\n2. lexer"),
+            ("# Plan\nput it under ## My request: please", "# Plan\nput it under ## My request: please"),
+            ("why does it print\n## My request:\nhere?", "why does it print\n## My request:\nhere?"),
+            ("<send_user_message_question_reply>a</send_user_message_question_reply>", nil),
+            (files + "## My request:\n", nil), (" \n", nil), ("", nil),
+        ]
+        for (message, typed) in cases {
+            XCTAssertEqual(CodexLogDigestParser.typedText(message), typed, message)
+        }
+        XCTAssertEqual(digest([Self.userMessage(files + "## My request:\nfix the parser\nand the lexer", at: 1)]).lastPrompt,
+                       "fix the parser and the lexer")
+    }
+
+    func test_a_message_with_only_files_keeps_the_prompt_before_it() {
+        let onlyFiles = Self.userMessage("# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request for Codex:\n", at: 2)
+        for order in [SessionLogOrder.oldestFirst, .newestFirst] {
+            let d = digest([Self.userMessage("typed", at: 1), onlyFiles], order: order)
+            XCTAssertEqual(d.lastPrompt, "typed", "\(order)")
+            XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(2)), "still input, \(order)")
+        }
+    }
+
+    func test_the_first_prompt_of_a_rollout() throws {
+        func first(_ lines: [String]) throws -> [String?] {
+            let content = Data((lines.joined(separator: "\n") + "\n").utf8)
+            let plain = folder.appendingPathComponent("rollout-first.jsonl")
+            try content.write(to: plain)
+            let compressed = folder.appendingPathComponent("rollout-first.jsonl.zst")
+            try ZstdTestFrames.write(content, to: compressed)
+            return [CodexLogHead.firstPrompt(fileURL: plain), CodexLogHead.firstPrompt(fileURL: compressed)]
+        }
+        let wrapped = Self.userMessage("<environment_context>demo</environment_context>", at: 1)
+        let prompts = [Self.userMessage("name the parser", at: 2), Self.userMessage("then the lexer", at: 3)]
+        XCTAssertEqual(try first([Self.meta(), wrapped] + prompts), ["name the parser", "name the parser"])
+        // So far in that a block read ends in the middle of its line, then in
+        // the middle of what is looked through.
+        let sizes = [Self.meta(), Self.responseItem("", at: 1), prompts[0]].map { $0.utf8.count + 1 }
+        for padding in [64 * 1024 - sizes[0] - sizes[1] - sizes[2] / 2, 600 * 1024] {
+            XCTAssertEqual(try first([Self.meta(), Self.responseItem(String(repeating: "x", count: padding), at: 1)] + prompts),
+                           ["name the parser", "name the parser"], "after \(padding)")
+        }
+        let past = (0..<5).map { _ in Self.responseItem(String(repeating: "x", count: 256 * 1024), at: 1) }
+        XCTAssertEqual(try first([Self.meta()] + past + prompts), [nil, nil], "past what is looked through")
+        XCTAssertEqual(try first([Self.meta(), wrapped]), [nil, nil])
+        XCTAssertNil(CodexLogHead.firstPrompt(fileURL: folder.appendingPathComponent("missing.jsonl")))
+        // Cut like a title, and without what looks like a key.
+        let long = try XCTUnwrap(try first([Self.meta(), Self.userMessage("use ghp_" + String(repeating: "F", count: 36) + " "
+                                                                          + String(repeating: "word ", count: 60), at: 1)])[0])
+        XCTAssertEqual(long.count, SessionDigest.titleLimit)
+        XCTAssertFalse(long.contains("ghp_"), long)
+    }
+
     func test_a_question_stays_open_until_a_message_or_a_new_turn() {
         let asked = Self.agentMessage("Which one?", at: 2, questions: [["title": "pick", "options": ["a", "b"]]])
         let worksOn = [Self.item("CommandExecution", at: 3), Self.agentMessage("Going on.", at: 4), Self.event("task_complete", at: 5)]

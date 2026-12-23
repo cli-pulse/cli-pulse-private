@@ -19,7 +19,8 @@ struct CodexLogDigest: Codable, Equatable {
     var lastRecordAt: Date?
 }
 
-/// What a rollout's first line (`session_meta`) says: read once per file.
+/// What a rollout's first line (`session_meta`) says, and its first prompt:
+/// read once per file.
 struct CodexLogHead: Codable, Equatable {
     /// The conversation: `session_id` (a subagent's rollout names its
     /// parent's), else the rollout's own `id`. The usage panel's key is
@@ -35,6 +36,9 @@ struct CodexLogHead: Codable, Equatable {
     var source: String?
     var contextWindow: Int?
     var startedBy: SessionStarter
+    /// The start of the first prompt a person typed (`firstPrompt(fileURL:)`);
+    /// nil until there is one, and in a session automation started.
+    var firstPrompt: String?
 }
 
 /// What reading a rollout's first line found.
@@ -56,6 +60,33 @@ extension CodexLogHead {
         case .tooLong: return .notARollout
         case .incomplete, .unreadable: return .notYet
         }
+    }
+
+    /// How much of a rollout is read for its first prompt.
+    static let promptReadLimit = 1024 * 1024
+
+    /// The start of the first prompt a person typed, from at most
+    /// `promptReadLimit` bytes of `fileURL`, plain or compressed.
+    static func firstPrompt(fileURL: URL) -> String? {
+        guard let reader = try? LogByteReader(fileURL: fileURL) else { return nil }
+        defer { reader.close() }
+        var parser = CodexLogDigestParser(order: .oldestFirst)
+        // What was read after the last newline: the start of a line.
+        var pending = Data()
+        var bytesRead = 0
+        while bytesRead < promptReadLimit, let block = try? reader.read(upToCount: 64 * 1024), !block.isEmpty {
+            bytesRead += block.count
+            pending.append(block)
+            guard let end = pending.lastIndex(of: 0x0A) else { continue }
+            for line in pending[...end].split(separator: 0x0A) {
+                parser.consume(Data(line))
+                if let prompt = parser.digest.lastPrompt {
+                    return SessionDigestText.snippet(prompt, limit: SessionDigest.titleLimit)
+                }
+            }
+            pending = Data(pending[(end + 1)...])
+        }
+        return nil
     }
 
     static func parse(_ line: Data) -> CodexLogHead? {
@@ -201,10 +232,7 @@ struct CodexLogDigestParser {
         case "UserMessage":
             setEvent(.userInput, at: at)
             set(\.hasOpenQuestion, false)
-            // A wrapped message (an answer to the model's question,
-            // `<send_user_message_question_reply>`) is not shown as a prompt.
-            if let text = Self.text(of: item["content"])?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !text.isEmpty, !text.hasPrefix("<") {
+            if let text = Self.text(of: item["content"]).flatMap(Self.typedText) {
                 set(\.lastPrompt, SessionDigestText.snippet(text, limit: SessionDigest.userInputLimit))
             }
         case "AgentMessage":
@@ -226,6 +254,28 @@ struct CodexLogDigestParser {
             setEvent(.toolResult, at: at)
         }
     }
+
+    /// What the person typed, without what Codex's apps put before it (files,
+    /// review findings, the editor's state): the text under the request
+    /// heading. nil for a wrapped message (an answer to the model's question,
+    /// `<send_user_message_question_reply>`) and when only files were sent.
+    static func typedText(_ message: String) -> String? {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = text.first else { return nil }
+        guard first == "#" || first == "<" else { return text }
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        // The last one: the context may quote an older message.
+        guard let heading = lines.lastIndex(where: {
+            requestHeadings.contains($0.trimmingCharacters(in: .whitespaces))
+        }) else {
+            // Without it, "#" starts the person's own Markdown.
+            return first == "<" ? nil : text
+        }
+        let typed = lines[(heading + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? nil : typed
+    }
+    /// As older Codex versions write it, and newer ones.
+    private static let requestHeadings: Set<String> = ["## My request for Codex:", "## My request:"]
 
     /// The text of a message's content: a string, or its blocks' `text`
     /// joined (blocks are `text` in a UserMessage, `Text` in an
