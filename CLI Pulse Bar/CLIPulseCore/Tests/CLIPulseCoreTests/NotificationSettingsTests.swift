@@ -187,6 +187,8 @@ final class NotificationSettingsTests: XCTestCase {
                     syncLegacyQuotas: { _, _ in false },
                     syncDailyUsage: { _, _ in .signedOut },
                     syncAccountQuotas: { _, _ in false },
+                    emptyAntigravityLimits: { _ in .noneThere },
+                    isSandboxed: { false },
                     recordLocalHistory: { _, _, _ in }),
                 hostIdentity: HostIdentity(provider: { "test-mac" }),
                 uploadOutcomes: UploadOutcomeTracker(
