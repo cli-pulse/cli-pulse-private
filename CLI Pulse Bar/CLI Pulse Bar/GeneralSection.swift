@@ -219,6 +219,7 @@ struct GeneralSection: View {
 /// something (`SettingsAccountSections.notifications`).
 struct NotificationSettingsRows: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var privacy = PrivacySettings.shared
     @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
     /// What macOS says (`MacNotificationPermission`); nil until it was asked.
     @State private var isAllowed: Bool?
@@ -272,6 +273,7 @@ struct NotificationSettingsRows: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            sessionRows
             alertThresholdRow
         }
         // Again when the popover comes back to the front, which keeps its
@@ -290,6 +292,45 @@ struct NotificationSettingsRows: View {
                 guard $0, state.notificationsEnabled else { return }
                 Task { isAllowed = await MacNotificationPermission.ask() }
             })
+    }
+
+    /// 1.67: the banners about sessions (`SessionBanners`).
+    private var sessionRows: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: asking($state.sessionWaitingNotifications)) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.settings.sessionWaitingNotifications)
+                        .font(.system(size: 11))
+                    Text(L10n.settings.sessionWaitingHint)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Toggle(isOn: asking($state.sessionFinishedNotifications)) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.settings.sessionFinishedNotifications)
+                        .font(.system(size: 11))
+                    Text(L10n.settings.sessionFinishedHint)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if state.notificationsEnabled, !privacy.sessionNotebook,
+               state.sessionWaitingNotifications || state.sessionFinishedNotifications {
+                Text(L10n.settings.sessionNotificationsNeedNotebook)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        // "Desktop notifications" silences these too.
+        .disabled(!state.notificationsEnabled)
     }
 
     private var alertThresholdRow: some View {

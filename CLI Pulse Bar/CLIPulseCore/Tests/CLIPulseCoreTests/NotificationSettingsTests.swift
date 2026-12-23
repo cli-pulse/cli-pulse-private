@@ -64,8 +64,8 @@ final class NotificationSettingsTests: XCTestCase {
         let start = try XCTUnwrap(general.range(of: "struct NotificationSettingsRows: View {"))
         let end = try XCTUnwrap(general.range(of: "\n}\n", range: start.upperBound..<general.endIndex))
         let rows = String(general[start.upperBound..<end.lowerBound])
-        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: ").count, 3, "the switches")
-        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: asking($state.").count, 3, "each of them")
+        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: ").count, 5, "the switches")
+        XCTAssertEqual(rows.components(separatedBy: "Toggle(isOn: asking($state.").count, 5, "each of them")
         // When one is turned on, and never because Settings is on screen.
         let asking = try member("private func asking(", of: rows)
         XCTAssertTrue(asking.contains("guard $0, state.notificationsEnabled else { return }"))

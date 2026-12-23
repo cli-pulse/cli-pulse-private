@@ -225,6 +225,8 @@ struct CLIPulseBarApp: App {
                 // are open: in the App Store app it reads only through them.
                 if runtimeEnvironment.capabilities.allowsLiveCollection {
                     SessionDigestFeed.shared.start(state: state)
+                    // 1.67: the banners for sessions that wait for the user.
+                    SessionBanners.shared.start(state: state)
                 }
             }
         }
