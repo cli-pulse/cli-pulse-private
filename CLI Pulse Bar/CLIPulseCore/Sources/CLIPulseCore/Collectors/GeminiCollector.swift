@@ -291,9 +291,10 @@ public struct GeminiCollector: ProviderCollector, Sendable {
             // v1.23.0 G3: try the dark/opt-in CLI-probe fallback BEFORE
             // recording a failure — a probe rescue is not a failure.
             if let probed = await probeFallbackResult(config: config) { return probed }
-            // 1.67: only a no to the login is "sign in again"; any other failure
-            // is shown as what it is. The next refresh asks once more, so there
-            // is no backoff either.
+            // 1.67: only a no to the login is an expired login; any other failure
+            // is thrown as what it is (the card files a 403 under a rejected
+            // credential, as for every provider). The next refresh asks once
+            // more, so there is no backoff either.
             if let failure = resolved.renewalErrors.lazy.compactMap(Self.otherRenewalFailure).first {
                 throw failure
             }

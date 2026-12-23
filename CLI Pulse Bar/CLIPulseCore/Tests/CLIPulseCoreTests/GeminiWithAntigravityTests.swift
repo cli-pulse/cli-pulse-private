@@ -167,8 +167,8 @@ final class GeminiWithAntigravityTests: XCTestCase {
     }
 
     /// Google not reached, or with another answer than a token or a no to the
-    /// login (400, 401), while the token is renewed: every refresh says what it
-    /// was, for a personal account too, and none asks to sign in again.
+    /// login (400, 401), while the token is renewed: every refresh throws what it
+    /// was, for a personal account too, and none calls the login expired.
     func testARenewalThatFailsOtherwiseIsNotAnExpiredLogin() async {
         var failures: [(google: Google, shown: Error)] = [302, 403, 404, 408, 429, 500, 503].map { status in
             (renewal(status), CollectorError.httpError(status: status, provider: "Gemini"))
