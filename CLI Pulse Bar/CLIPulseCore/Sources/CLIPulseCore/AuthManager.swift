@@ -1582,6 +1582,8 @@ extension AppState {
         // 1.66: the session notebook's index of this Mac's logs goes too; the
         // user's notes stay.
         SessionDigestFeed.shared.signedOut()
+        // The Sessions tab goes, and what it had open with it.
+        selectedManagedSessionID = nil
         #endif
         // Yield Score is account data as well: the rows and the account's
         // `track_git_activity`. Left set, a sign-out into local mode kept the
