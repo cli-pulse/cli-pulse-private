@@ -26,6 +26,9 @@
 //   * added `GeminiStatusProbeError.unsupportedPlatform` for the
 //     non-macOS OAuth-refresh path
 //   * UTF-8 BOM-free / 4-space style
+//   * a renewed access token is used and not written back into
+//     `~/.gemini/oauth_creds.json` (`updateStoredCredentials` dropped):
+//     CLI Pulse only reads the Gemini CLI's file
 //   * a resetTime that is not ISO-8601 keeps Google's text instead of
 //     "Resets soon" (no English of ours in a stored reset), and
 //     `parseAPIResponse` is internal so tests can drive it
@@ -218,12 +221,12 @@ public struct GeminiStatusProbe: Sendable {
                 Self.log.error("No refresh token available")
                 throw GeminiStatusProbeError.notLoggedIn
             }
-            accessToken = try await Self.refreshAccessToken(
+            let renewed = try await Self.refreshAccessToken(
                 refreshToken: refreshToken,
                 timeout: timeout,
-                homeDirectory: homeDirectory,
                 dataLoader: dataLoader)
-            idToken = (try? Self.loadCredentials(homeDirectory: homeDirectory).idToken) ?? idToken
+            accessToken = renewed.accessToken
+            idToken = renewed.idToken ?? idToken
         }
         guard let accessToken else {
             Self.log.error("No access token found")
@@ -859,9 +862,8 @@ public struct GeminiStatusProbe: Sendable {
     private static func refreshAccessToken(
         refreshToken: String,
         timeout: TimeInterval,
-        homeDirectory: String,
         dataLoader: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) async throws
-        -> String
+        -> (accessToken: String, idToken: String?)
     {
         guard let url = URL(string: tokenRefreshEndpoint) else {
             throw GeminiStatusProbeError.apiError("Invalid token refresh URL")
@@ -906,35 +908,8 @@ public struct GeminiStatusProbe: Sendable {
             throw GeminiStatusProbeError.parseFailed("Could not parse refresh response")
         }
 
-        // Update stored credentials with new token
-        try Self.updateStoredCredentials(json, homeDirectory: homeDirectory)
-
         Self.log.info("Token refreshed successfully")
-        return newAccessToken
-    }
-
-    private static func updateStoredCredentials(_ refreshResponse: [String: Any], homeDirectory: String) throws {
-        let credsURL = URL(fileURLWithPath: homeDirectory + Self.credentialsPath)
-
-        guard let existingCreds = try? Data(contentsOf: credsURL),
-              var json = try? JSONSerialization.jsonObject(with: existingCreds) as? [String: Any]
-        else {
-            return
-        }
-
-        // Update with new values from refresh response
-        if let accessToken = refreshResponse["access_token"] {
-            json["access_token"] = accessToken
-        }
-        if let expiresIn = refreshResponse["expires_in"] as? Double {
-            json["expiry_date"] = (Date().timeIntervalSince1970 + expiresIn) * 1000
-        }
-        if let idToken = refreshResponse["id_token"] {
-            json["id_token"] = idToken
-        }
-
-        let updatedData = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted])
-        try updatedData.write(to: credsURL, options: .atomic)
+        return (newAccessToken, json["id_token"] as? String)
     }
 
     private static func loadCredentials(homeDirectory: String) throws -> OAuthCredentials {

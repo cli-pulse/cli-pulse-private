@@ -213,38 +213,4 @@ extension GeminiCollector {
         return CollectorResult(usage: usage, dataKind: .quota)
     }
 }
-
-/// An access token CLI Pulse renewed for Antigravity's login, kept in this
-/// process's memory. Until 2026-12-08 it was written into `agy`'s own token
-/// file; CLI Pulse no longer writes there. Kept under the refresh token it was
-/// renewed with, so a login `agy` replaces is never paired with it.
-final class AntigravityTokenCache: @unchecked Sendable {
-    static let shared = AntigravityTokenCache()
-
-    private let lock = NSLock()
-    private var renewedFrom: String?
-    private var renewed: GeminiCollector.GeminiCreds?
-
-    func keep(_ refreshed: GeminiCollector.GeminiCreds, renewing login: GeminiCollector.GeminiCreds) {
-        guard let refreshToken = login.refreshToken, refreshed.accessToken != nil else { return }
-        lock.withLock {
-            renewedFrom = refreshToken
-            renewed = refreshed
-        }
-    }
-
-    /// `login`, or the token kept for it when that one expires later.
-    func newest(_ login: GeminiCollector.GeminiCreds) -> GeminiCollector.GeminiCreds {
-        lock.withLock {
-            guard let renewed, let refreshToken = login.refreshToken, refreshToken == renewedFrom,
-                  let keptExpiry = renewed.expiryDate,
-                  keptExpiry > (login.expiryDate ?? .distantPast)
-            else { return login }
-            var newer = login
-            newer.accessToken = renewed.accessToken
-            newer.expiryDate = keptExpiry
-            return newer
-        }
-    }
-}
 #endif

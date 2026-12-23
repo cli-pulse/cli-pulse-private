@@ -80,31 +80,6 @@ public enum SandboxFileAccess {
         return nil
     }
 
-    /// Write data to a file, resolving the parent directory's bookmark if needed.
-    public static func write(data: Data, to path: String) -> Bool {
-        let parentDir = (path as NSString).deletingLastPathComponent
-
-        // Ensure parent directory bookmark is resolved
-        _ = resolveBookmark(for: parentDir)
-
-        // Try writing
-        do {
-            // Ensure directory exists
-            try FileManager.default.createDirectory(
-                atPath: parentDir,
-                withIntermediateDirectories: true
-            )
-            // Atomic (temp-file + rename) so a concurrent reader — e.g. `agy`
-            // or gemini-cli re-reading its own token file — never observes the
-            // truncate-before-write window and unmarshals empty/partial JSON.
-            try data.write(to: URL(fileURLWithPath: path), options: .atomic)
-            return true
-        } catch {
-            logger.error("Failed to write to \(path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return false
-        }
-    }
-
     /// Check if a file exists, resolving bookmarks if needed.
     public static func fileExists(at path: String) -> Bool {
         if FileManager.default.fileExists(atPath: path) {

@@ -1128,7 +1128,7 @@
 "local_scan_consent.derived_title" = "알아내는 정보와 실행 중인 프로그램";
 "local_scan_consent.derived_detail" = "토큰 수, 비용 추정치, 모델 이름, 날짜. 그리고 각 대화의 파일 경로, 프로젝트 폴더, 세션 ID와, Codex 대화라면 저장소 주소의 단방향 해시(주소 자체는 보관하지 않음). 이 정보로 세션 목록이 대화에 이름을 붙이고, '프로젝트'가 프로젝트 폴더별로 사용량을 합산하며(Codex 워크트리나 임시 클론은 원래 체크아웃으로 셉니다), '사용 기록'의 세션 목록이 최근 30일을 세션별로 합산합니다. 또한 AI CLI 세션을 찾기 위해 실행 중인 프로그램을 확인하며, 로그인되어 있고 백그라운드 동기화가 켜져 있으면 각 세션의 프로그램 이름과 프로젝트 폴더 이름이 계정에 동기화됩니다. 세션 노트는 세션 탭이나 설정 › 개인정보 보호에서 켜기 전까지 꺼져 있습니다. 켜면 대화 내용의 일부도 읽으며, 무엇을 읽는지는 두 곳 모두 켜기 전에 알려 줍니다.";
 "local_scan_consent.network_title" = "이 Mac에 이미 있는 자격 증명으로 공급자에 연결";
-"local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다. 만료된 토큰을 갱신하면 그 CLI의 자격 증명 파일이 다시 쓰입니다.";
+"local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다.";
 "local_scan_consent.keychain_title" = "키체인에 있는 Claude Code 토큰 등";
 "local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 Cursor와 쿠키 소스를 '자동'으로 설정한 다른 공급자를 위해 읽으며, macOS는 '새로고침'을 클릭한 뒤에만 묻습니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에만 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
 "local_scan_consent.telemetry_title" = "익명 통계는 별개입니다";

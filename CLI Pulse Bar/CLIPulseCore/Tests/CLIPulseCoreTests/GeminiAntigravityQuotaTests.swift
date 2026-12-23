@@ -178,8 +178,8 @@ final class GeminiAntigravityQuotaTests: XCTestCase {
     // MARK: - The login
 
     func test_tokenCache_handsBackARenewedToken_onlyForTheLoginItRenewed() {
-        let cache = AntigravityTokenCache()
-        var login = GeminiCollector.GeminiCreds(source: .antigravity)
+        let cache = RenewedGeminiTokenCache()
+        var login = GeminiCollector.GeminiCreds(source: .file)
         login.accessToken = "old"
         login.refreshToken = "refresh-a"
         login.expiryDate = Date(timeIntervalSince1970: 1_000)
@@ -193,18 +193,17 @@ final class GeminiAntigravityQuotaTests: XCTestCase {
         XCTAssertEqual(cache.newest(login).expiryDate, renewed.expiryDate)
 
         var fresherFile = login
-        fresherFile.accessToken = "agy-renewed"
+        fresherFile.accessToken = "cli-renewed"
         fresherFile.expiryDate = Date(timeIntervalSince1970: 9_000)
-        XCTAssertEqual(cache.newest(fresherFile).accessToken, "agy-renewed", "agy renewed it later")
+        XCTAssertEqual(cache.newest(fresherFile).accessToken, "cli-renewed", "the CLI renewed it later")
 
         var otherLogin = login
         otherLogin.refreshToken = "refresh-b"
-        XCTAssertEqual(cache.newest(otherLogin).accessToken, "old", "a login agy replaced")
+        XCTAssertEqual(cache.newest(otherLogin).accessToken, "old", "a login the CLI replaced")
     }
 
-    /// Antigravity's login comes before the Gemini CLI's, and CLI Pulse never
-    /// writes into agy's token file.
-    func test_collectorSource_prefersAntigravity_andNeverWritesItsFile() throws {
+    /// Antigravity's login comes before the Gemini CLI's.
+    func test_collectorSource_prefersAntigravity() throws {
         let text = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -216,10 +215,8 @@ final class GeminiAntigravityQuotaTests: XCTestCase {
         let geminiCLI = try XCTUnwrap(text.range(of: "let file = readFileCredentials()",
                                                  range: readCredentials.upperBound..<text.endIndex))
         XCTAssertLessThan(antigravity.lowerBound, geminiCLI.lowerBound)
-        XCTAssertEqual(text.components(separatedBy: "SandboxFileAccess.write(").count - 1, 1,
-                       "the Gemini CLI's file only")
         XCTAssertTrue(text.contains("if creds.source == .antigravity {"))
-        XCTAssertTrue(text.contains("try await Self.fetchAntigravityQuota(token: token, load: Self.liveLoader)"))
+        XCTAssertTrue(text.contains("try await Self.fetchAntigravityQuota(token: token, load: environment.load)"))
     }
 }
 

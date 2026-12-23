@@ -1360,11 +1360,11 @@ internal final class DataRefreshManager {
         // v1.50 W-C — the consent gate, and it has to be HERE.
         //
         // Everything below this line touches the user's machine: the collector
-        // pass calls provider APIs and can renew a sign-in and rewrite the file
-        // it came from (Gemini's); the Claude resolver can read another app's
-        // Keychain item and spawn `claude` in a PTY; `scanCostUsage` reads up to
-        // 30 days of JSONL and derives absolute paths, project roots and session
-        // ids; and the archive and pet ledger persist what it found.
+        // pass calls provider APIs with the sign-ins the CLIs keep here; the
+        // Claude resolver can read another app's Keychain item and spawn
+        // `claude` in a PTY; `scanCostUsage` reads up to 30 days of JSONL and
+        // derives absolute paths, project roots and session ids; and the archive
+        // and pet ledger persist what it found.
         //
         // The pre-existing guard further down (~line 920) is NOT this. Its own
         // comment says it decides whether to *apply* a payload, and it exists to
