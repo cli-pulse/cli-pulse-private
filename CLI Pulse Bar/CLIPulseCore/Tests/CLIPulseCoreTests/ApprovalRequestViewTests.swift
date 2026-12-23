@@ -21,10 +21,13 @@ final class ApprovalRequestViewTests: XCTestCase {
         XCTAssertEqual(approval("$ ls\u{2028}a\u{2029}b\tc").requestText, "$ ls⏎a⏎b c")
     }
 
-    /// U+202E turns the text after it around; U+200B and ESC cannot be seen.
+    /// U+202E turns the text after it around; U+200B, ESC, U+034F (a combining
+    /// mark) and U+3164 (a Hangul letter) cannot be seen.
     func testInvisibleCharactersAreVisible() {
         XCTAssertEqual(
             approval("$ a\u{202E}b\u{200B}c\u{1B}d").requestText, "$ a\u{FFFD}b\u{FFFD}c\u{FFFD}d")
+        XCTAssertEqual(
+            approval("$ rm report\u{034F}.txt \u{3164}x").requestText, "$ rm report\u{FFFD}.txt \u{FFFD}x")
     }
 
     func testAShortenedSummarySaysSo() {

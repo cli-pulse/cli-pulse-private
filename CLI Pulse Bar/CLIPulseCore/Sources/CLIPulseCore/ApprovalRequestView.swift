@@ -3,7 +3,7 @@ import SwiftUI
 extension PendingApproval {
     /// `summary` on one line, with nothing in it that hides something: a line
     /// break shows as "⏎" (in a shell it starts another command), and a control
-    /// or invisible formatting character as "\u{FFFD}".
+    /// or invisible character as "\u{FFFD}".
     var requestText: String {
         var text = String.UnicodeScalarView()
         for scalar in (summary.isEmpty ? title : summary).unicodeScalars {
@@ -12,7 +12,8 @@ extension PendingApproval {
                 text.append(" ")
             case _ where scalar == "\n" || scalar == "\r", .lineSeparator, .paragraphSeparator:
                 text.append("⏎")
-            case .control, .format:
+            case .control, .format,
+                 _ where scalar.properties.isDefaultIgnorableCodePoint:
                 text.append("\u{FFFD}")
             default:
                 text.append(scalar)
@@ -32,27 +33,44 @@ extension PendingApproval {
 public struct ApprovalRequestView: View {
     private let approval: PendingApproval
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
-    @State private var shownApprovalId: String?
 
     public init(approval: PendingApproval) {
         self.approval = approval
     }
 
     public var body: some View {
-        if hidePersonalInfo, shownApprovalId != approval.approvalId {
-            Button(L10n.sessions.approvalShowRequest) { shownApprovalId = approval.approvalId }
-                .controlSize(.small)
+        if hidePersonalInfo {
+            // A new request, or the switch turned off and on, hides it again.
+            ShownOnClick { request }.id(approval.approvalId)
         } else {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(approval.requestText)
-                    .textSelection(.enabled)
-                if approval.isCutShort {
-                    Text(L10n.sessions.approvalCutShort)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
+            request
+        }
+    }
+
+    private var request: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(approval.requestText)
+                .textSelection(.enabled)
+            if approval.isCutShort {
+                Text(L10n.sessions.approvalCutShort)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
-            .fixedSize(horizontal: false, vertical: true)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ShownOnClick<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var shown = false
+
+    var body: some View {
+        if shown {
+            content()
+        } else {
+            Button(L10n.sessions.approvalShowRequest) { shown = true }
+                .controlSize(.small)
         }
     }
 }
