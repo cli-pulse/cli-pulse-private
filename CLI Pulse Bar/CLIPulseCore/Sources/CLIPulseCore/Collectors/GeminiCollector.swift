@@ -291,17 +291,17 @@ public struct GeminiCollector: ProviderCollector, Sendable {
             // v1.23.0 G3: try the dark/opt-in CLI-probe fallback BEFORE
             // recording a failure — a probe rescue is not a failure.
             if let probed = await probeFallbackResult(config: config) { return probed }
-            // 1.67: no answer about the login is not "sign in again". The next
-            // refresh asks once more, so there is no backoff either.
-            if let unanswered = resolved.renewalErrors.lazy.compactMap(Self.unansweredRenewal).first {
-                throw unanswered
+            // 1.67: only a no to the login is "sign in again"; any other failure
+            // is shown as what it is. The next refresh asks once more, so there
+            // is no backoff either.
+            if let failure = resolved.renewalErrors.lazy.compactMap(Self.otherRenewalFailure).first {
+                throw failure
             }
             // 1.67: Google refuses to renew the Gemini CLI's login of a personal
             // account. Signing in to that CLI again cannot work: it has ended
             // for these accounts, and the login file outlives it.
             if initial.source == .file,
-               GeminiConsumerTierShutdown.isPersonalAccount(idToken: initial.idToken),
-               resolved.renewalErrors.contains(where: Self.refusesTheLogin) {
+               GeminiConsumerTierShutdown.isPersonalAccount(idToken: initial.idToken) {
                 throw CollectorError.retired(.geminiCLIPersonalAccounts)
             }
             // v1.16 §2.2: backoff to avoid log spam every collector tick,
@@ -367,31 +367,26 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         }
     }
 
-    /// The error to show when Google was not reached for a renewal, or could
-    /// not answer it: that says nothing about the login. nil for any other.
-    static func unansweredRenewal(_ error: Error) -> Error? {
-        func couldNotAnswer(_ status: Int) -> Bool { status == 429 || status >= 500 }
+    /// The error to show when a renewal failed for another reason than the
+    /// login. nil when Google said no to the login (400, 401), or there is
+    /// nothing to renew it with.
+    static func otherRenewalFailure(_ error: Error) -> Error? {
         switch error {
-        case is URLError:
-            return error
-        case CollectorError.httpError(let status, _) where couldNotAnswer(status):
-            return error
-        case GeminiOAuthError.tokenRefreshFailed(let status) where couldNotAnswer(status):
-            return CollectorError.httpError(status: status, provider: "Gemini")
-        default:
+        case CollectorError.missingCredentials, GeminiOAuthError.noRefreshToken:
             return nil
+        case CollectorError.httpError(let status, _), GeminiOAuthError.tokenRefreshFailed(let status):
+            guard status != 400, status != 401 else { return nil }
+            return CollectorError.httpError(status: status, provider: "Gemini")
+        case GeminiOAuthError.invalidTokenResponse:
+            return Self.renewedWithoutAToken
+        default:
+            return error
         }
     }
 
-    /// Google said no to renewing a login file's token, or the file has
-    /// nothing to renew it with.
-    private static func refusesTheLogin(_ error: Error) -> Bool {
-        switch error {
-        case CollectorError.httpError(let status, _): return status == 400 || status == 401
-        case CollectorError.missingCredentials: return true
-        default: return false
-        }
-    }
+    /// Google answered a renewal with success and no token.
+    private static let renewedWithoutAToken =
+        CollectorError.parseFailed("Gemini token renewal: no access token")
 
     /// Resolve creds whose access token is valid (refreshing if expired),
     /// trying `initial`'s source first and then the Gemini CLI's file. The
@@ -615,11 +610,13 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         ]).utf8)
 
         let (data, response) = try await environment.load(request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let accessToken = json["access_token"] as? String else {
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw CollectorError.httpError(
                 status: (response as? HTTPURLResponse)?.statusCode ?? 0, provider: "Gemini")
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let accessToken = json["access_token"] as? String else {
+            throw Self.renewedWithoutAToken
         }
         var updated = creds
         updated.accessToken = accessToken
