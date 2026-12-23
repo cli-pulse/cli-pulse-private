@@ -1311,6 +1311,7 @@ public enum L10n {
         public static var onlyWaitingHelp: String { tr("session_notebook.only_waiting_help") }
         public static func showAutomated(_ count: Int) -> String { tr("session_notebook.show_automated", count) }
         public static var showAutomatedHelp: String { tr("session_notebook.show_automated_help") }
+        public static var filterPlaceholder: String { tr("session_notebook.filter_placeholder") }
         public static var openInWindow: String { tr("session_notebook.open_in_window") }
         public static var keepOnTop: String { tr("session_notebook.keep_on_top") }
         public static var noFolder: String { tr("session_notebook.no_folder") }
@@ -1370,6 +1371,7 @@ public enum L10n {
         public static var saveFailed: String { tr("session_notebook.save_failed") }
         public static var empty: String { tr("session_notebook.empty") }
         public static var emptyWaiting: String { tr("session_notebook.empty_waiting") }
+        public static var emptyFilter: String { tr("session_notebook.empty_filter") }
         public static var reading: String { tr("session_notebook.reading") }
         public static var emptyOnlyAutomated: String { tr("session_notebook.empty_only_automated") }
         public static func allSessions(_ count: Int) -> String { tr("session_notebook.all_sessions", count) }

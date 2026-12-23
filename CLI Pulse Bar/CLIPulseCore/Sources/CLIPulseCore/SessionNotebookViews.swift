@@ -105,7 +105,8 @@ public enum SessionNotebookSurface: Equatable, Sendable {
 // MARK: - Workbench
 
 /// The workbench for this Mac's sessions, as the feed and the notes have them
-/// now. The filters are kept between launches and shared with the window.
+/// now. The filters are kept between launches and shared with the window; the
+/// text typed to filter by is neither.
 public struct SessionWorkbenchView: View {
     /// The notebook's window (`Window` in the app).
     public static let windowID = "session-notebook"
@@ -116,6 +117,7 @@ public struct SessionWorkbenchView: View {
     @ObservedObject private var store: SessionNotebookStore
     @AppStorage(SessionWorkbenchView.onlyWaitingKey) private var onlyWaiting = false
     @AppStorage(SessionWorkbenchView.showAutomatedKey) private var showAutomated = false
+    @State private var query = ""
     private let hidePersonalInfo: Bool
     private let numbers: ProjectNameNumbers
     private let usage: [CostUsageScanResult.SessionEntry]
@@ -149,7 +151,7 @@ public struct SessionWorkbenchView: View {
         TimelineView(.periodic(from: Date(), by: 30)) { context in
             let workbench = SessionWorkbench.make(feed: feed, store: store, options: .init(
                 showAutomated: showAutomated, onlyWaiting: onlyWaiting,
-                hidePersonalInfo: hidePersonalInfo, numbers: numbers))
+                hidePersonalInfo: hidePersonalInfo, numbers: numbers, query: query))
             SessionWorkbenchBoard(
                 workbench: workbench,
                 store: store,
@@ -163,7 +165,8 @@ public struct SessionWorkbenchView: View {
                 reading: !feed.hasRead,
                 // Asked only when there is nothing to show.
                 lacksFolderAccess: workbench.projects.isEmpty
-                    && CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))
+                    && CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()),
+                query: $query)
         }
         // A file that could not be read when the store was made may be
         // readable now.
@@ -185,6 +188,8 @@ public struct SessionWorkbenchBoard: View {
     private let onOpenWindow: (() -> Void)?
     private let reading: Bool
     private let lacksFolderAccess: Bool
+    @Binding private var query: String
+    @FocusState private var searching: Bool
     @State private var expanded: Set<String>
     @State private var openDone: Set<String>
     @State private var editingNote: String?
@@ -195,7 +200,8 @@ public struct SessionWorkbenchBoard: View {
     /// `expanded` (card ids) and `openDone` (project ids) are where the view
     /// starts; QA renders open some. `reading`: the logs have not been read
     /// yet since the notebook started. `lacksFolderAccess`: the App Store
-    /// build may read none of the log folders.
+    /// build may read none of the log folders. `query`: what `workbench` was
+    /// filtered by.
     public init(
         workbench: SessionWorkbench,
         store: SessionNotebookStore,
@@ -209,7 +215,8 @@ public struct SessionWorkbenchBoard: View {
         reading: Bool = false,
         lacksFolderAccess: Bool = false,
         expanded: Set<String> = [],
-        openDone: Set<String> = []
+        openDone: Set<String> = [],
+        query: Binding<String> = .constant("")
     ) {
         self.workbench = workbench
         _store = ObservedObject(wrappedValue: store)
@@ -224,6 +231,7 @@ public struct SessionWorkbenchBoard: View {
         self.lacksFolderAccess = lacksFolderAccess
         _expanded = State(initialValue: expanded)
         _openDone = State(initialValue: openDone)
+        _query = query
     }
 
     /// Notes are edited only while they are shown and can be saved.
@@ -232,6 +240,11 @@ public struct SessionWorkbenchBoard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             filters
+            // Not while personal information is hidden: the workbench then
+            // ignores the text too.
+            if !hidePersonalInfo && (!workbench.projects.isEmpty || !query.isEmpty) {
+                searchField
+            }
             if hidePersonalInfo {
                 banner(icon: "eye.slash", text: L10n.sessionNotebook.notesHidden, color: .secondary)
             }
@@ -266,15 +279,19 @@ public struct SessionWorkbenchBoard: View {
 
     private var emptyText: String {
         Self.emptyText(
-            reading: reading, lacksFolderAccess: lacksFolderAccess, onlyWaiting: onlyWaiting,
+            reading: reading, lacksFolderAccess: lacksFolderAccess,
+            filtering: !hidePersonalInfo && query.contains { !$0.isWhitespace }, onlyWaiting: onlyWaiting,
             hiddenAutomated: workbench.hiddenAutomated)
     }
 
     /// Why there is nothing to show: not "no sessions" while the logs are
     /// still being read or none of their folders may be.
-    static func emptyText(reading: Bool, lacksFolderAccess: Bool, onlyWaiting: Bool, hiddenAutomated: Int) -> String {
+    static func emptyText(
+        reading: Bool, lacksFolderAccess: Bool, filtering: Bool, onlyWaiting: Bool, hiddenAutomated: Int
+    ) -> String {
         if reading { return L10n.sessionNotebook.reading }
         if lacksFolderAccess { return L10n.providers.grantAccessBody }
+        if filtering { return L10n.sessionNotebook.emptyFilter }
         if onlyWaiting { return L10n.sessionNotebook.emptyWaiting }
         if hiddenAutomated > 0 { return L10n.sessionNotebook.emptyOnlyAutomated }
         return L10n.sessionNotebook.empty
@@ -305,6 +322,49 @@ public struct SessionWorkbenchBoard: View {
         .toggleStyle(.button)
         .controlSize(.small)
         .font(.system(size: 10))
+    }
+
+    /// Filters while the user types. Command-F puts the cursor in it, Escape
+    /// clears it.
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f", modifiers: .command)
+            .accessibilityLabel(L10n.sessionNotebook.filterPlaceholder)
+            // The prompt is coloured as in ProvidersTab, which says why.
+            TextField(
+                text: $query,
+                prompt: Text(L10n.sessionNotebook.filterPlaceholder)
+                    .foregroundColor(Color(nsColor: .tertiaryLabelColor))
+            ) {
+                Text(L10n.sessionNotebook.filterPlaceholder)
+            }
+            .textFieldStyle(.plain)
+            .font(.system(size: 11))
+            .focused($searching)
+            // With nothing typed Escape does what it does elsewhere.
+            .onExitCommand(perform: query.isEmpty ? nil : { query = "" })
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.common.clearSearch)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.secondary.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     private func banner(icon: String, text: String, color: Color) -> some View {

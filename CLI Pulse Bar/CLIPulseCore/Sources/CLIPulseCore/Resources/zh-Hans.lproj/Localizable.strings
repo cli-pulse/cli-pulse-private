@@ -2185,6 +2185,7 @@
 "session_notebook.only_waiting_help" = "只显示在等你的会话：等你批准、向你提问、本轮完成或已中断、出错。Codex 不记录批准请求，所以在等你批准的 Codex 会话不计入。「工具或批准」的会话也不计入，因为那可能只是耗时较长的命令。";
 "session_notebook.show_automated" = "自动运行（%d）";
 "session_notebook.show_automated_help" = "显示自己运行的会话，例如定时任务和 codex exec 运行。";
+"session_notebook.filter_placeholder" = "按标题、项目、提示词或便签筛选";
 "session_notebook.open_in_window" = "在窗口中打开";
 "session_notebook.keep_on_top" = "保持在最前面";
 "session_notebook.no_folder" = "没有文件夹";
@@ -2237,6 +2238,7 @@
 "session_notebook.save_failed" = "便签的最后一次修改没能保存。";
 "session_notebook.empty" = "最近 30 天这台 Mac 上没有 Claude Code 或 Codex 会话。";
 "session_notebook.empty_waiting" = "没有在等你的会话。";
+"session_notebook.empty_filter" = "没有匹配的会话。筛选只看标题、项目、分支、便签和备注，以及最后一条提示词和最后一段回答的开头，不看整段对话。";
 "session_notebook.reading" = "正在读取会话日志…";
 "session_notebook.empty_only_automated" = "最近 30 天这台 Mac 上只有自动运行的会话。打开上方的「自动运行」即可查看。";
 "session_notebook.all_sessions" = "活跃和最近的会话（%d）";

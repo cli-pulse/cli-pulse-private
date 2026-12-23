@@ -2169,6 +2169,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "session_notebook.only_waiting_help" = "Mostrar solo las sesiones que te esperan: una aprobación, una pregunta, un turno terminado o interrumpido, o un error. Codex no registra sus solicitudes de aprobación, así que una sesión que espera una no se cuenta. Tampoco se cuentan las que están en «Herramienta o aprobación»: puede ser un comando largo.";
 "session_notebook.show_automated" = "Automáticas (%d)";
 "session_notebook.show_automated_help" = "Mostrar las sesiones que se ejecutaron solas, como tareas programadas y ejecuciones de codex exec.";
+"session_notebook.filter_placeholder" = "Filtrar por título, proyecto, prompt o nota";
 "session_notebook.open_in_window" = "Abrir en una ventana";
 "session_notebook.keep_on_top" = "Mantener delante";
 "session_notebook.no_folder" = "Sin carpeta";
@@ -2221,6 +2222,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "session_notebook.save_failed" = "No se pudo guardar tu último cambio en las notas.";
 "session_notebook.empty" = "No hay sesiones de Claude Code ni de Codex en este Mac en los últimos 30 días.";
 "session_notebook.empty_waiting" = "Ninguna sesión te está esperando.";
+"session_notebook.empty_filter" = "Ninguna sesión coincide. El filtro busca en los títulos, proyectos, ramas y notas, y en el comienzo del último prompt y de la última respuesta, no en conversaciones enteras.";
 "session_notebook.reading" = "Leyendo los registros de sesiones…";
 "session_notebook.empty_only_automated" = "En los últimos 30 días este Mac solo tiene sesiones automáticas. Activa «Automáticas» arriba para verlas.";
 "session_notebook.all_sessions" = "Sesiones activas y recientes (%d)";

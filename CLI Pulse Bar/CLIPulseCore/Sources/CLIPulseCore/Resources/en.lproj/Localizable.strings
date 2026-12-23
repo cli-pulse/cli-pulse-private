@@ -2197,6 +2197,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.only_waiting_help" = "Show only the sessions waiting for you: an approval, a question, a finished or interrupted turn, or an error. Codex doesn't record its approval prompts, so a session waiting at one isn't counted. A session at “Tool or approval” isn't counted either: that may be a long command.";
 "session_notebook.show_automated" = "Automated (%d)";
 "session_notebook.show_automated_help" = "Show sessions that ran on their own, such as scheduled tasks and codex exec runs.";
+"session_notebook.filter_placeholder" = "Filter by title, project, prompt or note";
 "session_notebook.open_in_window" = "Open in Window";
 "session_notebook.keep_on_top" = "Keep on Top";
 "session_notebook.no_folder" = "No folder";
@@ -2249,6 +2250,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.save_failed" = "Your last change to the notes couldn't be saved.";
 "session_notebook.empty" = "No Claude Code or Codex sessions on this Mac in the last 30 days.";
 "session_notebook.empty_waiting" = "No session is waiting for you.";
+"session_notebook.empty_filter" = "No session matches. The filter looks at titles, projects, branches, notes and the start of the last prompt and answer, not at whole conversations.";
 "session_notebook.reading" = "Reading your session logs…";
 "session_notebook.empty_only_automated" = "In the last 30 days this Mac has only automated sessions. Turn on “Automated” above to see them.";
 "session_notebook.all_sessions" = "Active and recent sessions (%d)";

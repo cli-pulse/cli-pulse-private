@@ -2198,6 +2198,7 @@
 "session_notebook.only_waiting_help" = "あなたを待っているセッションだけを表示します（承認、質問、完了または中断した応答、エラー）。Codex は承認のプロンプトを記録しないため、それを待っているセッションは数に入りません。「ツールまたは承認」のセッションも、時間のかかるコマンドかもしれないため、数に入りません。";
 "session_notebook.show_automated" = "自動実行（%d）";
 "session_notebook.show_automated_help" = "スケジュールされたタスクや codex exec の実行など、自動で動いたセッションを表示します。";
+"session_notebook.filter_placeholder" = "タイトル、プロジェクト、プロンプト、メモで絞り込み";
 "session_notebook.open_in_window" = "ウィンドウで開く";
 "session_notebook.keep_on_top" = "常に手前に表示";
 "session_notebook.no_folder" = "フォルダなし";
@@ -2250,6 +2251,7 @@
 "session_notebook.save_failed" = "メモへの最後の変更を保存できませんでした。";
 "session_notebook.empty" = "過去 30 日間、この Mac に Claude Code や Codex のセッションはありません。";
 "session_notebook.empty_waiting" = "あなたを待っているセッションはありません。";
+"session_notebook.empty_filter" = "一致するセッションはありません。絞り込みの対象は、タイトル、プロジェクト、ブランチ、メモ、最後のプロンプトと最後の回答の冒頭です。会話全体は対象外です。";
 "session_notebook.reading" = "セッションのログを読み取っています…";
 "session_notebook.empty_only_automated" = "過去 30 日間、この Mac には自動実行のセッションしかありません。上の「自動実行」をオンにすると表示されます。";
 "session_notebook.all_sessions" = "アクティブ・最近のセッション（%d）";
