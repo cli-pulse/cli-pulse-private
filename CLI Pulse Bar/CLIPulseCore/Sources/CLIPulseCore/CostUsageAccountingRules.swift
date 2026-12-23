@@ -17,7 +17,10 @@
 // the next (`CostUsageClaudeLogState`). Upstream keeps every row of a log in
 // its cache and merges new rows into them by key; CLI Pulse keeps per-day
 // totals, plus the newest rows and a hash of every counted one while a log is
-// being written to.
+// being written to. Since 1.67 it also keeps, for as long as a log is in the
+// window, a hash of each response the log is counted for
+// (`CostUsageFileUsage.responses`), so that a response copied into another log
+// counts once.
 //
 // ─── MIT License (full notice required by upstream) ───────────────
 //

@@ -218,6 +218,33 @@ final class ClaudeCopiedResponsesTests: XCTestCase {
         XCTAssertEqual(messages(scan(force: true)), 8)
     }
 
+    /// A message copied after the last copied answer (an interruption, a
+    /// command) has no copied answer to go with, so it counts in both logs, on
+    /// every read. Known, and left so on purpose. The answers still count once.
+    func test_aMessageCopiedAfterTheLastCopiedAnswerCountsInBoth() throws {
+        let copied = firstTwo + [prompt("interrupted")]
+        try write(copied, to: original, created: ago(minutes: 80))
+        XCTAssertEqual(messages(scan()), 5)
+        try write(copied + [prompt("three"), answer("3", output: 300)], to: fork, created: ago(minutes: 70))
+        for force in [false, true] {
+            let result = scan(force: force)
+            XCTAssertEqual(messages(result), 8)
+            XCTAssertEqual(output(result), 321)
+        }
+    }
+
+    /// A fork read while its copy is still being written: the last prompt read
+    /// counts until the log is next read from the start.
+    func test_aPromptReadBeforeItsCopiedAnswerCountsUntilTheNextFullRead() throws {
+        try write(firstTwo, to: original, created: ago(minutes: 80))
+        try write(Array(firstTwo.prefix(3)), to: fork, created: ago(minutes: 70))
+        XCTAssertEqual(messages(scan()), 5)
+        try append([firstTwo[3]], to: fork)
+        XCTAssertEqual(messages(scan()), 5)
+        XCTAssertEqual(messages(scan(force: true)), 4)
+        XCTAssertEqual(output(scan()), 21)
+    }
+
     // MARK: - Later scans
 
     /// The fork is made after a scan counted the original, and its file claims

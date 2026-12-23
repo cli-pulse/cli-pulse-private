@@ -2183,8 +2183,10 @@ public enum CostUsageScanner {
         // v1.9.4: packed slot 5 tracks message-event count. For per-model
         // token buckets it only counts the line that actually contributed
         // token deltas (deduped). For the synthetic `claudeMsgBucketModel`
-        // bucket it counts every raw event (user + assistant, including
-        // streaming chunks) — this matches what Claude Code's UI displays.
+        // bucket it counts every raw event of the log's own (user + assistant,
+        // including streaming chunks), not those copied from another log with
+        // their response (`heldMessages`) — this matches what Claude Code's UI
+        // displays.
         func add(dayKey: String, model: String, input: Int, cacheRead: Int, cacheCreate: Int, output: Int, costNanos: Int, msgDelta: Int = 0) {
             guard DayRange.isInRange(dayKey: dayKey, since: range.scanSinceKey, until: range.scanUntilKey) else { return }
             let normModel: String
@@ -2280,7 +2282,9 @@ public enum CostUsageScanner {
         var counted = state?.countedFingerprints() ?? [:]
         var copiesFrom: Set<String> = []
         // The messages since the last response, by day. They count with the
-        // response that follows them, or at the end of the log.
+        // response that follows them, or at the end of the log. A message
+        // copied after the last copied response has no such response to go
+        // with, so it counts here as well as in the original.
         var heldMessages: [String: Int] = [:]
         func countHeldMessages() {
             for (dayKey, count) in heldMessages {
@@ -2311,15 +2315,15 @@ public enum CostUsageScanner {
                       let instant = instantFromTimestamp(tsText) ?? instantFromParsedISO(tsText) else { return }
                 let dayKey = DayRange.dayKey(from: instant)
 
-                // Every user event contributes to the raw message count. No tokens.
+                // Every user event is a message, counted with the response
+                // that follows it (`countHeldMessages`). No tokens.
                 if type == "user" {
                     heldMessages[dayKey, default: 0] += 1
                     return
                 }
 
-                // type == "assistant". Count every raw event (incl. streaming
-                // chunks) once against the msg bucket — matches Claude UI 53K/wk
-                // target within ~3%. Tokens still use dedup to avoid double
+                // type == "assistant". Every raw event (incl. streaming chunks)
+                // is a message too. Tokens still use dedup to avoid double
                 // counting the same message's streaming pieces.
                 heldMessages[dayKey, default: 0] += 1
 
