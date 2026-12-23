@@ -43,7 +43,7 @@ final class UTF8BoundaryTests: XCTestCase {
         }
     }
 
-    func testInvalidBytesAreNeverHeld() {
+    func testBytesThatCannotStartACharacterAreNotHeld() {
         for bytes: [UInt8] in [[0xFF], [0xC0], [0xC1], [0xF5], [0x80], [0x41, 0x80],
                                [0x80, 0x80, 0x80], [0xF0, 0x9F, 0xA7, 0xAA, 0x80], [0xE4, 0x41]] {
             XCTAssertEqual(UTF8Boundary.heldBack(Data(bytes)), 0, "\(bytes)")

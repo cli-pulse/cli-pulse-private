@@ -4,8 +4,10 @@ import Foundation
 /// middle of a UTF-8 character. Decoded on its own, such a piece turns the
 /// character into replacement marks.
 enum UTF8Boundary {
-    /// How many bytes at the end of `data` begin a character that is not
-    /// complete yet (0...3). Bytes that can never become one are not counted.
+    /// How many bytes at the end of `data` may begin a character that is not
+    /// complete yet (0...3). A byte that cannot start a character is not
+    /// counted; an impossible pair such as E0 80 waits for the next bytes and
+    /// decodes the same.
     static func heldBack(_ data: Data) -> Int {
         var back = 0
         for byte in data.reversed().prefix(3) {
