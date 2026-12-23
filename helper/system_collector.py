@@ -964,6 +964,19 @@ def _claude_cookie_candidates() -> list[tuple[str, Path, list[str]]]:
     return candidates
 
 
+def _cookie_store_state(db_path: Path) -> list[tuple[int, int, int] | None]:
+    """Differs after any write to the store or to its `-wal` or `-journal` file,
+    and after one of them appeared or went away (None: not there)."""
+    state: list[tuple[int, int, int] | None] = []
+    for suffix in ("", "-wal", "-journal"):
+        try:
+            info = os.stat(f"{db_path}{suffix}")
+            state.append((info.st_ino, info.st_size, info.st_mtime_ns))
+        except FileNotFoundError:
+            state.append(None)
+    return state
+
+
 def _extract_session_key_from_cookie_db(db_path: Path, keychain_services: list[str]) -> str | None:
     query = """
         SELECT host_key, encrypted_value
@@ -976,15 +989,24 @@ def _extract_session_key_from_cookie_db(db_path: Path, keychain_services: list[s
     # fails while the browser is writing. The newest rows may still be in
     # `-wal`. `-journal` undoes a write the copy caught half-way, which SQLite
     # does only in a database it may write to, so the copy is not opened
-    # read-only.
-    with tempfile.TemporaryDirectory(prefix="cli-pulse-") as folder:
-        copy = Path(folder) / "Cookies"
-        shutil.copyfile(db_path, copy)
-        for suffix in ("-wal", "-journal"):
-            with suppress(FileNotFoundError):
-                shutil.copyfile(f"{db_path}{suffix}", f"{copy}{suffix}")
-        with closing(sqlite3.connect(copy)) as conn:
-            rows = conn.execute(query).fetchall()
+    # read-only. Files copied while the browser wrote do not belong together: if
+    # it moved `-wal` into the store in between, the copy would hold an old
+    # cookie. Such a copy is not read but made again, in a new folder.
+    for _ in range(3):
+        with tempfile.TemporaryDirectory(prefix="cli-pulse-") as folder:
+            copy = Path(folder) / "Cookies"
+            before = _cookie_store_state(db_path)
+            shutil.copyfile(db_path, copy)
+            for suffix in ("-wal", "-journal"):
+                with suppress(FileNotFoundError):
+                    shutil.copyfile(f"{db_path}{suffix}", f"{copy}{suffix}")
+            if _cookie_store_state(db_path) == before:
+                with closing(sqlite3.connect(copy)) as conn:
+                    rows = conn.execute(query).fetchall()
+                break
+        _time.sleep(0.05)  # let the browser finish its write
+    else:
+        raise OSError("the store changed during every copy")
 
     if not rows:
         return None

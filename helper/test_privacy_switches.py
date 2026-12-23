@@ -30,13 +30,14 @@ copies both into its app group, and these tests check that:
   * a cookie store is read from a private copy that is gone afterwards: no
     database is opened in the browser's folder and nothing is left or changed
     there, and the copy holds what the browser has not written into the store
-    itself yet.
+    itself yet. A copy made while the browser wrote is not read.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import plistlib
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -819,6 +820,7 @@ def test_the_browser_gate_logs_a_change_once(home, caplog):
 
 SAFE_STORAGE_PASSWORD = "peanuts-test"
 SESSION_KEY = "sk-ant-sid01-TEST-ONLY"
+NEWER_KEY = "sk-ant-sid01-TEST-ONLY-NEWER"
 
 
 def _chromium_cookie_store(path: Path, value: str, password: str) -> None:
@@ -985,6 +987,72 @@ def test_a_store_caught_in_the_middle_of_a_write_is_read_as_before_it(home, brow
         browser.execute("UPDATE cookies SET encrypted_value = zeroblob(2000)")
         assert sc._resolve_claude_session_key() == (SESSION_KEY, "chrome:Default")
         browser.execute("ROLLBACK")
+
+
+def _after_each_copy_of(name: str, act, monkeypatch) -> None:
+    """Calls `act` each time the helper has copied the browser's file `name`."""
+    real_copy = shutil.copyfile
+
+    def copy(source, target, *a, **k):
+        real_copy(source, target, *a, **k)
+        if Path(source).name == name:
+            act()
+
+    monkeypatch.setattr(sc.shutil, "copyfile", copy)
+
+
+@pytest.fixture
+def running_browser(home, browser_store, tmp_path):
+    """The browser of `browser_store` while it runs: `Cookies` still holds the
+    old cookie, `Cookies-wal` the one of a newer sign-in."""
+    _chromium_cookie_store(tmp_path / "newer" / "Cookies", NEWER_KEY, SAFE_STORAGE_PASSWORD)
+    with closing(sqlite3.connect(tmp_path / "newer" / "Cookies")) as conn:
+        [(value,)] = conn.execute(SELECT_VALUE).fetchall()
+    store = home / "Library" / "Application Support" / "Google" / "Chrome" / "Default" / "Cookies"
+    with closing(sqlite3.connect(store, isolation_level=None)) as browser:
+        browser.execute("PRAGMA journal_mode=WAL")
+        browser.execute("UPDATE cookies SET encrypted_value = ?", (value,))
+        browser_store["opened"].clear()
+        yield browser
+
+
+def test_a_browser_that_closes_during_the_copy_does_not_bring_the_old_cookie_back(
+        home, running_browser, monkeypatch):
+    # Closing moves the newer cookie into `Cookies`, which is copied already,
+    # and removes `Cookies-wal`, which is not.
+    _after_each_copy_of("Cookies", running_browser.close, monkeypatch)
+    assert sc._resolve_claude_session_key() == (NEWER_KEY, "chrome:Default")
+
+
+def test_a_second_copy_takes_nothing_from_the_first(home, running_browser, monkeypatch):
+    # The person signs out and closes the browser once `Cookies-wal` is copied.
+    # That file next to the second copy of `Cookies` would undo the sign-out.
+    def sign_out_and_close():
+        running_browser.execute("DELETE FROM cookies")
+        running_browser.close()
+
+    _after_each_copy_of("Cookies-wal", sign_out_and_close, monkeypatch)
+    assert sc._resolve_claude_session_key() is None
+
+
+# With WAL a write changes `Cookies-wal`, without it `Cookies`.
+@pytest.mark.parametrize("journal_mode", ["wal", "delete"])
+def test_a_store_that_changes_during_every_copy_is_given_up(
+        home, browser_store, running_browser, tmp_path_factory, monkeypatch, journal_mode):
+    assert running_browser.execute(f"PRAGMA journal_mode={journal_mode}").fetchall() == [(journal_mode,)]
+    temporary = tmp_path_factory.mktemp("temporary")
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    copies = []
+
+    def write():
+        copies.append("Cookies")
+        running_browser.execute("INSERT INTO cookies VALUES ('.example.com', 'other', zeroblob(5000))")
+
+    _after_each_copy_of("Cookies", write, monkeypatch)
+    assert sc._resolve_claude_session_key() is None
+    assert len(copies) == 3
+    assert browser_store["opened"] == []  # neither the store nor a copy of it
+    assert list(temporary.iterdir()) == []
 
 
 # ── Strict privacy mode and the claude.ai cookie copied earlier ─
