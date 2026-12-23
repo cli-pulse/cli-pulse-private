@@ -162,8 +162,15 @@ final class CodexLoginReadOnlyTests: XCTestCase {
             setenv("CODEX_HOME", home.path, 1)
             let file = home.appendingPathComponent("auth.json")
             let before = try Data(contentsOf: file)
+            // The date too: writing the same bytes back is still a write, and
+            // can meet Codex's own.
+            let written = Date(timeIntervalSince1970: 1_700_000_000)
+            try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: file.path)
             _ = try? await collect(status: status)
             XCTAssertEqual(try Data(contentsOf: file), before, "\(path): Codex's sign-in was changed")
+            XCTAssertEqual(
+                try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date, written,
+                "\(path): Codex's file was written")
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home.path), ["auth.json"], path)
         }
     }

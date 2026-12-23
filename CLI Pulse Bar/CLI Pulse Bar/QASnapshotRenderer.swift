@@ -3293,7 +3293,10 @@ struct QACollectorReasons: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(row.kind.rawValue)
                         .font(.system(size: 12, weight: .semibold))
-                    CollectorOutcomeRow(outcome: .notReady(row.reason), providerName: row.kind.rawValue)
+                    CollectorOutcomeRow(
+                        outcome: .notReady(row.reason),
+                        providerName: row.kind.rawValue,
+                        lastRead: row.reason == .loginExpired ? Date().addingTimeInterval(-12 * 86_400) : nil)
                 }
                 .padding(10)
                 .frame(width: 356, alignment: .leading)
