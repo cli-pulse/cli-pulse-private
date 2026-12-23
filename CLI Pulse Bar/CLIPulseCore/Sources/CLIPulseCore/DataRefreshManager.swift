@@ -4228,14 +4228,25 @@ extension AppState {
         )
     }
 
-    /// Pull last 90 days of daily yield rollups so the UI can re-aggregate
-    /// over any of the supported windows (7/30/90) without an extra round trip.
+    /// Pull last 90 days of daily yield rollups, and of the account's daily
+    /// usage rows for their dollars, so the UI can re-aggregate over any of
+    /// the supported windows (7/30/90) without an extra round trip.
     /// Also re-syncs the user's track_git_activity opt-in and (1.58) the saved
     /// webhook event filter from the server. Internal so a test can run the
     /// read the refresh runs.
     func refreshYieldScore() async {
+        let account = userId
         let rows = await api.fetchYieldScoreDaily(days: 90)
-        yieldScoreDailyRows = rows
+        // Without a rollup row no provider is listed, so nothing needs a cost.
+        // One day more than the longest range, whose first day is 90 days ago.
+        let costs = rows.isEmpty
+            ? nil : await api.fetchDailyUsageRows(days: YieldScoreRange.ninetyDays.days + 1)
+        // The account can change while a read is suspended.
+        if userId == account {
+            // A failed read keeps the last costs, as `adoptFetchedDailyUsage` does.
+            if let costs { yieldScoreCosts = costs }
+            yieldScoreDailyRows = rows
+        }
         let webhookFilterEpoch = webhookEventFilterEpoch
         if let snapshot = try? await api.settings() {
             // The saved webhook filter comes with the same read (1.58). The

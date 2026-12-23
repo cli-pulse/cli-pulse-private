@@ -69,6 +69,92 @@ final class DailyUsageFetchTests: XCTestCase {
         XCTAssertEqual(rows?.count, 0)
         XCTAssertTrue(DailyUsageStubProtocol.recordedRequests().isEmpty)
     }
+
+    // MARK: - Yield Score's dollars
+
+    /// The server's answers for a refresh of the Yield Score: `rollup` rows,
+    /// the account's daily rows (nil: that read fails), and no settings.
+    private func answerYieldRefresh(rollup: String, daily: String?) {
+        DailyUsageStubProtocol.handler = { request in
+            switch request.url?.path {
+            case "/rest/v1/yield_score_daily": return (200, Data(rollup.utf8))
+            case "/rest/v1/rpc/get_daily_usage": return daily.map { (200, Data($0.utf8)) } ?? (500, Data())
+            default: return (200, Data("[]".utf8))
+            }
+        }
+    }
+
+    private static let rollup = #"[{"provider":"Claude","day":"2026-10-14","weighted_commit_count":2,"#
+        + #""raw_commit_count":2,"ambiguous_commit_count":0}]"#
+    private static let daily = #"[{"metric_date":"2026-10-14","provider":"Claude","model":"m","#
+        + #""input_tokens":1,"cached_tokens":0,"output_tokens":1,"cost":1.5}]"#
+
+    @MainActor
+    private func state(api: APIClient) -> (AppState, () -> Void) {
+        let suite = "DailyUsageFetchTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let state = AppState(
+            runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
+            defaults: defaults, api: api,
+            providerAccountDeletionOutbox: ProviderAccountDeletionOutbox(defaults: defaults, storageKey: "outbox"),
+            performLaunchSetup: false)
+        state.isAuthenticated = true
+        state.userId = "user-a"
+        return (state, { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    private func dailyUsageReads() throws -> [Int?] {
+        try DailyUsageStubProtocol.recordedRequests()
+            .filter { $0.url?.path == "/rest/v1/rpc/get_daily_usage" }
+            .map { try JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any] }
+            .map { $0?["days"] as? Int }
+    }
+
+    @MainActor
+    func test_the_yield_refresh_reads_the_costs_when_there_are_rows() async throws {
+        let (state, clean) = state(api: await api(signedIn: true))
+        defer { clean() }
+
+        // An account that never tracked commits: nothing to put a price on.
+        answerYieldRefresh(rollup: "[]", daily: Self.daily)
+        await state.refreshYieldScore()
+        XCTAssertEqual(try dailyUsageReads(), [], "the costs were read for no row")
+
+        answerYieldRefresh(rollup: Self.rollup, daily: Self.daily)
+        await state.refreshYieldScore()
+        XCTAssertEqual(try dailyUsageReads(), [91], "the longest range and one day more")
+        XCTAssertEqual(state.yieldScoreDailyRows.map(\.provider), ["Claude"])
+        XCTAssertEqual(state.yieldScoreCosts.map(\.cost), [1.5])
+        let rollupRead = try XCTUnwrap(DailyUsageStubProtocol.recordedRequests()
+            .last { $0.url?.path == "/rest/v1/yield_score_daily" }?.url?.absoluteString)
+        XCTAssertFalse(rollupRead.contains("total_cost"), rollupRead)
+
+        // A failed read keeps the dollars on the card.
+        answerYieldRefresh(rollup: Self.rollup, daily: nil)
+        await state.refreshYieldScore()
+        XCTAssertEqual(state.yieldScoreCosts.map(\.cost), [1.5], "a failed read emptied the costs")
+    }
+
+    /// Signing out clears the rows and the costs; a read still on its way then
+    /// must not put the previous account's back.
+    @MainActor
+    func test_a_yield_read_that_outlives_its_account_is_dropped() async throws {
+        let (state, clean) = state(api: await api(signedIn: true))
+        defer { clean() }
+        DailyUsageStubProtocol.handler = { request in
+            switch request.url?.path {
+            case "/rest/v1/yield_score_daily": return (200, Data(Self.rollup.utf8))
+            case "/rest/v1/rpc/get_daily_usage":
+                DispatchQueue.main.sync { MainActor.assumeIsolated { state.userId = "" } }
+                return (200, Data(Self.daily.utf8))
+            default: return (200, Data("[]".utf8))
+            }
+        }
+        await state.refreshYieldScore()
+        XCTAssertEqual(try dailyUsageReads().count, 1)
+        XCTAssertTrue(state.yieldScoreDailyRows.isEmpty)
+        XCTAssertTrue(state.yieldScoreCosts.isEmpty)
+    }
 }
 
 private final class DailyUsageStubProtocol: URLProtocol {

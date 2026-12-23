@@ -171,12 +171,16 @@ final class DayKeyDeviceCalendarTests: XCTestCase {
     /// Japanese calendar parsed them into the year 4044, past the window's end,
     /// and the Yield card always showed its empty state.
     func test_yield_rows_parse_as_gregorian_and_stay_in_the_window() {
-        let row = YieldScoreRow(provider: "Claude", day: "2026-09-17", total_cost: 4,
+        let row = YieldScoreRow(provider: "Claude", day: "2026-09-17",
                                 weighted_commit_count: 2, raw_commit_count: 2, ambiguous_commit_count: 0)
         XCTAssertEqual(row.dayDate, ISO8601DateFormatter().date(from: "2026-09-17T00:00:00Z"))
         let now = ISO8601DateFormatter().date(from: "2026-09-18T12:00:00Z")!
-        let summaries = YieldScoreAggregator.summarize(rows: [row], range: .sevenDays, now: now)
+        // The account's daily rows, the card's dollars, are dated the same way.
+        let cost = DailyUsage(date: "2026-09-17", provider: "Claude", model: "m",
+                              inputTokens: 1, cachedTokens: 0, outputTokens: 1, cost: 4)
+        let summaries = YieldScoreAggregator.summarize(rows: [row], costs: [cost], range: .sevenDays, now: now)
         XCTAssertEqual(summaries.map(\.provider), ["Claude"])
+        XCTAssertEqual(summaries.map(\.costPerCommit), [2])
     }
 
     /// The month-end forecast looks its rows up by key; under the Japanese

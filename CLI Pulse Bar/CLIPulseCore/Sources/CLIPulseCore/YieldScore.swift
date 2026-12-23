@@ -2,10 +2,14 @@ import Foundation
 
 /// One day's worth of yield data for a single provider, decoded directly
 /// from the `yield_score_daily` rollup table in Supabase.
+///
+/// The rollup's `total_cost` is not read: it adds up `sessions.estimated_cost`,
+/// which for a session found by a process scan was its running time at a flat
+/// rate, not what it cost. The dollars are the account's daily usage rows
+/// (`YieldScoreAggregator.summarize`).
 public struct YieldScoreRow: Codable, Sendable, Hashable {
     public let provider: String
     public let day: String              // ISO date (YYYY-MM-DD)
-    public let total_cost: Double
     public let weighted_commit_count: Double
     public let raw_commit_count: Int
     public let ambiguous_commit_count: Int
@@ -20,10 +24,13 @@ public struct YieldScoreRow: Codable, Sendable, Hashable {
 }
 
 /// A per-provider yield summary aggregated over a user-chosen window
-/// (e.g. last 7/30/90 days). Computed client-side from `YieldScoreRow`s.
+/// (e.g. last 7/30/90 days). Computed client-side from `YieldScoreRow`s and
+/// the account's `DailyUsage` rows.
 public struct YieldScoreSummary: Identifiable, Sendable, Hashable {
     public let id: String                    // provider name doubles as identifier
     public let provider: String
+    /// What the provider's daily usage rows in the window add up to. 0 when
+    /// there are none: only providers whose logs are read have a cost.
     public let totalCost: Double
     /// Sum of normalized weights across the window. May be fractional when
     /// commits are co-attributed across multiple overlapping sessions.
@@ -34,9 +41,10 @@ public struct YieldScoreSummary: Identifiable, Sendable, Hashable {
     public let rangeStart: Date
     public let rangeEnd: Date
 
-    /// Cost per weighted commit, or nil when no commits attributed.
+    /// Cost per weighted commit, or nil when no commits attributed or no cost
+    /// is known: "$0.00 / commit" would rank first as the best yield.
     public var costPerCommit: Double? {
-        guard weightedCommits > 0 else { return nil }
+        guard weightedCommits > 0, totalCost > 0 else { return nil }
         return totalCost / weightedCommits
     }
 
@@ -83,10 +91,14 @@ public enum YieldScoreRange: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum YieldScoreAggregator {
-    /// Aggregate raw daily rows into per-provider summaries over a date window.
+    /// Aggregate raw daily rows into per-provider summaries over a date window:
+    /// the commits from `rows`, the dollars from the account's daily usage
+    /// rows (`costs`) of the same provider and window. A provider without
+    /// `rows` in the window is not listed.
     /// `now` defaults to the current date so callers in tests can pin time.
     public static func summarize(
         rows: [YieldScoreRow],
+        costs: [DailyUsage],
         range: YieldScoreRange,
         now: Date = Date()
     ) -> [YieldScoreSummary] {
@@ -94,16 +106,27 @@ public enum YieldScoreAggregator {
         let windowStart = Calendar.current.startOfDay(for: cutoff)
         let windowEnd = now
 
-        // Bucket by provider, summing weights/cost within the window
+        // Bucket by provider, summing weights within the window
         var buckets: [String: (cost: Double, weighted: Double, raw: Int, ambiguous: Int)] = [:]
         for row in rows {
             guard let day = row.dayDate, day >= windowStart, day <= windowEnd else { continue }
             var entry = buckets[row.provider] ?? (0, 0, 0, 0)
-            entry.cost += row.total_cost
             entry.weighted += row.weighted_commit_count
             entry.raw += row.raw_commit_count
             entry.ambiguous += row.ambiguous_commit_count
             buckets[row.provider] = entry
+        }
+
+        // A day of `costs` is read as `YieldScoreRow.dayDate` reads a rollup
+        // day. Each is parsed once: there is a row per model, and the card
+        // asks for the summaries several times a render.
+        let dayFormatter = DayKey.formatter(in: DayKey.utc)
+        var dayIsInWindow: [String: Bool] = [:]
+        for row in costs where buckets[row.provider] != nil {
+            let inWindow = dayIsInWindow[row.date] ?? dayFormatter.date(from: row.date)
+                .map { $0 >= windowStart && $0 <= windowEnd } ?? false
+            dayIsInWindow[row.date] = inWindow
+            if inWindow { buckets[row.provider]?.cost += row.cost }
         }
 
         return buckets.map { (provider, data) in
@@ -116,7 +139,11 @@ public enum YieldScoreAggregator {
                 rangeStart: windowStart,
                 rangeEnd: windowEnd
             )
-        }.sorted { ($0.costPerCommit ?? .infinity) < ($1.costPerCommit ?? .infinity) }
+        }.sorted {
+            // By name where the cost per commit says nothing, so providers
+            // without one do not change places.
+            ($0.costPerCommit ?? .infinity, $0.provider) < ($1.costPerCommit ?? .infinity, $1.provider)
+        }
     }
 }
 

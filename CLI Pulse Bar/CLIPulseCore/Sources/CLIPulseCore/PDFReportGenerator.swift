@@ -192,24 +192,26 @@ public enum PDFReportGenerator {
         y -= 12
 
         // Top sessions by cost
-        checkSpace(40)
-        y = drawDivider(at: y, x: margin, width: contentWidth, context: context)
-        y -= 8
-        y = drawText(L10n.pdf.topSessions, at: CGPoint(x: margin, y: y), fontSize: 16, bold: true, context: context)
-        y -= 8
+        let topSessions = ExportService.topSessions(sessions, limit: 15)
+        if !topSessions.isEmpty {
+            checkSpace(40)
+            y = drawDivider(at: y, x: margin, width: contentWidth, context: context)
+            y -= 8
+            y = drawText(L10n.pdf.topSessions, at: CGPoint(x: margin, y: y), fontSize: 16, bold: true, context: context)
+            y -= 8
 
-        let sessionColWidths: [CGFloat] = [contentWidth * 0.25, contentWidth * 0.25, contentWidth * 0.15, contentWidth * 0.2, contentWidth * 0.15]
-        let sessionHeaders = [L10n.pdf.hProvider, L10n.pdf.hProject, L10n.pdf.hCost, L10n.pdf.hUsage, L10n.pdf.hStatus]
-        y = drawTableRow(sessionHeaders, at: y, x: margin, colWidths: sessionColWidths, fontSize: 9, bold: true, context: context)
-        y = drawDivider(at: y, x: margin, width: contentWidth, context: context, thin: true)
+            let sessionColWidths: [CGFloat] = [contentWidth * 0.25, contentWidth * 0.25, contentWidth * 0.15, contentWidth * 0.2, contentWidth * 0.15]
+            let sessionHeaders = [L10n.pdf.hProvider, L10n.pdf.hProject, L10n.pdf.hCost, L10n.pdf.hUsage, L10n.pdf.hStatus]
+            y = drawTableRow(sessionHeaders, at: y, x: margin, colWidths: sessionColWidths, fontSize: 9, bold: true, context: context)
+            y = drawDivider(at: y, x: margin, width: contentWidth, context: context, thin: true)
 
-        let topSessions = sessions.sorted { $0.estimated_cost > $1.estimated_cost }.prefix(15)
-        for s in topSessions {
-            checkSpace(16)
-            y = drawTableRow(
-                topSessionRow(s, hidePersonalInfo: hidePersonalInfo, projectNumbers: projectNumbers), at: y, x: margin, colWidths: sessionColWidths, fontSize: 9, context: context)
+            for s in topSessions {
+                checkSpace(16)
+                y = drawTableRow(
+                    topSessionRow(s, hidePersonalInfo: hidePersonalInfo, projectNumbers: projectNumbers), at: y, x: margin, colWidths: sessionColWidths, fontSize: 9, context: context)
+            }
+            y -= 12
         }
-        y -= 12
 
         // Daily cost trend (text-based)
         if !dailyUsage.isEmpty {

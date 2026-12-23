@@ -762,9 +762,10 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
     /// relationship to actual API/token usage: Claude.app open 8 h reads
     /// "Requests 640". They are not even labelled as estimates.
     ///
-    /// The UI uses this flag to suppress the `usage / cost / requests`
-    /// trio for these rows; the green "Running" status pill plus the
-    /// row's provider/project label is enough to convey "this is alive."
+    /// The UI and the exports use this flag to suppress the
+    /// `usage / cost / requests` trio for these rows; the green "Running"
+    /// status pill plus the row's provider/project label is enough to convey
+    /// "this is alive."
     public var hasProcessHeuristicMetrics: Bool {
         isProcessScanRow
     }

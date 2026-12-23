@@ -15,6 +15,25 @@ final class YieldScoreTests: XCTestCase {
         XCTAssertNil(s.costPerCommit)
     }
 
+    /// Commits of a provider whose cost is not known have no price. "$0.00 /
+    /// commit" was the lowest one, so the card drew it in green, first.
+    func testCommitsWithoutACostHaveNoPrice() {
+        XCTAssertNil(makeSummary(totalCost: 0, weighted: 3, raw: 3).costPerCommit)
+        let now = fixedNow()
+        let summaries = YieldScoreAggregator.summarize(
+            rows: [
+                row(provider: "Cursor", daysAgo: 1, weighted: 9, raw: 9, ambig: 0, now: now),
+                row(provider: "Gemini", daysAgo: 1, weighted: 2, raw: 2, ambig: 0, now: now),
+                row(provider: "Claude", daysAgo: 1, weighted: 1, raw: 1, ambig: 0, now: now),
+            ],
+            costs: [cost(provider: "Claude", daysAgo: 1, 40, now: now)],
+            range: .thirtyDays, now: now)
+        XCTAssertEqual(summaries.map(\.provider), ["Claude", "Cursor", "Gemini"],
+                       "the priced one first, then the others by name")
+        XCTAssertEqual(summaries.map(\.costPerCommit), [40, nil, nil])
+        XCTAssertEqual(summaries.map(\.rawCommits), [1, 9, 2], "the commits stay")
+    }
+
     func testCostPerCommitWithFractionalWeights() {
         // Co-attributed commits produce fractional weight totals
         let s = makeSummary(totalCost: 6.0, weighted: 1.5, raw: 3)
@@ -37,18 +56,24 @@ final class YieldScoreTests: XCTestCase {
     // MARK: - YieldScoreAggregator.summarize
 
     func testAggregatorEmptyInputProducesEmptyOutput() {
-        let result = YieldScoreAggregator.summarize(rows: [], range: .thirtyDays)
-        XCTAssertTrue(result.isEmpty)
+        let result = YieldScoreAggregator.summarize(
+            rows: [], costs: [cost(provider: "Claude", daysAgo: 1, 5, now: Date())], range: .thirtyDays)
+        XCTAssertTrue(result.isEmpty, "a cost without a rollup row lists no provider")
     }
 
     func testAggregatorBucketsByProvider() {
         let now = fixedNow()
         let rows = [
-            row(provider: "Claude", daysAgo: 1, cost: 10, weighted: 5, raw: 5, ambig: 0, now: now),
-            row(provider: "Claude", daysAgo: 2, cost: 4, weighted: 2, raw: 2, ambig: 1, now: now),
-            row(provider: "Cursor", daysAgo: 1, cost: 8, weighted: 4, raw: 5, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 1, weighted: 5, raw: 5, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 2, weighted: 2, raw: 2, ambig: 1, now: now),
+            row(provider: "Cursor", daysAgo: 1, weighted: 4, raw: 5, ambig: 0, now: now),
         ]
-        let summaries = YieldScoreAggregator.summarize(rows: rows, range: .thirtyDays, now: now)
+        let costs = [
+            cost(provider: "Claude", daysAgo: 1, 10, now: now),
+            cost(provider: "Claude", daysAgo: 2, 4, now: now),
+            cost(provider: "Cursor", daysAgo: 1, 8, now: now),
+        ]
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: costs, range: .thirtyDays, now: now)
         XCTAssertEqual(summaries.count, 2)
         let claude = summaries.first { $0.provider == "Claude" }
         XCTAssertEqual(claude?.totalCost ?? 0, 14, accuracy: 0.001)
@@ -60,22 +85,63 @@ final class YieldScoreTests: XCTestCase {
     func testAggregatorExcludesRowsOutsideRange() {
         let now = fixedNow()
         let rows = [
-            row(provider: "Claude", daysAgo: 5, cost: 10, weighted: 5, raw: 5, ambig: 0, now: now),
-            row(provider: "Claude", daysAgo: 25, cost: 999, weighted: 999, raw: 999, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 5, weighted: 5, raw: 5, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 25, weighted: 999, raw: 999, ambig: 0, now: now),
         ]
-        let summaries = YieldScoreAggregator.summarize(rows: rows, range: .sevenDays, now: now)
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: [], range: .sevenDays, now: now)
         XCTAssertEqual(summaries.count, 1)
-        XCTAssertEqual(summaries.first?.totalCost ?? 0, 10, accuracy: 0.001,
+        XCTAssertEqual(summaries.first?.weightedCommits ?? 0, 5, accuracy: 0.001,
                        "Row from 25 days ago must be excluded from a 7-day window")
+    }
+
+    /// The dollars are cut to the same window as the commits.
+    func testCostsOutsideTheWindowAreLeftOut() {
+        let now = fixedNow()
+        let rows = [row(provider: "Claude", daysAgo: 1, weighted: 2, raw: 2, ambig: 0, now: now)]
+        let costs = [
+            cost(provider: "Claude", daysAgo: 0, 1, now: now),
+            cost(provider: "Claude", daysAgo: 6, 3, now: now),
+            cost(provider: "Claude", daysAgo: 25, 999, now: now),
+            cost(provider: "Claude", daysAgo: -2, 999, now: now),
+            DailyUsage(date: "not-a-date", provider: "Claude", model: "m",
+                       inputTokens: 0, cachedTokens: 0, outputTokens: 0, cost: 999),
+        ]
+        func total(_ range: YieldScoreRange) -> Double? {
+            YieldScoreAggregator.summarize(rows: rows, costs: costs, range: range, now: now).first?.totalCost
+        }
+        XCTAssertEqual(total(.sevenDays) ?? 0, 4, accuracy: 0.001)
+        XCTAssertEqual(total(.thirtyDays) ?? 0, 1_003, accuracy: 0.001, "a longer window takes the older day in")
+    }
+
+    /// The rollup's own `total_cost` adds up what each session was given, and
+    /// a session found by a process scan was given its running time at a flat
+    /// rate. The dollars are the account's daily rows, every model of them.
+    func testTheDollarsComeFromTheAccountsDailyRows() throws {
+        let rows = try JSONDecoder().decode([YieldScoreRow].self, from: Data("""
+        [{"provider":"Claude","day":"2026-04-16","total_cost":777,"weighted_commit_count":4,
+          "raw_commit_count":4,"ambiguous_commit_count":0}]
+        """.utf8))
+        let now = fixedNow()
+        let costs = [
+            cost(provider: "Claude", daysAgo: 1, 6, model: "a", now: now),
+            cost(provider: "Claude", daysAgo: 1, 2, model: "b", now: now),
+            cost(provider: "Codex", daysAgo: 1, 50, now: now),
+        ]
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: costs, range: .sevenDays, now: now)
+        XCTAssertEqual(summaries.map(\.provider), ["Claude"], "a provider without a rollup row is not listed")
+        XCTAssertEqual(summaries.first?.totalCost ?? 0, 8, accuracy: 0.001)
+        XCTAssertEqual(summaries.first?.costPerCommit ?? 0, 2, accuracy: 0.001)
     }
 
     func testAggregatorIncludesAllRowsForLargestRange() {
         let now = fixedNow()
         let rows = [
-            row(provider: "Claude", daysAgo: 1, cost: 1, weighted: 1, raw: 1, ambig: 0, now: now),
-            row(provider: "Claude", daysAgo: 89, cost: 1, weighted: 1, raw: 1, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 1, weighted: 1, raw: 1, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 89, weighted: 1, raw: 1, ambig: 0, now: now),
         ]
-        let summaries = YieldScoreAggregator.summarize(rows: rows, range: .ninetyDays, now: now)
+        let costs = [1, 89].map { cost(provider: "Claude", daysAgo: $0, 1, now: now) }
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: costs, range: .ninetyDays, now: now)
+        XCTAssertEqual(summaries.first?.weightedCommits ?? 0, 2, accuracy: 0.001)
         XCTAssertEqual(summaries.first?.totalCost ?? 0, 2, accuracy: 0.001)
     }
 
@@ -84,10 +150,13 @@ final class YieldScoreTests: XCTestCase {
         // Claude: $10 / 2 commits = $5.00 (worse)
         let now = fixedNow()
         let rows = [
-            row(provider: "Cursor", daysAgo: 1, cost: 8, weighted: 4, raw: 4, ambig: 0, now: now),
-            row(provider: "Claude", daysAgo: 1, cost: 10, weighted: 2, raw: 2, ambig: 0, now: now),
+            row(provider: "Cursor", daysAgo: 1, weighted: 4, raw: 4, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 1, weighted: 2, raw: 2, ambig: 0, now: now),
         ]
-        let summaries = YieldScoreAggregator.summarize(rows: rows, range: .thirtyDays, now: now)
+        let costs = [
+            cost(provider: "Cursor", daysAgo: 1, 8, now: now), cost(provider: "Claude", daysAgo: 1, 10, now: now),
+        ]
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: costs, range: .thirtyDays, now: now)
         XCTAssertEqual(summaries.first?.provider, "Cursor")
         XCTAssertEqual(summaries.last?.provider, "Claude")
     }
@@ -95,10 +164,13 @@ final class YieldScoreTests: XCTestCase {
     func testAggregatorPushesNoCommitProvidersToBottom() {
         let now = fixedNow()
         let rows = [
-            row(provider: "Claude", daysAgo: 1, cost: 5, weighted: 5, raw: 5, ambig: 0, now: now),
-            row(provider: "Cursor", daysAgo: 1, cost: 5, weighted: 0, raw: 0, ambig: 0, now: now),
+            row(provider: "Claude", daysAgo: 1, weighted: 5, raw: 5, ambig: 0, now: now),
+            row(provider: "Cursor", daysAgo: 1, weighted: 0, raw: 0, ambig: 0, now: now),
         ]
-        let summaries = YieldScoreAggregator.summarize(rows: rows, range: .thirtyDays, now: now)
+        let costs = [
+            cost(provider: "Claude", daysAgo: 1, 5, now: now), cost(provider: "Cursor", daysAgo: 1, 5, now: now),
+        ]
+        let summaries = YieldScoreAggregator.summarize(rows: rows, costs: costs, range: .thirtyDays, now: now)
         XCTAssertEqual(summaries.first?.provider, "Claude",
                        "Provider with commits should rank ahead of provider with none")
         XCTAssertNil(summaries.last?.costPerCommit)
@@ -109,7 +181,7 @@ final class YieldScoreTests: XCTestCase {
     func testRowDateParsing() {
         let row = YieldScoreRow(
             provider: "Claude", day: "2026-04-17",
-            total_cost: 1, weighted_commit_count: 1, raw_commit_count: 1,
+            weighted_commit_count: 1, raw_commit_count: 1,
             ambiguous_commit_count: 0
         )
         XCTAssertNotNil(row.dayDate)
@@ -118,7 +190,7 @@ final class YieldScoreTests: XCTestCase {
     func testRowDateParsingInvalid() {
         let row = YieldScoreRow(
             provider: "Claude", day: "not-a-date",
-            total_cost: 1, weighted_commit_count: 1, raw_commit_count: 1,
+            weighted_commit_count: 1, raw_commit_count: 1,
             ambiguous_commit_count: 0
         )
         XCTAssertNil(row.dayDate)
@@ -237,20 +309,32 @@ final class YieldScoreTests: XCTestCase {
     }
 
     private func row(
-        provider: String, daysAgo: Int, cost: Double, weighted: Double,
+        provider: String, daysAgo: Int, weighted: Double,
         raw: Int, ambig: Int, now: Date
     ) -> YieldScoreRow {
+        YieldScoreRow(
+            provider: provider, day: dayKey(daysAgo: daysAgo, now: now),
+            weighted_commit_count: weighted,
+            raw_commit_count: raw, ambiguous_commit_count: ambig
+        )
+    }
+
+    /// One of the account's daily usage rows.
+    private func cost(
+        provider: String, daysAgo: Int, _ cost: Double, model: String = "m", now: Date
+    ) -> DailyUsage {
+        DailyUsage(date: dayKey(daysAgo: daysAgo, now: now), provider: provider, model: model,
+                   inputTokens: 1, cachedTokens: 0, outputTokens: 1, cost: cost)
+    }
+
+    private func dayKey(daysAgo: Int, now: Date) -> String {
         let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysAgo, to: now)!
         // The server's `day` column is a Gregorian date. A bare formatter follows
         // the device calendar and wrote 0008-04-… under Japanese numbering.
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withFullDate]
         f.timeZone = TimeZone(identifier: "UTC")
-        return YieldScoreRow(
-            provider: provider, day: f.string(from: day),
-            total_cost: cost, weighted_commit_count: weighted,
-            raw_commit_count: raw, ambiguous_commit_count: ambig
-        )
+        return f.string(from: day)
     }
 
     private func makeSummary(totalCost: Double, weighted: Double, raw: Int) -> YieldScoreSummary {

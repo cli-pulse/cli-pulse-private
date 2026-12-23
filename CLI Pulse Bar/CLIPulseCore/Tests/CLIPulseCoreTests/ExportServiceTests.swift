@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(PDFKit)
+import PDFKit
+#endif
 @testable import CLIPulseCore
 
 final class ExportServiceTests: XCTestCase {
@@ -109,6 +112,70 @@ final class ExportServiceTests: XCTestCase {
         let sessions = [makeSession(id: "s1"), makeSession(id: "s2"), makeSession(id: "s3")]
         let content = readFile(url: ExportService.exportSessionsCSV(sessions: sessions, hidePersonalInfo: false, projectNumbers: .none))!
         XCTAssertEqual(lines(content).count, 4)
+    }
+
+    /// A row a process scan found has no parsed usage behind its figures: they
+    /// follow its running time. The app hides them, and the export wrote them
+    /// as if they had been measured.
+    func testAProcessScanRowExportsNoInventedFigures() {
+        for id in ["local-4242", "proc-4242"] {
+            let scanned = makeSession(id: id, totalUsage: 10_800, cost: 32.4, requests: 160, errors: 1)
+            let csv = ExportService.sessionsCSV(sessions: [scanned], hidePersonalInfo: false, projectNumbers: .none)
+            XCTAssertEqual(lines(csv)[1],
+                "\(id),Chat,claude,Proj,active,N/A,N/A,N/A,1,2026-04-01T10:00:00Z,2026-04-01T11:00:00Z")
+        }
+    }
+
+    // MARK: - Top sessions
+
+    func testTheCostReportRanksOnlySessionsWithARealCost() {
+        let sessions = [
+            makeSession(id: "jsonl-a", project: "Small", totalUsage: 100, cost: 0.05),
+            makeSession(id: "local-1", project: "Scanned", totalUsage: 99_999, cost: 300),
+            makeSession(id: "proc-2", project: "Scanned", totalUsage: 88_888, cost: 200),
+            makeSession(id: "jsonl-b", project: "Large", totalUsage: 200, cost: 7),
+        ]
+        XCTAssertEqual(ExportService.topSessions(sessions, limit: 15).map(\.id), ["jsonl-b", "jsonl-a"])
+        XCTAssertEqual(ExportService.topSessions(sessions, limit: 1).map(\.id), ["jsonl-b"])
+        let report = lines(costReport(sessions: sessions))
+        XCTAssertEqual(Array(report.suffix(2)), ["claude,Large,7.0,200,active", "claude,Small,0.05,100,active"])
+        XCTAssertFalse(report.contains { $0.contains("Scanned") })
+    }
+
+    /// Where every session comes from a process scan, as on an iPhone, there
+    /// is nothing to rank, so there is no heading over an empty table either.
+    func testTheCostReportHasNoTopSessionsWithoutOne() {
+        let scanned = [makeSession(id: "local-1", cost: 300)]
+        XCTAssertFalse(costReport(sessions: scanned).contains(L10n.pdf.topSessions))
+        XCTAssertTrue(costReport(sessions: scanned).contains(L10n.pdf.providerBreakdown), "the rest of the report stays")
+        XCTAssertTrue(costReport(sessions: [makeSession(id: "jsonl-a")]).contains(L10n.pdf.topSessions),
+                      "positive control: a session read from a log")
+    }
+
+    #if canImport(PDFKit) && !os(watchOS)
+    func testThePDFRanksTheSameSessions() throws {
+        func text(_ sessions: [SessionRecord]) throws -> String {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString)-top-sessions.pdf")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let written = PDFReportGenerator.generateReport(
+                dashboard: nil, counts: DashboardCounts(activeSessions: 0, onlineDevices: 0),
+                providers: [], sessions: sessions, dailyUsage: [], costForecast: nil,
+                hidePersonalInfo: false, projectNumbers: .none, destinationURL: url)
+            return try XCTUnwrap(written.flatMap(PDFDocument.init(url:))?.string)
+        }
+        let scanned = makeSession(id: "local-1", project: "Scanned", cost: 300)
+        let both = try text([scanned, makeSession(id: "jsonl-a", project: "Logged")])
+        XCTAssertTrue(both.contains("Logged"), both)
+        XCTAssertFalse(both.contains("Scanned"), both)
+        XCTAssertFalse(try text([scanned]).contains(L10n.pdf.topSessions))
+    }
+    #endif
+
+    private func costReport(sessions: [SessionRecord]) -> String {
+        ExportService.costReportCSV(
+            dashboard: nil, counts: DashboardCounts(activeSessions: 0, onlineDevices: 0),
+            providers: [], sessions: sessions, hidePersonalInfo: false, projectNumbers: .none)
     }
 
     // MARK: - exportProviderSummaryCSV
