@@ -976,6 +976,10 @@ struct SessionsTab: View {
         // payloads from the broker yet, so showing them in this banner
         // would be misleading).
         return VStack(alignment: .leading, spacing: 6) {
+            if localApprovalsAvailable, let pendingApproval = localPending {
+                ApprovalRequestView(approval: pendingApproval)
+                    .font(.system(size: 11, design: .monospaced))
+            }
             HStack(spacing: 6) {
                 TextField(
                     promptPlaceholder(

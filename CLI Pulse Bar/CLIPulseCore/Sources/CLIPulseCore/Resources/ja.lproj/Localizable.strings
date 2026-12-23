@@ -1389,6 +1389,8 @@
 "sessions.hint_pending" = "ヘルパーが開始コマンドを受け取るのを待っています。キャンセルするとこのセッションを削除します。";
 "sessions.hint_resolve_approval" = "先に承認に対応 · ⌘↩ で承認";
 "sessions.hint_no_pending_approval" = "Enter で送信 · 保留中の構造化権限リクエストはありません";
+"sessions.approval_show_request" = "リクエストを表示";
+"sessions.approval_cut_short" = "ここには途中までしか表示されていません。承認する前に、ターミナルで全文を確認してください。";
 "sessions.hint_approvals_not_advertised" = "Enter で送信 · このヘルパーは承認機能を提供していません";
 "sessions.hint_helper_unreachable" = "CLI Pulse からヘルパーに接続できません。このセッションを操作するにはヘルパーを再起動してください";
 "sessions.hint_enter_to_send" = "Enter で送信";

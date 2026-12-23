@@ -1315,6 +1315,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "sessions.hint_pending" = "Esperando a que el helper reciba la orden de inicio. Cancela para eliminar esta sesión.";
 "sessions.hint_resolve_approval" = "Resuelve la aprobación primero · ⌘↩ para aprobar";
 "sessions.hint_no_pending_approval" = "Intro para enviar · no hay solicitudes de permiso estructuradas pendientes";
+"sessions.approval_show_request" = "Mostrar la solicitud";
+"sessions.approval_cut_short" = "Aquí aparece recortado. Léelo completo en el terminal antes de aprobar.";
 "sessions.hint_approvals_not_advertised" = "Intro para enviar · este helper no anuncia aprobaciones";
 "sessions.hint_helper_unreachable" = "CLI Pulse no puede conectar con el helper: reinícialo para controlar esta sesión";
 "sessions.hint_enter_to_send" = "Intro para enviar";

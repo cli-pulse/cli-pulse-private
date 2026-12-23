@@ -1302,6 +1302,8 @@
 "sessions.hint_pending" = "헬퍼가 시작 명령을 받기를 기다리는 중입니다. 취소하면 이 세션이 제거됩니다.";
 "sessions.hint_resolve_approval" = "먼저 승인 처리 · ⌘↩로 승인";
 "sessions.hint_no_pending_approval" = "Enter로 보내기 · 대기 중인 구조화된 권한 요청 없음";
+"sessions.approval_show_request" = "요청 보기";
+"sessions.approval_cut_short" = "여기에는 일부만 표시됩니다. 승인하기 전에 터미널에서 전체 내용을 확인하세요.";
 "sessions.hint_approvals_not_advertised" = "Enter로 보내기 · 이 헬퍼는 승인 기능을 제공하지 않음";
 "sessions.hint_helper_unreachable" = "CLI Pulse가 헬퍼에 연결할 수 없습니다. 이 세션을 제어하려면 헬퍼를 다시 시작하세요";
 "sessions.hint_enter_to_send" = "Enter로 보내기";

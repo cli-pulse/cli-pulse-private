@@ -1376,6 +1376,8 @@
 "sessions.hint_pending" = "正在等待 helper 接收启动命令。取消即可移除此会话。";
 "sessions.hint_resolve_approval" = "请先处理批准 · ⌘↩ 批准";
 "sessions.hint_no_pending_approval" = "Enter 发送 · 没有待处理的结构化权限请求";
+"sessions.approval_show_request" = "显示请求内容";
+"sessions.approval_cut_short" = "这里只显示了一部分。批准前，请在终端里看完整内容。";
 "sessions.hint_approvals_not_advertised" = "Enter 发送 · 此 helper 未声明支持批准";
 "sessions.hint_helper_unreachable" = "CLI Pulse 无法连接 helper——重启 helper 才能控制此会话";
 "sessions.hint_enter_to_send" = "Enter 发送";

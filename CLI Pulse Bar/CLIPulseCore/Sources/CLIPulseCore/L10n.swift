@@ -1182,6 +1182,8 @@ public enum L10n {
         public static var hintPending: String { tr("sessions.hint_pending") }
         public static var hintResolveApproval: String { tr("sessions.hint_resolve_approval") }
         public static var hintNoPendingApproval: String { tr("sessions.hint_no_pending_approval") }
+        public static var approvalShowRequest: String { tr("sessions.approval_show_request") }
+        public static var approvalCutShort: String { tr("sessions.approval_cut_short") }
         public static var hintApprovalsNotAdvertised: String { tr("sessions.hint_approvals_not_advertised") }
         public static var hintHelperUnreachable: String { tr("sessions.hint_helper_unreachable") }
         public static var hintEnterToSend: String { tr("sessions.hint_enter_to_send") }
