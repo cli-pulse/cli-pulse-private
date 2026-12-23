@@ -374,28 +374,15 @@ public final class LocalScanner: @unchecked Sendable {
             let bsdRead = withUnsafeMutablePointer(to: &bsd) { ptr -> Int32 in
                 proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ptr, bsdSize)
             }
-            let etime: Int
-            if bsdRead == bsdSize {
-                etime = max(0, nowEpoch - Int(bsd.pbi_start_tvsec))
-            } else {
-                etime = 60
-            }
 
-            // Average CPU% over process lifetime, matching ps's pcpu semantics
-            // (100% = one full core). Computed as (user+system cpu time) /
-            // wall elapsed. Per-core units; AlertGenerator normalizes by core
-            // count before threshold comparison.
             var taskInfo = proc_taskinfo()
             let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)
             let taskRead = withUnsafeMutablePointer(to: &taskInfo) { ptr -> Int32 in
                 proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ptr, taskSize)
             }
-            var pcpu = 1.0
-            if taskRead == taskSize, etime > 0 {
-                let cpuNanos = Self.nanoseconds(machTime: taskInfo.pti_total_user + taskInfo.pti_total_system)
-                let elapsedNanos = Double(etime) * 1_000_000_000
-                pcpu = min(max(cpuNanos / elapsedNanos * 100.0, 0), 10_000)
-            }
+            let (etime, pcpu) = Self.ageAndCPU(
+                startedAt: bsdRead == bsdSize ? Int(bsd.pbi_start_tvsec) : nil, now: nowEpoch,
+                cpuTime: taskRead == taskSize ? taskInfo.pti_total_user + taskInfo.pti_total_system : nil)
 
             rows.append(ProcessRow(
                 pid: "\(pid)",
@@ -407,6 +394,26 @@ public final class LocalScanner: @unchecked Sendable {
         }
         Self.scanLogger.info("libproc enumeration: \(count) pids, \(rows.count) rows")
         return rows
+    }
+
+    /// How long a process has run, in seconds, and its average CPU% over that
+    /// time, matching ps's pcpu semantics (100% = one full core). Computed as
+    /// (user+system cpu time) / wall elapsed. Per-core units; AlertGenerator
+    /// normalizes by core count before threshold comparison.
+    ///
+    /// `startedAt` and `cpuTime` (Mach time units) are nil when the kernel did
+    /// not give them. A process without a start is listed as a minute old, but
+    /// its CPU time is not divided by that minute. The figure without a start or
+    /// a CPU time is 1%, which raises no alert.
+    static func ageAndCPU(startedAt: Int?, now: Int, cpuTime: UInt64?) -> (etime: Int, pcpu: Double) {
+        let etime = startedAt.map { max(0, now - $0) } ?? 60
+        var pcpu = 1.0
+        if startedAt != nil, let cpuTime, etime > 0 {
+            let cpuNanos = nanoseconds(machTime: cpuTime)
+            let elapsedNanos = Double(etime) * 1_000_000_000
+            pcpu = min(max(cpuNanos / elapsedNanos * 100.0, 0), 10_000)
+        }
+        return (etime, pcpu)
     }
 
     private static let timebase: mach_timebase_info_data_t = {

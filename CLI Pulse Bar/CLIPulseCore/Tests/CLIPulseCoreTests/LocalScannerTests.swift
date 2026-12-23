@@ -216,6 +216,32 @@ final class LocalScannerTests: XCTestCase {
         XCTAssertEqual(seconds, expected, accuracy: expected * 0.1)
     }
 
+    /// A process whose start the kernel did not give is listed as a minute old,
+    /// and that minute must not be taken for its age: its CPU time is its whole
+    /// life's. And as the made-up start moves with every scan, the alert would
+    /// come back each time under another id.
+    func testAProcessOfUnknownAgeRaisesNoCPUAlert() {
+        let now = 1_800_000_000
+        // At least an hour on each core.
+        let cpuTime = UInt64(ProcessInfo.processInfo.processorCount) * 3_600_000_000_000
+        func alerts(startedAt: Int?) -> [String] {
+            let (age, cpu) = LocalScanner.ageAndCPU(startedAt: startedAt, now: now, cpuTime: cpuTime)
+            XCTAssertEqual(age, 60, "what its row shows")
+            let session = SessionRecord(
+                id: "local-4242", name: "claude", provider: "Claude", project: "demo", device_name: "mac",
+                started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(now - age))),
+                last_active_at: "", status: "Running", total_usage: 500, estimated_cost: 0,
+                cost_status: "normal", requests: 1, error_count: 0)
+            return AlertGenerator.generate(
+                device: DeviceMetrics.Snapshot(cpuUsage: 10, memoryUsage: 40),
+                sessions: [session], sessionCPU: [session.id: cpu],
+                now: Date(timeIntervalSince1970: TimeInterval(now))
+            ).compactMap { $0["type"] as? String }
+        }
+        XCTAssertEqual(alerts(startedAt: now - 60), ["Usage Spike"], "control: a start a minute ago")
+        XCTAssertEqual(alerts(startedAt: nil), [], "a process of unknown age raised an alert")
+    }
+
     // MARK: - The whole scan, over one process
 
     /// Runs `check` while the process list holds one real process, whose

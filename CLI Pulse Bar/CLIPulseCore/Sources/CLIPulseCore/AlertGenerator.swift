@@ -177,8 +177,10 @@ public enum AlertGenerator {
         return "\(session.id)-\(digest)"
     }
 
-    /// Whether `session` is at least `sessionCPUMinimumAge` old. One whose start
-    /// cannot be read is not.
+    /// Whether `session` is at least `sessionCPUMinimumAge` old. One whose
+    /// `started_at` does not parse is not. A process whose start the scanner
+    /// could not read passes, with a made-up one, but it has no CPU figure that
+    /// raises an alert (`LocalScanner.ageAndCPU`).
     private static func hasRunLongEnough(_ session: SessionRecord, now: Date) -> Bool {
         guard let started = sharedISO8601Parse(session.started_at) else { return false }
         return now.timeIntervalSince(started) >= sessionCPUMinimumAge
