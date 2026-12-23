@@ -990,7 +990,9 @@ enum SessionDigestScan {
             let origin: SessionDigest.Origin
             if mainHead.startedBy == .automation {
                 origin = .automated
-            } else if mainHead.originator?.lowercased().contains("desktop") == true {
+            } else if let originator = mainHead.originator?.lowercased(),
+                      originator.hasPrefix("codex"), originator.contains("desktop") {
+                // Codex's own app: a link opens its session there.
                 origin = .desktop
             } else if mainHead.source == "cli" {
                 origin = .terminal

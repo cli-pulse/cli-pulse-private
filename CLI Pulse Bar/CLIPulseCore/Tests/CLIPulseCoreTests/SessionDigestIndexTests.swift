@@ -472,6 +472,22 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(digests.first).firstPrompt)
     }
 
+    /// A chat a person started in another app through Codex is theirs, but no
+    /// link opens it in Codex's app.
+    func test_another_apps_codex_session_gets_no_codex_link() async throws {
+        let turn = [X.event("task_started", at: 1), X.userMessage("add a parser", at: 1), X.event("task_complete", at: 2)]
+        for (id, originator, source) in [("t-1", "sample_desktop", "vscode"), ("t-2", "Codex Desktop", "vscode"),
+                                         ("t-3", "sample_desktop", "cli")] {
+            try write(lines([X.meta(originator: originator, source: source, ["id": id, "thread_source": "user"])] + turn),
+                      to: codexRoot.appendingPathComponent("2026/12/08/rollout-\(id).jsonl"), at: 3602)
+        }
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: digests.map { ($0.sessionId, $0.origin) }),
+                       ["t-1": .unknown, "t-2": .desktop, "t-3": .terminal])
+    }
+
     func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
         try write(lines([X.meta(), X.event("task_complete", at: 6)]),
                   to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)

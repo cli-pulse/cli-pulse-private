@@ -283,6 +283,24 @@ final class CodexLogDigestTests: XCTestCase {
         }
         let spawned = Self.meta(["parent_thread_id": "t-0"])
         XCTAssertEqual(CodexLogHead.parse(Data(spawned.utf8))?.startedBy, .automation, "a spawned thread")
+
+        // Another app's chat, by the mark Codex writes for one a person
+        // started; `codex exec` carries it too.
+        let marked: [(String, Any, [String: Any], SessionStarter)] = [
+            ("sample_desktop", "vscode", ["thread_source": "user"], .person),
+            ("sample_desktop", "cli", ["thread_source": "user"], .person),
+            ("sample_desktop", "vscode", [:], .automation),
+            ("sample_desktop", "vscode", ["thread_source": "subagent"], .automation),
+            ("Claude Code", "vscode", [:], .automation),
+            ("codex_exec", "exec", ["thread_source": "user"], .automation),
+            ("sample_desktop", "exec", ["thread_source": "user"], .automation),
+            ("sample_desktop", ["subagent": "review"], ["thread_source": "user"], .automation),
+            ("sample_desktop", "vscode", ["thread_source": "user", "parent_thread_id": "t-0"], .automation),
+        ]
+        for (originator, source, extra, expected) in marked {
+            XCTAssertEqual(CodexLogHead.parse(Data(Self.meta(originator: originator, source: source, extra).utf8))?.startedBy,
+                           expected, "\(originator) \(source) \(extra)")
+        }
         XCTAssertNil(CodexLogHead.parse(Data(Self.event("task_started", at: 1).utf8)), "not a session_meta")
     }
 

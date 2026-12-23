@@ -109,12 +109,15 @@ extension CodexLogHead {
             startedBy: starter(originator: originator, payload: payload))
     }
 
-    /// Automation: `codex exec`, Codex as an MCP server, a subagent (`source`
-    /// "subagent" or a structured `source`, a thread with a
-    /// `parent_thread_id`), or a client that is not Codex's own (measured
-    /// 2026-12-08: "Claude Code" starts Codex sessions). Codex's own clients
-    /// (`codex_cli_rs`, `codex-tui`, `Codex Desktop`, `codex_vscode`) with
-    /// `source` "cli", "vscode" or "unknown" are a person.
+    /// Automation: `codex exec`, Codex as an MCP server, or a subagent
+    /// (`source` "subagent" or a structured `source`, a thread with a
+    /// `parent_thread_id`). Codex's own clients (`codex_cli_rs`, `codex-tui`,
+    /// `Codex Desktop`, `codex_vscode`) with `source` "cli", "vscode" or
+    /// "unknown" are a person. Another client is one when its log carries the
+    /// mark Codex's clients write for a thread a person started
+    /// (`thread_source` "user"), else automation: "Claude Code", which starts
+    /// Codex sessions of its own, never writes it. `codex exec` does, so
+    /// `source` is looked at first.
     static func starter(originator: String?, payload: [String: Any]) -> SessionStarter {
         let source = payload["source"]
         if let source = source as? String {
@@ -123,10 +126,10 @@ extension CodexLogHead {
             return .automation
         }
         if let parent = payload["parent_thread_id"] as? String, !parent.isEmpty { return .automation }
-        if let originator, originator == "codex_exec" || !originator.lowercased().hasPrefix("codex") {
-            return .automation
-        }
-        return .person
+        guard let originator else { return .person }
+        if originator == "codex_exec" { return .automation }
+        if originator.lowercased().hasPrefix("codex") { return .person }
+        return payload["thread_source"] as? String == "user" ? .person : .automation
     }
 }
 
