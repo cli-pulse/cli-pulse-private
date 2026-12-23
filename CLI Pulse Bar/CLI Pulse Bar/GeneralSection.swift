@@ -7,7 +7,6 @@ import CLIPulseCore
 /// Integrations sub-sections plus the webhook event filter.
 struct GeneralSection: View {
     @EnvironmentObject var state: AppState
-    @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
     @State private var webhookFilterExpanded = false
     #if CLIPULSE_QA_RENDER
     @Environment(\.qaRenderViewState) private var qaRenderViewState
@@ -104,35 +103,7 @@ struct GeneralSection: View {
 
             Divider()
 
-            SectionHeader(title: L10n.settings.notifications, icon: "bell")
-
-            Toggle(isOn: $state.notificationsEnabled) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.settings.desktopNotifications)
-                        .font(.system(size: 11))
-                    Text(L10n.settings.desktopNotificationsHint)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            Toggle(isOn: $state.sessionQuotaNotifications) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.settings.sessionQuotaNotifications)
-                        .font(.system(size: 11))
-                    Text(L10n.settings.sessionQuotaHint)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            alertThresholdRow
+            NotificationSettingsRows()
 
             Divider()
 
@@ -233,6 +204,55 @@ struct GeneralSection: View {
         #endif
     }
 
+    /// Selects `item` if it is not selected, deselects it if it is.
+    static func toggle(_ item: String, in list: inout [String]) {
+        if let index = list.firstIndex(of: item) {
+            list.remove(at: index)
+        } else {
+            list.append(item)
+        }
+    }
+}
+
+/// Settings › Notifications: the switches and the quota alert thresholds.
+struct NotificationSettingsRows: View {
+    @EnvironmentObject var state: AppState
+    @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: L10n.settings.notifications, icon: "bell")
+
+            Toggle(isOn: $state.notificationsEnabled) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.settings.desktopNotifications)
+                        .font(.system(size: 11))
+                    Text(L10n.settings.desktopNotificationsHint)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle(isOn: $state.sessionQuotaNotifications) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.settings.sessionQuotaNotifications)
+                        .font(.system(size: 11))
+                    Text(L10n.settings.sessionQuotaHint)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            alertThresholdRow
+        }
+    }
+
     private var alertThresholdRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.settings.quotaAlertThresholds)
@@ -283,15 +303,6 @@ struct GeneralSection: View {
             }
         }
         .padding(.top, 2)
-    }
-
-    /// Selects `item` if it is not selected, deselects it if it is.
-    static func toggle(_ item: String, in list: inout [String]) {
-        if let index = list.firstIndex(of: item) {
-            list.remove(at: index)
-        } else {
-            list.append(item)
-        }
     }
 }
 
