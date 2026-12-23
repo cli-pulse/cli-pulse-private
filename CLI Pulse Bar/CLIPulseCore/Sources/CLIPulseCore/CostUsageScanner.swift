@@ -1144,14 +1144,16 @@ public enum CostUsageScanner {
 
         /// Everything a stored Codex cost depends on, as text: every key and
         /// every rate of `CodexPricingTable.current`, every dated entry in
-        /// `superseded` (in the order the lookup reads them), every alias, and
-        /// how each of `codexFingerprintModelNames` resolves to a row. An
-        /// alias changes which row a name is billed at without changing any
-        /// row, so it moves stored costs just the same.
+        /// `superseded` (in the order the lookup reads them), every alias, how
+        /// each of `codexFingerprintModelNames` resolves to a row, every Fast
+        /// and Ultrafast multiple with the end of the Ultrafast promotion, and
+        /// the date Auto-review became free. An alias changes which row a name
+        /// is billed at without changing any row, so it moves stored costs just
+        /// the same.
         ///
-        /// The tables are parameters only so a test can show that a change to
-        /// any of them changes the fingerprint; the name lines always use the
-        /// real resolution.
+        /// The rows, dated entries and aliases are parameters only so a test
+        /// can show that a change to any of them changes the fingerprint; the
+        /// other lines always use the real values.
         static func codexRatesFingerprint(
             current: [String: CodexPricingTable.Rates] = CodexPricingTable.current,
             superseded: [String: [CodexPricingTable.DatedRates]] = CodexPricingTable.superseded,

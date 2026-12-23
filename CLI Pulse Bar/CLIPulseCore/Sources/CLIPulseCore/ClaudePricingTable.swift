@@ -216,8 +216,9 @@ public enum ClaudePricingTable {
     /// Opus 4.7 and 4.6 $30 / $150 (the Fast mode page on 2026-05-19,
     /// https://web.archive.org/web/20260519163139/https://platform.claude.com/docs/en/build-with-claude/fast-mode).
     /// In February 2026 that page also listed $60 / $225 above 200K for Opus
-    /// 4.6, which is 6x its long-context tier of then, so the multiple holds
-    /// for its earlier rates too.
+    /// 4.6 (https://web.archive.org/web/20260207192357/https://platform.claude.com/docs/en/build-with-claude/fast-mode),
+    /// which is 6x its long-context tier of then, so the multiple holds for its
+    /// earlier rates too.
     ///
     /// No dates: the log says which speed a response really ran at, and Fast
     /// mode was removed from the older models, not repriced. A row not listed

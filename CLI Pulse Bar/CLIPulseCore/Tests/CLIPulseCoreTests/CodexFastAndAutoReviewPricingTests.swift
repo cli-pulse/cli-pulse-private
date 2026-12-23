@@ -305,27 +305,38 @@ final class CodexFastAndAutoReviewPricingTests: XCTestCase {
         XCTAssertEqual(T.Speed(serviceTier: nil), .standard)
     }
 
-    /// The multiples, against OpenAI's pricing page (checked 2026-12-23).
-    func test_fastMultipliers_matchTheDocumentedRates() {
-        XCTAssertEqual(T.fastMultipliers, [
-            "gpt-5.1": 2, "gpt-5.2": 2, "gpt-5.3-codex": 2,
-            "gpt-5.4": 2, "gpt-5.4-mini": 2, "gpt-5.5": 2.5,
-            "gpt-5.6-sol": 2, "gpt-5.6-terra": 2, "gpt-5.6-luna": 2,
-            "gpt-6-astra": 2, "gpt-6-sol": 2, "gpt-6-luna": 2, "gpt-6.1-sol": 2,
-            "gpt-6.1-terra": 2, "gpt-6.2-astra": 2, "gpt-6.2-sol": 2, "gpt-6.3-astra": 2,
-        ])
-        for key in T.fastMultipliers.keys {
-            XCTAssertNotNil(T.current[key], "\(key) has a standard row to multiply")
+    /// OpenAI's Fast prices, per 1M tokens: input, cached input and output,
+    /// then the same above 272K input for the models it lists them for
+    /// (pricing page, 2026-12-23). The rest are charged the standard rate there.
+    func test_fastMultipliers_matchTheDocumentedRates() throws {
+        let listed: [String: [Double]] = [
+            "gpt-5.1": [2.5, 0.25, 20], "gpt-5.2": [3.5, 0.35, 28], "gpt-5.3-codex": [3.5, 0.35, 28],
+            "gpt-5.4": [5, 0.5, 30], "gpt-5.4-mini": [1.5, 0.15, 9], "gpt-5.5": [12.5, 1.25, 75],
+            "gpt-5.6-sol": [10, 1, 60, 20, 2, 90],
+            "gpt-5.6-terra": [4, 0.4, 24, 8, 0.8, 36],
+            "gpt-5.6-luna": [0.4, 0.04, 2.4, 0.8, 0.08, 3.6],
+            "gpt-6-astra": [20, 2, 100, 40, 4, 150],
+            "gpt-6-sol": [4, 0.4, 20, 8, 0.8, 30],
+            "gpt-6-luna": [0.2, 0.02, 1, 0.4, 0.04, 1.5],
+            "gpt-6.1-sol": [4, 0.2, 20, 8, 0.4, 30],
+            "gpt-6.1-terra": [2, 0.1, 10, 4, 0.2, 15],
+            "gpt-6.2-astra": [16, 0.8, 80, 32, 1.6, 120],
+            "gpt-6.2-sol": [4, 0.2, 20, 8, 0.4, 30],
+            "gpt-6.3-astra": [16, 0.8, 80, 32, 1.6, 120],
+        ]
+        XCTAssertEqual(Set(T.fastMultipliers.keys), Set(listed.keys))
+        for (model, prices) in listed {
+            let r = try XCTUnwrap(T.current[model], "\(model) has a standard row to multiply")
+            let standard = [r.input, r.cachedInput, r.output,
+                            r.inputAboveThreshold, r.cachedInputAboveThreshold, r.outputAboveThreshold]
+            let multiplier = try XCTUnwrap(T.fastMultiplier(forKey: model, requestInputTokens: 272_000), model)
+            for (rate, price) in zip(standard, prices) {
+                XCTAssertEqual((rate ?? 0) * multiplier * 1e6, price, accuracy: 1e-9, model)
+            }
+            XCTAssertEqual(T.fastMultiplier(forKey: model, requestInputTokens: 272_001),
+                           prices.count == 6 ? multiplier : nil, "\(model) above 272K")
         }
-        XCTAssertNil(T.fastMultiplier(forKey: "gpt-5.5", requestInputTokens: 272_001))
-        XCTAssertEqual(T.fastMultiplier(forKey: "gpt-5.5", requestInputTokens: 272_000), 2.5)
-        XCTAssertEqual(T.fastMultiplier(forKey: "gpt-6-astra", requestInputTokens: 500_000), 2)
-        XCTAssertEqual(T.fastMultiplier(forKey: "gpt-6.3-astra", requestInputTokens: 500_000), 2)
         XCTAssertNil(T.fastMultiplier(forKey: "gpt-5.4-nano", requestInputTokens: 1))
-        XCTAssertTrue(T.fastLongContextRows.isSubset(of: Set(T.fastMultipliers.keys)))
-        for key in T.fastLongContextRows {
-            XCTAssertNotNil(T.current[key]?.longContextThreshold, "\(key) has a long-context tier to double")
-        }
     }
 
     // MARK: - A5: Auto-review

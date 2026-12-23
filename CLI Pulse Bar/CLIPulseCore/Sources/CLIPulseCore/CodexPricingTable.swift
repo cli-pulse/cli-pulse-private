@@ -12,7 +12,7 @@
 //     and model pages for every model the page lists
 //     (https://developers.openai.com/api/docs/pricing).
 //   * Rows that are ours, not upstream's, say so where they sit: every GPT-6
-//     model but `gpt-6-astra` (released after 25bba9b7), and the
+//     model but `gpt-6-astra` (not in upstream's table at 25bba9b7), and the
 //     long-context tier on the two `-pro` rows, which OpenAI's page lists and
 //     upstream's table leaves out. GPT-5.6 Sol's rates from 2026-12-01 are
 //     ours too.
@@ -237,22 +237,22 @@ public enum CodexPricingTable {
         // cache-write rate for gpt-5.5-cyber.
         "gpt-5.6-cyber": Rates(input: 1.25e-5, output: 7.5e-5, cachedInput: 1.25e-6, cacheWrite: 1.5625e-5),
         "gpt-5.5-cyber": Rates(input: 1.25e-5, output: 7.5e-5, cachedInput: 1.25e-6),
-        // The rest are ours, not upstream's: released after 25bba9b7, each on
-        // the date of its entry in OpenAI's changelog
+        // The rest are ours, not in upstream's table at 25bba9b7. The date on a
+        // row is its entry in OpenAI's changelog
         // (https://developers.openai.com/api/docs/changelog). Without a row a
         // model borrows another's rate and is marked "≈".
-        // https://developers.openai.com/api/docs/models/gpt-6-sol
+        // 2026-09-22, https://developers.openai.com/api/docs/models/gpt-6-sol
         "gpt-6-sol": tiered(
             standard: (input: 2e-6, cached: 2e-7, write: 2.5e-6, output: 1e-5),
             longContext: (input: 4e-6, cached: 4e-7, write: 5e-6, output: 1.5e-5)
         ),
-        // https://developers.openai.com/api/docs/models/gpt-6-luna
+        // 2026-09-22, https://developers.openai.com/api/docs/models/gpt-6-luna
         "gpt-6-luna": tiered(
             standard: (input: 1e-7, cached: 1e-8, write: 1.25e-7, output: 5e-7),
             longContext: (input: 2e-7, cached: 2e-8, write: 2.5e-7, output: 7.5e-7)
         ),
-        // https://developers.openai.com/api/docs/models/gpt-6.1-sol — cached
-        // input is 5% of input on this one, not 10%.
+        // 2026-09-29, https://developers.openai.com/api/docs/models/gpt-6.1-sol
+        // Cached input is 5% of input on this one, not 10%.
         "gpt-6.1-sol": tiered(
             standard: (input: 2e-6, cached: 1e-7, write: 2.5e-6, output: 1e-5),
             longContext: (input: 4e-6, cached: 2e-7, write: 5e-6, output: 1.5e-5)

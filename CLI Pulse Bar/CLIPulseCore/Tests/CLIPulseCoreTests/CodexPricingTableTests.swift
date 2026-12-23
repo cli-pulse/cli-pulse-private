@@ -594,9 +594,11 @@ final class CodexPricingTableTests: XCTestCase {
         changes.append(("a long-context rate",
                         P.codexRatesFingerprint(current: T.current.merging(["gpt-5.5": copy(row, cachedAbove: 2e-6)]) { $1 })))
         changes.append(("a new row", P.codexRatesFingerprint(current: T.current.merging(["gpt-7": row]) { $1 })))
-        let solBefore = try XCTUnwrap(T.superseded["gpt-5.6-sol"]?.first)
+        let solHistory = try XCTUnwrap(T.superseded["gpt-5.6-sol"])
+        let solBefore = try XCTUnwrap(solHistory.first)
         changes.append(("a dated rate's end", P.codexRatesFingerprint(superseded: T.superseded.merging([
-            "gpt-5.6-sol": [T.DatedRates(until: solBefore.until.addingTimeInterval(86_400), rates: solBefore.rates)],
+            "gpt-5.6-sol": [T.DatedRates(until: solBefore.until.addingTimeInterval(86_400), rates: solBefore.rates)]
+                + solHistory.dropFirst(),
         ]) { $1 })))
         changes.append(("an alias", P.codexRatesFingerprint(aliases: T.aliases.merging(["gpt-5.6": "gpt-5.6-terra"]) { $1 })))
         for (what, fingerprint) in changes {
