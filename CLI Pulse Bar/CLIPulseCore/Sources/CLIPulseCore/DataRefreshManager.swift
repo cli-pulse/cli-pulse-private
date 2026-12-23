@@ -1140,7 +1140,7 @@ internal final class DataRefreshManager {
                 )
                 await emptyAntigravityLimitsOnce(
                     after: collectedPass,
-                    results: localResults,
+                    uploaded: cloudOwnedLocalResults,
                     userID: context.authenticatedUserID,
                     authorizationLease: authorizationLease
                 )
@@ -1712,7 +1712,7 @@ internal final class DataRefreshManager {
                     )
                     await self.emptyAntigravityLimitsOnce(
                         after: collectedPass,
-                        results: collectorResults,
+                        uploaded: cloudOwnedCollectorResults,
                         userID: context.authenticatedUserID,
                         authorizationLease: authorizationLease
                     )
@@ -1757,18 +1757,19 @@ internal final class DataRefreshManager {
     /// limits an earlier version read with Antigravity's sign-in. Called on
     /// both routes that read this Mac while signed in, after their uploads.
     ///
-    /// Not while Gemini has a result here (that one is uploaded, and takes the
-    /// row's place), nor without a pass, when nobody looked. An answer other
-    /// than the server's yes leaves it for the next refresh. It says nothing
-    /// about whether a quota was uploaded.
+    /// Not when Gemini is among the results `uploaded` for this account: that
+    /// one takes the row's place. A result of an entry that belongs to another
+    /// CLI Pulse account is not sent here, so it does not. Nor without a pass,
+    /// when nobody looked. An answer other than the server's yes leaves it for
+    /// the next refresh. It says nothing about whether a quota was uploaded.
     private func emptyAntigravityLimitsOnce(
         after pass: AccountCollectorPass?,
-        results: [CollectorResult],
+        uploaded: [CollectorResult],
         userID: String,
         authorizationLease: APIAuthorizationLease
     ) async {
         guard pass != nil,
-              !results.contains(where: { $0.usage.provider == ProviderKind.gemini.rawValue }),
+              !uploaded.contains(where: { $0.usage.provider == ProviderKind.gemini.rawValue }),
               !accountsWithoutAntigravityLimits.contains(userID),
               !AntigravityRowCleanup.isDone(for: userID, defaults: antigravityRowDefaults)
         else { return }

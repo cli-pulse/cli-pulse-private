@@ -150,8 +150,7 @@ enum AntigravityRowCleanup {
         (defaults.stringArray(forKey: key) ?? []).contains(userID)
     }
 
-    /// Only once the server has taken the empty row, or this Mac has made a
-    /// reading of its own, which must not be emptied.
+    /// Only once the server has taken the empty row.
     static func markDone(for userID: String, defaults: UserDefaults) {
         guard !isDone(for: userID, defaults: defaults) else { return }
         defaults.set((defaults.stringArray(forKey: key) ?? []) + [userID], forKey: key)

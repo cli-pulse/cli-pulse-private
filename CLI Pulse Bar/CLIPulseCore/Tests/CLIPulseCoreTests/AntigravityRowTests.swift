@@ -83,6 +83,13 @@ final class AntigravityRowTests: XCTestCase {
 
     private nonisolated static let gemini = ProviderConfig(kind: .gemini)
 
+    /// The Gemini entry as `user`'s: what it reads is sent to that account only.
+    private nonisolated static func entry(of user: String) -> ProviderConfig {
+        var config = gemini
+        config.syncOwnerUserID = user
+        return config
+    }
+
     private nonisolated static func pass(_ outcome: CollectorOutcome, result: Bool = false) -> AccountCollectorPass {
         let usage = ProviderUsage(
             provider: "Gemini", today_usage: 60, week_usage: 60, estimated_cost_today: 0, estimated_cost_week: 0,
@@ -101,14 +108,17 @@ final class AntigravityRowTests: XCTestCase {
         let manager: DataRefreshManager
         private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
         private let user: String
+        private let owner: String
 
+        /// - Parameter owner: whose the Gemini entry is, when not `user`'s.
         init(
-            user: String, defaults: UserDefaults, sandboxed: Bool = false,
+            user: String, owner: String? = nil, defaults: UserDefaults, sandboxed: Bool = false,
             pass: AccountCollectorPass = AntigravityRowTests.pass(.notReady(.antigravityNotShown)),
             passDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline,
             collectorGate: RefreshOutcomeGate? = nil
         ) async {
             self.user = user
+            self.owner = owner ?? user
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UploadOutcomeStubProtocol.self]
             let api = APIClient(
@@ -134,7 +144,7 @@ final class AntigravityRowTests: XCTestCase {
             await manager.refreshAll(
                 context: RefreshUploadOutcomeTests.context(
                     isAuthenticated: true, isPaired: isPaired, consent: consent,
-                    configs: [AntigravityRowTests.gemini], userID: user),
+                    configs: [AntigravityRowTests.entry(of: owner)], userID: user),
                 callbacks: DataRefreshManager.Callbacks(
                     isAuthenticated: { true }, setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
                     applyPayload: { [weak self] in self?.payloads.append($0) }, sendNotification: { _ in },
@@ -253,6 +263,21 @@ final class AntigravityRowTests: XCTestCase {
         }
         XCTAssertEqual(account.writes.count, 0)
         XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults))
+    }
+
+    /// The entry is another CLI Pulse account's: what it reads is not sent to
+    /// this one, so nothing else would ever take the old row's place.
+    func testAResultOfAnotherAccountsEntryDoesNotKeepTheRow() async throws {
+        for isPaired in [true, false] {
+            let before = account.writes.count
+            account.holds(Self.antigravity())
+            let mac = await Launch(
+                user: "user-b", owner: "user-a", defaults: UploadOutcomeTests.freshDefaults(),
+                pass: Self.pass(.producedData, result: true))
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, before + 1, "isPaired=\(isPaired)")
+            assertEmptied(try XCTUnwrap(account.writes.last), user: "user-b")
+        }
     }
 
     /// Any other Gemini row is somebody's current reading. It is asked about

@@ -2368,8 +2368,9 @@ public actor APIClient {
             )
             // 1.67: Antigravity's limits are no longer read at each refresh,
             // so the account can keep one for long after it has reset. Every
-            // device reads the account here. Only for these: another
-            // provider's row is written again at its Mac's next refresh.
+            // Apple device with this version reads the account here. Only for
+            // these: another provider's row is written again at its Mac's next
+            // refresh.
             guard row.tiers.contains(where: AntigravityLimits.isOne) else { return row }
             return row.withoutPastLimits(now: now, resetStatus: row.status_text)
         }
