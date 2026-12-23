@@ -4240,10 +4240,15 @@ extension AppState {
     func refreshYieldScore() async {
         let account = userId
         let rows = await api.fetchYieldScoreDaily(days: 90)
+        #if os(macOS)
         // Without a rollup row no provider is listed, so nothing needs a cost.
         // One day more than the longest range, whose first day is 90 days ago.
         let costs = rows.isEmpty
             ? nil : await api.fetchDailyUsageRows(days: YieldScoreRange.ninetyDays.days + 1)
+        #else
+        // Only the Mac has the Yield Score card.
+        let costs: [DailyUsage]? = nil
+        #endif
         // The account can change while a read is suspended.
         if userId == account {
             // A failed read keeps the last costs, as `adoptFetchedDailyUsage` does.

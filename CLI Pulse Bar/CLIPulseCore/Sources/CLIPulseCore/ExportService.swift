@@ -110,10 +110,10 @@ public enum ExportService {
     // MARK: - Cost Report CSV
 
     /// The rows of "Top Sessions by Cost", in the cost report and the PDF:
-    /// only sessions whose cost comes from their usage. A row found by a
-    /// process scan has none (`SessionRecord.hasProcessHeuristicMetrics`), and
-    /// rows synced before 1.67 carry its running time at a flat rate as one.
-    /// Both leave the section out when this is empty.
+    /// not the ones found by a process scan. Such a row has no cost
+    /// (`SessionRecord.hasProcessHeuristicMetrics`), and rows synced before
+    /// 1.67 carry its running time at a flat rate as one. Both leave the
+    /// section out when this is empty.
     static func topSessions(_ sessions: [SessionRecord], limit: Int) -> [SessionRecord] {
         Array(sessions.filter { !$0.hasProcessHeuristicMetrics }
             .sorted { $0.estimated_cost > $1.estimated_cost }
