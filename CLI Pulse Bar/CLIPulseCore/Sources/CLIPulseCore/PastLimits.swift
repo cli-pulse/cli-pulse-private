@@ -139,6 +139,25 @@ extension ProviderAccountUsage {
     }
 }
 
+/// 1.67: the accounts whose Gemini row this Mac has emptied of Antigravity's
+/// limits (`DataRefreshManager.emptyAntigravityLimitsOnce`), by user ID: one
+/// Mac can be signed in to one account after another. Once is enough, and a
+/// second time could empty what another Mac has read since.
+enum AntigravityRowCleanup {
+    static let key = "cli_pulse_antigravity_row_cleared"
+
+    static func isDone(for userID: String, defaults: UserDefaults) -> Bool {
+        (defaults.stringArray(forKey: key) ?? []).contains(userID)
+    }
+
+    /// Only once the server has taken the empty row, or this Mac has made a
+    /// reading of its own, which must not be emptied.
+    static func markDone(for userID: String, defaults: UserDefaults) {
+        guard !isDone(for: userID, defaults: defaults) else { return }
+        defaults.set((defaults.stringArray(forKey: key) ?? []) + [userID], forKey: key)
+    }
+}
+
 /// 1.67: when this Mac last read Codex's limits, for the card that waits for
 /// Codex (`CollectorNotReadyReason.loginExpired`). Only a read by this version
 /// or later is known; without one the card says nothing about it.

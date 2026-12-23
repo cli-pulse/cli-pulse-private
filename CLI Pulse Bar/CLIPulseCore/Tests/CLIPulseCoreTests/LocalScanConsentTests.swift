@@ -414,6 +414,11 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 await recorder.record("syncAccountQuotas")
                 return false
             },
+            emptyAntigravityLimits: { _ in
+                await recorder.record("emptyAntigravityLimits")
+                return .noneThere
+            },
+            isSandboxed: { false },
             recordLocalHistory: { _, historyReadAllowed, authorizationLease in
                 historyLog.append(historyReadAllowed, withLease: authorizationLease != nil)
             }
