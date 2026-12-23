@@ -27,9 +27,10 @@ copies both into its app group, and these tests check that:
     listed, opened or read, checked against a real Chromium-style cookie store
     that the same code does decrypt when the switch is off (the negative
     control). "Skip Claude Code keychain access" alone does not stop it;
-  * a cookie store is read from a private copy that is gone afterwards: nothing
-    is opened, left or changed in the browser's folder, and the copy holds what
-    the browser has not written into the store itself yet.
+  * a cookie store is read from a private copy that is gone afterwards: no
+    database is opened in the browser's folder and nothing is left or changed
+    there, and the copy holds what the browser has not written into the store
+    itself yet.
 """
 from __future__ import annotations
 

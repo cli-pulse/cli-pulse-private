@@ -459,7 +459,8 @@ uploaded), and the Settings toggle turns it off.
   starting a Claude session from CLI Pulse, in the Sessions tab or from a
   paired phone over your network, makes the built-in agent read
   `~/.claude/.credentials.json` to sign the session in, and, when that token
-  has expired, renew it and rewrite the file. And the app
+  has expired, renew it and rewrite the file; the Companion CLI does the same
+  for a Claude session it starts (see its section). And the app
   contacts services other than the AI providers' own APIs: our server (for anonymous
   install statistics, and for your account if you are signed in), Sentry for
   crash reports, GitHub to check for updates, the providers' public status pages
@@ -615,8 +616,8 @@ with CLI Pulse 1.55, and later releases follow them:
   either, and the one it wrote earlier is deleted at its next cycle. The app,
   in Strict privacy mode, does not use such a cookie, including one written by
   Companion CLI 1.30.0 or earlier. Neither switch stops `claude /usage`.
-* It checks before each upload and before each credential write, so its cycle
-  sees a change within one cycle; before it asks our server for
+* It checks before each upload and before each credential write of its cycle, so
+  it sees a change within one cycle; before it asks our server for
   remote-control or machine-control requests, about once a second; and before
   each thing it sends about a session. It has no way to be told sooner.
 

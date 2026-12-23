@@ -26,8 +26,9 @@ a throwaway HOME, and check what the helper then reads and sends:
     before each upload, the git lookup, the commit submit, the Claude snapshot
     write, the Gemini token refresh (it rewrites its credential file), and
     the `claude /usage` fallback;
-  * that Claude's login is only read: once expired it is neither renewed nor
-    sent;
+  * that the helper itself neither renews nor sends an expired Claude login to
+    read the quota (a managed session's token is `claude_oauth`'s, with its own
+    tests);
   * that the UDS `hello` reply reads no credential file for
     `provider_plan_status` while the answer pauses the scan;
   * that the daemon and the `heartbeat` / `sync` / `run-demo` subcommands are
@@ -1010,9 +1011,9 @@ def test_a_paused_cycle_refreshes_no_token_and_rewrites_no_credential(home, monk
 
 
 @pytest.mark.parametrize("expired", [True, False], ids=["expired", "valid"])
-def test_an_expired_claude_login_is_never_renewed(home, monkeypatch, expired):
-    # The login is Claude Code's, and only Claude Code renews it. Expired, it
-    # goes nowhere: no request carries the access token or the refresh token,
+def test_an_expired_claude_login_is_not_renewed_for_the_quota(home, monkeypatch, expired):
+    # The helper does not renew Claude Code's login to read the quota. Expired,
+    # it goes nowhere: no request carries the access token or the refresh token,
     # and the steps that need neither still run.
     expires_at_ms = int((time.time() + (-60 if expired else 3600)) * 1000)
     login = {"claudeAiOauth": {
