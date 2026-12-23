@@ -281,6 +281,8 @@ final class WidgetRefreshPushTests: XCTestCase {
         let start = try XCTUnwrap(delegate.range(of: "didReceiveRemoteNotification userInfo: [AnyHashable: Any]"))
         let end = try XCTUnwrap(delegate.range(of: "\n    }\n", range: start.upperBound..<delegate.endIndex))
         let handler = delegate[start.lowerBound..<end.lowerBound]
+        // In front, a refresh that runs meanwhile would hold back its banners.
+        XCTAssertTrue(handler.contains("guard application.applicationState == .background,"), "\(handler)")
         XCTAssertTrue(handler.contains("WidgetRefreshPush.isOne(userInfo)"), "\(handler)")
         XCTAssertTrue(handler.contains("switch await state.answerWidgetPush() {"), "\(handler)")
     }

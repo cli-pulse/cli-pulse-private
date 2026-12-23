@@ -12,7 +12,7 @@ private let pushLogger = Logger(subsystem: "com.clipulse", category: "iOSPush")
 /// invited deleting this class along with the retired session plane, which
 /// would have been wrong: `DataRefreshManager.sendNotification(for:)` schedules
 /// LOCAL notifications for ALERTS with no `#if os()` guard, so alert banners
-/// and alert taps land here too. Alerts are live — 2302 rows across 44 users.
+/// and alert taps land here too. Alerts are live.
 ///
 /// 1.67: and it answers our server's silent push, which lets the widgets update
 /// while the app is closed.

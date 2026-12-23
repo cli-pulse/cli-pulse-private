@@ -3,10 +3,14 @@ import Foundation
 /// 1.67: the silent push our server sends an iPhone so that its widgets can
 /// update while the app is closed. Up to 1.66 nothing received it.
 ///
-/// iOS decides whether and when one arrives: never after a force quit or with
-/// Background App Refresh off, seldom in Low Power Mode. And an iPhone that is
-/// locked cannot read its session (`isProtectedDataAvailable`), so there it
-/// does nothing. No text may promise how often the widgets update.
+/// An iPhone that never allowed notifications gets none: the app registers for
+/// pushes only with that permission. Otherwise iOS decides whether and when one
+/// arrives: never after a force quit or with Background App Refresh off, seldom
+/// in Low Power Mode. No text may promise how often the widgets update.
+///
+/// While the iPhone is locked (`isProtectedDataAvailable`) it does nothing: a
+/// launch cannot read its session then, and an app already running could not
+/// store a renewed one.
 public enum WidgetRefreshPush {
     public enum Outcome: Equatable, Sendable {
         /// New figures came, and the widgets have them.
