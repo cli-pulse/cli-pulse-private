@@ -143,6 +143,22 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(2)))
     }
 
+    func test_a_question_stays_open_until_a_message() {
+        let asked = Self.agentMessage("Which one?", at: 2, questions: [["title": "pick", "options": ["a", "b"]]])
+        let worksOn = [Self.item("CommandExecution", at: 3), Self.agentMessage("Going on.", at: 4), Self.event("task_complete", at: 5)]
+        let answer = Self.userMessage("<send_user_message_question_reply>a</send_user_message_question_reply>", at: 6)
+        for order in [SessionLogOrder.oldestFirst, .newestFirst] {
+            func open(_ lines: [String]) -> Bool? { digest([Self.userMessage("go", at: 1)] + lines, order: order).hasOpenQuestion }
+            XCTAssertEqual(open([Self.agentMessage("No question.", at: 2)]), false, "\(order)")
+            XCTAssertEqual(open([asked]), true, "\(order)")
+            XCTAssertEqual(open([asked] + worksOn), true, "\(order): Codex asks without stopping")
+            XCTAssertEqual(open([asked] + worksOn + [answer]), false, "\(order)")
+            XCTAssertEqual(open([asked, Self.userMessage("never mind", at: 3)]), false, "\(order): any message")
+            XCTAssertEqual(open([asked, answer, asked]), true, "\(order): asked again")
+        }
+        XCTAssertNil(digest([Self.event("task_complete", at: 1)]).hasOpenQuestion)
+    }
+
     func test_broken_and_missing_input_does_not_crash() {
         let d = digest(["", "{", "event_msg", "[1]", "{\"type\":\"event_msg\"}",
                         Self.json(["type": "event_msg", "payload": ["type": "item_completed"]]),

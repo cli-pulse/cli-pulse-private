@@ -953,6 +953,50 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digest.origin, .desktop)
     }
 
+    func test_a_claude_session_at_a_permission_prompt_says_so() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines([C.user("go", at: 1), C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 30)]), to: claudeLog("s-1"), at: 30)
+        let since = Self.base.addingTimeInterval(31)
+        let record: [String: Any] = ["pid": 101, "sessionId": "s-1", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
+                                     "entrypoint": "cli", "status": "waiting", "waitingFor": "permission prompt",
+                                     "statusUpdatedAt": Int(since.timeIntervalSince1970 * 1000), "kind": "interactive"]
+        try JSONSerialization.data(withJSONObject: record).write(to: liveFolder.appendingPathComponent("101.json"))
+        let index = await started(settings(processStart: { $0 == 101 ? 1_796_663_426 : nil }))
+        await index.refresh()
+        let digests = await index.digests
+        let digest = try XCTUnwrap(digests.first)
+        XCTAssertEqual(digest.state, .needsYou)
+        XCTAssertEqual(digest.waitReason, .approval)
+        XCTAssertEqual(digest.stateSince, since, "since the record's status")
+    }
+
+    func test_a_codex_turn_that_ends_with_an_open_question_asked_one() async throws {
+        clock.now = Self.base.addingTimeInterval(3600 + 60)
+        let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-a-t-1.jsonl")
+        try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("add a test", at: 1),
+                         X.agentMessage("Unit or integration?", at: 5, questions: [["title": "Kind", "options": ["unit", "integration"]]]),
+                         X.item("CommandExecution", at: 8)]), to: rollout, at: 3608)
+        let index = await started(settings())
+        await index.refresh()
+        let working = await index.digests
+        XCTAssertEqual(working.first?.state, .working, "Codex goes on with the question open")
+        XCTAssertNil(working.first?.waitReason)
+
+        try append(lines([X.event("task_complete", at: 10)]), to: rollout, at: 3610)
+        await index.refresh()
+        let asked = await index.digests
+        XCTAssertEqual(asked.first?.state, .needsYou)
+        XCTAssertEqual(asked.first?.waitReason, .question)
+        XCTAssertEqual(asked.first?.stateSince, Self.base.addingTimeInterval(3610), "since the turn ended")
+
+        try append(lines([X.event("task_started", at: 20),
+                          X.userMessage("<send_user_message_question_reply>unit</send_user_message_question_reply>", at: 20),
+                          X.agentMessage("Added.", at: 25), X.event("task_complete", at: 26)]), to: rollout, at: 3626)
+        await index.refresh()
+        let answered = await index.digests
+        XCTAssertEqual(answered.first?.waitReason, .finished)
+    }
+
     func test_codex_subagents_join_their_parent() async throws {
         // The parent's last event is past the model's turn limit; its
         // subagent wrote 5 s ago.

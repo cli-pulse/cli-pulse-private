@@ -70,6 +70,9 @@ struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var prURL: String?
     var state: SessionDigestState
     var stateSince: Date
+    /// Why the session waits for the user; nil when it doesn't, or when its
+    /// records don't say.
+    var waitReason: SessionWaitReason?
     var lastActivity: Date
     /// Tokens in the context at the last request, and the window, when known.
     var contextTokens: Int?

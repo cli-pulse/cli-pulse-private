@@ -54,6 +54,33 @@ public struct ClaudeLiveStatus: Equatable, Sendable {
     }
 }
 
+/// Why a session waits for the user (1.67), when its records say so.
+public enum SessionWaitReason: String, Codable, Sendable, CaseIterable {
+    /// A permission prompt. Only Claude Code's live record says this: neither
+    /// tool logs one.
+    case approval
+    case question
+    /// The turn ended by itself.
+    case finished
+    /// The user stopped the turn.
+    case interrupted
+    /// The turn ended in an error or a refusal.
+    case error
+}
+
+extension SessionWaitReason {
+    /// Claude Code's own words for what a waiting session waits for
+    /// (`waitingFor`). "dialog open" is also a menu the user opened, so it
+    /// says nothing, and neither does a text this version doesn't know.
+    init?(claudeWaitingFor text: String?) {
+        switch text?.lowercased() {
+        case "permission prompt", "sandbox request", "worker request", "goal proposal": self = .approval
+        case "input needed": self = .question
+        default: return nil
+        }
+    }
+}
+
 /// What is known about the process that runs a session.
 public enum SessionProcess: Equatable, Sendable {
     /// Nothing: a Codex session, or Claude's live records cannot be read.
@@ -85,6 +112,9 @@ public enum SessionStateClassifier {
     public struct Result: Equatable, Sendable {
         public var state: SessionDigestState
         public var since: Date
+        /// Only with `needsYou` and `errored`. nil with `needsYou`: Claude
+        /// Code says the session waits, not for what.
+        public var waitReason: SessionWaitReason?
     }
 
     /// - Parameters:
@@ -116,7 +146,14 @@ public enum SessionStateClassifier {
             switch live.status {
             case .busy:
                 return Result(state: .working, since: live.since)
-            case .waiting:
+            case .waiting(let text):
+                if let reason = SessionWaitReason(claudeWaitingFor: text) {
+                    return Result(state: .needsYou, since: live.since, waitReason: reason)
+                }
+                // The log may still say what the record doesn't.
+                if let last, last.event == .askedUser {
+                    return Result(state: .needsYou, since: last.at, waitReason: .question)
+                }
                 return Result(state: .needsYou, since: live.since)
             case .idle, .other:
                 // Idle says the model is not working. A log event newer than
@@ -166,10 +203,12 @@ public enum SessionStateClassifier {
         }
         switch last.event {
         case .failed:
-            return waiting(.errored, at: last.at, age: age)
+            return waiting(.errored, reason: .error, at: last.at, age: age)
         case .turnEnded, .askedUser, .interrupted:
             if finishedRun { return Result(state: .ended, since: last.at) }
-            return waiting(.needsYou, at: last.at, age: age)
+            let reason: SessionWaitReason = last.event == .turnEnded ? .finished
+                : last.event == .askedUser ? .question : .interrupted
+            return waiting(.needsYou, reason: reason, at: last.at, age: age)
         case .toolCall:
             if age < toolQuiet { return Result(state: .working, since: last.at) }
             if processGone { return Result(state: .idle, since: last.at.addingTimeInterval(toolQuiet)) }
@@ -183,8 +222,10 @@ public enum SessionStateClassifier {
         }
     }
 
-    private static func waiting(_ state: SessionDigestState, at: Date, age: TimeInterval) -> Result {
-        if age < waitingLimit { return Result(state: state, since: at) }
+    private static func waiting(
+        _ state: SessionDigestState, reason: SessionWaitReason, at: Date, age: TimeInterval
+    ) -> Result {
+        if age < waitingLimit { return Result(state: state, since: at, waitReason: reason) }
         return Result(state: .idle, since: at.addingTimeInterval(waitingLimit))
     }
 }

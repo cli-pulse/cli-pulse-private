@@ -68,6 +68,10 @@ public struct SessionWorkbench: Equatable, Sendable {
         public let origin: SessionOrigin
         public let state: SessionDigestState
         public let stateSince: Date
+        /// Why the session waits for the user: always `error` for one that
+        /// ended in an error; nil for one Claude Code says waits, but not for
+        /// what, and for every session that doesn't wait.
+        public let waitReason: SessionWaitReason?
         public let lastActivity: Date
         /// nil while personal information is hidden, or when the log has none.
         public let title: String?
@@ -90,10 +94,11 @@ public struct SessionWorkbench: Equatable, Sendable {
         let key: String
         let aliasKeys: [String]
 
-        /// The session waits for the user: a finished turn or a question, a
-        /// tool call that may be an approval prompt, or an error.
+        /// The session waits for the user: an approval, a question, a
+        /// finished or stopped turn, or an error. Not "tool or approval": that
+        /// may be a long command.
         public var waitsForUser: Bool { Self.waiting.contains(state) }
-        static let waiting: Set<SessionDigestState> = [.needsYou, .toolOrApproval, .errored]
+        static let waiting: Set<SessionDigestState> = [.needsYou, .errored]
     }
 
     /// The card's one line of progress, the first there is of these.
@@ -300,6 +305,7 @@ public struct SessionWorkbench: Equatable, Sendable {
             origin: digest.origin,
             state: digest.state,
             stateSince: digest.stateSince,
+            waitReason: digest.waitReason,
             lastActivity: digest.lastActivity,
             title: hide ? nil : digest.title,
             branch: hide ? nil : digest.branch,
@@ -318,9 +324,10 @@ public struct SessionWorkbench: Equatable, Sendable {
     }
 
     /// The first there is of: what the session said while it waits for the
-    /// user, its pull request, its compaction summary, its last exchange.
+    /// user (or may, at "tool or approval"), its pull request, its compaction
+    /// summary, its last exchange.
     static func progress(of digest: SessionDigest) -> Progress? {
-        if Card.waiting.contains(digest.state), let text = digest.lastAssistantText {
+        if digest.state == .toolOrApproval || Card.waiting.contains(digest.state), let text = digest.lastAssistantText {
             return .waiting(text)
         }
         if let url = pullRequestURL(digest.prURL) {

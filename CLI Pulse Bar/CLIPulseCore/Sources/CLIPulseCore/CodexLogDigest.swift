@@ -7,6 +7,9 @@ struct CodexLogDigest: Codable, Equatable {
     var lastPrompt: String?
     var lastAssistantText: String?
     var lastEvent: SessionEventAt?
+    /// Whether the model's last question to the user has had no message after
+    /// it.
+    var hasOpenQuestion: Bool?
     /// Input tokens of the last request (`cached_input_tokens` is part of
     /// them), and the window.
     var contextTokens: Int?
@@ -193,6 +196,7 @@ struct CodexLogDigestParser {
         switch item["type"] as? String {
         case "UserMessage":
             setEvent(.userInput, at: at)
+            set(\.hasOpenQuestion, false)
             // A wrapped message (an answer to the model's question,
             // `<send_user_message_question_reply>`) is not shown as a prompt.
             if let text = Self.text(of: item["content"])?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -203,6 +207,7 @@ struct CodexLogDigestParser {
             let questions = item["questions"] as? [Any] ?? []
             // Commentary mid-turn is the model's turn going on.
             setEvent(questions.isEmpty ? .toolResult : .askedUser, at: at)
+            if !questions.isEmpty { set(\.hasOpenQuestion, true) }
             if let text = Self.text(of: item["content"]) {
                 set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
             }

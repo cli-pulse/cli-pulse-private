@@ -871,7 +871,7 @@ enum SessionDigestScan {
                 branch: digest.branch,
                 lastUserInput: digest.lastPrompt, lastAssistantText: digest.lastAssistantText,
                 compactSummaryHead: digest.compactSummaryHead, prURL: digest.prURL,
-                state: result.state, stateSince: result.since,
+                state: result.state, stateSince: result.since, waitReason: result.waitReason,
                 lastActivity: min(digest.lastEvent?.at ?? written, written, now),
                 contextTokens: digest.contextTokens, contextWindow: nil,
                 origin: origin, logPaths: [log.path]))
@@ -971,10 +971,14 @@ enum SessionDigestScan {
             let subagentLast = members.filter { head($0)?.threadId != mainHead.threadId }
                 .compactMap { path in files[path]?.codex?.lastEvent.map { min($0.at, written(path)) } }
                 .max()
+            // Codex asks without stopping: a turn that ended with the question
+            // still open waits for the answer.
+            var last = digest.lastEvent
+            if last?.event == .turnEnded, digest.hasOpenQuestion == true { last?.event = .askedUser }
             // Codex logs don't say who wrote a prompt or whether a process
             // still runs the session. `codex exec` exits when its task ends.
             let result = SessionStateClassifier.classify(
-                last: digest.lastEvent, subagentLast: subagentLast, process: .unknown,
+                last: last, subagentLast: subagentLast, process: .unknown,
                 unattendedRun: mainHead.startedBy == .automation, lastWrite: lastWritten, now: now)
 
             let origin: SessionDigest.Origin
@@ -997,7 +1001,7 @@ enum SessionDigestScan {
                 cwd: mainHead.cwd, originalCwd: mainHead.cwd, branch: mainHead.branch,
                 lastUserInput: digest.lastPrompt, lastAssistantText: digest.lastAssistantText,
                 compactSummaryHead: nil, prURL: nil,
-                state: result.state, stateSince: result.since,
+                state: result.state, stateSince: result.since, waitReason: result.waitReason,
                 lastActivity: min(digest.lastEvent?.at ?? lastWritten, lastWritten, now),
                 contextTokens: digest.contextTokens, contextWindow: digest.contextWindow ?? mainHead.contextWindow,
                 origin: origin, logPaths: [main] + members.filter { $0 != main }.sorted()))

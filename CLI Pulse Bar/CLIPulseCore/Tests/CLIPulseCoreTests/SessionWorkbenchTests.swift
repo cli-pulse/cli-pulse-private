@@ -235,15 +235,25 @@ final class SessionWorkbenchTests: XCTestCase {
             + [digest("done", state: .needsYou), digest("bot", origin: .automated, state: .needsYou)]
         let notes = ["claude:done": SessionNotebook.SessionNote(done: true)]
         let all = make(digests, notes: notes)
-        XCTAssertEqual(all.waiting, 3)
+        XCTAssertEqual(all.waiting, 2)
         XCTAssertEqual(all.projects.flatMap(\.cards).count, SessionDigestState.allCases.count)
 
         let waiting = make(digests, .init(onlyWaiting: true), notes: notes)
-        XCTAssertEqual(waiting.projects.flatMap(\.cards).map(\.key).sorted(),
-                       ["claude:errored", "claude:needsYou", "claude:toolOrApproval"])
+        // Not "tool or approval": that may be a long command.
+        XCTAssertEqual(waiting.projects.flatMap(\.cards).map(\.key).sorted(), ["claude:errored", "claude:needsYou"])
         XCTAssertTrue(waiting.projects.allSatisfy(\.done.isEmpty))
-        XCTAssertEqual(waiting.waiting, 3)
+        XCTAssertEqual(waiting.waiting, 2)
         XCTAssertTrue(waiting.projects.flatMap(\.cards).allSatisfy(\.waitsForUser))
+    }
+
+    func testACardSaysWhatItsSessionWaitsForAlsoWithPersonalInformationHidden() {
+        var asked = digest("a", state: .needsYou)
+        asked.waitReason = .question
+        for hidden in [false, true] {
+            let cards = make([asked, digest("b", state: .needsYou)], .init(hidePersonalInfo: hidden)).projects.flatMap(\.cards)
+            XCTAssertEqual(Dictionary(uniqueKeysWithValues: cards.map { ($0.key, $0.waitReason) }),
+                           ["claude:a": .question, "claude:b": nil], "hidden \(hidden)")
+        }
     }
 
     func testPinnedSessionsComeFirstAndDoneOnesApart() {
@@ -272,8 +282,9 @@ final class SessionWorkbenchTests: XCTestCase {
         XCTAssertEqual(SessionWorkbench.progress(of: d), .summary("Worked on the login page"))
         d.compactSummaryHead = nil
         XCTAssertEqual(SessionWorkbench.progress(of: d), .exchange(prompt: "Rename the field", answer: "Which one do you mean?"))
-        d.lastAssistantText = nil
         d.state = .toolOrApproval
+        XCTAssertEqual(SessionWorkbench.progress(of: d), .waiting("Which one do you mean?"), "it may wait")
+        d.lastAssistantText = nil
         XCTAssertEqual(SessionWorkbench.progress(of: d), .exchange(prompt: "Rename the field", answer: nil))
         d.lastUserInput = nil
         XCTAssertNil(SessionWorkbench.progress(of: d))
