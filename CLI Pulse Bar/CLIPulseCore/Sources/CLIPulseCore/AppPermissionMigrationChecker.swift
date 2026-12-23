@@ -147,11 +147,6 @@ public final class AppPermissionMigrationChecker: ObservableObject, @unchecked S
         UserDefaults(suiteName: appGroupID)
     }
 
-    /// Probe current TCC status for the two permissions we care about.
-    /// READ-ONLY — does NOT request authorization. Notification probe
-    /// is async because UNUserNotificationCenter's settings come back
-    /// on a callback.
-    ///
     /// xctest defense: `UNUserNotificationCenter.current()` calls into
     /// `bundleProxyForCurrentProcess`, which raises
     /// `NSInternalInconsistencyException` when `Bundle.main` points
@@ -159,7 +154,7 @@ public final class AppPermissionMigrationChecker: ObservableObject, @unchecked S
     /// /usr/bin/`) instead of a normal `.app` bundle. Test contexts get
     /// a defaults-only snapshot so the test suite can exercise the
     /// surrounding state-comparison logic without crashing.
-    private static func captureCurrentSnapshot() async -> Snapshot {
+    static var isTestRun: Bool {
         // Two flavours of test context to dodge:
         //   - Xcode-launched xctest:  XCTestConfigurationFilePath env set
         //   - swift-pm test runner:   Bundle.main.bundleURL points into
@@ -174,7 +169,15 @@ public final class AppPermissionMigrationChecker: ObservableObject, @unchecked S
             || bundlePath.contains("/.build/")
             || bundlePath.hasSuffix(".xctest")
             || bundlePath.contains(".xctest/")
-        if envIsXctest || pathLooksLikeTestRunner {
+        return envIsXctest || pathLooksLikeTestRunner
+    }
+
+    /// Probe current TCC status for the two permissions we care about.
+    /// READ-ONLY — does NOT request authorization. Notification probe
+    /// is async because UNUserNotificationCenter's settings come back
+    /// on a callback.
+    private static func captureCurrentSnapshot() async -> Snapshot {
+        if isTestRun {
             return Snapshot(
                 notificationsGranted: false,
                 accessibilityGranted: false,

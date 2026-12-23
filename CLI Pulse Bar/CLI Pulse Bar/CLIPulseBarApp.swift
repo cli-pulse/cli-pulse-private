@@ -176,6 +176,12 @@ struct CLIPulseBarApp: App {
         }
         // 1.66: only while CLI Pulse may read this Mac (`mayUseAntigravityHUD`).
         AntigravityHUDBridge.shared.start(state: state)
+        // 1.67: a click on a notification opens what it is about. Here, not in
+        // the Task below: a click that launches the app reaches only a
+        // delegate that is set before the launch ends.
+        if runtimeEnvironment.capabilities.allowsLiveCollection {
+            MacNotificationRouter.shared.start(state: state)
+        }
         // v1.49: present the first-run window off the synchronous init path, for
         // the same reason bookmark restoration is deferred below — `init` runs
         // before the app is done launching, and ordering a window front from
@@ -328,6 +334,20 @@ struct CLIPulseBarApp: App {
         // MenuBarExtra popover when dismissed.
         Window(L10n.providerConfig.windowTitle, id: "provider-config") {
             ProviderConfigWindowContent()
+                .environmentObject(appState)
+                .environmentObject(appState.subscriptionManager)
+                .environmentObject(appState.authState)
+                .environmentObject(appState.alertState)
+                .environmentObject(appState.providerState)
+                .displayLocaleRoot()
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+
+        // 1.67: what the popover shows, in a window: where a click on a
+        // notification leads, since an app cannot open its own popover.
+        Window(L10n.widget.appName, id: MacNotificationRouter.windowID) {
+            MenuBarView()
                 .environmentObject(appState)
                 .environmentObject(appState.subscriptionManager)
                 .environmentObject(appState.authState)
@@ -520,6 +540,7 @@ private struct MenuBarLabel: View {
     /// popover's globe menu at once, as MenuBarView does. Without it the label
     /// stays in the old language until one of the four stores above publishes.
     @ObservedObject private var localeOverride = LocaleOverrideStore.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         // One readout per render, so the text and its spoken label cannot
@@ -542,6 +563,14 @@ private struct MenuBarLabel: View {
         // readout — `.combine` + label would make the combine redundant.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(readout.accessibilityLabel(serverOnline: appState.serverOnline))
+        // 1.67: only a view can open a window, and this is the one that is
+        // there from launch: the popover's content waits for its first opening.
+        .onAppear {
+            MacNotificationRouter.shared.openWindow = { id in
+                openWindow(id: id)
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            }
+        }
     }
 }
 

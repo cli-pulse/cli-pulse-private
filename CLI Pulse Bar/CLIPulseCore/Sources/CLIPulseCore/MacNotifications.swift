@@ -1,0 +1,181 @@
+#if os(macOS)
+import Foundation
+import UserNotifications
+
+/// The Mac's banners that are no alert (`AppState.sendNotification` posts
+/// those). A protocol so that tests record them.
+@MainActor
+protocol MacNotices {
+    /// `at`: nil shows it now. The same id replaces the one before.
+    func show(id: String, title: String, body: String, at: Date?)
+    /// Takes away what was shown and what is still to come.
+    func withdraw(_ ids: [String])
+    /// The ids Notification Center still has.
+    func delivered(prefix: String) async -> Set<String>
+    /// The ids still to come, with their times.
+    func pending(prefix: String) async -> [String: Date]
+}
+
+@MainActor
+struct LiveMacNotices: MacNotices {
+    /// nil in a test run, where asking for it raises an exception.
+    static var center: UNUserNotificationCenter? {
+        AppPermissionMigrationChecker.isTestRun ? nil : .current()
+    }
+
+    func show(id: String, title: String, body: String, at: Date?) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        Self.center?.add(UNNotificationRequest(identifier: id, content: content, trigger: at.map(Self.trigger)))
+    }
+
+    /// In UTC: a trip to another time zone must not move it.
+    static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        parts.calendar = calendar
+        parts.timeZone = .gmt
+        return UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+    }
+
+    func withdraw(_ ids: [String]) {
+        guard !ids.isEmpty, let center = Self.center else { return }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    func delivered(prefix: String) async -> Set<String> {
+        guard let center = Self.center else { return [] }
+        return Set(await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) })
+    }
+
+    func pending(prefix: String) async -> [String: Date] {
+        guard let center = Self.center else { return [:] }
+        let requests = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix(prefix) }
+        return Dictionary(requests.compactMap { request in
+            (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { (request.identifier, $0) }
+        }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+/// Opens what a banner is about when the user clicks it (1.67). Up to 1.66 a
+/// click only brought CLI Pulse to the front, which has no window, and macOS
+/// showed no banner while the popover was open.
+///
+/// An app cannot open its own menu bar popover, so a click opens a window with
+/// the same content (`windowID`), or the session notebook's.
+@MainActor
+public final class MacNotificationRouter: NSObject, ObservableObject {
+    public static let shared = MacNotificationRouter()
+
+    /// The window that shows what the popover shows (`Window` in the app).
+    public static let windowID = "main"
+
+    enum Destination: Equatable {
+        case alerts
+        case providers
+        /// A session CLI Pulse started, by its id.
+        case managedSession(String)
+        /// A card of the session notebook, by its id.
+        case card(String)
+    }
+
+    /// How the ids of the banners start that are no alert; the rest of the
+    /// first two is the card's or the session's id. An alert's banner has the
+    /// alert's own id.
+    static let cardPrefix = "clipulse.session."
+    static let approvalPrefix = "clipulse.approval."
+    static let quotaResetPrefix = "clipulse.quota-reset."
+
+    static func destination(for identifier: String) -> Destination {
+        func rest(after prefix: String) -> String? {
+            identifier.hasPrefix(prefix) ? String(identifier.dropFirst(prefix.count)) : nil
+        }
+        if let card = rest(after: cardPrefix) { return .card(card) }
+        if let session = rest(after: approvalPrefix) { return .managedSession(session) }
+        if rest(after: quotaResetPrefix) != nil { return .providers }
+        return .alerts
+    }
+
+    /// Opens a window by its id, and brings the app to the front. The menu bar
+    /// label hands it over, which can be after the click that launched the app.
+    public var openWindow: ((String) -> Void)? {
+        didSet {
+            guard openWindow != nil, let click = earlyClick else { return }
+            earlyClick = nil
+            open(click)
+        }
+    }
+    private var earlyClick: Destination?
+
+    /// The card the notebook's window goes to, until it is there.
+    @Published var focusedCard: String?
+
+    /// How many session workbenches are drawn. Not whether one can be seen: a
+    /// closed popover keeps its content.
+    var boardsOnScreen = 0
+
+    private weak var state: AppState?
+
+    /// Before the launch ends, or macOS drops the click that launched the app.
+    public func start(state: AppState) {
+        self.state = state
+        LiveMacNotices.center?.delegate = self
+    }
+
+    func open(_ destination: Destination) {
+        guard let openWindow else {
+            earlyClick = destination
+            return
+        }
+        switch destination {
+        case .alerts:
+            state?.selectedTab = .alerts
+            openWindow(Self.windowID)
+        case .providers:
+            state?.selectedTab = .providers
+            openWindow(Self.windowID)
+        case .managedSession(let id):
+            state?.selectedTab = .sessions
+            state?.selectedManagedSessionID = id
+            openWindow(Self.windowID)
+            // Its request waits a minute at most, and a Sessions tab that is
+            // on screen already asks only every ten seconds.
+            Task { [weak state] in
+                await state?.refreshLocalSessionControlState()
+                await state?.refreshLocalPendingApprovals()
+            }
+        case .card(let id):
+            focusedCard = id
+            openWindow(SessionWorkbenchView.windowID)
+        }
+    }
+}
+
+extension MacNotificationRouter: UNUserNotificationCenterDelegate {
+    /// Also while CLI Pulse is in front, as on the iPhone.
+    nonisolated public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    nonisolated public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let identifier = response.notification.request.identifier
+        let isClick = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        Task { @MainActor in
+            if isClick { open(Self.destination(for: identifier)) }
+            completionHandler()
+        }
+    }
+}
+#endif
