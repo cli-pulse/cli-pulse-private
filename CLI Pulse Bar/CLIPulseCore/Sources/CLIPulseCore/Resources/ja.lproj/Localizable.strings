@@ -1936,7 +1936,6 @@
 "collector_credential.no_endpoint_set_env" = "エンドポイントがありません（%@ を設定してください）";
 "collector_credential.set_env_pair" = "%1$@ + %2$@ を設定してください";
 "collector_credential.no_file_found" = "%@ が見つかりません";
-"collector_credential.no_refresh_token" = "リフレッシュトークンがありません";
 "collector_credential.no_gcp_project" = "GCP プロジェクトが設定されていません — `%@` を実行してください";
 "collector_credential.gcloud_adc_not_found" = "gcloud ADC が見つかりません — `%@` を実行してください";
 "collector_credential.adc_no_refresh_token" = "ADC に refresh_token がありません";
@@ -1976,7 +1975,6 @@
 "collector_credential.token_expired_no_refresh_token" = "トークンの有効期限が切れており、利用可能な refresh_token がありません";
 "collector_credential.token_expired_silenced" = "トークンの有効期限切れ（初回エラーから %@ 分間は表示を抑制）";
 "collector_credential.token_refresh_failed_run" = "トークンの更新に失敗しました（%1$@）— `%2$@` をもう一度実行してください";
-"collector_credential.access_token_nil_after_refresh" = "更新後に %@ のアクセストークンが空になりました";
 "collector_credential.auth_file_missing_access_token" = "%@ の auth.json が見つからないか、アクセストークンがありません";
 "collector_credential.api_key_not_configured" = "%@ の API キーが設定されていません";
 "collector_credential.detail" = "%@";

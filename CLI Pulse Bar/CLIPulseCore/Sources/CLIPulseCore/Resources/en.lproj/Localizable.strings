@@ -1935,7 +1935,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_credential.no_endpoint_set_env" = "no endpoint (set %@)";
 "collector_credential.set_env_pair" = "set %1$@ + %2$@";
 "collector_credential.no_file_found" = "no %@ found";
-"collector_credential.no_refresh_token" = "no refresh token";
 "collector_credential.no_gcp_project" = "no GCP project — run `%@`";
 "collector_credential.gcloud_adc_not_found" = "gcloud ADC not found — run `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC has no refresh_token";
@@ -1975,7 +1974,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_credential.token_expired_no_refresh_token" = "token expired, no refresh_token available";
 "collector_credential.token_expired_silenced" = "token expired (silenced for %@min after first error)";
 "collector_credential.token_refresh_failed_run" = "token refresh failed (%1$@) — run `%2$@` again";
-"collector_credential.access_token_nil_after_refresh" = "%@ access token became nil after refresh";
 "collector_credential.auth_file_missing_access_token" = "%@ auth.json not found or has no access token";
 "collector_credential.api_key_not_configured" = "%@ API key not configured";
 "collector_credential.detail" = "%@";

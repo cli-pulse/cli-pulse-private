@@ -1923,7 +1923,6 @@
 "collector_credential.no_endpoint_set_env" = "没有端点（请设置 %@）";
 "collector_credential.set_env_pair" = "请设置 %1$@ + %2$@";
 "collector_credential.no_file_found" = "未找到 %@";
-"collector_credential.no_refresh_token" = "没有刷新令牌";
 "collector_credential.no_gcp_project" = "未设置 GCP 项目 — 请运行 `%@`";
 "collector_credential.gcloud_adc_not_found" = "未找到 gcloud ADC — 请运行 `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC 中没有 refresh_token";
@@ -1963,7 +1962,6 @@
 "collector_credential.token_expired_no_refresh_token" = "令牌已过期，且没有可用的 refresh_token";
 "collector_credential.token_expired_silenced" = "令牌已过期（首次报错后 %@ 分钟内不再提示）";
 "collector_credential.token_refresh_failed_run" = "令牌刷新失败（%1$@）— 请重新运行 `%2$@`";
-"collector_credential.access_token_nil_after_refresh" = "%@ 访问令牌在刷新后变为空";
 "collector_credential.auth_file_missing_access_token" = "未找到 %@ auth.json，或其中没有访问令牌";
 "collector_credential.api_key_not_configured" = "未配置 %@ API 密钥";
 "collector_credential.detail" = "%@";

@@ -424,9 +424,7 @@ final class CodexResetCreditsReaderTests: XCTestCase {
       "secondary_window":{"used_percent":40,"limit_window_seconds":604800,"reset_at":1787300000}}}
     """.utf8)
 
-    /// A `CODEX_HOME` with an auth.json shaped like the Codex CLI's, holding a
-    /// token with ten days to live, so the collector never renews it (renewing
-    /// would reach auth.openai.com).
+    /// A `CODEX_HOME` for an auth.json shaped like the Codex CLI's.
     private func codexHome() throws -> URL {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("clipulse-reset-credits-\(UUID().uuidString)")
@@ -503,11 +501,17 @@ final class CodexResetCreditsReaderTests: XCTestCase {
         XCTAssertEqual(seen.requests.first?.value(forHTTPHeaderField: "account"), "account-first")
     }
 
-    /// A quota read that fails asks for no reset credits and takes away what
-    /// the card held for the account.
+    /// A quota read that fails, or is not sent because the sign-in has expired,
+    /// asks for no reset credits and takes away what the card held for the
+    /// account.
     func testAFailedQuotaReadAsksNothingAndClearsTheCard() async throws {
+        try await checkACardIsCleared(token: Self.liveToken("only"))
+        try await checkACardIsCleared(token: Self.jwt(expiringAt: Date().addingTimeInterval(-3_600)))
+    }
+
+    private func checkACardIsCleared(token: String) async throws {
         let home = try codexHome()
-        try Self.writeAuth(in: home, token: Self.liveToken("only"), account: "account-only")
+        try Self.writeAuth(in: home, token: token, account: "account-only")
         let config = try codexConfig()
 
         let store = await MainActor.run { CodexResetCreditsStore() }

@@ -1923,7 +1923,6 @@
 "collector_credential.no_endpoint_set_env" = "沒有端點（請設定 %@）";
 "collector_credential.set_env_pair" = "請設定 %1$@ + %2$@";
 "collector_credential.no_file_found" = "找不到 %@";
-"collector_credential.no_refresh_token" = "沒有更新權杖";
 "collector_credential.no_gcp_project" = "沒有 GCP 專案 — 請執行 `%@`";
 "collector_credential.gcloud_adc_not_found" = "找不到 gcloud ADC — 請執行 `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC 中沒有 refresh_token";
@@ -1963,7 +1962,6 @@
 "collector_credential.token_expired_no_refresh_token" = "權杖已過期，且沒有可用的 refresh_token";
 "collector_credential.token_expired_silenced" = "權杖已過期（首次出錯後暫停 %@ 分鐘）";
 "collector_credential.token_refresh_failed_run" = "權杖更新失敗（%1$@）— 請重新執行 `%2$@`";
-"collector_credential.access_token_nil_after_refresh" = "%@ 存取權杖在更新後變為空值";
 "collector_credential.auth_file_missing_access_token" = "找不到 %@ auth.json，或其中沒有存取權杖";
 "collector_credential.api_key_not_configured" = "尚未設定 %@ API 金鑰";
 "collector_credential.detail" = "%@";

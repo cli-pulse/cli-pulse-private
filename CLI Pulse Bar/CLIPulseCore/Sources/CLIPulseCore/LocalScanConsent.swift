@@ -283,7 +283,7 @@ public struct LocalScanConsentState: Equatable, Sendable {
 public enum LocalCollectionPolicy {
 
     /// May this refresh read the user's files, run provider collectors, spawn a
-    /// CLI, touch the Keychain, or write to `~/.codex/auth.json`?
+    /// CLI, touch the Keychain, or write to a CLI's credential file?
     ///
     /// This is the routine window only — the last
     /// `LocalScanDisclosure.routineWindowDays`. Anything older is a second

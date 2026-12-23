@@ -60,7 +60,7 @@ public enum CodexResetCreditsFetcher {
     public static let budget: TimeInterval = 4
 
     /// A credential this close to its `exp` is not used: the read would most
-    /// likely be refused, and renewing it is the usage path's business.
+    /// likely be refused, and renewing it is Codex's business.
     static let staleCredentialWindow: TimeInterval = 5 * 60
 
     public enum Outcome: Equatable, Sendable {

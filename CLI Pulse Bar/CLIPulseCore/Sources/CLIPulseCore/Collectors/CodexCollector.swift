@@ -6,7 +6,7 @@ import Foundation
 /// credentials stored in `~/.codex/auth.json`.
 ///
 /// Data source: `GET https://chatgpt.com/backend-api/wham/usage`
-/// Auth: Bearer token from local auth file, refreshed if stale.
+/// Auth: Bearer token from the local auth file. Only Codex renews it.
 ///
 /// Returns up to three tiers:
 ///   - "5h Window"  — primary rate limit (used_percent + reset_at)
@@ -29,14 +29,21 @@ public struct CodexCollector: ProviderCollector, Sendable {
     typealias UsageFetch = @Sendable (_ accessToken: String, _ accountId: String?) async throws -> UsageResponse
     let usageFetch: UsageFetch?
 
+    /// The clock the access token's expiry is held against.
+    let now: @Sendable () -> Date
+
     public init() {
-        self.resetCredits = nil
-        self.usageFetch = nil
+        self.init(resetCredits: nil)
     }
 
-    init(resetCredits: CodexResetCreditsReporter?, usageFetch: UsageFetch? = nil) {
+    init(
+        resetCredits: CodexResetCreditsReporter?,
+        usageFetch: UsageFetch? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.resetCredits = resetCredits
         self.usageFetch = usageFetch
+        self.now = now
     }
 
     /// The collector the main app's refresh runs (`LocalRefreshRuntime.live`).
@@ -60,33 +67,31 @@ public struct CodexCollector: ProviderCollector, Sendable {
     }
 
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
-        guard var auth = readAuthFile(), let accessToken = auth.accessToken else {
+        guard let auth = readAuthFile(), let accessToken = auth.accessToken else {
             resetCredits?.clear(account: config.accountID)
             throw CollectorError.missingCredentials(CredentialProblem(nil, .authFileMissingAccessToken("Codex")))
         }
 
-        // Refresh token if stale (>8 days since last refresh)
-        if auth.needsRefresh {
-            if let refreshed = try? await refreshTokens(auth: auth) {
-                auth = refreshed
-                writeAuthFile(auth)
-            }
-            // Non-fatal: proceed with existing token even if refresh fails
+        // An expired token is not sent: the answer could only be a refusal.
+        if !auth.isAPIKey, let expiry = Self.jwtExpiry(accessToken), expiry <= now() {
+            resetCredits?.clear(account: config.accountID)
+            throw waitingForCodex(
+                CollectorError.missingCredentials(CredentialProblem("Codex", .sessionExpiredOrUnauthorized)))
         }
 
-        guard let currentToken = auth.accessToken else {
-            resetCredits?.clear(account: config.accountID)
-            throw CollectorError.missingCredentials(CredentialProblem(nil, .accessTokenNilAfterRefresh("Codex")))
-        }
         let usageData: UsageResponse
         do {
             if let usageFetch {
-                usageData = try await usageFetch(currentToken, auth.accountId)
+                usageData = try await usageFetch(accessToken, auth.accountId)
             } else {
-                usageData = try await fetchUsage(accessToken: currentToken, accountId: auth.accountId)
+                usageData = try await fetchUsage(accessToken: accessToken, accountId: auth.accountId)
             }
         } catch {
             resetCredits?.clear(account: config.accountID)
+            // A refused sign-in is renewed by Codex, a refused API key by nobody.
+            if !auth.isAPIKey, case CollectorError.httpError(status: 401, _) = error {
+                throw waitingForCodex(error)
+            }
             throw error
         }
         // Limit reset credits, with the credential that just read the quota:
@@ -96,7 +101,7 @@ public struct CodexCollector: ProviderCollector, Sendable {
         // for an undocumented endpoint, whatever it does.
         resetCredits?.refresh(
             account: config.accountID,
-            accessToken: currentToken,
+            accessToken: accessToken,
             chatGPTAccountID: auth.accountId
         )
         // The pass goes through the memory, or a spent balance loses its row.
@@ -114,71 +119,23 @@ public struct CodexCollector: ProviderCollector, Sendable {
 
     struct CodexAuth {
         var accessToken: String?
-        var refreshToken: String?
-        var idToken: String?
         var accountId: String?
-        var lastRefresh: Date?
-
-        var needsRefresh: Bool {
-            CodexCollector.needsRefresh(
-                accessToken: accessToken,
-                lastRefresh: lastRefresh,
-                now: Date()
-            )
-        }
+        /// The token is an `OPENAI_API_KEY`, which does not expire.
+        var isAPIKey = false
     }
 
-    /// Whether the OAuth tokens in `auth.json` should be rotated on this pass.
-    ///
-    /// v1.50 W-A — this decision writes to a file CLI Pulse does not own.
-    /// A "yes" means POSTing the user's refresh token to `auth.openai.com` and
-    /// overwriting `~/.codex/auth.json` with a new token triple. Getting it
-    /// wrong is not a display bug; it rotates someone else's credentials.
-    ///
-    /// It was wrong. The old rule was "refresh unless `lastRefresh` is less than
-    /// 8 days old", and `lastRefresh` came from
-    /// `sharedISO8601Formatter.date(from:)` — the strict formatter, with no
-    /// `.withFractionalSeconds`. The Codex CLI writes
-    /// `"last_refresh": "2026-08-23T05:57:04.859771Z"`. The strict formatter
-    /// returns nil for that, `lastRefresh` was nil, and nil meant "refresh".
-    /// So the 8-day guard never held once: every collector pass rotated the
-    /// user's OpenAI credentials. Observed on a fresh Developer ID install on
-    /// 2026-08-24 — 1.5 s after the onboarding wizard's close button, with the
-    /// wizard's privacy step never shown, `auth.json` came back with a new
-    /// access_token, refresh_token and id_token.
-    ///
-    /// Two changes. Parse with `sharedISO8601Parse`, which accepts both spellings.
-    /// And prefer the access token's own `exp` claim over a timestamp another
-    /// program maintains: the token says when it stops working, so we no longer
-    /// have to trust a sidecar field to answer a question the token already
-    /// answers. Codex access tokens are JWTs with a 240-hour lifetime, and
-    /// `renewalWindow` keeps the old intent — renew with slack in hand, not on
-    /// the cadence of the refresh loop.
-    ///
-    /// The unknown case still refreshes. When neither the token nor the
-    /// timestamp says anything, refusing to renew would strand every pass on an
-    /// expired token, and `fetchUsage` has no 401-retry to recover with. That
-    /// population is the reason this is `internal` and pinned by tests rather
-    /// than folded back into the caller.
-    static let renewalWindow: TimeInterval = 48 * 3600
-
-    static func needsRefresh(
-        accessToken: String?,
-        lastRefresh: Date?,
-        now: Date
-    ) -> Bool {
-        if let expiry = jwtExpiry(accessToken) {
-            return expiry.timeIntervalSince(now) <= renewalWindow
-        }
-        guard let lastRefresh else { return true }
-        return now.timeIntervalSince(lastRefresh) > 8 * 86400 // 8 days
+    /// 1.67: CLI Pulse only reads Codex's sign-in, and Codex renews it whenever
+    /// it runs. Up to 1.66 this renewed it and wrote `~/.codex/auth.json`,
+    /// Codex's own file, which a Codex running at that moment does not expect:
+    /// the refresh token works once, so one of the two could be left signed out.
+    private func waitingForCodex(_ underlying: Error) -> CollectorNotReadyFailure {
+        CollectorNotReadyFailure(reason: .loginExpired, providerName: "Codex", underlying: underlying)
     }
 
     /// The `exp` claim of a JWT access token, or nil for anything that is not a
     /// readable JWT (an `OPENAI_API_KEY`, an opaque token, a malformed one).
-    /// Signature is deliberately NOT verified: this only decides whether to ask
-    /// for a fresh token, and a forged `exp` can at worst cost one extra refresh
-    /// — never a trust decision.
+    /// Signature is deliberately NOT verified: this only decides whether a
+    /// request with the token is worth sending, never whether to trust it.
     static func jwtExpiry(_ token: String?) -> Date? {
         guard let token else { return nil }
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
@@ -215,22 +172,12 @@ public struct CodexCollector: ProviderCollector, Sendable {
         let tokens = json["tokens"] as? [String: Any] ?? [:]
         var auth = CodexAuth()
         auth.accessToken = tokens["access_token"] as? String
-        auth.refreshToken = tokens["refresh_token"] as? String
-        auth.idToken = tokens["id_token"] as? String
         auth.accountId = tokens["account_id"] as? String
-
-        if let lrStr = json["last_refresh"] as? String {
-            // v1.50 W-A: `sharedISO8601Parse` (tolerant), not
-            // `sharedISO8601Formatter.date(from:)` (strict). The Codex CLI writes
-            // fractional seconds, the strict formatter rejects them, and the nil
-            // that produced meant "rotate this user's credentials". See
-            // `needsRefresh(accessToken:lastRefresh:now:)`.
-            auth.lastRefresh = sharedISO8601Parse(lrStr)
-        }
 
         // Fallback: check for direct API key
         if auth.accessToken == nil, let apiKey = json["OPENAI_API_KEY"] as? String, !apiKey.isEmpty {
             auth.accessToken = apiKey
+            auth.isAPIKey = true
         }
 
         return auth
@@ -246,72 +193,10 @@ public struct CodexCollector: ProviderCollector, Sendable {
         let reconstructed: [String: Any] = [
             "tokens": [
                 "access_token": accessToken,
-                "refresh_token": creds["refresh_token"] as? String ?? "",
-                "id_token": creds["id_token"] as? String ?? "",
                 "account_id": creds["account_id"] as? String ?? "",
             ],
-            "last_refresh": creds["last_refresh"] as? String ?? "",
         ]
         return try? JSONSerialization.data(withJSONObject: reconstructed)
-    }
-
-    private func writeAuthFile(_ auth: CodexAuth) {
-        let path = (codexHomePath() as NSString).appendingPathComponent("auth.json")
-        guard let existingData = FileManager.default.contents(atPath: path),
-              var json = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any] else { return }
-
-        var tokens = json["tokens"] as? [String: Any] ?? [:]
-        if let at = auth.accessToken { tokens["access_token"] = at }
-        if let rt = auth.refreshToken { tokens["refresh_token"] = rt }
-        if let it = auth.idToken { tokens["id_token"] = it }
-        json["tokens"] = tokens
-        json["last_refresh"] = sharedISO8601Formatter.string(from: Date())
-
-        if let data = try? JSONSerialization.data(withJSONObject: json, options: .prettyPrinted) {
-            try? data.write(to: URL(fileURLWithPath: path))
-        }
-    }
-
-    // MARK: - Token refresh
-
-    private static let clientId = "app_EMoamEEZ73f0CkXaXp7hrann"
-    private static let refreshURL = "https://auth.openai.com/oauth/token"
-
-    private func refreshTokens(auth: CodexAuth) async throws -> CodexAuth {
-        guard let refreshToken = auth.refreshToken else {
-            throw CollectorError.missingCredentials(CredentialProblem("Codex", .noRefreshToken))
-        }
-        guard let url = URL(string: Self.refreshURL) else {
-            throw CollectorError.invalidURL(Self.refreshURL)
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 15
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "client_id": Self.clientId,
-            "grant_type": "refresh_token",
-            "refresh_token": refreshToken,
-            "scope": "openid profile email",
-        ])
-
-        let (data, response) = try await CredentialedURLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw CollectorError.httpError(status: status, provider: "Codex")
-        }
-
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CollectorError.parseFailed("Codex token refresh: invalid JSON")
-        }
-
-        var updated = auth
-        updated.accessToken = json["access_token"] as? String ?? auth.accessToken
-        updated.refreshToken = json["refresh_token"] as? String ?? auth.refreshToken
-        updated.idToken = json["id_token"] as? String ?? auth.idToken
-        updated.lastRefresh = Date()
-        return updated
     }
 
     // MARK: - Usage API

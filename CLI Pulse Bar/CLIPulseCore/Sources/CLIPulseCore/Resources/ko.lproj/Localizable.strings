@@ -1894,7 +1894,6 @@
 "collector_credential.no_endpoint_set_env" = "엔드포인트 없음(%@ 설정 필요)";
 "collector_credential.set_env_pair" = "%1$@ + %2$@ 설정 필요";
 "collector_credential.no_file_found" = "%@ 파일을 찾을 수 없음";
-"collector_credential.no_refresh_token" = "갱신 토큰 없음";
 "collector_credential.no_gcp_project" = "GCP 프로젝트 없음 — `%@` 명령을 실행하세요";
 "collector_credential.gcloud_adc_not_found" = "gcloud ADC를 찾을 수 없음 — `%@` 명령을 실행하세요";
 "collector_credential.adc_no_refresh_token" = "ADC에 refresh_token 없음";
@@ -1934,7 +1933,6 @@
 "collector_credential.token_expired_no_refresh_token" = "토큰 만료됨, 사용 가능한 refresh_token 없음";
 "collector_credential.token_expired_silenced" = "토큰 만료됨(첫 오류 후 %@분 동안 대기)";
 "collector_credential.token_refresh_failed_run" = "토큰 갱신 실패(%1$@) — `%2$@` 명령을 다시 실행하세요";
-"collector_credential.access_token_nil_after_refresh" = "갱신 후 %@ 액세스 토큰이 비어 있음";
 "collector_credential.auth_file_missing_access_token" = "%@ auth.json을 찾을 수 없거나 액세스 토큰이 없음";
 "collector_credential.api_key_not_configured" = "%@ API 키가 설정되지 않음";
 "collector_credential.detail" = "%@";

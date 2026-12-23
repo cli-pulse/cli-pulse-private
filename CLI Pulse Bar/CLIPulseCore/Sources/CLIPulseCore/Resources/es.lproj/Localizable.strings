@@ -1907,7 +1907,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_credential.no_endpoint_set_env" = "no hay punto de conexión (define %@)";
 "collector_credential.set_env_pair" = "define %1$@ + %2$@";
 "collector_credential.no_file_found" = "no se encontró %@";
-"collector_credential.no_refresh_token" = "no hay token de actualización";
 "collector_credential.no_gcp_project" = "no hay proyecto de GCP — ejecuta `%@`";
 "collector_credential.gcloud_adc_not_found" = "no se encontró gcloud ADC — ejecuta `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC no tiene refresh_token";
@@ -1947,7 +1946,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_credential.token_expired_no_refresh_token" = "token caducado, no hay refresh_token disponible";
 "collector_credential.token_expired_silenced" = "token caducado (avisos silenciados durante %@ min tras el primer error)";
 "collector_credential.token_refresh_failed_run" = "error al renovar el token (%1$@) — vuelve a ejecutar `%2$@`";
-"collector_credential.access_token_nil_after_refresh" = "El token de acceso de %@ quedó vacío tras la renovación";
 "collector_credential.auth_file_missing_access_token" = "No se encontró el auth.json de %@ o no contiene un token de acceso";
 "collector_credential.api_key_not_configured" = "Clave API de %@ no configurada";
 "collector_credential.detail" = "%@";
