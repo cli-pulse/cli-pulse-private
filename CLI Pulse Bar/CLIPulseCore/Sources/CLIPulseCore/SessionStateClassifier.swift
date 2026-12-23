@@ -19,9 +19,9 @@ public enum SessionEvent: String, Codable, Equatable, Sendable {
     case compaction
     /// The model finished its turn (`end_turn`, Codex `task_complete`).
     case turnEnded
-    /// The model asked the user something: `AskUserQuestion`, which waits for
-    /// the answer, or Codex's `request_user_input_async`, which doesn't
-    /// (`CodexLogDigest.hasOpenQuestion`).
+    /// The model asked the user something and waits for the answer:
+    /// `AskUserQuestion`, or a Codex turn that ended with its question open
+    /// (`CodexLogDigest.hasOpenQuestion`; Codex asks without stopping).
     case askedUser
     /// The user interrupted the turn.
     case interrupted

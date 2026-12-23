@@ -113,7 +113,8 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(digest([Self.item("CommandExecution", at: 1)]).lastEvent?.event, .toolResult)
         XCTAssertEqual(digest([Self.item("Reasoning", at: 1)]).lastEvent?.event, .toolResult)
         XCTAssertEqual(digest([Self.agentMessage("working on it", at: 1)]).lastEvent?.event, .toolResult)
-        XCTAssertEqual(digest([Self.agentMessage("Which one?", at: 1, questions: [["title": "pick", "options": ["a", "b"]]])]).lastEvent?.event, .askedUser)
+        XCTAssertEqual(digest([Self.agentMessage("Which one?", at: 1, questions: [["title": "pick", "options": ["a", "b"]]])]).lastEvent?.event, .toolResult,
+                       "Codex asks without stopping")
         XCTAssertEqual(digest([Self.item("ContextCompaction", at: 1)]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.json(["type": "compacted", "timestamp": Self.stamp(1), "payload": ["message": "m"]])]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.event("turn_aborted", at: 1, ["reason": "interrupted"])]).lastEvent?.event, .interrupted)

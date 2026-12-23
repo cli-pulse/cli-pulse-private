@@ -974,9 +974,15 @@ final class SessionDigestIndexTests: XCTestCase {
         clock.now = Self.base.addingTimeInterval(3600 + 60)
         let rollout = codexRoot.appendingPathComponent("2026/12/08/rollout-a-t-1.jsonl")
         try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("add a test", at: 1),
-                         X.agentMessage("Unit or integration?", at: 5, questions: [["title": "Kind", "options": ["unit", "integration"]]]),
-                         X.item("CommandExecution", at: 8)]), to: rollout, at: 3608)
+                         X.agentMessage("Unit or integration?", at: 5, questions: [["title": "Kind", "options": ["unit", "integration"]]])]),
+                  to: rollout, at: 3605)
         let index = await started(settings())
+        await index.refresh()
+        let justAsked = await index.digests
+        XCTAssertEqual(justAsked.first?.state, .working, "Codex thinks on, or runs a command that isn't logged until it ends")
+        XCTAssertNil(justAsked.first?.waitReason)
+
+        try append(lines([X.item("CommandExecution", at: 8)]), to: rollout, at: 3608)
         await index.refresh()
         let working = await index.digests
         XCTAssertEqual(working.first?.state, .working, "Codex goes on with the question open")

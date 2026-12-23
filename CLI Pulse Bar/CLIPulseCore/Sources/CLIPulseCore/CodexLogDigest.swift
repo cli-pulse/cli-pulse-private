@@ -108,7 +108,9 @@ extension CodexLogHead {
 ///   `UserMessage`, the model's `AgentMessage` (a question to the user when
 ///   it carries `questions`), `Reasoning`, `CommandExecution`,
 ///   `McpToolCall`, `FileChange`… There is no record of a tool starting, so a
-///   running tool cannot be told from thinking: both are the model's turn;
+///   running tool cannot be told from thinking: both are the model's turn.
+///   Nor is there one of a question that stops the turn
+///   (`request_user_input`, only a `response_item`): it reads as that too;
 /// * `token_count`, `response_item`, `turn_context`, `world_state`,
 ///   `token_usage_record` are bookkeeping, not events.
 struct CodexLogDigestParser {
@@ -207,8 +209,9 @@ struct CodexLogDigestParser {
             }
         case "AgentMessage":
             let questions = item["questions"] as? [Any] ?? []
-            // Commentary mid-turn is the model's turn going on.
-            setEvent(questions.isEmpty ? .toolResult : .askedUser, at: at)
+            // Commentary mid-turn is the model's turn going on, and so is a
+            // question: Codex asks it without stopping.
+            setEvent(.toolResult, at: at)
             if !questions.isEmpty { set(\.hasOpenQuestion, true) }
             if let text = Self.text(of: item["content"]) {
                 set(\.lastAssistantText, SessionDigestText.snippet(text, limit: SessionDigest.assistantTextLimit))
