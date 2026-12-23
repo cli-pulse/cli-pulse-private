@@ -49,7 +49,8 @@ public enum MacSetupChecklist {
         /// Enabled providers with a row, so with a card on the Providers tab.
         public var shownKinds: Set<ProviderKind>
         /// `shownKinds` without the quotas nobody measured
-        /// (`ProviderUsage.isPlaceholderQuota`).
+        /// (`ProviderUsage.isPlaceholderQuota`) and, since 1.67, the cards kept
+        /// for their reason with no figures (`CollectorOutcome.keepsTheCard`).
         public var measuredKinds: Set<ProviderKind>
         public var scanFoundUsage: Bool
         /// `PrivacySettings.skipsClaudeKeychainOnItsOwn`.
@@ -186,10 +187,17 @@ extension AppState {
             enabledKinds: enabled,
             shownKinds: enabled.intersection(providers.compactMap { ProviderKind(rawValue: $0.provider) }),
             measuredKinds: enabled.intersection(
-                providers.filter { !$0.isPlaceholderQuota }.compactMap { ProviderKind(rawValue: $0.provider) }),
+                providers.filter { !$0.isPlaceholderQuota && !isOnlyKept($0) }
+                    .compactMap { ProviderKind(rawValue: $0.provider) }),
             scanFoundUsage: !(costUsageScanResult?.entries.isEmpty ?? true),
             skipsClaudeKeychain: privacy.skipsClaudeKeychainOnItsOwn,
             settled: settled ?? MacSetupController.shared.settled)
+    }
+
+    /// A row that is there for its card's reason alone, with no figures on it.
+    private func isOnlyKept(_ row: ProviderUsage) -> Bool {
+        row.providerKind.flatMap { collectorOutcomes[$0] }?.keepsTheCard == true
+            && row.quota == nil && row.tiers.isEmpty && row.today_usage == 0 && row.week_usage == 0
     }
 
     /// The rows `surface` draws now. The view observes `AppState`,
