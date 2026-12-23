@@ -288,6 +288,11 @@ final class SessionNotebookViewsTests: XCTestCase {
         let workbench = QARenderSnapshot.sessionWorkbenchSample(now: now)
         let cards = workbench.projects.flatMap { $0.cards + $0.done }
         XCTAssertEqual(Set(cards.map(\.state)), [.working, .needsYou, .toolOrApproval, .errored, .idle, .ended])
+        XCTAssertEqual(Set(cards.compactMap(\.waitReason)), [.approval, .question, .finished, .error])
+        for card in cards {
+            XCTAssertEqual(card.waitReason != nil, card.waitsForUser, "\(card.key): a reason with every wait, no other")
+            XCTAssertFalse(card.tool == .codex && card.state == .toolOrApproval, "\(card.key): never Codex, which logs no tool's start")
+        }
         var kinds: Set<String> = []
         for card in cards {
             switch card.progress {
