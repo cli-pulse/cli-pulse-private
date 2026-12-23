@@ -386,6 +386,36 @@ final class WidgetRefreshPushTests: XCTestCase {
         XCTAssertTrue(Self.isSeen(id))
     }
 
+    /// The restore a push waited for can be put off once more, behind a sign-in,
+    /// without going out. When it does go out, nothing of it is the push's,
+    /// whether the push saw that in time or not.
+    func test_a_restore_put_off_behind_a_sign_in_after_a_push_announces() async {
+        let pushes: [(TimeInterval, WidgetRefreshPush.Outcome)] = [(WidgetRefreshPush.limit, .nothingToDo), (0.1, .failed)]
+        for (limit, expected) in pushes {
+            Self.resetSession()
+            let id = "alert-\(UUID().uuidString)"
+            SessionRestoreStub.respond { Self.answer($0, alert: id) }
+            let state = await makeState(signedIn: false)
+            defer { state.cancelDeferredSessionRestore() }
+            state.makeNetworkReturnMonitor = { LockedKeychainTests.NoNetworkMonitor() }
+            state.notificationsEnabled = false
+            AppState.persistAuthTokens(access: "access", refresh: "refresh-1")
+            state.signInsOut = 1
+            await state.restoreSession()
+            let answer = await state.answerWidgetPush(atMost: limit)
+            XCTAssertEqual(answer, expected, "control")
+            XCTAssertNotNil(state.deferredSessionRestoreTask, "control: the restore was put off")
+            XCTAssertEqual(SessionRestoreStub.count(Self.userPath), 0, "control: it never went out")
+
+            // The sign-in failed.
+            state.signInsOut = 0
+            state.retryDeferredSessionRestoreNow()
+            await Self.launchEnds(state)
+            XCTAssertEqual(state.alerts.map(\.id), [id], "control: the alert came")
+            XCTAssertTrue(Self.isSeen(id), "quiet for a push answered long ago (\(limit) s)")
+        }
+    }
+
     // MARK: - The app target
 
     /// SwiftPM does not build the iPhone app, and no other check reads these keys.

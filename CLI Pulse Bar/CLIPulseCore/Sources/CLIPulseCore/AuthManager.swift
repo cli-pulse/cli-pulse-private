@@ -1193,7 +1193,12 @@ extension AppState {
     /// One deferred try, whether the backoff or a trigger set it off.
     private func runDeferredSessionRestore() async {
         deferredSessionRestoreInFlight = true
-        defer { deferredSessionRestoreInFlight = false }
+        defer {
+            deferredSessionRestoreInFlight = false
+            // 1.67: for a try that ends below without `restoreSession()`. The
+            // next one is not what a push waited for.
+            pushWaitsForRestore = false
+        }
         deferredSessionRestoreDueAt = nil
         // 1.65: before anything is read or cleared under a sign-in.
         guard !isSignInOut else { return postponeSessionRestore() }
