@@ -114,9 +114,9 @@ final class GeminiConsumerTierShutdownTests: XCTestCase {
         XCTAssertEqual(log.all, ["/v1internal:loadCodeAssist"])
     }
 
-    /// Antigravity's login and CLI Pulse's own Keychain sign-in carry no ID
-    /// token, so a Workspace account that gets the same answer cannot be told
-    /// apart from a personal one. The quota call decides instead of the
+    /// CLI Pulse's own Keychain sign-in carries no ID token, so a Workspace
+    /// account that gets the same answer cannot be told apart from a personal
+    /// one. The quota call decides instead of the
     /// listing: a 403 is the shutdown, a 200 is quota as before this change.
     func test_http200WithUnsupportedClientAndNoTier_withoutAnIDToken_letsTheQuotaCallDecide() async throws {
         for idToken in [nil, "not-a-jwt"] as [String?] {

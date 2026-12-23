@@ -1183,6 +1183,9 @@
 "collector_status.waiting_for" = "等待 %@ 執行";
 "collector_status.waiting_for_codex_hint" = "這台 Mac 上的 Codex 登入需要續期，而且只有 Codex 自己能續期。下次執行 Codex 時，這些限額就會更新。";
 "collector_status.last_read" = "上次在這台 Mac 上讀取：%@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Antigravity 的限額";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse 不會在這裡顯示 Antigravity 的限額。如需查看，請在「終端機」執行 agy usage。";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "開啟設定來連接這個服務商。";
 "collector_status.no_data" = "沒有回傳資料";

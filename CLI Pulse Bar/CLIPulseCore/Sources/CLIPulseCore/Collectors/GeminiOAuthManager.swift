@@ -1183,7 +1183,7 @@ public final class GeminiOAuthManager: NSObject, @unchecked Sendable {
     /// when this account already holds CLI Pulse's own tokens (so they can be
     /// disconnected). Neither holds in a build that ships the placeholder, and
     /// then the editor says nothing about a sign-in it cannot offer. Gemini is
-    /// still read from the Gemini CLI's and Antigravity's own logins.
+    /// still read with the Gemini CLI's own login.
     public static func offersOwnSignIn(
         isConnected: Bool,
         clientID: String = GeminiOAuthManager.clientID

@@ -39,15 +39,14 @@ final class AntigravityHUDBridgeTests: XCTestCase {
     }
 
     private func quota(
-        _ buckets: [GeminiCollector.AntigravityQuota.Bucket]? = nil,
-        paid: String? = "Google AI Pro", tier: String? = "standard-tier"
+        _ buckets: [GeminiCollector.AntigravityQuota.Bucket]? = nil
     ) -> GeminiCollector.AntigravityQuota {
         GeminiCollector.AntigravityQuota(buckets: buckets ?? [
             .init(group: .gemini, window: .fiveHour, remainingFraction: 0.71, resetTime: "2026-12-11T15:00:00Z"),
             .init(group: .gemini, window: .weekly, remainingFraction: 0.82, resetTime: "2026-12-16T00:00:00Z"),
             .init(group: .claudeAndGPT, window: .fiveHour, remainingFraction: 0.38, resetTime: "2026-12-11T14:30:00Z"),
             .init(group: .claudeAndGPT, window: .weekly, remainingFraction: 0.66, resetTime: "2026-12-16T00:00:00Z"),
-        ], paidTierName: paid, currentTierId: tier)
+        ])
     }
 
     private func wait(for what: String, line: UInt = #line, _ done: () -> Bool) async {
@@ -81,13 +80,13 @@ final class AntigravityHUDBridgeTests: XCTestCase {
 
     // MARK: - What CLI Pulse sends
 
-    func testTheQuotaIsThePercentagesThePlanAndTheResetsAndNothingElse() throws {
+    func testTheQuotaIsThePercentagesAndTheResetsAndNothingElse() throws {
         let readAt = try XCTUnwrap(sharedISO8601Parse("2026-12-11T12:00:00Z"))
         let payload = try XCTUnwrap(AntigravityHUDQuota(quota(), readAt: readAt))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         XCTAssertEqual(String(decoding: try encoder.encode(payload), as: UTF8.self), """
-        {"plan":"Google AI Pro","pools":[\
+        {"pools":[\
         {"fiveHour":{"resetAt":"2026-12-11T14:30:00Z","usedPct":62},"id":"claude-gpt","label":"Claude & GPT",\
         "weekly":{"resetAt":"2026-12-16T00:00:00Z","usedPct":34}},\
         {"fiveHour":{"resetAt":"2026-12-11T15:00:00Z","usedPct":29},"id":"gemini","label":"Gemini",\
@@ -100,8 +99,7 @@ final class AntigravityHUDBridgeTests: XCTestCase {
         let payload = try XCTUnwrap(AntigravityHUDQuota(quota([
             .init(group: .gemini, window: .fiveHour, remainingFraction: 1.0 / 3, resetTime: "2026-12-11T15:00:00.25+09:00"),
             .init(group: .claudeAndGPT, window: .weekly, remainingFraction: 0, resetTime: "soon"),
-        ], paid: nil, tier: "something-new"), readAt: Date()))
-        XCTAssertNil(payload.plan, "an unknown plan is not sent as \"Unknown\"")
+        ]), readAt: Date()))
         XCTAssertEqual(payload.pools.map(\.id), ["claude-gpt", "gemini"])
         XCTAssertNil(payload.pools[0].fiveHour)
         XCTAssertEqual(payload.pools[0].weekly, .init(usedPct: 100, resetAt: nil))

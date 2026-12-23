@@ -3286,6 +3286,7 @@ struct QACollectorReasons: View {
         (.cursor, .needsCookie),
         (.cursor, .noBrowserSession),
         (.codex, .loginExpired),
+        (.gemini, .antigravityNotShown),
     ]
 
     var body: some View {

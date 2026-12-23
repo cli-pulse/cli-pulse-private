@@ -36,8 +36,7 @@ public enum ProviderCardSection: String, CaseIterable, Identifiable, Sendable {
     /// quota bars; listed for Codex's card only.
     case resetCredits = "reset-credits"
     /// 1.66: Antigravity HUD's session (`AntigravityHUDCardRow`), under the
-    /// quota bars; listed for Gemini's card only, where Antigravity's limits
-    /// are.
+    /// quota bars; listed for Gemini's card only, Antigravity's place here.
     case antigravityHUD = "antigravity-hud"
     case recentSessions = "recent-sessions"
     case pace = "pace"

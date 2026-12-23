@@ -55,7 +55,8 @@ final class GeminiNotReadyReasonTests: XCTestCase {
         }
     }
 
-    /// `readiness` asks in that order, for the folder that holds both logins.
+    /// `readiness` asks in that order, for the folder that holds the
+    /// Gemini CLI's login.
     func testReadinessUsesTheRuleForTheGeminiFolder() throws {
         let source = try String(
             contentsOf: URL(fileURLWithPath: #filePath)

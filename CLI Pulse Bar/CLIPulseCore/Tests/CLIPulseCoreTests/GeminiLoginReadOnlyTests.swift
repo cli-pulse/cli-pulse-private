@@ -44,6 +44,7 @@ final class GeminiLoginReadOnlyTests: XCTestCase {
             ownTokens: { _, _ in nil },
             claimLogin: { _ in true },
             read: { $0.hasSuffix("/.gemini/oauth_creds.json") ? Data(login.utf8) : nil },
+            antigravityIsUsed: { false },
             load: { try google.answer($0) }))
     }
 

@@ -3,75 +3,12 @@ import XCTest
 @testable import CLIPulseCore
 import Foundation
 
-/// v1.32.x — CLI Pulse can now pull the Gemini / Antigravity (`agy`) quota.
-/// Two things were broken before: file-based gemini-cli tokens were declared
-/// "un-refreshable" (false — the public installed-app client refreshes them),
-/// and Antigravity's consumer token (`~/.gemini/antigravity-cli/...`) was never
-/// read at all. These tests cover the pure pieces of that wiring: the nested
-/// Antigravity token parser, the RFC3339-nano expiry parser, the form encoder,
-/// and the shape of the embedded public client secrets. The network refresh +
-/// sandbox file IO are exercised on-device.
+/// v1.32.x — file-based gemini-cli tokens were declared "un-refreshable"
+/// (false — the public installed-app client refreshes them). These tests cover
+/// the pure pieces of that: the form encoder, the shape of the embedded public
+/// client secret, and the quota parsing. 1.67: Antigravity's token is no longer
+/// read, so its parser and its client are gone (`GeminiWithAntigravityTests`).
 final class GeminiAntigravityCredsTests: XCTestCase {
-
-    // MARK: - Antigravity nested-token parsing
-
-    func test_parseAntigravityCreds_extractsNestedToken() {
-        let json = """
-        {
-          "token": {
-            "access_token": "ya29.ACCESS",
-            "token_type": "Bearer",
-            "refresh_token": "1//0eREFRESH",
-            "expiry": "2026-06-21T02:08:45.204796+09:00"
-          },
-          "auth_method": "consumer"
-        }
-        """
-        let creds = GeminiCollector.parseAntigravityCreds(Data(json.utf8))
-        XCTAssertNotNil(creds)
-        XCTAssertEqual(creds?.accessToken, "ya29.ACCESS")
-        XCTAssertEqual(creds?.refreshToken, "1//0eREFRESH")
-        XCTAssertEqual(creds?.source, .antigravity)
-        XCTAssertNotNil(creds?.expiryDate)
-    }
-
-    func test_parseAntigravityCreds_rejectsFlatGeminiCliFormat() {
-        // The gemini-cli format is flat (no nested "token") — must not be
-        // mistaken for an Antigravity file.
-        let json = #"{"access_token":"x","refresh_token":"y","expiry_date":123}"#
-        XCTAssertNil(GeminiCollector.parseAntigravityCreds(Data(json.utf8)))
-    }
-
-    func test_parseAntigravityCreds_garbageReturnsNil() {
-        XCTAssertNil(GeminiCollector.parseAntigravityCreds(Data("not json".utf8)))
-        XCTAssertNil(GeminiCollector.parseAntigravityCreds(Data("{}".utf8)))
-    }
-
-    // MARK: - RFC3339-nano expiry parsing
-
-    func test_parseExpiry_microsecondFractionWithOffset() {
-        // 6-digit fraction + non-Z offset — the strict ISO formatter rejects
-        // this; the fraction-stripping fallback must still parse it, and the
-        // +09:00 offset must be honoured (== 2026-06-20T17:08:45Z).
-        let d = GeminiCollector.parseAntigravityExpiry("2026-06-21T02:08:45.204796+09:00")
-        XCTAssertNotNil(d)
-        let ref = ISO8601DateFormatter()
-        let expected = ref.date(from: "2026-06-20T17:08:45Z")!
-        XCTAssertEqual(d!.timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 1.0)
-    }
-
-    func test_parseExpiry_threeDigitFractionZulu() {
-        XCTAssertNotNil(GeminiCollector.parseAntigravityExpiry("2026-06-22T15:07:33.123Z"))
-    }
-
-    func test_parseExpiry_noFraction() {
-        XCTAssertNotNil(GeminiCollector.parseAntigravityExpiry("2026-06-22T15:07:33Z"))
-    }
-
-    func test_parseExpiry_garbageReturnsNil() {
-        XCTAssertNil(GeminiCollector.parseAntigravityExpiry("nonsense"))
-        XCTAssertNil(GeminiCollector.parseAntigravityExpiry(""))
-    }
 
     // MARK: - Form URL encoding (refresh body)
 
@@ -87,20 +24,17 @@ final class GeminiAntigravityCredsTests: XCTestCase {
         XCTAssertEqual(encoded, "grant_type=refresh_token")
     }
 
-    // MARK: - Embedded public client secrets (split-literal reassembly)
+    // MARK: - Embedded public client secret (split-literal reassembly)
 
-    func test_publicClientSecrets_reassembleToValidShape() {
-        // Guards against a typo in the split string literals. These are public
-        // installed-app secrets (GOCSPX-, 35 chars) — assert shape only, never
+    func test_publicClientSecret_reassemblesToValidShape() {
+        // Guards against a typo in the split string literals. This is a public
+        // installed-app secret (GOCSPX-, 35 chars) — assert shape only, never
         // embed the full literal here (keeps the scanner quiet too).
-        for secret in [GeminiOAuthClient.cliSecret, GeminiOAuthClient.agSecret] {
-            XCTAssertTrue(secret.hasPrefix("GOCSPX-"))
-            XCTAssertEqual(secret.count, 35)
-            XCTAssertFalse(secret.contains(" "))
-        }
+        let secret = GeminiOAuthClient.cliSecret
+        XCTAssertTrue(secret.hasPrefix("GOCSPX-"))
+        XCTAssertEqual(secret.count, 35)
+        XCTAssertFalse(secret.contains(" "))
         XCTAssertTrue(GeminiOAuthClient.cliId.hasSuffix(".apps.googleusercontent.com"))
-        XCTAssertTrue(GeminiOAuthClient.agId.hasSuffix(".apps.googleusercontent.com"))
-        XCTAssertNotEqual(GeminiOAuthClient.cliSecret, GeminiOAuthClient.agSecret)
     }
 
     // MARK: - Quota bucket parsing (the 3.1 Pro models agy reports)

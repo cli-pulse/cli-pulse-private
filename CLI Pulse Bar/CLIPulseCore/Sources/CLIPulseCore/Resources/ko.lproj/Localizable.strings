@@ -1084,6 +1084,9 @@
 "collector_status.waiting_for" = "%@ 실행 대기 중";
 "collector_status.waiting_for_codex_hint" = "이 Mac의 Codex 로그인을 갱신해야 하며, 갱신은 Codex만 할 수 있습니다. 다음에 Codex를 실행하면 이 한도도 업데이트됩니다.";
 "collector_status.last_read" = "이 Mac에서 마지막으로 읽음: %@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Antigravity 한도";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse는 여기에 Antigravity 한도를 표시하지 않습니다. 확인하려면 터미널에서 agy usage를 실행하세요.";
 "collector_status.not_set_up" = "설정되지 않음";
 "collector_status.not_set_up_hint" = "설정을 열어 이 공급자를 연결하세요.";
 "collector_status.no_data" = "데이터 없음";

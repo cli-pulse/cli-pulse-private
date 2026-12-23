@@ -6,9 +6,10 @@ import Foundation
 // is the server, on 127.0.0.1; CLI Pulse is a client. What crosses, both ways,
 // is in this file.
 
-/// What CLI Pulse tells Antigravity HUD: Antigravity's limits, the plan's
-/// name and when each limit resets. Nothing else may be added here: no token,
-/// no account, no other provider.
+/// What CLI Pulse tells Antigravity HUD: Antigravity's limits and when each
+/// resets. Nothing else may be added here: no token, no account, no other
+/// provider. The protocol also takes the plan's name, which a reading of the
+/// limits does not have.
 struct AntigravityHUDQuota: Encodable, Equatable, Sendable {
     struct Window: Encodable, Equatable, Sendable {
         let usedPct: Double
@@ -23,7 +24,6 @@ struct AntigravityHUDQuota: Encodable, Equatable, Sendable {
     }
 
     let provider = "antigravity"
-    let plan: String?
     let updatedAt: String
     let pools: [Pool]
 
@@ -48,7 +48,6 @@ struct AntigravityHUDQuota: Encodable, Equatable, Sendable {
                  fiveHour: window(.gemini, .fiveHour), weekly: window(.gemini, .weekly)),
         ].filter { $0.fiveHour != nil || $0.weekly != nil }
         guard !pools.isEmpty else { return nil }
-        plan = quota.planName
         updatedAt = sharedISO8601Formatter.string(from: readAt)
     }
 }

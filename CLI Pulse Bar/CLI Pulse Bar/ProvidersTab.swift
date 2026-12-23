@@ -1336,8 +1336,7 @@ struct EnhancedProviderCard: View {
                     .padding(.vertical, 2)
                 }
 
-                // 1.66: Antigravity HUD's current session, under Antigravity's
-                // limits.
+                // 1.66: Antigravity HUD's current session, under the limits.
                 if showsAntigravityHUD {
                     AntigravityHUDCardRow()
                 }

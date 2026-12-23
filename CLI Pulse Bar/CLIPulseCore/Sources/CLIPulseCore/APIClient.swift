@@ -2329,6 +2329,7 @@ public actor APIClient {
             "provider_summary",
             params: UserTodayParams(p_user_today: Self.localTodayKey())
         )
+        let now = Date()
         return providers.map { provider in
             let name = provider.provider ?? ""
             // v1.9.4: attach a minimal metadata so cloud-only rows (provider
@@ -2345,7 +2346,7 @@ public actor APIClient {
                 supports_exact_cost: false,
                 supports_quota: true
             )
-            return ProviderUsage(
+            let row = ProviderUsage(
                 provider: name,
                 today_usage: Self.clampedInt(provider.today_usage) ?? 0,
                 week_usage: Self.clampedInt(provider.total_usage) ?? 0,
@@ -2365,6 +2366,12 @@ public actor APIClient {
                 recent_errors: [],
                 metadata: meta
             )
+            // 1.67: Antigravity's limits are no longer read at each refresh,
+            // so the account can keep one for long after it has reset. Every
+            // device reads the account here. Only for these: another
+            // provider's row is written again at its Mac's next refresh.
+            guard row.tiers.contains(where: AntigravityLimits.isOne) else { return row }
+            return row.withoutPastLimits(now: now, resetStatus: row.status_text)
         }
     }
 
@@ -2402,6 +2409,7 @@ public actor APIClient {
     private static func mapProviderAccountSummary(
         _ rows: [ProviderAccountSummaryPayload]
     ) -> ProviderAccountSummaryResult {
+        let now = Date()
         var providers: [ProviderUsage] = []
         var providerAccounts: [ProviderAccountUsage] = []
 
@@ -2433,31 +2441,31 @@ public actor APIClient {
                         sharedISO8601Parse
                     )
                 )
-                let statusText: String = {
-                    let explicit = account.status_text?
+                func statusText(_ sent: String?) -> String {
+                    let explicit = sent?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     if let explicit, !explicit.isEmpty { return explicit }
                     return account.status == "disabled"
                         ? "Disabled"
                         : "Operational"
-                }()
+                }
 
-                return (
-                    account,
-                    ProviderAccountUsage(
-                        id: id,
-                        provider: kind,
-                        accountLabel: account.account_label,
-                        planEvidence: evidence,
-                        quota: clampedInt(account.quota),
-                        remaining: clampedInt(account.remaining),
-                        tiers: account.tiers ?? [],
-                        resetTime: account.reset_time,
-                        observedAt: account.observed_at,
-                        sourceDeviceID: account.source_device_id,
-                        statusText: statusText
-                    )
+                let usage = ProviderAccountUsage(
+                    id: id,
+                    provider: kind,
+                    accountLabel: account.account_label,
+                    planEvidence: evidence,
+                    quota: clampedInt(account.quota),
+                    remaining: clampedInt(account.remaining),
+                    tiers: account.tiers ?? [],
+                    resetTime: account.reset_time,
+                    observedAt: account.observed_at,
+                    sourceDeviceID: account.source_device_id,
+                    statusText: statusText(account.status_text)
                 )
+                // As in `providers()`.
+                guard usage.tiers.contains(where: AntigravityLimits.isOne) else { return (account, usage) }
+                return (account, usage.withoutPastLimits(now: now, resetStatus: statusText(nil)))
             }
 
             providerAccounts.append(
