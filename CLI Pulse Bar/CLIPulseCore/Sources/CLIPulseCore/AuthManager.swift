@@ -975,6 +975,7 @@ extension AppState {
 
     public func restoreSession() async {
         launchRestorePending = false
+        defer { pushWaitsForRestore = false }
         // 1.63 (A1): not while a sign-out is still revoking its session: the
         // session it would find is the one being left.
         guard !api.hasPendingSignOut else { return }
@@ -1047,8 +1048,9 @@ extension AppState {
             // `completeAuthenticatedSignIn` for the full rationale.
             await completeAuthenticatedSignIn(session)
             // 1.65: signed out and signing in again by now, the flag is that
-            // sign-in's.
-            loadingEnded()
+            // sign-in's. 1.67: this starts the refresh that was skipped behind
+            // the restore, which is a push's if one waited for it.
+            WidgetRefreshPush.$waitedForRestore.withValue(pushWaitsForRestore) { loadingEnded() }
         case .unavailable:
             // 1.60: no account on this launch, so no "Last cloud upload" of
             // one; the next sign-in may be another account.

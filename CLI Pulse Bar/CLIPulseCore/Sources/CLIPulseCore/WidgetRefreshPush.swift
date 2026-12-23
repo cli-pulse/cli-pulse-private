@@ -31,12 +31,16 @@ public enum WidgetRefreshPush {
         let aps = userInfo["aps"] as? [String: Any]
         return (aps?["content-available"] as? NSNumber)?.intValue == 1 && aps?["alert"] == nil
     }
+
+    /// Bound for the refresh of a session restore that a push waited for
+    /// (`AppState.pushWaitsForRestore`).
+    @TaskLocal static var waitedForRestore = false
 }
 
 extension AppState {
     /// Brings the account's figures and gives them to the widgets, in at most
-    /// `limit` seconds. No alert is announced on the way: the next refresh
-    /// does that (`Callbacks.announcesAlerts`).
+    /// `limit` seconds. No alert is announced on the way, nor by what the push
+    /// waited for in vain: the next refresh does that (`mayAnnounceAlerts`).
     public func answerWidgetPush(
         atMost limit: TimeInterval = WidgetRefreshPush.limit
     ) async -> WidgetRefreshPush.Outcome {
@@ -48,8 +52,12 @@ extension AppState {
         let before = lastRefresh
         let work = Task { await refreshForWidgetPush() }
         let answer = await waitForValue(of: work, atMost: limit)
-        // Out of time. A refresh of `work`'s own stops before it commits.
-        if answer == nil { work.cancel() }
+        if answer == nil {
+            // Out of time. A refresh of `work`'s own stops before it commits.
+            // Any other goes on, and is the one to keep quiet if no figures came.
+            work.cancel()
+            if lastRefresh == before { refreshThatOutlivedPush = dataRefreshManager.loadingOwner }
+        }
         // iOS may suspend the app at the answer, so what a refresh gave the
         // widgets, or a sign-out took from them, is written first.
         await withCheckedContinuation { written in
@@ -60,6 +68,14 @@ extension AppState {
         return isAuthenticated && lastRefresh != before ? .updated : answer ?? .failed
     }
 
+    /// Whether the refresh that asks may announce new alerts. One that runs for
+    /// a push may not, also when it ends after the answer: nobody asked for it,
+    /// and the app is in the background. Any other may, whatever became of that one.
+    var mayAnnounceAlerts: Bool {
+        guard !answersWidgetPush, !WidgetRefreshPush.waitedForRestore else { return false }
+        return refreshThatOutlivedPush == nil || refreshThatOutlivedPush != dataRefreshManager.loadingOwner
+    }
+
     /// The answer when no new figures came: whether any were asked for.
     private func refreshForWidgetPush() async -> WidgetRefreshPush.Outcome {
         // A launch that found the iPhone locked has put its restore off, and a
@@ -67,6 +83,7 @@ extension AppState {
         restoreSessionIfIdle()
         while launchRestorePending || sessionRestoresInFlight > 0
             || idleSessionRestoreTask != nil || deferredSessionRestoreInFlight {
+            pushWaitsForRestore = true
             do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return .failed }   // cancelled
         }
         // A restore, as after a background launch, brings a refresh of its own.

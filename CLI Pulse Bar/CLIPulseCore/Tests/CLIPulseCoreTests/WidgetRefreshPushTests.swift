@@ -24,6 +24,7 @@ final class WidgetRefreshPushTests: XCTestCase {
     private static let touchedDefaults = [
         LocalScanConsentStore.key,
         "cli_pulse_previous_alert_ids_v1", "cli_pulse_previous_alert_suppression_keys_v1",
+        "cli_pulse_notifications",
     ]
     private var savedDefaults: [(String, Any?)] = []
     private var written = Written()
@@ -235,10 +236,7 @@ final class WidgetRefreshPushTests: XCTestCase {
     /// is waiting for.
     func test_a_push_shows_no_banner_and_the_next_refresh_does() async {
         let id = "alert-\(UUID().uuidString)"
-        SessionRestoreStub.respond { request in
-            guard request.url?.path == Self.alertsPath else { return Self.answer(request) }
-            return .status(200, #"[{"id":"\#(id)","type":"Example","severity":"Warning","title":"Example"}]"#)
-        }
+        SessionRestoreStub.respond { Self.answer($0, alert: id) }
         let state = await makeState()
         XCTAssertTrue(state.refreshContext().notificationsEnabled, "control")
         var banners: [String] = []
@@ -262,6 +260,130 @@ final class WidgetRefreshPushTests: XCTestCase {
         XCTAssertEqual(banners, [id], "the push took the alert's banner")
         await refresh()
         XCTAssertEqual(banners, [id], "control: once")
+    }
+
+    /// The launch's refresh is a task of its own: the push stops waiting for
+    /// it, and it goes on. What it brings behind the answer is still the push's
+    /// doing.
+    func test_a_refresh_that_outlives_the_push_shows_no_banner_either() async {
+        let id = "alert-\(UUID().uuidString)"
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.healthPath ? .held(200, "{}") : Self.answer($0, alert: id)
+        }
+        let state = await makeState()
+        var banners: [String] = []
+        let launch = Self.requestRefresh(of: state) { banners.append($0.id) }
+        await Self.until { SessionRestoreStub.count(Self.healthPath) == 1 }
+
+        let answer = await state.answerWidgetPush(atMost: 0.5)
+        XCTAssertEqual(answer, .failed, "control: out of time")
+        XCTAssertTrue(state.isLoading, "control: the refresh is still out")
+        SessionRestoreStub.respond { Self.answer($0, alert: id) }
+        SessionRestoreStub.releaseHeld(path: Self.healthPath)
+        await launch.value
+        XCTAssertEqual(state.alerts.map(\.id), [id], "control: the alert came")
+        XCTAssertEqual(banners, [], "a banner out of a push")
+        XCTAssertFalse(Self.isSeen(id), "no refresh would announce it again")
+
+        await Self.requestRefresh(of: state) { banners.append($0.id) }.value
+        XCTAssertEqual(banners, [id], "the push took the alert's banner")
+        XCTAssertTrue(Self.isSeen(id))
+    }
+
+    /// Only that refresh is quiet: one that replaces it announces as usual.
+    func test_a_refresh_that_replaces_the_one_a_push_waited_for_announces() async {
+        let id = "alert-\(UUID().uuidString)"
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.healthPath ? .held(200, "{}") : Self.answer($0, alert: id)
+        }
+        let state = await makeState()
+        var banners: [String] = []
+        let launch = Self.requestRefresh(of: state) { banners.append($0.id) }
+        await Self.until { SessionRestoreStub.count(Self.healthPath) == 1 }
+        let answer = await state.answerWidgetPush(atMost: 0.5)
+        XCTAssertEqual(answer, .failed, "control: out of time")
+
+        // As a sign-out does: the refresh is cancelled and holds nothing.
+        SessionRestoreStub.respond { Self.answer($0, alert: id) }
+        state.dataRefreshManager.cancelInFlightRefresh()
+        state.isLoading = false
+        await Self.requestRefresh(of: state) { banners.append($0.id) }.value
+        XCTAssertEqual(banners, [id])
+        XCTAssertTrue(Self.isSeen(id))
+        await launch.value
+        XCTAssertEqual(banners, [id])
+    }
+
+    /// Nor is one that began once the push had its figures, and was still
+    /// reading what follows them.
+    func test_a_refresh_begun_after_the_figures_of_a_push_announces() async {
+        let id = "alert-\(UUID().uuidString)"
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.dailyRowsPath ? .held(200, "[]") : Self.answer($0, alert: id)
+        }
+        let state = await makeState()
+        var banners: [String] = []
+        let push = Task { @MainActor in await state.answerWidgetPush(atMost: 3) }
+        await Self.until { SessionRestoreStub.count(Self.dailyRowsPath) == 1 && !state.isLoading }
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.healthPath ? .held(200, "{}") : Self.answer($0, alert: id)
+        }
+        let next = Self.requestRefresh(of: state) { banners.append($0.id) }
+        let answer = await push.value
+        XCTAssertEqual(answer, .updated, "control: the figures came")
+        XCTAssertTrue(state.isLoading, "control: the next refresh is out")
+
+        SessionRestoreStub.releaseHeld(path: Self.healthPath)
+        await next.value
+        XCTAssertEqual(banners, [id])
+        XCTAssertTrue(Self.isSeen(id))
+    }
+
+    /// The restore itself can outlive the push, and brings its refresh then.
+    /// Down the real path, so with the banners switched off: the live one needs
+    /// an app bundle. An alert is recorded as seen all the same.
+    func test_the_refresh_of_a_restore_that_outlives_the_push_is_quiet_too() async {
+        let id = "alert-\(UUID().uuidString)"
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.userPath ? .held(200, Self.user) : Self.answer($0, alert: id)
+        }
+        let state = await makeState(signedIn: false)
+        state.notificationsEnabled = false
+        await pushThatALaunchOutlives(state)
+
+        SessionRestoreStub.releaseHeld(path: Self.userPath)
+        await Self.launchEnds(state)
+        XCTAssertEqual(state.alerts.map(\.id), [id], "control: the alert came")
+        XCTAssertFalse(Self.isSeen(id), "no refresh would announce it again")
+
+        state.notificationsEnabled = true
+        var banners: [String] = []
+        await Self.requestRefresh(of: state) { banners.append($0.id) }.value
+        XCTAssertEqual(banners, [id], "the push took the alert's banner")
+        XCTAssertTrue(Self.isSeen(id))
+    }
+
+    /// A restore that ended without a session brought no refresh. That of a
+    /// later one is nothing of the push's.
+    func test_a_restore_after_the_one_a_push_waited_for_announces() async {
+        let id = "alert-\(UUID().uuidString)"
+        SessionRestoreStub.respond {
+            $0.url?.path == Self.userPath ? .heldFail(URLError(.timedOut)) : Self.answer($0, alert: id)
+        }
+        let state = await makeState(signedIn: false)
+        defer { state.cancelDeferredSessionRestore() }
+        state.makeNetworkReturnMonitor = { LockedKeychainTests.NoNetworkMonitor() }
+        state.notificationsEnabled = false
+        await pushThatALaunchOutlives(state)
+
+        SessionRestoreStub.releaseHeld(path: Self.userPath)
+        await Self.until { state.sessionRestoresInFlight == 0 }
+        XCTAssertFalse(state.isAuthenticated, "control: the restore was put off")
+        SessionRestoreStub.respond { Self.answer($0, alert: id) }
+        await state.restoreSession()
+        await Self.launchEnds(state)
+        XCTAssertEqual(state.alerts.map(\.id), [id], "control: the alert came")
+        XCTAssertTrue(Self.isSeen(id))
     }
 
     // MARK: - The app target
@@ -315,6 +437,46 @@ final class WidgetRefreshPushTests: XCTestCase {
             return .status(200, #"[{"provider":"Claude","today_usage":1200,"total_usage":3400,"quota":100,"remaining":40}]"#)
         default: return .status(200, "[]")
         }
+    }
+
+    /// The same, with one alert in the account.
+    private static func answer(_ request: URLRequest, alert id: String) -> SessionRestoreStub.Answer {
+        guard request.url?.path == alertsPath else { return answer(request) }
+        return .status(200, #"[{"id":"\#(id)","type":"Example","severity":"Warning","title":"Example"}]"#)
+    }
+
+    private static func isSeen(_ id: String) -> Bool {
+        UserDefaults.standard.stringArray(forKey: "cli_pulse_previous_alert_ids_v1")?.contains(id) ?? false
+    }
+
+    /// A refresh as the app starts one, a task of its own, with the banners
+    /// recorded.
+    private static func requestRefresh(
+        of state: AppState, banner: @escaping (AlertRecord) -> Void
+    ) -> Task<Void, Never> {
+        state.dataRefreshManager.requestRefresh {
+            await state.dataRefreshManager.refreshAll(
+                context: state.refreshContext(), callbacks: callbacks(of: state, banner: banner))
+        }
+    }
+
+    /// A launch for a push whose restore is still out when the push is answered.
+    private func pushThatALaunchOutlives(_ state: AppState) async {
+        AppState.persistAuthTokens(access: "access", refresh: "refresh-1")
+        state.launchRestorePending = true
+        let push = Task { @MainActor in await state.answerWidgetPush(atMost: 0.5) }
+        await Self.until { state.answersWidgetPush }
+        Task { @MainActor in await state.restoreSession() }
+        let answer = await push.value
+        XCTAssertEqual(answer, .failed, "control: out of time")
+        XCTAssertEqual(state.sessionRestoresInFlight, 1, "control: the restore is still out")
+    }
+
+    /// Signed in, and the refresh that comes with it is done.
+    private static func launchEnds(_ state: AppState) async {
+        await until { state.isAuthenticated && !state.isLoading && state.sessionRestoresInFlight == 0 }
+        state.stopRefreshLoop()
+        await state.dataRefreshManager.refreshTask?.value
     }
 
     private func makeState(signedIn: Bool = true) async -> AppState {

@@ -1207,8 +1207,14 @@ public final class AppState: ObservableObject {
     /// unlock runs it.
     var refreshOwedAfterUnlock = false
     /// 1.67: the server's silent push is being answered (`answerWidgetPush`).
-    /// No refresh announces an alert meanwhile (`Callbacks.announcesAlerts`).
+    /// No refresh announces an alert meanwhile (`mayAnnounceAlerts`).
     var answersWidgetPush = false
+    /// 1.67: the refresh a push was still waiting for when its time was up, by
+    /// its number (`DataRefreshManager.loadingOwner`): it announces none either.
+    var refreshThatOutlivedPush: UInt64?
+    /// 1.67: a push has waited for the session restore that is out. The refresh
+    /// which that brings announces none, however late it comes.
+    var pushWaitsForRestore = false
     /// 1.67: what the last refresh went on to read once its figures were on
     /// screen (`completeRefresh`).
     var readsAfterRefresh: [Task<Void, Never>] = []

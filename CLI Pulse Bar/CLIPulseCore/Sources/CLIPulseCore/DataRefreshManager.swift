@@ -358,7 +358,7 @@ internal final class DataRefreshManager {
     /// it woke it used to clear the flag of whatever held it by then: a refresh
     /// started after signing in again, or the spinner of the sign-in itself, so
     /// two refreshes could overlap.
-    private var loadingOwner: UInt64?
+    private(set) var loadingOwner: UInt64?
     /// The last number drawn for `loadingOwner`.
     private var lastLoadingOwner: UInt64 = 0
     #if os(macOS)
@@ -4552,7 +4552,7 @@ extension AppState {
                 #endif
             },
             sendNotification: { [weak self] in self?.sendNotification(for: $0) },
-            announcesAlerts: { [weak self] in !(self?.answersWidgetPush ?? false) },
+            announcesAlerts: { [weak self] in self?.mayAnnounceAlerts ?? true },
             afterRefresh: { [weak self] in self?.completeRefresh() },
             handleTokenExpired: { [weak self] message in
                 self?.signOut(onItsOwn: true)
