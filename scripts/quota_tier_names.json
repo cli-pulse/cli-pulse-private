@@ -26,7 +26,7 @@
    "display": "TRANSLATE",
    "l10n_key": "quota_tier.window_5h",
    "reason": "A time window this app named itself (no vendor calls it this — Codex's own helper path calls the same window \"Session\"), so a Japanese user gains nothing from the English and loses nothing on the billing page. The digit must survive and only the unit/noun localize (\"5時間ウィンドウ\"); translate strictly at the render site, since WatchRingMath and the desktop's windowMinutesForTier parse the stored name.",
-   "producers": "Swift ClaudeResultBuilder; Swift CodexCollector; Swift AlibabaCollector; Python helper (Claude OAuth); HelperSwift ClaudeQuotaFetcher; Android ClaudeCollector + CodexCollector + DemoDataProvider; Tauri desktop claude.rs/codex.rs/alibaba.rs"
+   "producers": "Swift ClaudeResultBuilder; Swift CodexCollector; Swift AlibabaCollector; Swift ZaiCollector (a 5-hour `TOKENS_LIMIT` or `CREDIT_LIMIT`); Python helper (Claude OAuth); HelperSwift ClaudeQuotaFetcher; Android ClaudeCollector + CodexCollector + DemoDataProvider; Tauri desktop claude.rs/codex.rs/alibaba.rs"
   },
   {
    "name": "AI Credits",
@@ -106,8 +106,8 @@
    "name": "Credits",
    "display": "TRANSLATE",
    "l10n_key": "quota_tier.credits",
-   "reason": "The same generic unit-of-account bucket shape as \"Bonus\": seven Swift collectors, Android and the desktop all apply it to unrelated providers' balances, so it cannot be any one vendor's SKU. \"Credits\" has a standard loanword/translation everywhere and translating it does not contradict any billing page.",
-   "producers": "Swift AugmentCollector, CodebuffCollector, CodexCollector, GrokCollector, KiloCollector, KimiK2Collector, QoderCollector; Android CodexCollector + AugmentCollector; Tauri augment/codebuff/codex/crof/grok/kilo/kimik2/openrouter"
+   "reason": "The same generic unit-of-account bucket shape as \"Bonus\": eight Swift collectors, Android and the desktop all apply it to unrelated providers' balances, so it cannot be any one vendor's SKU. \"Credits\" has a standard loanword/translation everywhere and translating it does not contradict any billing page.",
+   "producers": "Swift AugmentCollector, CodebuffCollector, CodexCollector, GrokCollector, KiloCollector, KimiK2Collector, QoderCollector, ZaiCollector (a `CREDIT_LIMIT` of another length); Android CodexCollector + AugmentCollector; Tauri augment/codebuff/codex/crof/grok/kilo/kimik2/openrouter"
   },
   {
    "name": "Daily",
@@ -351,7 +351,7 @@
    "display": "TRANSLATE",
    "l10n_key": "quota_tier.tokens",
    "reason": "Generic unit of consumption, mapped by OUR switch from Z.ai's opaque `TOKENS_LIMIT` — the visible word is our choice, not the vendor's string. Note the sibling `default: name = limit.type` arm, so any future limit kind arrives raw and must pass through untouched.",
-   "producers": "Swift ZaiCollector (maps server `TOKENS_LIMIT`); Tauri zai.rs tier_name()"
+   "producers": "Swift ZaiCollector (maps a server `TOKENS_LIMIT` that is neither the 5-hour nor the weekly window); Tauri zai.rs tier_name()"
   },
   {
    "name": "USD Balance",
@@ -378,7 +378,7 @@
    "display": "TRANSLATE",
    "l10n_key": "quota_tier.weekly",
    "reason": "Pure generic time window, emitted by nine unrelated collectors, which is itself evidence it is our description and not any vendor's label. Safe ONLY because the mapping is display-only: WatchRingMath.weeklyTier takes the tier whose role is secondary and otherwise falls back to localizedCaseInsensitiveContains(\"week\"). Only Codex tiers carry a role (written by 1.55+ writers, or inferred at display by CodexQuotaWindows.resolved, from this very name for older rows), so every other provider's weekly window is found by the stored English, which must stay English.",
-   "producers": "Swift ClaudeResultBuilder, CodexCollector, AlibabaCollector, CodebuffCollector, KimiCollector, StepFunCollector, WindsurfCollector, OpenCodeGoCollector, SakanaCollector, MiniMaxCollector; Python helper (Claude + Codex); HelperSwift Claude+Codex fetchers; Android ClaudeCollector + CodexCollector + KimiCollector + DemoDataProvider; Tauri claude/codex/alibaba/kimi/stepfun/codebuff"
+   "producers": "Swift ClaudeResultBuilder, CodexCollector, AlibabaCollector, CodebuffCollector, KimiCollector, StepFunCollector, WindsurfCollector, OpenCodeGoCollector, SakanaCollector, MiniMaxCollector, ZaiCollector; Python helper (Claude + Codex); HelperSwift Claude+Codex fetchers; Android ClaudeCollector + CodexCollector + KimiCollector + DemoDataProvider; Tauri claude/codex/alibaba/kimi/stepfun/codebuff"
   },
   {
    "name": "Window",

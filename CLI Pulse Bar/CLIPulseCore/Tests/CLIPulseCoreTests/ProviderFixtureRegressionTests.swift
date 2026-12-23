@@ -198,9 +198,9 @@ final class ProviderFixtureRegressionTests: XCTestCase {
         assertTierNames(result.usage, ["5h Window", "Weekly", "Monthly"])
     }
 
-    func testZaiFixtureKeepsTokensAsPrimaryLimit() throws {
+    func testZaiFixtureKeepsTheFiveHourWindowAsPrimaryLimit() throws {
         let json = """
-        {"code":200,"data":{"limits":[{"type":"TOKENS_LIMIT","usage":500000,"remaining":500000,"nextResetTime":1745337600000},{"type":"TIME_LIMIT","usage":50,"remaining":250}],"planName":"Pro"}}
+        {"code":200,"data":{"limits":[{"type":"TIME_LIMIT","unit":5,"number":1,"usage":300,"currentValue":50,"remaining":250},{"type":"TOKENS_LIMIT","unit":3,"number":5,"usage":1000000,"currentValue":400000,"remaining":600000,"nextResetTime":1745337600000}],"planName":"Pro"}}
         """.data(using: .utf8)!
 
         let parsed = try ZaiCollector.parseResponse(json)
@@ -209,8 +209,8 @@ final class ProviderFixtureRegressionTests: XCTestCase {
         assertDataKind(result, .quota)
         XCTAssertEqual(result.usage.plan_type, "Pro")
         XCTAssertEqual(result.usage.quota, 1_000_000)
-        XCTAssertEqual(result.usage.remaining, 500_000)
-        assertTierNames(result.usage, ["Tokens", "Time"])
+        XCTAssertEqual(result.usage.remaining, 600_000)
+        assertTierNames(result.usage, ["5h Window", "Time"])
     }
 
     func testKimiFixtureKeepsWeeklyThenFiveHourRateLimit() throws {

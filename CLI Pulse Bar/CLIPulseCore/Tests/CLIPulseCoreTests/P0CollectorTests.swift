@@ -40,25 +40,112 @@ final class WarpCollectorTests: XCTestCase {
 // MARK: - z.ai
 
 final class ZaiCollectorTests: XCTestCase {
-    func testParseTokensLimit() throws {
-        let json = """
-        {"code":200,"data":{"limits":[{"type":"TOKENS_LIMIT","usage":500000,"remaining":500000,"nextResetTime":1745337600000}],"planName":"Pro"}}
-        """.data(using: .utf8)!
-        let z = try ZaiCollector.parseResponse(json)
-        XCTAssertEqual(z.limits.count, 1)
-        XCTAssertEqual(z.limits[0].type, "TOKENS_LIMIT")
-        XCTAssertEqual(z.limits[0].usage, 500000)
-        XCTAssertEqual(z.limits[0].remaining, 500000)
-        XCTAssertNotNil(z.limits[0].nextResetTime)
-        XCTAssertEqual(z.planName, "Pro")
+    /// A plan whose windows come as a percentage only, with the monthly MCP allowance.
+    private static let percentPlan = """
+    {"code":200,"msg":"Operation successful","success":true,"data":{"level":"pro","limits":[
+     {"type":"TIME_LIMIT","unit":5,"number":1,"usage":1000,"currentValue":30,"remaining":970,"percentage":3,"nextResetTime":1767225600000,"usageDetails":[{"modelCode":"search-prime","usage":30}]},
+     {"type":"TOKENS_LIMIT","unit":6,"number":1,"percentage":40,"nextResetTime":1767225600000},
+     {"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":12}]}}
+    """
+    /// A plan that counts credits.
+    private static let creditPlan = """
+    {"code":200,"msg":"success","success":true,"data":{"level":"lite","limits":[
+     {"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":100,"remaining":1900,"percentage":5,"nextResetTime":1767225600000},
+     {"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":10000,"currentValue":1000,"remaining":9000,"percentage":10,"nextResetTime":1767225600000}]}}
+    """
+
+    private func usage(_ json: String) throws -> ProviderUsage {
+        ZaiCollector().buildResult(try ZaiCollector.parseResponse(Data(json.utf8))).usage
     }
 
-    func testParseMultipleLimits() throws {
-        let json = """
-        {"data":{"limits":[{"type":"TOKENS_LIMIT","usage":100,"remaining":900},{"type":"TIME_LIMIT","usage":50,"remaining":250}]}}
-        """.data(using: .utf8)!
-        let z = try ZaiCollector.parseResponse(json)
+    private func usage(limits: String) throws -> ProviderUsage {
+        try usage(#"{"data":{"limits":[\#(limits)]}}"#)
+    }
+
+    func testParseCreditLimits() throws {
+        let z = try ZaiCollector.parseResponse(Data(Self.creditPlan.utf8))
         XCTAssertEqual(z.limits.count, 2)
+        XCTAssertEqual(z.limits[0].type, "CREDIT_LIMIT")
+        XCTAssertEqual(z.limits[0].total, 2000)
+        XCTAssertEqual(z.limits[0].used, 100)
+        XCTAssertEqual(z.limits[0].remaining, 1900)
+        XCTAssertEqual(z.limits[0].nextResetTime, Date(timeIntervalSince1970: 1_767_225_600))
+        XCTAssertEqual(z.planName, "Lite")
+    }
+
+    func testUsageIsTheTotalAndCurrentValueTheUsedAmount() throws {
+        let u = try usage(Self.creditPlan)
+        XCTAssertEqual(u.tiers.map(\.quota), [2000, 10000])
+        XCTAssertEqual(u.tiers.map(\.remaining), [1900, 9000])
+        XCTAssertEqual(u.quota, 2000)
+        XCTAssertEqual(u.remaining, 1900)
+        XCTAssertEqual(u.today_usage, 100)
+        XCTAssertEqual(u.reset_time, "2026-01-01T00:00:00Z")
+        XCTAssertEqual(u.status_text, "5h 95% left · Weekly 90% left")
+    }
+
+    func testTheUsedAmountMayFollowFromWhatIsLeft() throws {
+        let u = try usage(limits: #"{"type":"TOKENS_LIMIT","unit":3,"number":5,"usage":800,"remaining":600}"#)
+        XCTAssertEqual(u.quota, 800)
+        XCTAssertEqual(u.remaining, 600)
+        XCTAssertEqual(u.status_text, "200/800 used")
+    }
+
+    func testAPercentOnlyWindowIsAShareOfAHundred() throws {
+        let u = try usage(limits: #"{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":12}"#)
+        XCTAssertEqual(u.tiers.map(\.quota), [100])
+        XCTAssertEqual(u.tiers.map(\.remaining), [88])
+        XCTAssertEqual(u.status_text, "5h 88% left")
+    }
+
+    func testTheFiveHourAndTheWeeklyLimitAreNamedAndTimed() throws {
+        let u = try usage(Self.percentPlan)
+        XCTAssertEqual(u.tiers.map(\.name), ["5h Window", "Weekly", "Time"])
+        XCTAssertEqual(u.tiers.map(\.windowMinutes), [300, 10080, nil])
+        XCTAssertEqual(WatchRingMath.fiveHourTier(u)?.remaining, 88)
+        XCTAssertEqual(WatchRingMath.weeklyTier(u)?.remaining, 60)
+        XCTAssertEqual(u.remaining, 88, "the 5-hour window is the headline wherever it stands in the answer")
+        XCTAssertNil(u.reset_time)
+        XCTAssertEqual(u.plan_type, "Pro")
+        XCTAssertEqual(u.status_text, "5h 88% left · Weekly 60% left")
+    }
+
+    func testCreditWindowsReplaceTokenWindows() throws {
+        let u = try usage(limits: """
+        {"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":70},
+        {"type":"TIME_LIMIT","unit":5,"number":1,"usage":1000,"currentValue":30},
+        {"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":100},
+        {"type":"CREDIT_LIMIT","unit":5,"number":1,"usage":50000,"currentValue":5000}
+        """)
+        XCTAssertEqual(u.tiers.map(\.name), ["5h Window", "Credits", "Time"])
+        XCTAssertEqual(u.tiers.map(\.remaining), [1900, 45000, 970])
+        // A credit limit without a figure is no reason to drop the token window.
+        let unmeasured = try usage(limits: """
+        {"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":70},{"type":"CREDIT_LIMIT","unit":3,"number":5}
+        """)
+        XCTAssertEqual(unmeasured.tiers.map(\.remaining), [30])
+    }
+
+    func testALimitWithoutAnyNumberIsLeftOut() throws {
+        let u = try usage(limits: """
+        {"type":"TOKENS_LIMIT","unit":3,"number":5},{"type":"TIME_LIMIT","unit":5,"number":1,"usage":0,"currentValue":0}
+        """)
+        XCTAssertEqual(u.tiers, [])
+        XCTAssertNil(u.quota)
+        XCTAssertNil(u.remaining)
+        XCTAssertEqual(u.status_text, "Unknown")
+    }
+
+    func testNumbersMayBeDecimalsOrStringsAndAResetMayBeNull() throws {
+        let u = try usage(limits: """
+        {"type":"CREDIT_LIMIT","unit":"3","number":"5","usage":"2000","currentValue":"99.6","nextResetTime":null},
+        {"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":null,"currentValue":1e300,"percentage":10.4,"nextResetTime":0},
+        {"type":"NEW_LIMIT","percentage":140}
+        """)
+        XCTAssertEqual(u.tiers.map(\.name), ["5h Window", "Weekly", "NEW_LIMIT"])
+        XCTAssertEqual(u.tiers.map(\.quota), [2000, 100, 100])
+        XCTAssertEqual(u.tiers.map(\.remaining), [1900, 90, 0])
+        XCTAssertEqual(u.tiers.map(\.reset_time), [nil, nil, nil])
     }
 
     func testParseInvalid() {
