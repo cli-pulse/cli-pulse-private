@@ -514,7 +514,8 @@ public enum CollectorRunner {
     /// The most actionable outcome wins so one broken account is not hidden by
     /// a healthy sibling. Equal-rank outcomes use their stable telemetry token
     /// as an order-independent tie-breaker; async completion order never enters
-    /// the decision.
+    /// the decision. 1.67: an account whose login another account here has says
+    /// nothing about the provider, so whatever that other account got is shown.
     public static func providerOutcomeMap(
         _ runs: [CollectorRun]
     ) -> [ProviderKind: CollectorOutcome] {
@@ -544,13 +545,15 @@ public enum CollectorRunner {
     private static func outcomeRank(_ outcome: CollectorOutcome) -> Int {
         switch outcome {
         case .failed:
-            return 6
-        case .notReady:
-            return 5
-        case .ranButEmpty:
-            return 4
-        case .producedData:
+            return 7
+        case .notReady(.sharedCredentialTaken):
             return 3
+        case .notReady:
+            return 6
+        case .ranButEmpty:
+            return 5
+        case .producedData:
+            return 4
         case .unsupported:
             return 2
         case .disabled:
