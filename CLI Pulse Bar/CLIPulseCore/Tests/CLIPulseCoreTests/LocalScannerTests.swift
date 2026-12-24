@@ -246,13 +246,19 @@ final class LocalScannerTests: XCTestCase {
 
     /// Runs `check` while the process list holds one real process, whose
     /// command line names Claude.
+    ///
+    /// It waits for the script's first output: `/bin/sh` starts by becoming
+    /// `bash`, and the kernel gives no command line while it does.
     private func withOneClaudeProcess(_ check: (pid_t) throws -> Void) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "read line", "claude"]
+        process.arguments = ["-c", "echo; read line", "claude"]
         process.standardInput = Pipe()
+        let output = Pipe()
+        process.standardOutput = output
         try process.run()
         defer { process.terminate() }
+        XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 1).count, 1, "the script did not start")
 
         let saved = LocalScanner.procListAllPidsImpl
         defer { LocalScanner.procListAllPidsImpl = saved }
