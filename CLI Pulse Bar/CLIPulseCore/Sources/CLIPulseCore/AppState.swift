@@ -194,7 +194,8 @@ public final class AppState: ObservableObject {
                 // Nor a verdict go with a later report. The helper's copy
                 // stays: it is paused, and sends nothing.
                 noteScanVerdict(nil)
-                // 1.67: the cards lose the limits read here.
+                // 1.67: what was read here counts no more. On a synced Mac the
+                // next refresh plans from the account's figures.
                 quotaResetNotices.withdrawAll()
             }
             // 1.65 (A3): after a yes the folder is asked for at once, not when

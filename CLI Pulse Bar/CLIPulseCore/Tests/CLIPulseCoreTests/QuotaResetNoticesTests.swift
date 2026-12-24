@@ -495,8 +495,8 @@ final class QuotaResetNoticesTests: XCTestCase {
     }
 
     /// Both routes hand over the reset times. The account's figures are enough,
-    /// so each Mac of an account plans its own; an alert that was dismissed or
-    /// snoozed changes nothing here.
+    /// so each Mac of an account plans its own, also after "Not now"; an alert
+    /// that was dismissed or snoozed changes nothing here.
     func testBothRoutesPlanIt() async {
         let reset = Self.iso(2 * Self.hour, from: Date())
         for account in ["", "00000000-0000-0000-0000-00000000000a"] {
@@ -513,6 +513,7 @@ final class QuotaResetNoticesTests: XCTestCase {
                     }
                 }
                 let (state, center) = makeApp()
+                if !account.isEmpty { state.localScanConsent = .declined }
                 let alerts = await refresh(state, account: account, dismissed: dismissed)
                 XCTAssertEqual(alerts, dismissed.isEmpty ? ["quota-Claude-5h Window-95"] : [], "control")
                 let ids = await planned(state, center)
