@@ -34,6 +34,21 @@ public final class AppState: ObservableObject {
     /// fires it on every daemon collection with no debounce.
     var lastPublishedWidgetData: PublishedWidgetData?
 
+    /// Puts the encoded payload in the app group (nil takes it away) and has
+    /// the widgets draw again. Runs on `widgetWriteQueue`. A seam for tests,
+    /// which must not write there.
+    var storeWidgetData: @Sendable (Data?) -> Void = { encoded in
+        let group = UserDefaults(suiteName: "group.yyh.CLI-Pulse")
+        if let encoded {
+            group?.set(encoded, forKey: "widgetData")
+        } else {
+            group?.removeObject(forKey: "widgetData")
+        }
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
+
     // MARK: - Auth State
     //
     // v1.10 P2-3 slice 3: extracted into a child `AuthState` ObservableObject.
@@ -1191,6 +1206,18 @@ public final class AppState: ObservableObject {
     /// 1.61: a refresh was skipped while protected data was unavailable; the
     /// unlock runs it.
     var refreshOwedAfterUnlock = false
+    /// 1.67: the server's silent push is being answered (`answerWidgetPush`).
+    /// No refresh announces an alert meanwhile (`mayAnnounceAlerts`).
+    var answersWidgetPush = false
+    /// 1.67: the refresh a push was still waiting for when its time was up, by
+    /// its number (`DataRefreshManager.loadingOwner`): it announces none either.
+    var refreshThatOutlivedPush: UInt64?
+    /// 1.67: a push has waited for the session restore that is out. The refresh
+    /// which that brings announces none, however late it comes.
+    var pushWaitsForRestore = false
+    /// 1.67: what the last refresh went on to read once its figures were on
+    /// screen (`completeRefresh`).
+    var readsAfterRefresh: [Task<Void, Never>] = []
     #if os(iOS)
     var protectedDataObservers: [NSObjectProtocol] = []
     #endif

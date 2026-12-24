@@ -302,31 +302,37 @@ final class RefreshAfterSessionRestoreTests: XCTestCase {
         return state
     }
 
-    static let refreshOnlyRuntime = CLIPulseRuntimeEnvironment(
-        channel: .production,
-        bundleIdentifier: "test.refresh-after-session-restore",
-        fixedUserHome: nil,
-        resolvedFixedUserHome: nil,
-        capabilities: .init(
-            allowsTelemetry: false,
-            allowsUnsandboxedMigration: false,
-            allowsHelperRegistration: false,
-            allowsPermissionSnapshot: false,
-            allowsStoreKitBootstrap: false,
-            allowsLiveCollection: true,
-            allowsWidgetPublishing: false,
+    static let refreshOnlyRuntime = refreshRuntime(publishesWidgets: false)
+
+    /// `publishesWidgets` is for a state whose `storeWidgetData` the test has
+    /// replaced (`WidgetRefreshPushTests`): the live one writes to the app group.
+    static func refreshRuntime(publishesWidgets: Bool) -> CLIPulseRuntimeEnvironment {
+        CLIPulseRuntimeEnvironment(
+            channel: .production,
+            bundleIdentifier: "test.refresh-after-session-restore",
+            fixedUserHome: nil,
+            resolvedFixedUserHome: nil,
+            capabilities: .init(
+                allowsTelemetry: false,
+                allowsUnsandboxedMigration: false,
+                allowsHelperRegistration: false,
+                allowsPermissionSnapshot: false,
+                allowsStoreKitBootstrap: false,
+                allowsLiveCollection: true,
+                allowsWidgetPublishing: publishesWidgets,
+                allowsProductionCloudEndpoints: false,
+                allowsPassiveDiscovery: false,
+                allowsInMemoryDemoRendering: false,
+                allowsBookmarkRestoration: false,
+                allowsPetRestoration: false,
+                allowsHelperManifestRefresh: false,
+                allowsAppUpdateRefresh: false,
+                allowsCurrencyNetworkRefresh: false,
+                allowsCloudSessionRestore: false,
+                allowsBackgroundActivityAssertion: false),
             allowsProductionCloudEndpoints: false,
-            allowsPassiveDiscovery: false,
-            allowsInMemoryDemoRendering: false,
-            allowsBookmarkRestoration: false,
-            allowsPetRestoration: false,
-            allowsHelperManifestRefresh: false,
-            allowsAppUpdateRefresh: false,
-            allowsCurrencyNetworkRefresh: false,
-            allowsCloudSessionRestore: false,
-            allowsBackgroundActivityAssertion: false),
-        allowsProductionCloudEndpoints: false,
-        shouldResetQAExperience: false)
+            shouldResetQAExperience: false)
+    }
 
     /// Lets any refresh a request started run and finish.
     private static func settle() async {

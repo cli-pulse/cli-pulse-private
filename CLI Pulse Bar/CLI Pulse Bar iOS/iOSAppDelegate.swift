@@ -12,7 +12,10 @@ private let pushLogger = Logger(subsystem: "com.clipulse", category: "iOSPush")
 /// invited deleting this class along with the retired session plane, which
 /// would have been wrong: `DataRefreshManager.sendNotification(for:)` schedules
 /// LOCAL notifications for ALERTS with no `#if os()` guard, so alert banners
-/// and alert taps land here too. Alerts are live — 2302 rows across 44 users.
+/// and alert taps land here too. Alerts are live.
+///
+/// 1.67: and it answers our server's silent push, which lets the widgets update
+/// while the app is closed.
 ///
 /// Why this file exists at all (the iOS app is otherwise pure SwiftUI):
 /// SwiftUI has no first-class hook for
@@ -102,6 +105,25 @@ final class iOSAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         //   * Network failure during initial APNs registration
         // Logged at INFO because it's expected on most dev installs.
         pushLogger.info("APNs registration failed: \(error.localizedDescription, privacy: .public)")
+    }
+
+    // ── Silent push ────────────────────────────────────────────
+
+    /// 1.67: our server's request to update the widgets, with nothing to show
+    /// (`AppState.answerWidgetPush`). iOS decides whether and when it arrives.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+        // In front, the app's own refresh loop does this.
+        guard application.applicationState == .background,
+              WidgetRefreshPush.isOne(userInfo),
+              let state = Self.sharedAppState else { return .noData }
+        switch await state.answerWidgetPush() {
+        case .updated: return .newData
+        case .nothingToDo: return .noData
+        case .failed: return .failed
+        }
     }
 
     // ── Foreground display ─────────────────────────────────────

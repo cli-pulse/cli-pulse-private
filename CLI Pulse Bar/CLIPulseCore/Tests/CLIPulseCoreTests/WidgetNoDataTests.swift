@@ -379,19 +379,27 @@ final class WidgetNoDataTests: XCTestCase {
             "guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {",
             "return",
             "}",
-            "Self.widgetWriteQueue.async {",
-            #"UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.removeObject(forKey: "widgetData")"#,
-            "#if canImport(WidgetKit)",
-            "WidgetCenter.shared.reloadAllTimelines()",
-            "#endif",
-            "}",
+            "let store = storeWidgetData",
+            "Self.widgetWriteQueue.async { store(nil) }",
             "}",
         ])
         // The same suite, key and queue as the write.
         let publish = try block("func publishWidgetData()", in: refresh)
-        XCTAssertTrue(publish.contains(
-            #"UserDefaults(suiteName: "group.yyh.CLI-Pulse")?.set(encoded, forKey: "widgetData")"#), "\(publish)")
-        XCTAssertTrue(publish.contains("Self.widgetWriteQueue.async {"))
+        XCTAssertTrue(publish.contains("let store = storeWidgetData"), "\(publish)")
+        XCTAssertTrue(publish.contains("Self.widgetWriteQueue.async { store(encoded) }"), "\(publish)")
+        XCTAssertEqual(try block("var storeWidgetData:", in: code(core + "AppState.swift")), [
+            "var storeWidgetData: @Sendable (Data?) -> Void = { encoded in",
+            #"let group = UserDefaults(suiteName: "group.yyh.CLI-Pulse")"#,
+            "if let encoded {",
+            #"group?.set(encoded, forKey: "widgetData")"#,
+            "} else {",
+            #"group?.removeObject(forKey: "widgetData")"#,
+            "}",
+            "#if canImport(WidgetKit)",
+            "WidgetCenter.shared.reloadAllTimelines()",
+            "#endif",
+            "}",
+        ])
         // A read still out at the sign-out publishes nothing after the removal.
         let payload = try XCTUnwrap(publish.firstIndex(of: "let data = widgetPayload()"))
         XCTAssertEqual(publish[payload - 1], "guard isAuthenticated || isLocalMode else { return }",
