@@ -39,12 +39,18 @@ public struct ApprovalRequestView: View {
     }
 
     public var body: some View {
-        if hidePersonalInfo {
-            // A new request, or the switch turned off and on, hides it again.
-            ShownOnClick { request }.id(approval.approvalId)
-        } else {
-            request
+        Group {
+            if hidePersonalInfo {
+                // A new request, or the switch turned off and on, hides it again.
+                ShownOnClick { request }.id(approval.approvalId)
+            } else {
+                request
+            }
         }
+        #if os(macOS)
+        // What the user sees here gets no banner (`ManagedApprovalBanners`).
+        .background(OnScreenMark(shown: .request(approval.approvalId)))
+        #endif
     }
 
     private var request: some View {

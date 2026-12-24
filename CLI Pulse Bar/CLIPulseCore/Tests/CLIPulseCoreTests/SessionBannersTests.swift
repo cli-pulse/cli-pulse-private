@@ -107,7 +107,8 @@ final class SessionBannersTests: XCTestCase {
         var mode: SessionDigestFeed.Mode? = .running
         var digests: [SessionDigest]? = []
         var hides = false
-        var isBoardOnScreen = false
+        /// The cards the user has in front of them.
+        var seenCards: Set<String> = []
         var hasManagedRequest = false
         let store: SessionNotebookStore
         let notices: RecordedNotices
@@ -127,7 +128,7 @@ final class SessionBannersTests: XCTestCase {
                     self.workbenches += 1
                     return ProjectNameNumbers(numbersByName: ["example-shop": 3])
                 },
-                isBoardOnScreen: isBoardOnScreen)
+                isSeen: { self.seenCards.contains($0) })
         }
 
         init(folder: URL, leftOver: [String] = []) {
@@ -397,13 +398,14 @@ final class SessionBannersTests: XCTestCase {
     func testWhatIsOnScreenGetsNoBanner() async {
         let mac = mac()
         _ = await mac.update([])
-        mac.isBoardOnScreen = true
-        var seen = await mac.update([digest()])
-        XCTAssertEqual(seen, [])
-        mac.isBoardOnScreen = false
+        let other = digest("b", project: "example-blog")
+        mac.seenCards = [String(banner().dropFirst(MacNotificationRouter.cardPrefix.count))]
+        var seen = await mac.update([digest(), other])
+        XCTAssertEqual(seen, ["+" + banner("b")], "only what is not on screen")
+        mac.seenCards = []
         seen = await mac.update()
         XCTAssertEqual(seen, [], "nor later: the user saw it")
-        seen = await mac.update([digest(since: 60)])
+        seen = await mac.update([digest(since: 60), other])
         XCTAssertEqual(seen, ["+" + banner()], "the next one")
     }
 

@@ -286,6 +286,8 @@ final class MacNotificationRouterTests: XCTestCase {
         /// The filters the board was last drawn with.
         var onlyWaiting = true
         var query = "p0"
+        /// What the user types next.
+        @Published var typed: String?
     }
 
     /// Holds the filters as `SessionWorkbenchView` does, in the view: SwiftUI
@@ -315,6 +317,7 @@ final class MacNotificationRouterTests: XCTestCase {
                     showAutomated: .constant(false), hidePersonalInfo: false, usage: [], showsCost: false, now: now,
                     focus: $model.focus, query: $query)
             }
+            .onChange(of: model.typed) { if let typed = $0 { query = typed } }
         }
     }
 
@@ -370,6 +373,209 @@ final class MacNotificationRouterTests: XCTestCase {
             XCTAssertFalse(model.onlyWaiting, "the card doesn't wait any more")
             XCTAssertGreaterThan(offset(), 1_000, "clicked first: \(clickedFirst)")
         }
+    }
+
+    // MARK: - What the user sees
+
+    /// With a toolbar over its content when asked, as the notebook's has.
+    private final class Window: NSWindow {
+        var toolbarHeight: CGFloat = 0
+        override var contentLayoutRect: NSRect {
+            NSRect(x: 0, y: 0, width: frame.width, height: frame.height - toolbarHeight)
+        }
+    }
+
+    /// Off screen, as the user's own screen is not for tests.
+    private func window<Content: View>(_ content: Content, height: CGFloat = 300) -> Window {
+        let window = Window(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: height),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: content)
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// Lets SwiftUI draw until `router` says what is expected, then asks once.
+    private func shows(
+        _ what: MacNotificationRouter.Shown, on router: MacNotificationRouter, after expected: Bool
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        } while router.isInSight(what) != expected && Date() < deadline
+        return router.isInSight(what)
+    }
+
+    /// The first view of its kind in the window.
+    private func find<Found: NSView>(_: Found.Type, in window: NSWindow) -> Found? {
+        func search(_ view: NSView?) -> Found? {
+            guard let view else { return nil }
+            return view as? Found ?? view.subviews.lazy.compactMap(search).first
+        }
+        return search(window.contentView)
+    }
+
+    private final class Marks: ObservableObject {
+        @Published var shown: [MacNotificationRouter.Shown] = []
+    }
+
+    private struct MarkedViews: View {
+        @ObservedObject var marks: Marks
+        let router: MacNotificationRouter
+
+        var body: some View {
+            // The popover has its tabs above the list and a footer below it.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 60)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(marks.shown.indices, id: \.self) { index in
+                            Text(verbatim: "view").background(OnScreenMark(shown: marks.shown[index], router: router))
+                        }
+                        // So that the last one is under the footer.
+                        Color.clear.frame(height: 190 - 16 * CGFloat(marks.shown.count))
+                        Text(verbatim: "last").background(OnScreenMark(shown: .card("last"), router: router))
+                        Color.clear.frame(height: 2_000)
+                    }
+                }
+                Color.clear.frame(height: 60)
+            }
+        }
+    }
+
+    /// A popover keeps its content when it closes, and another window of
+    /// CLI Pulse can be in front then: what waits gets its banner.
+    func testOnlyAnOpenWindowShowsAnything() throws {
+        let router = MacNotificationRouter()
+        router.isWindowInSight = { $0.isVisible }
+        let (inPopover, inWindow) = (Marks(), Marks())
+        let popover = window(MarkedViews(marks: inPopover, router: router))
+        let other = window(MarkedViews(marks: inWindow, router: router))
+        defer { [popover, other].forEach { $0.close() } }
+        func shows(_ what: MacNotificationRouter.Shown, after expected: Bool) -> Bool {
+            self.shows(what, on: router, after: expected)
+        }
+
+        XCTAssertFalse(shows(.card("a"), after: false), "nothing drawn")
+        inPopover.shown = [.card("a"), .request("s-1")]
+        XCTAssertTrue(shows(.card("a"), after: true))
+        XCTAssertTrue(shows(.request("s-1"), after: true))
+        XCTAssertFalse(shows(.request("s-2"), after: false), "another request")
+
+        XCTAssertFalse(shows(.card("last"), after: false), "below the fold")
+        let scroll = try XCTUnwrap(find(NSScrollView.self, in: popover))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 40))
+        XCTAssertTrue(shows(.card("last"), after: true), "scrolled to")
+        XCTAssertFalse(shows(.card("a"), after: false), "scrolled away")
+        scroll.contentView.scroll(to: .zero)
+        XCTAssertTrue(shows(.card("a"), after: true), "scrolled back")
+        let height = try XCTUnwrap(find(OnScreenMark.MarkView.self, in: popover)).bounds.height
+        XCTAssertGreaterThan(height, 5, "control")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: height * 0.8))
+        XCTAssertFalse(shows(.card("a"), after: false), "only its edge")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: height * 0.2))
+        XCTAssertTrue(shows(.card("a"), after: true), "most of it")
+        scroll.contentView.scroll(to: .zero)
+        popover.toolbarHeight = 100
+        XCTAssertFalse(shows(.card("a"), after: false), "under the toolbar")
+        popover.toolbarHeight = 0
+        XCTAssertTrue(shows(.card("a"), after: true))
+
+        popover.orderOut(nil)
+        XCTAssertNotNil(find(OnScreenMark.MarkView.self, in: popover), "control: it keeps its content")
+        XCTAssertTrue(other.isVisible, "control: another window is open")
+        XCTAssertFalse(shows(.card("a"), after: false), "closed")
+        XCTAssertFalse(shows(.request("s-1"), after: false), "closed")
+        inWindow.shown = [.card("a")]
+        XCTAssertTrue(shows(.card("a"), after: true), "in the other window")
+
+        inWindow.shown = [.request("s-2")]
+        XCTAssertTrue(shows(.request("s-2"), after: true), "the view shows another one now")
+        XCTAssertFalse(shows(.card("a"), after: false), "and not the first any more")
+        inWindow.shown = []
+        XCTAssertFalse(shows(.request("s-2"), after: false), "the view is gone")
+        popover.orderFrontRegardless()
+        XCTAssertTrue(shows(.card("a"), after: true), "opened again")
+    }
+
+    /// The board itself: the cards that wait and are not scrolled away or
+    /// filtered out.
+    func testTheNotebookShowsTheCardsInSight() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("router-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let router = MacNotificationRouter.shared
+        let isWindowInSight = router.isWindowInSight
+        router.isWindowInSight = { $0.isVisible }
+        defer { router.isWindowInSight = isWindowInSight }
+        let digests = (0..<40).flatMap { index in
+            [digest("a\(index)", project: "p\(index)", .needsYou), digest("b\(index)", project: "p\(index)")]
+        }
+        let projects = workbench(digests).projects
+        let (first, last) = (try XCTUnwrap(projects.first), try XCTUnwrap(projects.last))
+        func id(_ project: SessionWorkbench.Project, waits: Bool) throws -> String {
+            try XCTUnwrap(project.cards.first { $0.waitsForUser == waits }).id
+        }
+        let model = Model()
+        (model.onlyWaiting, model.query) = (false, "")
+        let board = window(Harness(
+            model: model, store: SessionNotebookStore(directory: folder), now: now,
+            make: { self.workbench(digests, onlyWaiting: $0, query: $1) }), height: 600)
+        defer { board.close() }
+        func shows(_ card: String, after expected: Bool) -> Bool {
+            self.shows(.card(card), on: router, after: expected)
+        }
+
+        XCTAssertTrue(shows(try id(first, waits: true), after: true))
+        XCTAssertFalse(shows(try id(first, waits: false), after: false), "no banner is about a card that doesn't wait")
+        XCTAssertFalse(shows(try id(last, waits: true), after: false), "far down the list")
+        model.typed = try XCTUnwrap(last.name)
+        XCTAssertTrue(shows(try id(last, waits: true), after: true), "found")
+        XCTAssertFalse(shows(try id(first, waits: true), after: false), "the filter hides it")
+        model.typed = ""
+        XCTAssertTrue(shows(try id(first, waits: true), after: true))
+        board.orderOut(nil)
+        XCTAssertFalse(shows(try id(first, waits: true), after: false), "closed")
+    }
+
+    /// The request itself, wherever Approve and Reject are: the session's
+    /// controls alone say nothing of one.
+    func testTheTextOfARequestShowsIt() throws {
+        let router = MacNotificationRouter.shared
+        let isWindowInSight = router.isWindowInSight
+        router.isWindowInSight = { $0.isVisible }
+        defer { router.isWindowInSight = isWindowInSight }
+        func request(_ id: String) -> ApprovalRequestView {
+            ApprovalRequestView(approval: PendingApproval(
+                approvalId: id, sessionId: "s-1", type: "Bash", title: "Bash", summary: "ls", toolMetadata: [:],
+                status: "pending", createdAt: now, expiresAt: nil))
+        }
+        let tab = window(request("router-a"))
+        defer { tab.close() }
+        XCTAssertTrue(shows(.request("router-a"), on: router, after: true))
+        XCTAssertFalse(shows(.request("router-b"), on: router, after: false))
+        try XCTUnwrap(tab.contentView as? NSHostingView<ApprovalRequestView>).rootView = request("router-b")
+        XCTAssertTrue(shows(.request("router-b"), on: router, after: true))
+        XCTAssertFalse(shows(.request("router-a"), on: router, after: false), "answered")
+    }
+
+    /// What the tests replace: the live rule, and who asks for it.
+    func testTheBannersAskForWhatTheUserSees() throws {
+        func code(_ path: String) throws -> String {
+            try String(contentsOf: Self.project.appendingPathComponent(path), encoding: .utf8)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let core = "CLIPulseCore/Sources/CLIPulseCore/"
+        let router = try code(core + "MacNotifications.swift")
+        XCTAssertTrue(router.contains("{ $0.isVisible && $0.occlusionState.contains(.visible) }"))
+        XCTAssertTrue(router.contains("{ SessionBannerPoster.isAppInFront && isInSight(what) }"))
+        XCTAssertTrue(try code(core + "SessionBanners.swift").contains(
+            "isSeen: { MacNotificationRouter.shared.isSeen(.card($0)) }"))
+        XCTAssertTrue(try code(core + "ManagedApprovalBanners.swift").contains(
+            "= { MacNotificationRouter.shared.isSeen(.request($0)) }"))
+        XCTAssertTrue(try code("CLI Pulse Bar/SessionsTab.swift").contains(
+            "state.localPendingApprovals[session.id]?.min { $0.createdAt < $1.createdAt }"),
+            "the request a banner is about")
     }
 }
 #endif

@@ -35,7 +35,7 @@ public final class SessionBanners {
                 announces: Self.announces(state), mode: feed.mode, digests: feed.hasRead ? feed.digests : nil,
                 hasManagedRequest: managed.hasClaudeRequest, store: store, hidesPersonalInfo: hides,
                 numbers: { state.projectNameNumbers(hidePersonalInfo: hides) },
-                isBoardOnScreen: SessionBannerPoster.isAppInFront && MacNotificationRouter.shared.boardsOnScreen > 0)
+                isSeen: { MacNotificationRouter.shared.isSeen(.card($0)) })
         }
         self.poster = poster
         // Sent before a change: `reading` is asked after it.
@@ -62,7 +62,7 @@ public final class SessionBanners {
     static func reading(
         announces: Set<SessionWaitReason>, mode: SessionDigestFeed.Mode?, digests: [SessionDigest]?,
         hasManagedRequest: Bool, store: SessionNotebookStore, hidesPersonalInfo: Bool,
-        numbers: () -> ProjectNameNumbers, isBoardOnScreen: Bool
+        numbers: () -> ProjectNameNumbers, isSeen: (String) -> Bool
     ) -> SessionBannerPoster.Reading {
         guard !announces.isEmpty, mode != .erased else { return .off }
         guard let digests else { return .unknown }
@@ -93,7 +93,7 @@ public final class SessionBanners {
             }
         }
         return .waiting(
-            banners, announces: announces, onScreen: isBoardOnScreen ? Set(banners.map(\.session.id)) : [], until: nil)
+            banners, announces: announces, onScreen: Set(banners.map(\.session.id).filter(isSeen)), until: nil)
     }
 
     private static func title(for reason: SessionWaitReason) -> String? {

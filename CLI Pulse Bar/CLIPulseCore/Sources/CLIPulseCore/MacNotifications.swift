@@ -1,5 +1,6 @@
 #if os(macOS)
-import Foundation
+import AppKit
+import SwiftUI
 import UserNotifications
 
 /// The Mac's banners that are no alert (`AppState.sendNotification` posts
@@ -114,9 +115,36 @@ public final class MacNotificationRouter: NSObject, ObservableObject {
     /// The card the notebook's window goes to, until it is there.
     @Published var focusedCard: String?
 
-    /// How many session workbenches are drawn. Not whether one can be seen: a
-    /// closed popover keeps its content.
-    var boardsOnScreen = 0
+    /// What the user can have in front of them that a banner would only repeat.
+    enum Shown: Equatable {
+        /// A card of the session notebook, by its id.
+        case card(String)
+        /// What Approve and Reject answer, by the approval's id.
+        case request(String)
+    }
+
+    fileprivate let marks = NSHashTable<OnScreenMark.MarkView>.weakObjects()
+
+    /// Not minimized, on another Space or wholly behind other windows. Tests
+    /// replace it: their windows are off screen.
+    var isWindowInSight: @MainActor (NSWindow) -> Bool = { $0.isVisible && $0.occlusionState.contains(.visible) }
+
+    /// Whether an open window of the app shows it, not scrolled away. That it
+    /// is drawn says nothing: a closed popover keeps its content.
+    func isInSight(_ what: Shown) -> Bool {
+        marks.allObjects.contains { mark in
+            guard mark.shown == what, let window = mark.window, isWindowInSight(window) else { return false }
+            // Its middle, so that an edge is not enough. `visibleRect` is never
+            // empty here: it reaches beyond a view that doesn't clip. A window's
+            // list also reaches under its toolbar.
+            let middle = NSPoint(x: mark.bounds.midX, y: mark.bounds.midY)
+            return mark.visibleRect.contains(middle)
+                && window.contentLayoutRect.contains(mark.convert(middle, to: nil))
+        }
+    }
+
+    /// The same, while CLI Pulse is the app in front.
+    func isSeen(_ what: Shown) -> Bool { SessionBannerPoster.isAppInFront && isInSight(what) }
 
     private weak var state: AppState?
 
@@ -153,6 +181,27 @@ public final class MacNotificationRouter: NSObject, ObservableObject {
             openWindow(SessionWorkbenchView.windowID)
         }
     }
+}
+
+/// Put behind the view that shows it, for `MacNotificationRouter.isSeen`: an
+/// `NSView` knows its window, and what a scroll view leaves of it.
+struct OnScreenMark: NSViewRepresentable {
+    let shown: MacNotificationRouter.Shown
+    var router = MacNotificationRouter.shared
+
+    final class MarkView: NSView {
+        var shown: MacNotificationRouter.Shown?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> MarkView {
+        let view = MarkView()
+        view.shown = shown
+        router.marks.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: MarkView, context: Context) { view.shown = shown }
 }
 
 extension MacNotificationRouter: UNUserNotificationCenterDelegate {

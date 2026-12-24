@@ -85,7 +85,7 @@ public final class ManagedApprovalBanners: ObservableObject {
         events: @escaping @Sendable () -> AsyncThrowingStream<LocalSessionEvent, Error>,
         notices: any MacNotices,
         hidesPersonalInfo: @escaping @MainActor () -> Bool = { PersonalInfoMask.isOn() },
-        isAppInFront: @escaping @MainActor () -> Bool = { SessionBannerPoster.isAppInFront },
+        isSeen: @escaping @MainActor (String) -> Bool = { MacNotificationRouter.shared.isSeen(.request($0)) },
         now: @escaping @MainActor () -> Date = { Date() },
         sleep: @escaping @MainActor (TimeInterval) async throws -> Void = {
             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
@@ -104,8 +104,7 @@ public final class ManagedApprovalBanners: ObservableObject {
             let hides = hidesPersonalInfo()
             return self.reading(
                 hidesPersonalInfo: hides, numbers: { state.projectNameNumbers(hidePersonalInfo: hides) },
-                onScreen: isAppInFront() && state.selectedTab == .sessions ? state.selectedManagedSessionID : nil,
-                now: now())
+                isSeen: isSeen, now: now())
         }
         self.poster = poster
         let update = { [weak self, weak state] in
@@ -204,7 +203,7 @@ public final class ManagedApprovalBanners: ObservableObject {
     // MARK: - The banners
 
     private func reading(
-        hidesPersonalInfo: Bool, numbers: () -> ProjectNameNumbers, onScreen: String?, now: Date
+        hidesPersonalInfo: Bool, numbers: () -> ProjectNameNumbers, isSeen: @MainActor (String) -> Bool, now: Date
     ) -> SessionBannerPoster.Reading {
         guard listening != nil else { return .off }
         guard isKnown else { return .unknown }
@@ -213,19 +212,21 @@ public final class ManagedApprovalBanners: ObservableObject {
         let over = requests.values.filter { $0.expiresAt.map { $0 <= now } ?? false }
         for request in over { requests[request.approvalId] = nil }
 
-        let banners = Dictionary(grouping: requests.values, by: \.sessionId).compactMap { id, all in
-            all.min { $0.createdAt < $1.createdAt }.map { oldest in
-                let tool = ProviderDisplay.displayName(for: Self.provider(of: oldest))
-                let project = PersonalInfoMask.projectName(
-                    oldest.toolMetadata["cwd_basename"], numbers: numbers(), hidePersonalInfo: hidesPersonalInfo)
-                return SessionBannerPoster.Banner(
-                    session: .init(id: id, project: id, reason: .approval, since: oldest.createdAt),
-                    title: L10n.sessionBanner.managedNeedsApproval(tool),
-                    body: L10n.sessionBanner.managedBody(project ?? L10n.sessions.rowFallbackLabel(tool)))
-            }
+        let oldest = Dictionary(grouping: requests.values, by: \.sessionId)
+            .compactMapValues { all in all.min { $0.createdAt < $1.createdAt } }
+        let banners = oldest.map { id, request in
+            let tool = ProviderDisplay.displayName(for: Self.provider(of: request))
+            let project = PersonalInfoMask.projectName(
+                request.toolMetadata["cwd_basename"], numbers: numbers(), hidePersonalInfo: hidesPersonalInfo)
+            return SessionBannerPoster.Banner(
+                session: .init(id: id, project: id, reason: .approval, since: request.createdAt),
+                title: L10n.sessionBanner.managedNeedsApproval(tool),
+                body: L10n.sessionBanner.managedBody(project ?? L10n.sessions.rowFallbackLabel(tool)))
         }
+        // By request, not by session: the Sessions tab can be some seconds
+        // behind, or still show the request before.
         return .waiting(
-            banners, announces: [.approval], onScreen: Set([onScreen].compactMap { $0 }),
+            banners, announces: [.approval], onScreen: Set(oldest.filter { isSeen($0.value.approvalId) }.keys),
             until: requests.values.compactMap(\.expiresAt).min())
     }
 

@@ -73,7 +73,8 @@ final class ManagedApprovalBannersTests: XCTestCase {
         let banners = ManagedApprovalBanners()
         var deviceID: String? = "device-1"
         var hides = false
-        var isInFront = false
+        /// The approvals the user has in front of them.
+        var seenRequests: Set<String> = []
         private var seen = 0
 
         init(isWanted: Bool = true) {
@@ -88,7 +89,7 @@ final class ManagedApprovalBannersTests: XCTestCase {
             let helper = helper
             banners.start(
                 state: state, deviceID: { [unowned self] in deviceID }, events: { helper.connect() }, notices: notices,
-                hidesPersonalInfo: { [unowned self] in hides }, isAppInFront: { [unowned self] in isInFront },
+                hidesPersonalInfo: { [unowned self] in hides }, isSeen: { [unowned self] in seenRequests.contains($0) },
                 now: { [clock] in clock.now }, sleep: { [clock] in try await clock.sleep($0) })
         }
 
@@ -217,21 +218,18 @@ final class ManagedApprovalBannersTests: XCTestCase {
         XCTAssertEqual(changes, ["-s-1"], "denied after a minute")
     }
 
-    func testTheSessionOnScreenGetsNone() async {
+    func testARequestOnScreenGetsNone() async {
         let mac = Mac()
         mac.start()
-        mac.isInFront = true
-        mac.state.selectedTab = .sessions
-        mac.state.selectedManagedSessionID = "s-1"
+        mac.seenRequests = ["a"]
         await mac.helper.send(
             snapshot(), .approvalRequested(approval: request("a")),
             .approvalRequested(approval: request("b", session: "s-2")))
         var changes = await mac.pass(SessionBannerPolicy.hold)
         XCTAssertEqual(changes, ["+s-2"])
-        mac.state.selectedTab = .overview
         await mac.helper.send(resolved("a"), .approvalRequested(approval: request("c", at: 3)))
         changes = await mac.pass(SessionBannerPolicy.hold)
-        XCTAssertEqual(changes, ["+s-1"], "another tab")
+        XCTAssertEqual(changes, ["+s-1"], "the tab still shows the one before")
     }
 
     // MARK: - The words

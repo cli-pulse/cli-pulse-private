@@ -174,11 +174,7 @@ public struct SessionWorkbenchView: View {
         }
         // A file that could not be read when the store was made may be
         // readable now.
-        .onAppear {
-            store.retryIfReadOnly()
-            router.boardsOnScreen += 1
-        }
-        .onDisappear { router.boardsOnScreen -= 1 }
+        .onAppear { store.retryIfReadOnly() }
     }
 }
 
@@ -525,6 +521,8 @@ public struct SessionWorkbenchBoard: View {
             expanded: Binding(
                 get: { expanded.contains(card.id) },
                 set: { if $0 { expanded.insert(card.id) } else { expanded.remove(card.id) } }))
+            // What the user sees here gets no banner (`SessionBanners`).
+            .background { if card.waitReason != nil { OnScreenMark(shown: .card(card.id)) } }
             .id(card.id)
     }
 }

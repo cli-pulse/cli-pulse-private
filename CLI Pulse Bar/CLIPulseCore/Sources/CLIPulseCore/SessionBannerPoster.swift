@@ -24,8 +24,7 @@ final class SessionBannerPoster {
         case waiting([Banner], announces: Set<SessionWaitReason>, onScreen: Set<String>, until: Date?)
     }
 
-    /// Whether the user has CLI Pulse in front of them. A popover that was
-    /// closed keeps its content, so what is drawn alone says nothing.
+    /// Whether the user has CLI Pulse in front of them, whichever window.
     static var isAppInFront: Bool { NSApp?.isActive == true && NSApp?.keyWindow?.isVisible == true }
 
     private let prefix: String
