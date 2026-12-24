@@ -76,9 +76,15 @@ final class QuotaResetNotices {
         var wanted: [String: Notice] = [:]
         var remove = Set(pending.keys.filter { id in !enabled.contains { id.hasPrefix(prefix(of: $0)) } })
         for row in rows where enabled.contains(row.provider) {
-            // A window that is not here was not read. Its notice stays.
+            let known = prefix(of: row.provider)
+            for (id, fireAt) in pending where id.hasPrefix(known)
+                && isWeekUsedUp(in: row, at: fireAt, besides: String(id.dropFirst(known.count)), now: now) {
+                remove.insert(id)
+            }
+            // A window that is not here was not read. Its notice stays, but for
+            // a week that is used up.
             for window in windows(of: row) {
-                let id = prefix(of: row.provider) + window.name
+                let id = known + window.name
                 let used = QuotaPercent.usedAndLeft(quota: window.quota, remaining: window.remaining)?.used ?? 0
                 let reset = used < critical ? nil : window.reset.flatMap(sharedISO8601Parse).flatMap { $0 > now ? $0 : nil }
                 guard let fireAt = reset?.addingTimeInterval(delay) ?? pending[id] else { continue }

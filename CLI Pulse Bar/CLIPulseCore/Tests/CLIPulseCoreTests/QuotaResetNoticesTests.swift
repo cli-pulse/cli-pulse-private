@@ -182,6 +182,13 @@ final class QuotaResetNoticesTests: XCTestCase {
                 XCTAssertEqual(
                     plan([row(100, 3 * Self.day)], pending: [short: due, week: 3 * Self.day + 60]), Step(remove: [short]))
             }
+            // Also when this reading has the week alone.
+            let full = row(100, 3 * Self.day)
+            let weekAlone = Self.row(name, full.tiers.filter { $0.name == "Weekly" })
+            XCTAssertEqual(
+                plan([weekAlone], pending: [short: 2 * Self.hour, week: 3 * Self.day + 60]), Step(remove: [short]))
+            XCTAssertEqual(
+                plan([weekAlone], pending: [short: 4 * Self.day, week: 3 * Self.day + 60]), Step(), "the week is back before it")
         }
         // Another provider's week says nothing about its other limits.
         XCTAssertEqual(
