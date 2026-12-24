@@ -558,13 +558,12 @@ final class SessionBannersTests: XCTestCase {
         try record(["status": "waiting", "waitingFor": "permission prompt"], secondsAgo: 0)
         let waits = await until { feed.digests.first?.waitReason == .approval }
         XCTAssertTrue(waits)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let over = Date()
+        // By then its project could have the next banner.
+        try await Task.sleep(nanoseconds: UInt64(SessionBannerPolicy.projectGap * 1_000_000_000))
+        XCTAssertEqual(notices.up, [:], "the helper's request has a banner of its own")
         helper.yield(.approvalResolved(sessionId: "m-1", approvalId: "a", decision: "rejected", status: "expired"))
         let next = await until { !notices.up.isEmpty }
         XCTAssertTrue(next, "it asks in the terminal now")
-        XCTAssertGreaterThanOrEqual(
-            Date().timeIntervalSince(over), SessionBannerPolicy.hold, "the helper's request had a banner of its own")
         state.sessionWaitingNotifications = false
         feed.apply(.stopped)
         await feed.settle()
