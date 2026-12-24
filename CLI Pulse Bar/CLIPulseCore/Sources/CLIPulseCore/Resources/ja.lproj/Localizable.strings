@@ -1196,6 +1196,9 @@
 "collector_status.waiting_for" = "%@ の実行待ち";
 "collector_status.waiting_for_codex_hint" = "この Mac の Codex のサインインは更新が必要ですが、更新できるのは Codex だけです。次に Codex を実行すると、これらの上限も更新されます。";
 "collector_status.last_read" = "この Mac での最終読み取り: %@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Antigravity の上限";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse はここに Antigravity の上限を表示しません。確認するには、ターミナルで agy usage を実行してください。";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "設定を開いてこのプロバイダーを接続してください。";
 "collector_status.no_data" = "データが空でした";
@@ -1240,7 +1243,7 @@
 "local_scan_consent.derived_title" = "割り出すものと、実行中のプログラム";
 "local_scan_consent.derived_detail" = "トークン数、推定コスト、モデル名、日付。さらに、各会話のファイルパス、プロジェクトフォルダ、セッション ID と、Codex の会話ではリポジトリのアドレスの一方向ハッシュ（アドレスそのものは保持しません）も使います。これらで、セッション一覧に会話の名前を表示し、「プロジェクト」でプロジェクトフォルダごとに使用量を集計し（Codex のワークツリーや一時的なクローンは元のチェックアウトに数えます）、「使用履歴」の「セッション」で過去 30 日をセッションごとに集計します。また、AI CLI セッションを見つけるために実行中のプログラムを確認します。サインイン中でバックグラウンド同期がオンのときは、各セッションのプログラム名とプロジェクトフォルダ名がアカウントに同期されます。セッションノートは、「セッション」タブか「設定 › プライバシー」でオンにするまでオフのままです。オンにすると会話の内容の一部も読み取ります。何を読み取るかは、どちらの場所でもオンにする前に表示されます。";
 "local_scan_consent.network_title" = "この Mac にすでにある認証情報でのプロバイダーへの接続";
-"local_scan_consent.network_detail" = "リアルタイムのクォータを表示するため、各 CLI がこの Mac に保存したトークンを使ってプロバイダーに問い合わせます。期限が切れたトークンを CLI Pulse が更新すると、その CLI の認証ファイルが書き換わります。";
+"local_scan_consent.network_detail" = "リアルタイムのクォータを表示するため、各 CLI がこの Mac に保存したトークンを使ってプロバイダーに問い合わせます。";
 "local_scan_consent.keychain_title" = "キーチェーン内の Claude Code のトークンなど";
 "local_scan_consent.keychain_detail" = "CLI Pulse が次の項目を読み取る前に、macOS が項目ごとに一度確認します。Claude Code のトークンについては、「Claude Code に接続」または「更新」をクリックしたあとにだけ確認します。残りの 2 つを読み取るのは、CLI Pulse の直接ダウンロード版だけです。ブラウザの Cookie 暗号化キーは、Cursor（変更しない限り Cookie ソースは「自動」です）と、Cookie ソースを「自動」にした他のプロバイダーのために読み取り、macOS の確認は「更新」をクリックしたあとにだけ表示されます。Zed のトークンは、Zed を使っている場合に読み取ります。拒否しても、失われるのはその項目を使うクォータ表示だけです。";
 "local_scan_consent.telemetry_title" = "匿名の統計情報は別扱いです";
@@ -2274,11 +2277,11 @@
 "antigravity_hud.title" = "Antigravity HUD";
 "antigravity_hud.section_title" = "Antigravity HUD のセッション";
 "antigravity_hud.connect" = "接続";
-"antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示され、Antigravity HUD でも Antigravity の公式の上限を使えるようになります。";
+"antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示されます。";
 "antigravity_hud.connecting" = "接続中…";
 "antigravity_hud.pairing_hint" = "Antigravity HUD に同じコードが表示されていたら、そこで「Allow」をクリックしてください。";
 "antigravity_hud.not_running" = "ペアリング済みです。Antigravity HUD は動作していません。";
-"antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は Antigravity の上限の使用率、プラン名、リセット時刻を Antigravity HUD に渡し、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を読み取ります。サインイン情報やほかのプロバイダの情報は一切送りません。";
+"antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を Antigravity HUD から読み取ります。上限、サインイン情報、ほかのプロバイダの情報は一切送りません。";
 "antigravity_hud.guide" = "Antigravity HUD は、Antigravity のセッションをリアルタイムで表示する無料のオープンソースツールです。すでに動作している場合は、アップデートして再起動してください。";
 "antigravity_hud.guide_link" = "Antigravity HUD を入手";
 "antigravity_hud.context" = "コンテキスト %d%%";

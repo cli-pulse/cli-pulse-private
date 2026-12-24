@@ -45,7 +45,7 @@ final class GeminiStatusProbeAPITests: XCTestCase {
         }
     }
 
-    func test_refreshes_expired_token_and_updates_stored_credentials() async throws {
+    func test_refreshes_expired_token_and_leaves_the_file_alone() async throws {
         let env = try GeminiTestEnvironment()
         defer { env.cleanup() }
         try env.writeCredentials(
@@ -119,8 +119,9 @@ final class GeminiStatusProbeAPITests: XCTestCase {
         let snapshot = try await probe.fetch()
         XCTAssertEqual(snapshot.accountPlan, "Paid")
 
-        let updated = try env.readCredentials()
-        XCTAssertEqual(updated["access_token"] as? String, "new-token")
+        // Only read: the file still has the token it had.
+        let stored = try env.readCredentials()
+        XCTAssertEqual(stored["access_token"] as? String, "old-token")
     }
 
     func test_refreshes_when_stored_gemini_credentials_only_have_refresh_token() async throws {
@@ -189,8 +190,9 @@ final class GeminiStatusProbeAPITests: XCTestCase {
         let snapshot = try await probe.fetch()
         XCTAssertEqual(snapshot.accountEmail, "user@example.com")
 
-        let updated = try env.readCredentials()
-        XCTAssertEqual(updated["access_token"] as? String, "new-token")
+        // Only read: the file still has no access token.
+        let stored = try env.readCredentials()
+        XCTAssertNil(stored["access_token"])
     }
 
     func test_refreshes_expired_token_with_nix_share_layout() async throws {
@@ -367,8 +369,9 @@ final class GeminiStatusProbeAPITests: XCTestCase {
         let snapshot = try await probe.fetch()
         XCTAssertEqual(snapshot.accountPlan, "Paid")
 
-        let updated = try env.readCredentials()
-        XCTAssertEqual(updated["access_token"] as? String, "new-token")
+        // Only read: the file still has the token it had.
+        let stored = try env.readCredentials()
+        XCTAssertEqual(stored["access_token"] as? String, "old-token")
     }
 
     func test_refreshes_expired_token_with_homebrew_bundle_layout() async throws {
@@ -439,8 +442,9 @@ final class GeminiStatusProbeAPITests: XCTestCase {
         let snapshot = try await probe.fetch()
         XCTAssertEqual(snapshot.accountPlan, "Paid")
 
-        let updated = try env.readCredentials()
-        XCTAssertEqual(updated["access_token"] as? String, "new-token")
+        // Only read: the file still has the token it had.
+        let stored = try env.readCredentials()
+        XCTAssertEqual(stored["access_token"] as? String, "old-token")
     }
 
     func test_uses_code_assist_project_for_quota() async throws {

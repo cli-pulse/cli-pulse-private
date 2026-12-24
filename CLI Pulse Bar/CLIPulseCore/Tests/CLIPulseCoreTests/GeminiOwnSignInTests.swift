@@ -145,19 +145,10 @@ final class GeminiOwnSignInTests: XCTestCase {
             GeminiCollector.expiredTokenIssue(source: .file),
             .sessionExpiredSignInAgain
         )
-        XCTAssertEqual(
-            GeminiCollector.expiredTokenIssue(source: .antigravity),
-            .sessionExpiredSignInAgain
-        )
-        for source in [GeminiCollector.TokenSource.file, .antigravity] {
-            let text = CredentialProblem(
-                "Gemini", GeminiCollector.expiredTokenIssue(source: source)
-            ).englishText
-            XCTAssertFalse(
-                text.contains("CLI Pulse"),
-                "\(source): \(text)"
-            )
-        }
+        let text = CredentialProblem(
+            "Gemini", GeminiCollector.expiredTokenIssue(source: .file)
+        ).englishText
+        XCTAssertFalse(text.contains("CLI Pulse"), text)
     }
 
     // MARK: - The editor (app target, no unit tests: read its source)

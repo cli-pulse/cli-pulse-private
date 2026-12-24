@@ -108,6 +108,36 @@ final class ProviderCardSourceLineTests: XCTestCase {
         XCTAssertFalse(shows(visible: false, tiers: 3), "the Quota section hidden from this card")
     }
 
+    /// 1.67: where only Antigravity is used, Gemini's card says in one line that
+    /// its limits are not shown, and that is no fault: the card does not warn
+    /// beside it. Any other card without its quota does.
+    func testTheCardDoesNotWarnBesideAntigravitysLine() throws {
+        func warns(_ outcome: CollectorOutcome?, supportsQuota: Bool = true) -> Bool {
+            ProviderCardUsage.warnsOfMissingQuota(supportsQuota: supportsQuota, collectorOutcome: outcome)
+        }
+        XCTAssertFalse(warns(.notReady(.antigravityNotShown)))
+        for outcome in [nil, .failed(.network), .failed(.retired), .ranButEmpty, .notReady(.missingCredentials)]
+            as [CollectorOutcome?] {
+            XCTAssertTrue(warns(outcome), "\(String(describing: outcome))")
+            XCTAssertFalse(warns(outcome, supportsQuota: false))
+        }
+
+        // The line is not drawn above limits it says are not there.
+        let antigravitys = [TierDTO(name: "Claude & GPT (Weekly)", quota: 100, remaining: 40)]
+        let others = [TierDTO(name: "Pro", quota: 100, remaining: 40)]
+        XCTAssertFalse(ProviderCardUsage.outcomeFits(.notReady(.antigravityNotShown), tiers: antigravitys))
+        XCTAssertTrue(ProviderCardUsage.outcomeFits(.notReady(.antigravityNotShown), tiers: []))
+        XCTAssertTrue(ProviderCardUsage.outcomeFits(.notReady(.antigravityNotShown), tiers: others))
+        XCTAssertTrue(ProviderCardUsage.outcomeFits(.failed(.network), tiers: antigravitys))
+
+        // The Mac card asks both.
+        let card = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("../CLI Pulse Bar/ProvidersTab.swift"), encoding: .utf8)
+        XCTAssertTrue(card.contains("} else if ProviderCardUsage.warnsOfMissingQuota("))
+        XCTAssertTrue(card.contains("ProviderCardUsage.outcomeFits(outcome, tiers: provider.tiers) {"))
+    }
+
     /// The unit under the number, in the languages whose month of Claude
     /// messages pushed the chart under the figures (ja, es), and in zh-Hans.
     func testTheUnitIsTheHeadlinesWordsAroundItsNumber() {

@@ -493,7 +493,52 @@ final class HelperProviderAccountsIPCTests: XCTestCase {
         XCTAssertFalse(json.localizedCaseInsensitiveContains("\"token\""))
     }
 
-    private func makeUsage(remaining: Int) -> HelperIPC.CollectorUsagePayload {
+    /// 1.67: the helper of 1.66 wrote Antigravity's limits as Gemini's. What it
+    /// wrote minutes before the update is still fresh, and must not come back
+    /// to the card and to the account. Any other result of it is taken.
+    func testAntigravitysLimitsFromAnEarlierHelperAreNotTaken() throws {
+        let antigravity = makeUsage(
+            remaining: 65,
+            tiers: AntigravityLimits.tierNames.map { TierDTO(name: $0, quota: 100, remaining: 65) }
+        )
+        let geminiCLI = makeUsage(remaining: 30, tiers: [TierDTO(name: "Pro", quota: 100, remaining: 30)])
+        let configs = [ProviderKind.gemini, .gemini, .codex].enumerated().map { index, kind in
+            ProviderConfig(kind: kind, accountID: UUID(), sortOrder: index)
+        }
+        func written(_ usages: [HelperIPC.CollectorUsagePayload]) throws -> Data {
+            let accounts = zip(configs, usages).map { config, usage in
+                HelperIPC.CollectorAccountPayload(
+                    accountID: config.accountID, provider: config.kind.rawValue, accountLabel: nil,
+                    dataKind: .quota, usage: usage)
+            }
+            return try HelperIPC.encodeCollectorResultsV2(HelperIPC.CollectorResultsEnvelopeV2(
+                timestamp: "2026-03-21T04:00:00Z", accounts: accounts,
+                providers: Dictionary(accounts.map { ($0.provider, $0.usage) }, uniquingKeysWith: { first, _ in first })))
+        }
+        func taken(_ data: Data, _ configs: [ProviderConfig]) -> [String: Int?] {
+            Dictionary(uniqueKeysWithValues: DataRefreshManager.parseHelperCollectorResults(
+                data, providerConfigs: configs, now: now
+            ).providerResults.map { ($0.usage.provider, $0.usage.remaining) })
+        }
+
+        let both = try written([antigravity, geminiCLI, makeUsage(remaining: 80)])
+        XCTAssertEqual(
+            DataRefreshManager.parseHelperCollectorResults(both, providerConfigs: configs, now: now)
+                .accountResults.map(\.accountID),
+            configs.dropFirst().map(\.accountID))
+        XCTAssertEqual(taken(both, configs), ["Gemini": 30, "Codex": 80])
+
+        // Gemini's only entry, in each shape a helper has written.
+        let onlyAntigravity = try written([antigravity])
+        let v1 = try JSONEncoder().encode(HelperIPC.CollectorResultsEnvelopeV1(
+            timestamp: "2026-03-21T04:00:00Z", providers: ["Gemini": antigravity, "Codex": makeUsage(remaining: 80)]))
+        for configs in [configs, []] {
+            XCTAssertEqual(taken(onlyAntigravity, configs), [:], "\(configs.count) entries")
+            XCTAssertEqual(taken(v1, configs), ["Codex": 80], "\(configs.count) entries")
+        }
+    }
+
+    private func makeUsage(remaining: Int, tiers: [TierDTO] = []) -> HelperIPC.CollectorUsagePayload {
         HelperIPC.CollectorUsagePayload(
             quota: 100,
             remaining: remaining,
@@ -502,7 +547,7 @@ final class HelperProviderAccountsIPCTests: XCTestCase {
             statusText: "\(100 - remaining)% used",
             planType: "Max",
             resetTime: nil,
-            tiers: [],
+            tiers: tiers,
             metadata: nil
         )
     }

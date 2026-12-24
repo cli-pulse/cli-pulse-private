@@ -1461,9 +1461,11 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
     /// does not draw (Demo on the Mac is local mode: every card reads "Quota
     /// source: This Mac"): a signed-in Codex card reading its quota from the
     /// API, with a long account label and a plan badge; Claude merged from
-    /// the cloud and this Mac; and Kiro, a tool with no quota source, whose
-    /// line stays neutral. Built from Demo's details, changed for the
-    /// picture; the collector outcome put in for Kiro is taken out again.
+    /// the cloud and this Mac; Kiro, a tool with no quota source, whose line
+    /// stays neutral; and, 1.67, Gemini where only Antigravity is used, which
+    /// says that its limits are not shown and warns of nothing. Built from
+    /// Demo's details, changed for the picture; the collector outcomes put in
+    /// for Kiro and Gemini are taken out again.
     private func captureCardSourceLines(_ surface: QARenderSurface, index: Int) async {
         let providerState = state.providerState
         func detail(_ kind: ProviderKind) -> ProviderDetail? {
@@ -1477,21 +1479,27 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
         codex.accountEmail = "long.sample.account.name@example.com"
         codex.planType = codex.planType ?? "Paid"
         claude.sourceType = .merged
-        let kiro = ProviderDetail(
-            provider: ProviderUsage(
-                provider: ProviderKind.kiro.rawValue, today_usage: 0, week_usage: 0,
-                estimated_cost_today: 0, estimated_cost_week: 0,
-                cost_status_today: "Unavailable", cost_status_week: "Unavailable",
-                quota: nil, remaining: nil, status_text: "Operational",
-                trend: [], recent_sessions: [], recent_errors: []),
-            config: ProviderConfig(kind: .kiro),
-            sourceType: .local)
-        let savedOutcome = state.collectorOutcomes[.kiro]
+        func withoutQuota(_ kind: ProviderKind, metadata: ProviderMetadata? = nil) -> ProviderDetail {
+            ProviderDetail(
+                provider: ProviderUsage(
+                    provider: kind.rawValue, today_usage: 0, week_usage: 0,
+                    estimated_cost_today: 0, estimated_cost_week: 0,
+                    cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                    quota: nil, remaining: nil, status_text: "Operational",
+                    trend: [], recent_sessions: [], recent_errors: [], metadata: metadata),
+                config: ProviderConfig(kind: kind),
+                sourceType: .local)
+        }
+        let kiro = withoutQuota(.kiro)
+        let gemini = withoutQuota(
+            .gemini, metadata: ProviderMetadata(display_name: ProviderKind.gemini.rawValue, category: "cloud"))
+        let savedOutcomes = state.collectorOutcomes
         state.collectorOutcomes[.kiro] = .unsupported
-        defer { state.collectorOutcomes[.kiro] = savedOutcome }
+        state.collectorOutcomes[.gemini] = .notReady(.antigravityNotShown)
+        defer { state.collectorOutcomes = savedOutcomes }
         let showCost = state.showCost
         let cards = VStack(alignment: .leading, spacing: 12) {
-            ForEach([codex, claude, kiro]) { detail in
+            ForEach([codex, claude, kiro, gemini]) { detail in
                 // Codex as a single-account card, the only kind that names
                 // its account on this line.
                 let configs = providerState.configs(for: detail.config.kind)
@@ -1518,7 +1526,8 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                 + " label and a plan badge (\"Quota source: API\"; the label takes a line of its own where"
                 + " the row does not fit); Claude merged (\"Quota source: Cloud + this Mac\"); Kiro, a tool"
                 + " with no quota API, with \"No quota source\", the neutral line (\"Source: This Mac\")"
-                + " and no quota badge. Demo's details, changed for the picture."
+                + " and no quota badge; Gemini where only Antigravity is used (1.67), with the line that its"
+                + " limits are not shown and no \"Quota data unavailable\". Demo's details, changed for the picture."
         )
     }
 
@@ -3287,6 +3296,7 @@ struct QACollectorReasons: View {
         (.cursor, .needsCookie),
         (.cursor, .noBrowserSession),
         (.codex, .loginExpired),
+        (.gemini, .antigravityNotShown),
     ]
 
     var body: some View {

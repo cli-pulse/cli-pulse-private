@@ -1084,6 +1084,9 @@
 "collector_status.waiting_for" = "%@ 실행 대기 중";
 "collector_status.waiting_for_codex_hint" = "이 Mac의 Codex 로그인을 갱신해야 하며, 갱신은 Codex만 할 수 있습니다. 다음에 Codex를 실행하면 이 한도도 업데이트됩니다.";
 "collector_status.last_read" = "이 Mac에서 마지막으로 읽음: %@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Antigravity 한도";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse는 여기에 Antigravity 한도를 표시하지 않습니다. 확인하려면 터미널에서 agy usage를 실행하세요.";
 "collector_status.not_set_up" = "설정되지 않음";
 "collector_status.not_set_up_hint" = "설정을 열어 이 공급자를 연결하세요.";
 "collector_status.no_data" = "데이터 없음";
@@ -1128,7 +1131,7 @@
 "local_scan_consent.derived_title" = "알아내는 정보와 실행 중인 프로그램";
 "local_scan_consent.derived_detail" = "토큰 수, 비용 추정치, 모델 이름, 날짜. 그리고 각 대화의 파일 경로, 프로젝트 폴더, 세션 ID와, Codex 대화라면 저장소 주소의 단방향 해시(주소 자체는 보관하지 않음). 이 정보로 세션 목록이 대화에 이름을 붙이고, '프로젝트'가 프로젝트 폴더별로 사용량을 합산하며(Codex 워크트리나 임시 클론은 원래 체크아웃으로 셉니다), '사용 기록'의 세션 목록이 최근 30일을 세션별로 합산합니다. 또한 AI CLI 세션을 찾기 위해 실행 중인 프로그램을 확인하며, 로그인되어 있고 백그라운드 동기화가 켜져 있으면 각 세션의 프로그램 이름과 프로젝트 폴더 이름이 계정에 동기화됩니다. 세션 노트는 세션 탭이나 설정 › 개인정보 보호에서 켜기 전까지 꺼져 있습니다. 켜면 대화 내용의 일부도 읽으며, 무엇을 읽는지는 두 곳 모두 켜기 전에 알려 줍니다.";
 "local_scan_consent.network_title" = "이 Mac에 이미 있는 자격 증명으로 공급자에 연결";
-"local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다. 만료된 토큰을 갱신하면 그 CLI의 자격 증명 파일이 다시 쓰입니다.";
+"local_scan_consent.network_detail" = "실시간 할당량을 보여주기 위해 각 CLI가 이 Mac에 저장해 둔 토큰으로 해당 공급자를 호출합니다.";
 "local_scan_consent.keychain_title" = "키체인에 있는 Claude Code 토큰 등";
 "local_scan_consent.keychain_detail" = "CLI Pulse가 다음 항목을 읽기 전에 macOS가 항목마다 한 번씩 물어봅니다. Claude Code 토큰은 'Claude Code 연결'이나 '새로고침'을 클릭한 뒤에만 묻습니다. 나머지 둘은 CLI Pulse 직접 다운로드 버전만 읽습니다. 브라우저의 쿠키 키는 Cursor와 쿠키 소스를 '자동'으로 설정한 다른 공급자를 위해 읽으며, macOS는 '새로고침'을 클릭한 뒤에만 묻습니다. Cursor는 설정을 바꾸기 전까지 쿠키 소스가 '자동'입니다. Zed 토큰은 Zed를 쓰는 경우에만 읽습니다. 하나를 거부해도 잃는 것은 해당 공급자의 할당량 수치뿐입니다.";
 "local_scan_consent.telemetry_title" = "익명 통계는 별개입니다";
@@ -2232,11 +2235,11 @@
 "antigravity_hud.title" = "Antigravity HUD";
 "antigravity_hud.section_title" = "Antigravity HUD 세션";
 "antigravity_hud.connect" = "연결";
-"antigravity_hud.connect_help" = "이 Mac에서 Antigravity HUD가 실행 중입니다. 연결하면 현재 세션이 여기에 표시되고, Antigravity HUD에서도 Antigravity의 공식 한도를 쓸 수 있습니다.";
+"antigravity_hud.connect_help" = "이 Mac에서 Antigravity HUD가 실행 중입니다. 연결하면 현재 세션이 여기에 표시됩니다.";
 "antigravity_hud.connecting" = "연결 중…";
 "antigravity_hud.pairing_hint" = "Antigravity HUD에 같은 코드가 보이면 그곳에서 ‘Allow’를 클릭하세요.";
 "antigravity_hud.not_running" = "페어링되어 있습니다. Antigravity HUD가 실행 중이 아닙니다.";
-"antigravity_hud.shares_note" = "이 Mac 안에서만 이루어집니다. CLI Pulse는 Antigravity 한도의 사용률, 요금제 이름, 리셋 시간을 Antigravity HUD에 전달하고, 현재 세션의 컨텍스트, 턴당 토큰 수, 캐시 남은 시간을 읽습니다. 로그인 정보나 다른 제공업체의 정보는 절대 보내지 않습니다.";
+"antigravity_hud.shares_note" = "이 Mac 안에서만 이루어집니다. CLI Pulse는 Antigravity HUD에서 현재 세션의 컨텍스트, 턴당 토큰 수, 캐시 남은 시간을 읽습니다. 한도, 로그인 정보, 다른 제공업체의 정보는 절대 보내지 않습니다.";
 "antigravity_hud.guide" = "Antigravity HUD는 Antigravity 세션을 실시간으로 보여 주는 무료 오픈 소스 도구입니다. 이미 실행 중이라면 업데이트한 뒤 다시 시작하세요.";
 "antigravity_hud.guide_link" = "Antigravity HUD 받기";
 "antigravity_hud.context" = "컨텍스트 %d%%";

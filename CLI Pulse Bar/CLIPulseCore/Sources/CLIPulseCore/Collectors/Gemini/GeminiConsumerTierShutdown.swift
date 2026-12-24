@@ -13,8 +13,8 @@
 //   * no logging;
 //   * `isPersonalAccount`: CodexBar reads only `oauth_creds.json`, which
 //     always carries an ID token, so it can always tell a Workspace account
-//     from a personal one. Our Antigravity and Keychain logins carry none, and
-//     for them the collector lets the quota call decide.
+//     from a personal one. Our Keychain login carries none, and for it the
+//     collector lets the quota call decide.
 //
 // ─── MIT License (full notice required by upstream) ───────────────
 //
@@ -129,10 +129,10 @@ enum GeminiConsumerTierShutdown {
     /// Whether an ID token says this is a personal account: it decodes, and
     /// it carries no hosted domain.
     ///
-    /// false when there is no readable ID token. Antigravity's login never
-    /// carries one, and neither does CLI Pulse's own Keychain sign-in; for
-    /// them a Workspace account looks exactly like a personal one, so only
-    /// the quota call can tell (`isShutdownQuotaDenial`).
+    /// false when there is no readable ID token. CLI Pulse's own Keychain
+    /// sign-in never carries one; for it a Workspace account looks exactly
+    /// like a personal one, so only the quota call can tell
+    /// (`isShutdownQuotaDenial`).
     static func isPersonalAccount(idToken: String?) -> Bool {
         guard let claims = claims(idToken: idToken) else { return false }
         let hd = (claims["hd"] as? String) ?? ""

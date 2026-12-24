@@ -85,9 +85,10 @@ public enum CollectorOutcome: Sendable, Equatable {
     /// 1.67: the provider keeps its card, with or without figures: the card is
     /// the only place that says this reason. An expired Codex sign-in means
     /// Codex has not run for days, so its logs, which otherwise bring the card,
-    /// have nothing recent (`DataRefreshManager.localDisplayProviders`).
+    /// have nothing recent (`DataRefreshManager.localDisplayProviders`). With
+    /// Antigravity alone Gemini never has figures.
     var keepsTheCard: Bool {
-        self == .notReady(.loginExpired)
+        self == .notReady(.loginExpired) || self == .notReady(.antigravityNotShown)
     }
 
     /// How many characters of `telemetryToken` the server keeps
@@ -187,6 +188,12 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// is signed in, and running the tool is all it takes. Only Codex reports
     /// this today.
     case loginExpired = "login_expired"
+    /// 1.67: Antigravity is used on this Mac and nothing else gives Gemini
+    /// limits. The limits the user works under are then Antigravity's, and CLI
+    /// Pulse does not use its sign-in to read them. Not `missingCredentials`,
+    /// and not "ended for personal accounts": nothing here is to be fixed.
+    /// Only Gemini reports this.
+    case antigravityNotShown = "agy_not_shown"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }
@@ -516,6 +523,7 @@ public enum CollectorRunner {
     /// as an order-independent tie-breaker; async completion order never enters
     /// the decision. 1.67: an account whose login another account here has says
     /// nothing about the provider, so whatever that other account got is shown.
+    /// Neither does one that only stands for Antigravity: nothing is broken.
     public static func providerOutcomeMap(
         _ runs: [CollectorRun]
     ) -> [ProviderKind: CollectorOutcome] {
@@ -546,7 +554,7 @@ public enum CollectorRunner {
         switch outcome {
         case .failed:
             return 7
-        case .notReady(.sharedCredentialTaken):
+        case .notReady(.sharedCredentialTaken), .notReady(.antigravityNotShown):
             return 3
         case .notReady:
             return 6

@@ -1,5 +1,16 @@
 import Foundation
 
+/// 1.67: the names Antigravity's limits have on a Gemini row. Versions before
+/// 1.67 read them on a Mac and sent them to the account, where every device
+/// finds them. `GeminiCollector.antigravityRows` gives the names; it is
+/// compiled for macOS only, and a test keeps the two equal.
+enum AntigravityLimits {
+    static let geminiNames = ["Gemini (5h)", "Gemini (Weekly)"]
+    static let tierNames = geminiNames + ["Claude & GPT (5h)", "Claude & GPT (Weekly)"]
+
+    static func isOne(_ tier: TierDTO) -> Bool { tierNames.contains(tier.name) }
+}
+
 extension ProviderUsage {
     /// 1.67: this row without the limits whose reset time has passed by `now`.
     ///
@@ -8,12 +19,24 @@ extension ProviderUsage {
     /// an alert on it would be false, so it goes. One without a reset time (a
     /// credits balance) stays. The row's own quota is one of those limits: when
     /// it has reset, the tightest one left takes its place, or none does.
-    func withoutPastLimits(now: Date) -> ProviderUsage {
+    ///
+    /// Antigravity's four limits come from one reading. Once one of them has
+    /// reset, that reading is old, and "full, no date" beside it says nothing
+    /// any more, so it goes too. The row's own quota is Gemini's tightest limit
+    /// while there is one, as on the card made from the reading.
+    ///
+    /// `resetStatus`: what the row says in place of a text about its own quota.
+    func withoutPastLimits(now: Date, resetStatus: String = "") -> ProviderUsage {
         func hasReset(_ resetTime: String?) -> Bool {
             guard let date = resetTime.flatMap(sharedISO8601Parse) else { return false }
             return date <= now
         }
-        let left = tiers.filter { !hasReset($0.reset_time) }
+        let antigravitysReadingIsOld = tiers.contains { AntigravityLimits.isOne($0) && hasReset($0.reset_time) }
+        let left = tiers.filter { tier in
+            if antigravitysReadingIsOld, AntigravityLimits.isOne(tier),
+               tier.reset_time.flatMap(sharedISO8601Parse) == nil { return false }
+            return !hasReset(tier.reset_time)
+        }
         let dropped = left.count < tiers.count
         // Without a reset time of its own, the row's quota is taken for the
         // limit that went.
@@ -21,9 +44,9 @@ extension ProviderUsage {
         guard dropped || headlineHasReset else { return self }
 
         func share(_ tier: TierDTO) -> Double { Double(tier.remaining) / Double(tier.quota) }
-        let headline = left
-            .filter { $0.quota > 0 && $0.reset_time.flatMap(sharedISO8601Parse) != nil }
-            .min { share($0) < share($1) }
+        let dated = left.filter { $0.quota > 0 && $0.reset_time.flatMap(sharedISO8601Parse) != nil }
+        let geminis = dated.filter { AntigravityLimits.geminiNames.contains($0.name) }
+        let headline = (geminis.isEmpty ? dated : geminis).min { share($0) < share($1) }
         return ProviderUsage(
             provider: provider,
             today_usage: today_usage,
@@ -39,7 +62,31 @@ extension ProviderUsage {
             reset_time: headlineHasReset ? headline?.reset_time : reset_time,
             tiers: left,
             // "35% used" is about the row's own quota too.
-            status_text: headlineHasReset ? "" : status_text,
+            status_text: headlineHasReset ? resetStatus : status_text,
+            trend: trend,
+            recent_sessions: recent_sessions,
+            recent_errors: recent_errors,
+            metadata: metadata
+        )
+    }
+
+    /// This row with Antigravity's limits gone, when it has any. They come from
+    /// one reading and are all the row has, so its quota and its plan go too.
+    func withoutAntigravityLimits() -> ProviderUsage {
+        guard tiers.contains(where: AntigravityLimits.isOne) else { return self }
+        return ProviderUsage(
+            provider: provider,
+            today_usage: today_usage,
+            week_usage: week_usage,
+            estimated_cost_today: estimated_cost_today,
+            estimated_cost_week: estimated_cost_week,
+            estimated_cost_30_day: estimated_cost_30_day,
+            cost_status_today: cost_status_today,
+            cost_status_week: cost_status_week,
+            quota: nil,
+            remaining: nil,
+            tiers: tiers.filter { !AntigravityLimits.isOne($0) },
+            status_text: status_text,
             trend: trend,
             recent_sessions: recent_sessions,
             recent_errors: recent_errors,
@@ -50,8 +97,16 @@ extension ProviderUsage {
 
 extension ProviderAccountUsage {
     /// The same rule for the row of one of a provider's accounts.
-    func withoutPastLimits(now: Date) -> ProviderAccountUsage {
-        let row = ProviderUsage(
+    func withoutPastLimits(now: Date, resetStatus: String = "") -> ProviderAccountUsage {
+        withLimits { $0.withoutPastLimits(now: now, resetStatus: resetStatus) }
+    }
+
+    func withoutAntigravityLimits() -> ProviderAccountUsage {
+        withLimits { $0.withoutAntigravityLimits() }
+    }
+
+    private func withLimits(_ change: (ProviderUsage) -> ProviderUsage) -> ProviderAccountUsage {
+        let row = change(ProviderUsage(
             provider: provider.rawValue,
             today_usage: 0,
             week_usage: 0,
@@ -67,7 +122,7 @@ extension ProviderAccountUsage {
             trend: [],
             recent_sessions: [],
             recent_errors: []
-        ).withoutPastLimits(now: now)
+        ))
         return ProviderAccountUsage(
             id: id,
             provider: provider,
@@ -81,6 +136,24 @@ extension ProviderAccountUsage {
             sourceDeviceID: sourceDeviceID,
             statusText: row.status_text
         )
+    }
+}
+
+/// 1.67: the accounts whose Gemini row this Mac has emptied of Antigravity's
+/// limits (`DataRefreshManager.emptyAntigravityLimitsOnce`), by user ID: one
+/// Mac can be signed in to one account after another. Once is enough, and a
+/// second time could empty what another Mac has read since.
+enum AntigravityRowCleanup {
+    static let key = "cli_pulse_antigravity_row_cleared"
+
+    static func isDone(for userID: String, defaults: UserDefaults) -> Bool {
+        (defaults.stringArray(forKey: key) ?? []).contains(userID)
+    }
+
+    /// Only once the server has taken the empty row.
+    static func markDone(for userID: String, defaults: UserDefaults) {
+        guard !isDone(for: userID, defaults: defaults) else { return }
+        defaults.set((defaults.stringArray(forKey: key) ?? []) + [userID], forKey: key)
     }
 }
 

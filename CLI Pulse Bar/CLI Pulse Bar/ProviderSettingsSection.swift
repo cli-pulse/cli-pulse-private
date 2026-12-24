@@ -353,7 +353,7 @@ struct ProviderSettingsSection: View {
         switch status {
         case .connected: return .green
         case .needsReconnect: return .orange
-        case .sharedLoginTaken, .waitingForCodex: return .secondary
+        case .sharedLoginTaken, .waitingForCodex, .antigravityNotShown: return .secondary
         }
     }
 

@@ -437,7 +437,8 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         isLocalMode: Bool = true,
         consent: LocalScanConsent = .granted,
         providers: [ProviderUsage] = [],
-        configs: [ProviderConfig] = []
+        configs: [ProviderConfig] = [],
+        userID: String = "user-a"
     ) -> DataRefreshManager.Context {
         DataRefreshManager.Context(
             isAuthenticated: isAuthenticated,
@@ -446,7 +447,7 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             isLoading: isLoading,
             notificationsEnabled: false,
             sessionQuotaNotificationsEnabled: true,
-            authenticatedUserID: isAuthenticated ? "user-a" : "",
+            authenticatedUserID: isAuthenticated ? userID : "",
             providerConfigs: configs,
             providers: providers,
             maxProviders: 100,
@@ -731,14 +732,18 @@ extension DataRefreshManager.LocalRefreshRuntime {
         collectorGate: RefreshOutcomeGate? = nil,
         passProbe: PassProbe? = nil,
         scanGate: RefreshOutcomeGate? = nil,
-        quotas: QuotaAnswers = QuotaAnswers()
+        quotas: QuotaAnswers = QuotaAnswers(),
+        pass: AccountCollectorPass = .empty,
+        emptyAntigravityLimits: @escaping @Sendable (APIAuthorizationLease) async -> APIClient.AntigravityRowAnswer
+            = { _ in .noneThere },
+        isSandboxed: Bool = false
     ) -> Self {
         Self(
             prepareCredentials: {},
             collectAccountPass: { _ in
                 if let passProbe { await passProbe.run(interaction: RefreshInteraction.current) }
                 if let collectorGate { await collectorGate.wait() }
-                return .empty
+                return pass
             },
             readHelperSnapshot: { _ in .empty },
             scanLocal: {
@@ -759,6 +764,8 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 return upload
             },
             syncAccountQuotas: { _, _ in quotas.accounts },
+            emptyAntigravityLimits: emptyAntigravityLimits,
+            isSandboxed: { isSandboxed },
             recordLocalHistory: { _, _, _ in }
         )
     }

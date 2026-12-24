@@ -2449,6 +2449,7 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
         let counts = await recorder.counts
         XCTAssertEqual(counts["collectAccountPass"], 1)
         XCTAssertEqual(counts["scanCostUsage"], 1)
+        XCTAssertEqual(counts["emptyAntigravityLimits"], 1)
         XCTAssertEqual(syncReads.names, ["prepareCredentials", "readHelperSnapshot"])
         XCTAssertEqual(outcomePublications, 1)
     }
@@ -2718,6 +2719,8 @@ private extension DataRefreshManager.LocalRefreshRuntime {
                 }
                 return false
             },
+            emptyAntigravityLimits: { _ in .noneThere },
+            isSandboxed: { false },
             recordLocalHistory: { _, _, _ in }
         )
     }

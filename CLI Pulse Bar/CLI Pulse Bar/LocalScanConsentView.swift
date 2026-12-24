@@ -13,8 +13,7 @@ import CLIPulseCore
 /// This is not that. Behind this screen are: 30 days of session logs (and, if
 /// the person allows it, one read of up to a year of older ones), the
 /// absolute paths and project folders derived from them, calls to OpenAI and
-/// Anthropic using credentials another program stored on this Mac, a rewrite of
-/// that program's credential file when a token needs renewing, and a cross-app
+/// Anthropic using credentials another program stored on this Mac, and a cross-app
 /// Keychain read. Those start the moment collection starts, so there is no
 /// "alongside" to put the disclosure in — either it comes first or it comes too
 /// late. On 2026-08-24 it came too late: a fresh install rotated its owner's

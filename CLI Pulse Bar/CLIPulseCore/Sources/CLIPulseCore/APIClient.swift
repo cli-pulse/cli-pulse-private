@@ -2329,6 +2329,7 @@ public actor APIClient {
             "provider_summary",
             params: UserTodayParams(p_user_today: Self.localTodayKey())
         )
+        let now = Date()
         return providers.map { provider in
             let name = provider.provider ?? ""
             // v1.9.4: attach a minimal metadata so cloud-only rows (provider
@@ -2345,7 +2346,7 @@ public actor APIClient {
                 supports_exact_cost: false,
                 supports_quota: true
             )
-            return ProviderUsage(
+            let row = ProviderUsage(
                 provider: name,
                 today_usage: Self.clampedInt(provider.today_usage) ?? 0,
                 week_usage: Self.clampedInt(provider.total_usage) ?? 0,
@@ -2365,6 +2366,13 @@ public actor APIClient {
                 recent_errors: [],
                 metadata: meta
             )
+            // 1.67: Antigravity's limits are no longer read at each refresh,
+            // so the account can keep one for long after it has reset. Every
+            // Apple device with this version reads the account here. Only for
+            // these: another provider's row is written again at its Mac's next
+            // refresh.
+            guard row.tiers.contains(where: AntigravityLimits.isOne) else { return row }
+            return row.withoutPastLimits(now: now, resetStatus: row.status_text)
         }
     }
 
@@ -2402,6 +2410,7 @@ public actor APIClient {
     private static func mapProviderAccountSummary(
         _ rows: [ProviderAccountSummaryPayload]
     ) -> ProviderAccountSummaryResult {
+        let now = Date()
         var providers: [ProviderUsage] = []
         var providerAccounts: [ProviderAccountUsage] = []
 
@@ -2433,31 +2442,31 @@ public actor APIClient {
                         sharedISO8601Parse
                     )
                 )
-                let statusText: String = {
-                    let explicit = account.status_text?
+                func statusText(_ sent: String?) -> String {
+                    let explicit = sent?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     if let explicit, !explicit.isEmpty { return explicit }
                     return account.status == "disabled"
                         ? "Disabled"
                         : "Operational"
-                }()
+                }
 
-                return (
-                    account,
-                    ProviderAccountUsage(
-                        id: id,
-                        provider: kind,
-                        accountLabel: account.account_label,
-                        planEvidence: evidence,
-                        quota: clampedInt(account.quota),
-                        remaining: clampedInt(account.remaining),
-                        tiers: account.tiers ?? [],
-                        resetTime: account.reset_time,
-                        observedAt: account.observed_at,
-                        sourceDeviceID: account.source_device_id,
-                        statusText: statusText
-                    )
+                let usage = ProviderAccountUsage(
+                    id: id,
+                    provider: kind,
+                    accountLabel: account.account_label,
+                    planEvidence: evidence,
+                    quota: clampedInt(account.quota),
+                    remaining: clampedInt(account.remaining),
+                    tiers: account.tiers ?? [],
+                    resetTime: account.reset_time,
+                    observedAt: account.observed_at,
+                    sourceDeviceID: account.source_device_id,
+                    statusText: statusText(account.status_text)
                 )
+                // As in `providers()`.
+                guard usage.tiers.contains(where: AntigravityLimits.isOne) else { return (account, usage) }
+                return (account, usage.withoutPastLimits(now: now, resetStatus: statusText(nil)))
             }
 
             providerAccounts.append(
@@ -3925,21 +3934,75 @@ public actor APIClient {
         _ results: [CollectorResult],
         authorizationLease: APIAuthorizationLease
     ) async -> Bool {
+        await upsertProviderQuotas(results, authorizationLease: authorizationLease)
+            .contains { $0.usage.hasMeasuredQuota }
+    }
+
+    /// 1.67: what became of the account's Antigravity limits.
+    enum AntigravityRowAnswer: Sendable, Equatable {
+        /// The server took the empty row.
+        case emptied
+        /// The account's Gemini row holds none.
+        case noneThere
+        /// Not read or not written: to be tried again.
+        case failed
+    }
+
+    /// 1.67: empties the account's Gemini row while it still holds Antigravity's
+    /// limits. 1.66 sent them, no Mac sends new ones at each refresh now, and a
+    /// device without 1.67 would show them for good. The row is read first, as
+    /// the server has it: any other Gemini row is somebody's current reading.
+    /// One that another Mac sends between that read and the write is emptied
+    /// with it, and is back when that Mac sends its next.
+    func emptyAntigravityLimits(authorizationLease: APIAuthorizationLease) async -> AntigravityRowAnswer {
+        // The write below would not be sent (`upsertProviderQuotas`).
+        guard !providerAccountFlags.writeV2 else { return .failed }
+        let gemini = ProviderKind.gemini.rawValue
+        do {
+            let rows: [ProviderSummaryPayload] = try await rpc(
+                "provider_summary",
+                params: UserTodayParams(p_user_today: Self.localTodayKey()),
+                authorizationLease: authorizationLease
+            )
+            guard rows.contains(where: {
+                $0.provider == gemini && ($0.tiers ?? []).contains(where: AntigravityLimits.isOne)
+            }) else { return .noneThere }
+        } catch {
+            return .failed
+        }
+        let empty = ProviderUsage(
+            provider: gemini, today_usage: 0, week_usage: 0,
+            estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+            quota: nil, remaining: nil, tiers: [], status_text: "",
+            trend: [],
+            recent_sessions: [], recent_errors: []
+        )
+        let taken = await upsertProviderQuotas(
+            [CollectorResult(usage: empty, dataKind: .quota)], authorizationLease: authorizationLease)
+        return taken.isEmpty ? .failed : .emptied
+    }
+
+    /// The rows the server took: none without a 2xx.
+    private func upsertProviderQuotas(
+        _ results: [CollectorResult],
+        authorizationLease: APIAuthorizationLease
+    ) async -> [CollectorResult] {
         // Once v2 is enabled, the account RPC is the sole owner of the
         // provider-level compatibility projection. A later legacy POST would
         // otherwise overwrite a deletion or a multi-account projection.
-        guard !providerAccountFlags.writeV2 else { return false }
+        guard !providerAccountFlags.writeV2 else { return [] }
         do {
             try ensureAuthorizationLeaseIsCurrent(authorizationLease)
         } catch {
             apiLogger.info(
                 "[syncProviderQuotas] cancelled after authorization changed"
             )
-            return false
+            return []
         }
-        guard let userId else { return false }
+        guard let userId else { return [] }
         let rawQuotaResults = results.filter { $0.dataKind == .quota || $0.dataKind == .credits }
-        guard !rawQuotaResults.isEmpty else { return false }
+        guard !rawQuotaResults.isEmpty else { return [] }
 
         // v1.9.4: de-duplicate by `provider` key. The upstream scan path
         // sometimes returns the same provider twice (e.g. main-app Claude
@@ -3962,7 +4025,7 @@ public actor APIClient {
         }
         quotaResults.reverse()
 
-        guard let url = URL(string: "\(supabaseURL)/rest/v1/provider_quotas") else { return false }
+        guard let url = URL(string: "\(supabaseURL)/rest/v1/provider_quotas") else { return [] }
 
         // v1.15.1 hotfix: PostgREST `PGRST102 — All object keys must
         // match` rejects a bulk POST when rows have non-uniform keys.
@@ -4023,7 +4086,7 @@ public actor APIClient {
             apiLogger.warning(
                 "syncProviderQuotas serialization failed (\(rows.count) rows dropped): \(error.localizedDescription, privacy: .public)"
             )
-            return false
+            return []
         }
 
         var request = URLRequest(url: url)
@@ -4046,12 +4109,12 @@ public actor APIClient {
                 let bodyStr = String(data: data.prefix(512), encoding: .utf8) ?? "<non-utf8>"
                 let providers = quotaResults.map { $0.usage.provider }.joined(separator: ",")
                 apiLogger.warning("[syncProviderQuotas] failed: HTTP \(status), providers=[\(providers)], body=\(bodyStr, privacy: .public)")
-                return false
+                return []
             }
-            return quotaResults.contains { $0.usage.hasMeasuredQuota }
+            return quotaResults
         } catch {
             apiLogger.warning("[syncProviderQuotas] error: \(error.localizedDescription)")
-            return false
+            return []
         }
     }
 

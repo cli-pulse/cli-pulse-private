@@ -185,6 +185,16 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .normal
             )
 
+        case .notReady(.antigravityNotShown):
+            // 1.67. A plain fact, not a fault: normal severity. The hint says
+            // where the limits are; nothing in CLI Pulse can bring them. Only
+            // Gemini reports this.
+            return .init(
+                label: L10n.collectorStatus.antigravity,
+                nextStep: L10n.collectorStatus.antigravityNotShownHint,
+                severity: .normal
+            )
+
         case .notReady(.notConnected), .notReady(.unknown):
             // `.unknown`: we could not tell why. Do not guess a cause — point
             // at the one screen that can resolve any of them.
@@ -292,6 +302,8 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
     case sharedLoginTaken
     /// Codex has to renew its sign-in (`CollectorNotReadyReason.loginExpired`).
     case waitingForCodex
+    /// Gemini, with Antigravity alone (`CollectorNotReadyReason.antigravityNotShown`).
+    case antigravityNotShown
     case needsReconnect
 
     /// - Parameters:
@@ -312,6 +324,8 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
             // switched off a moment ago, and the next refresh brings the limits.
             if outcome == .producedData { return .connected }
         }
+        // There is no sign-in to connect again.
+        if kind == .gemini, !isConnected, outcome == .notReady(.antigravityNotShown) { return .antigravityNotShown }
         return isConnected ? .connected : .needsReconnect
     }
 
@@ -333,6 +347,7 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
         case .connected: return L10n.providers.connected
         case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTaken
         case .waitingForCodex: return L10n.collectorStatus.waitingFor(ProviderKind.codex.rawValue)
+        case .antigravityNotShown: return L10n.collectorStatus.antigravity
         case .needsReconnect: return L10n.providers.needsReconnect
         }
     }
@@ -344,6 +359,7 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
         case .connected, .needsReconnect: return nil
         case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTakenCodexHint
         case .waitingForCodex: return L10n.collectorStatus.waitingForCodexHint
+        case .antigravityNotShown: return L10n.collectorStatus.antigravityNotShownHint
         }
     }
 }

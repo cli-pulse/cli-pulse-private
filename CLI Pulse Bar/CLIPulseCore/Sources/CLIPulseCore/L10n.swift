@@ -736,6 +736,11 @@ public enum L10n {
         public static func lastRead(_ time: String) -> String {
             tr("collector_status.last_read", time)
         }
+        /// 1.67: Antigravity is used and nothing else gives Gemini limits
+        /// (`CollectorNotReadyReason.antigravityNotShown`).
+        public static var antigravity: String { tr("collector_status.antigravity") }
+        /// Names the command of Antigravity's own that shows them.
+        public static var antigravityNotShownHint: String { tr("collector_status.antigravity_not_shown_hint") }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
         public static var noData: String { tr("collector_status.no_data") }

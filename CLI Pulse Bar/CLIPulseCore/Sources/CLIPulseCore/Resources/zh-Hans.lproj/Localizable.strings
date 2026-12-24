@@ -1183,6 +1183,9 @@
 "collector_status.waiting_for" = "等待 %@ 运行";
 "collector_status.waiting_for_codex_hint" = "这台 Mac 上的 Codex 登录需要续期，而且只有 Codex 自己能续期。下次运行 Codex 时，这些限额就会更新。";
 "collector_status.last_read" = "上次在这台 Mac 上读取：%@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Antigravity 的限额";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse 不会在这里显示 Antigravity 的限额。如需查看，请在「终端」中运行 agy usage。";
 "collector_status.not_set_up" = "未配置";
 "collector_status.not_set_up_hint" = "打开设置来连接这个服务商。";
 "collector_status.no_data" = "没有返回数据";
@@ -1227,7 +1230,7 @@
 "local_scan_consent.derived_title" = "会提取哪些信息，以及哪些程序正在运行";
 "local_scan_consent.derived_detail" = "token 数、费用预估、模型名称和日期，以及每次会话的文件路径、项目文件夹和会话 ID；Codex 会话还有其仓库地址的单向哈希（从不保留地址本身）。「会话」列表靠这些来命名你的会话，「项目」靠它们按项目文件夹汇总用量（Codex 的 worktree 或临时 clone 计入它所来自的那份仓库副本），「用量历史」中的「会话」列表靠它们按会话汇总最近 30 天。它还会查看正在运行的程序，以发现 AI CLI 会话；登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。会话记事本在你于「会话」标签页或「设置 › 隐私」中打开之前一直是关着的；打开后它还会读取对话内容的一部分，这两处都会在你打开前说明读取哪些。";
 "local_scan_consent.network_title" = "用这台 Mac 上已有的凭据访问服务商";
-"local_scan_consent.network_detail" = "为显示实时配额，CLI Pulse 会用各 CLI 存在本机的令牌访问对应服务商；令牌过期时，续期会改写该 CLI 的凭据文件。";
+"local_scan_consent.network_detail" = "为显示实时配额，CLI Pulse 会用各 CLI 存在本机的令牌访问对应服务商。";
 "local_scan_consent.keychain_title" = "钥匙串里 Claude Code 的令牌等";
 "local_scan_consent.keychain_detail" = "在 CLI Pulse 读取以下各项之前，macOS 会就每一项先询问你一次。Claude Code 的令牌：只在你点按「连接 Claude Code」或「刷新」之后询问。另外两项只有直接下载版会读取：浏览器的 Cookie 密钥，只在你点按「刷新」之后询问，用于 Cursor（它的 Cookie 来源默认为「自动」，除非你更改）和你设为「自动」的其他服务商；以及 Zed 的令牌，前提是你使用 Zed。拒绝其中一项，只是看不到对应服务商的配额，其他功能不受影响。";
 "local_scan_consent.telemetry_title" = "匿名统计是另一回事";
@@ -2261,11 +2264,11 @@
 "antigravity_hud.title" = "Antigravity HUD";
 "antigravity_hud.section_title" = "Antigravity HUD 会话";
 "antigravity_hud.connect" = "连接";
-"antigravity_hud.connect_help" = "Antigravity HUD 正在这台 Mac 上运行。连接后，这里会显示它的当前会话，它也能用上 Antigravity 的官方限额。";
+"antigravity_hud.connect_help" = "Antigravity HUD 正在这台 Mac 上运行。连接后，这里会显示它的当前会话。";
 "antigravity_hud.connecting" = "正在连接…";
 "antigravity_hud.pairing_hint" = "如果 Antigravity HUD 显示的是这个配对码，请在那里点“允许”（Allow）。";
 "antigravity_hud.not_running" = "已配对。Antigravity HUD 没有在运行。";
-"antigravity_hud.shares_note" = "只在这台 Mac 上进行。CLI Pulse 把 Antigravity 限额的已用百分比、方案名称和重置时间交给 Antigravity HUD，并读取当前会话的上下文、每轮 token 数和缓存时间。绝不发送登录信息或其他服务商的任何数据。";
+"antigravity_hud.shares_note" = "只在这台 Mac 上进行。CLI Pulse 从 Antigravity HUD 读取当前会话的上下文、每轮 token 数和缓存时间。绝不发送限额、登录信息或其他服务商的任何数据。";
 "antigravity_hud.guide" = "Antigravity HUD 是免费的开源小工具，可实时显示你的 Antigravity 会话。如果它已在运行，请更新并重新启动。";
 "antigravity_hud.guide_link" = "获取 Antigravity HUD";
 "antigravity_hud.context" = "上下文 %d%%";

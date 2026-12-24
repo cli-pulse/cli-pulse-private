@@ -208,6 +208,13 @@ internal final class DataRefreshManager {
                 _ accounts: [ProviderAccountUsage],
                 _ authorizationLease: APIAuthorizationLease
             ) async -> Bool
+        /// 1.67: `APIClient.emptyAntigravityLimits`.
+        let emptyAntigravityLimits:
+            @Sendable (_ authorizationLease: APIAuthorizationLease) async
+                -> APIClient.AntigravityRowAnswer
+        /// 1.67: whether this is the App Store build, which leaves
+        /// Antigravity's limits out of what the account sends.
+        let isSandboxed: @Sendable () -> Bool
         /// Folds a successful scan into the two durable local stores — the
         /// usage archive and the Pulse Cat ledger — and, when
         /// `historyReadAllowed`, kicks the one-time backfill over up to a year
@@ -293,6 +300,12 @@ internal final class DataRefreshManager {
                         authorizationLease: lease
                     )
                 },
+                emptyAntigravityLimits: { lease in
+                    await api.emptyAntigravityLimits(
+                        authorizationLease: lease
+                    )
+                },
+                isSandboxed: { MASSandboxGate.isSandboxed },
                 recordLocalHistory: { scanResult, historyReadAllowed, authorizationLease in
                     Task {
                         await DailyUsageArchiveManager.shared.record(scanResult)
@@ -383,6 +396,11 @@ internal final class DataRefreshManager {
     private var scanFirstInFlight: (id: UInt64, read: Task<CostUsageScanResult, Never>)?
     /// The last number drawn for `scanFirstInFlight`.
     private var lastScanFirstID: UInt64 = 0
+    /// 1.67: where `AntigravityRowCleanup` keeps the accounts it is done for.
+    private let antigravityRowDefaults: UserDefaults
+    /// 1.67: the accounts whose Gemini row held none of Antigravity's limits
+    /// when it was asked for: not asked again until the next launch.
+    private var accountsWithoutAntigravityLimits: Set<String> = []
     #endif
     /// 1.61 (B2): a refresh was skipped behind an `isLoading` that no refresh
     /// of this manager set (`loadingSince == nil`): a sign-in, a session
@@ -448,7 +466,8 @@ internal final class DataRefreshManager {
         hostIdentity: HostIdentity = .shared,
         uploadOutcomes: UploadOutcomeTracker? = nil,
         uptime: @escaping () -> TimeInterval = { DataRefreshManager.systemUptime() },
-        collectorPassDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline
+        collectorPassDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline,
+        antigravityRowDefaults: UserDefaults = .standard
     ) {
         self.api = api
         self.localRuntime = localRuntime ?? .live(api: api)
@@ -456,6 +475,7 @@ internal final class DataRefreshManager {
         self.uploadOutcomes = uploadOutcomes ?? UploadOutcomeTracker()
         self.uptime = uptime
         self.collectorPassDeadline = collectorPassDeadline
+        self.antigravityRowDefaults = antigravityRowDefaults
     }
     #else
     init(api: APIClient) {
@@ -756,9 +776,22 @@ internal final class DataRefreshManager {
             ) = try await (
                 dashboard, providerSummary, sessions, devices, alerts
             )
+            #if os(macOS)
+            // 1.67: the App Store app shows no limits of Antigravity's, another
+            // Mac's either: its Gemini card says that they are not shown. The
+            // card, the menu bar, the alerts and the widgets all read this list.
+            let leavesAntigravityOut = localRuntime.isSandboxed()
+            let providerData = leavesAntigravityOut
+                ? providerSummaryData.providers.map { $0.withoutAntigravityLimits() }
+                : providerSummaryData.providers
+            let cloudProviderAccounts = leavesAntigravityOut
+                ? providerSummaryData.providerAccounts.map { $0.withoutAntigravityLimits() }
+                : providerSummaryData.providerAccounts
+            #else
             let providerData = providerSummaryData.providers
             let cloudProviderAccounts =
                 providerSummaryData.providerAccounts
+            #endif
 
             #if os(macOS)
             // Sync credentials from bookmarked directories to app group
@@ -1111,6 +1144,12 @@ internal final class DataRefreshManager {
                     cloudOwnedLocalProviderAccounts,
                     authorizationLease
                 )
+                await emptyAntigravityLimitsOnce(
+                    after: collectedPass,
+                    uploaded: cloudOwnedLocalResults,
+                    userID: context.authenticatedUserID,
+                    authorizationLease: authorizationLease
+                )
                 return legacy || accounts
             }()
             let noScan = Self.noScanOutcome(
@@ -1366,11 +1405,11 @@ internal final class DataRefreshManager {
         // v1.50 W-C — the consent gate, and it has to be HERE.
         //
         // Everything below this line touches the user's machine: the collector
-        // pass calls provider APIs and can renew a sign-in and rewrite the file
-        // it came from (Gemini's); the Claude resolver can read another app's
-        // Keychain item and spawn `claude` in a PTY; `scanCostUsage` reads up to
-        // 30 days of JSONL and derives absolute paths, project roots and session
-        // ids; and the archive and pet ledger persist what it found.
+        // pass calls provider APIs with the sign-ins the CLIs keep here; the
+        // Claude resolver can read another app's Keychain item and spawn
+        // `claude` in a PTY; `scanCostUsage` reads up to 30 days of JSONL and
+        // derives absolute paths, project roots and session ids; and the archive
+        // and pet ledger persist what it found.
         //
         // The pre-existing guard further down (~line 920) is NOT this. Its own
         // comment says it decides whether to *apply* a payload, and it exists to
@@ -1677,6 +1716,12 @@ internal final class DataRefreshManager {
                         cloudOwnedProviderAccounts,
                         authorizationLease
                     )
+                    await self.emptyAntigravityLimitsOnce(
+                        after: collectedPass,
+                        uploaded: cloudOwnedCollectorResults,
+                        userID: context.authenticatedUserID,
+                        authorizationLease: authorizationLease
+                    )
                     return LocalUpload(quota: legacy || accounts)
                 }
             }
@@ -1712,6 +1757,33 @@ internal final class DataRefreshManager {
             consent: context.localScanConsent,
             needsFolderAccess: !unreadableLogs.isEmpty
         )
+    }
+
+    /// 1.67: empties the account's Gemini row, once, when it still holds the
+    /// limits an earlier version read with Antigravity's sign-in. Called on
+    /// both routes that read this Mac while signed in, after their uploads.
+    ///
+    /// Not when Gemini is among the results `uploaded` for this account: that
+    /// one takes the row's place. A result of an entry that belongs to another
+    /// CLI Pulse account is not sent here, so it does not. Nor without a pass,
+    /// when nobody looked. An answer other than the server's yes leaves it for
+    /// the next refresh. It says nothing about whether a quota was uploaded.
+    private func emptyAntigravityLimitsOnce(
+        after pass: AccountCollectorPass?,
+        uploaded: [CollectorResult],
+        userID: String,
+        authorizationLease: APIAuthorizationLease
+    ) async {
+        guard pass != nil,
+              !uploaded.contains(where: { $0.usage.provider == ProviderKind.gemini.rawValue }),
+              !accountsWithoutAntigravityLimits.contains(userID),
+              !AntigravityRowCleanup.isDone(for: userID, defaults: antigravityRowDefaults)
+        else { return }
+        switch await localRuntime.emptyAntigravityLimits(authorizationLease) {
+        case .emptied: AntigravityRowCleanup.markDone(for: userID, defaults: antigravityRowDefaults)
+        case .noneThere: accountsWithoutAntigravityLimits.insert(userID)
+        case .failed: break
+        }
     }
 
     /// Testable account-aware scheduler seam. `CollectorRun` remains the
@@ -2211,15 +2283,16 @@ internal final class DataRefreshManager {
                     )
                 }
 
+                guard let result = collectorResult(
+                    provider: kind.rawValue,
+                    payload: account.usage,
+                    dataKind: collectorDataKind(account.dataKind),
+                    legacyDefaults: false
+                ) else { return nil }
                 return AccountScopedCollectorResult(
                     accountID: account.accountID,
                     config: config,
-                    result: collectorResult(
-                        provider: kind.rawValue,
-                        payload: account.usage,
-                        dataKind: collectorDataKind(account.dataKind),
-                        legacyDefaults: false
-                    ),
+                    result: result,
                     planDetectionStartedAt:
                         account.planDetectionStartedAt,
                     observedAt: envelopeObservedAt
@@ -2231,15 +2304,15 @@ internal final class DataRefreshManager {
                 var projectedNames = Set(providerResults.map(\.usage.provider))
                 for providerName in providers.keys.sorted()
                 where !projectedNames.contains(providerName) {
-                    guard let payload = providers[providerName] else { continue }
-                    providerResults.append(
-                        collectorResult(
-                            provider: providerName,
-                            payload: payload,
-                            dataKind: .quota,
-                            legacyDefaults: false
-                        )
-                    )
+                    guard let payload = providers[providerName],
+                          let result = collectorResult(
+                              provider: providerName,
+                              payload: payload,
+                              dataKind: .quota,
+                              legacyDefaults: false
+                          )
+                    else { continue }
+                    providerResults.append(result)
                     projectedNames.insert(providerName)
                 }
             }
@@ -2250,12 +2323,17 @@ internal final class DataRefreshManager {
         }
     }
 
+    /// 1.67: nil for a result with Antigravity's limits. No helper of this
+    /// version reads them: one of 1.66 did, minutes before the update or because
+    /// it still runs. Taken from here they would reach the card, the alerts and
+    /// the widgets, and be sent to the account again.
     nonisolated private static func collectorResult(
         provider: String,
         payload: HelperIPC.CollectorUsagePayload,
         dataKind: CollectorDataKind,
         legacyDefaults: Bool
-    ) -> CollectorResult {
+    ) -> CollectorResult? {
+        guard !(payload.tiers ?? []).contains(where: AntigravityLimits.isOne) else { return nil }
         let quota = legacyDefaults ? (payload.quota ?? 100) : payload.quota
         let remaining = legacyDefaults ? (payload.remaining ?? 100) : payload.remaining
         let metadata: ProviderMetadata?

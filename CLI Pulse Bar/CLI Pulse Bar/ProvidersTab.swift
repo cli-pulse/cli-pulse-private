@@ -1029,7 +1029,8 @@ struct EnhancedProviderCard: View {
         if let kind = ProviderKind(rawValue: provider.provider),
            let outcome = state.collectorOutcomes[kind],
            outcome != .producedData,
-           outcome != .disabled {
+           outcome != .disabled,
+           ProviderCardUsage.outcomeFits(outcome, tiers: provider.tiers) {
             if kind == .claude {
                 ClaudeOutcomeRow(outcome: outcome)
             } else {
@@ -1297,7 +1298,9 @@ struct EnhancedProviderCard: View {
                         color: usageColor,
                         detail: remainingText
                     )
-                } else if provider.metadata?.supports_quota == true {
+                } else if ProviderCardUsage.warnsOfMissingQuota(
+                    supportsQuota: provider.metadata?.supports_quota == true,
+                    collectorOutcome: state.collectorOutcomes[config.kind]) {
                     // Quota provider with no captured data — surface honestly
                     // rather than rendering a misleading "100% left" bar. Use
                     // the collector-supplied `status_text` when it's more
@@ -1338,8 +1341,7 @@ struct EnhancedProviderCard: View {
                     .padding(.vertical, 2)
                 }
 
-                // 1.66: Antigravity HUD's current session, under Antigravity's
-                // limits.
+                // 1.66: Antigravity HUD's current session, under the limits.
                 if showsAntigravityHUD {
                     AntigravityHUDCardRow()
                 }

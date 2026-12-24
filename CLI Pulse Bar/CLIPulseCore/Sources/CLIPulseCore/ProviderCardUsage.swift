@@ -288,6 +288,21 @@ public struct ProviderCardUsage: Sendable, Equatable {
         return (overallQuota ?? 0) > 0 && provider != ProviderKind.claude.rawValue
     }
 
+    /// 1.67: whether a card without a quota warns "Quota data unavailable".
+    /// Not where its collector line has just said, as a plain fact, that
+    /// Antigravity's limits are not shown: there is nothing to put right.
+    public static func warnsOfMissingQuota(supportsQuota: Bool, collectorOutcome: CollectorOutcome?) -> Bool {
+        supportsQuota && collectorOutcome != .notReady(.antigravityNotShown)
+    }
+
+    /// 1.67: whether the collector's line is true above the limits the card
+    /// draws. "Antigravity's limits are not shown" is not while the account
+    /// still holds some: what an earlier version left, until it is removed, or
+    /// what another Mac that still runs one sends.
+    public static func outcomeFits(_ outcome: CollectorOutcome, tiers: [TierDTO]) -> Bool {
+        outcome != .notReady(.antigravityNotShown) || !tiers.contains(where: AntigravityLimits.isOne)
+    }
+
     /// What the card's small chart says on hover and to VoiceOver: what the
     /// bars measure and the highest day, and, v1.58, in Cost with a day that
     /// has usage and no known cost, what its grey bar is. A chart of nothing

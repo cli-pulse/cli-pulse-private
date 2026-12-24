@@ -1097,6 +1097,9 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_status.waiting_for" = "Esperando a %@";
 "collector_status.waiting_for_codex_hint" = "El inicio de sesión de Codex en este Mac necesita renovarse, y solo Codex puede hacerlo. Estos límites se actualizarán la próxima vez que se ejecute Codex.";
 "collector_status.last_read" = "Última lectura en este Mac: %@";
+/* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
+"collector_status.antigravity" = "Límites de Antigravity";
+"collector_status.antigravity_not_shown_hint" = "CLI Pulse no muestra aquí los límites de Antigravity. Para verlos, ejecuta agy usage en Terminal.";
 "collector_status.not_set_up" = "Sin configurar";
 "collector_status.not_set_up_hint" = "Abre Ajustes para conectar este proveedor.";
 "collector_status.no_data" = "Sin datos";
@@ -1141,7 +1144,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "local_scan_consent.derived_title" = "Lo que deduce de ellos y qué programas se están ejecutando";
 "local_scan_consent.derived_detail" = "Recuento de tokens, costo estimado, nombres de modelo y fechas, además de la ruta del archivo, la carpeta del proyecto y el id de sesión de cada conversación y, en una conversación de Codex, un hash unidireccional de la dirección de su repositorio (la dirección en sí nunca se guarda). Con ellos la lista de Sesiones puede identificar tus conversaciones, la lista de Proyectos suma el uso por carpeta de proyecto (un worktree o un clon temporal de Codex se cuenta en la copia de trabajo de la que procede) y la lista de Sesiones del Historial de uso suma los últimos 30 días por sesión. También comprueba qué programas se están ejecutando para detectar sesiones de CLI de IA; mientras tengas la sesión iniciada y la sincronización en segundo plano activada, el nombre del programa y el de la carpeta de proyecto de cada una se sincronizan con tu cuenta. El cuaderno de sesiones está desactivado hasta que lo actives en la pestaña Sesiones o en Ajustes › Privacidad; entonces también lee partes de tus conversaciones, y en los dos sitios te dice antes cuáles.";
 "local_scan_consent.network_title" = "Los proveedores, con credenciales que ya están en este Mac";
-"local_scan_consent.network_detail" = "Para mostrar la cuota en tiempo real, CLI Pulse llama a tus proveedores con los tokens que sus propias CLI guardaron aquí. Renovar un token caducado reescribe el archivo de credenciales de esa CLI.";
+"local_scan_consent.network_detail" = "Para mostrar la cuota en tiempo real, CLI Pulse llama a tus proveedores con los tokens que sus propias CLI guardaron aquí.";
 "local_scan_consent.keychain_title" = "Tu Llavero, para el token de Claude Code y algunos más";
 "local_scan_consent.keychain_detail" = "macOS te pregunta antes de que CLI Pulse pueda leer cualquiera de estos elementos, una vez por cada uno. Para el token de Claude Code, solo después de que hagas clic en «Conectar Claude Code» o en «Actualizar». Los otros dos solo los lee la versión de descarga directa de CLI Pulse. Uno es el token de Zed, si usas Zed. El otro es la clave de cifrado de cookies de tu navegador, por la que macOS solo pregunta después de que hagas clic en «Actualizar». Se usa para Cursor, cuya fuente de cookies es «Automático» hasta que la cambies, y para cualquier otro proveedor que pongas en «Automático». Si rechazas alguno, pierdes las cifras de cuota que dependen de él y nada más.";
 "local_scan_consent.telemetry_title" = "Las estadísticas anónimas son otra cosa";
@@ -2245,11 +2248,11 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_hud.title" = "Antigravity HUD";
 "antigravity_hud.section_title" = "Sesión de Antigravity HUD";
 "antigravity_hud.connect" = "Conectar";
-"antigravity_hud.connect_help" = "Antigravity HUD está abierto en este Mac. Conéctalo para ver aquí su sesión actual y darle los límites de Antigravity.";
+"antigravity_hud.connect_help" = "Antigravity HUD está abierto en este Mac. Conéctalo para ver aquí su sesión actual.";
 "antigravity_hud.connecting" = "Conectando…";
 "antigravity_hud.pairing_hint" = "En Antigravity HUD, haz clic en “Allow” si muestra este código.";
 "antigravity_hud.not_running" = "Vinculado. Antigravity HUD no está abierto.";
-"antigravity_hud.shares_note" = "Solo en este Mac. CLI Pulse da a Antigravity HUD los porcentajes usados, el nombre de tu plan y las horas de reinicio de los límites de Antigravity, y lee el contexto, los tokens por turno y el tiempo de caché de la sesión actual. Nunca envía datos de inicio de sesión ni nada de otros proveedores.";
+"antigravity_hud.shares_note" = "Solo en este Mac. CLI Pulse lee de Antigravity HUD el contexto, los tokens por turno y el tiempo de caché de la sesión actual. No envía límites, datos de inicio de sesión ni nada de otros proveedores.";
 "antigravity_hud.guide" = "Antigravity HUD es una herramienta gratuita y de código abierto que muestra tu sesión de Antigravity en directo. Si ya está abierta, actualízala y reiníciala.";
 "antigravity_hud.guide_link" = "Obtener Antigravity HUD";
 "antigravity_hud.context" = "Contexto %d%%";

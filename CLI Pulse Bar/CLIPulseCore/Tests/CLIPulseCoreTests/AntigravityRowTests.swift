@@ -1,0 +1,347 @@
+#if os(macOS)
+import XCTest
+@testable import CLIPulseCore
+
+/// 1.67: what is left in the account of Antigravity's limits. The App Store
+/// app shows none of them, and a signed-in Mac of either edition empties the
+/// row an earlier version left, once for each account.
+///
+/// Whole refreshes against an invented account; nothing on this Mac is read.
+@MainActor
+final class AntigravityRowTests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        UploadOutcomeStubProtocol.reset()
+        UploadOutcomeStubProtocol.respond { [account] in account.answer($0) }
+    }
+
+    override func tearDown() {
+        UploadOutcomeStubProtocol.reset()
+        super.tearDown()
+    }
+
+    private let account = Account()
+    private let defaults = UploadOutcomeTests.freshDefaults()
+
+    /// The account's `provider_quotas`, as the server has them.
+    private final class Account: @unchecked Sendable {
+        private let lock = NSLock()
+        private var rows: [[String: Any]] = []
+        private var written: [[String: Any]] = []
+        private var reads = 0
+        private var refusal: UploadOutcomeStubProtocol.Answer?
+
+        /// Every row sent, taken or not.
+        var writes: [[String: Any]] { lock.withLock { written } }
+        var summaryReads: Int { lock.withLock { reads } }
+
+        func holds(_ tiers: [TierDTO], provider: String = "Gemini") {
+            let tiers: [[String: Any]] = tiers.map {
+                ["name": $0.name, "quota": $0.quota, "remaining": $0.remaining, "reset_time": $0.reset_time ?? NSNull()]
+            }
+            lock.withLock {
+                rows = [[
+                    "provider": provider, "quota": 100, "remaining": 2, "plan_type": "Demo plan",
+                    "reset_time": tiers.first?["reset_time"] ?? NSNull(), "tiers": tiers, "total_usage": 98,
+                ]]
+            }
+        }
+
+        func refuseWrites(_ answer: UploadOutcomeStubProtocol.Answer?) { lock.withLock { refusal = answer } }
+
+        func answer(_ request: URLRequest) -> UploadOutcomeStubProtocol.Answer {
+            lock.withLock {
+                switch request.url?.path ?? "" {
+                case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
+                case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
+                case "/rest/v1/rpc/provider_summary":
+                    reads += 1
+                    let body = (try? JSONSerialization.data(withJSONObject: rows)) ?? Data()
+                    return .status(200, String(decoding: body, as: UTF8.self))
+                case "/rest/v1/provider_quotas":
+                    let sent = request.httpBody
+                        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+                    written += sent
+                    if let refusal { return refusal }
+                    rows = sent
+                    return .status(201, "")
+                default: return .status(200, "[]")
+                }
+            }
+        }
+    }
+
+    private nonisolated static func time(_ hours: Double) -> String {
+        sharedISO8601Formatter.string(from: Date().addingTimeInterval(hours * 3600))
+    }
+
+    /// What 1.66 left: nearly used up, so a Mac that shows them also warns.
+    private nonisolated static func antigravity(resets hours: Double = 30) -> [TierDTO] {
+        AntigravityLimits.tierNames.map { TierDTO(name: $0, quota: 100, remaining: 2, reset_time: time(hours)) }
+    }
+
+    private nonisolated static let gemini = ProviderConfig(kind: .gemini)
+
+    /// The Gemini entry as `user`'s: what it reads is sent to that account only.
+    private nonisolated static func entry(of user: String) -> ProviderConfig {
+        var config = gemini
+        config.syncOwnerUserID = user
+        return config
+    }
+
+    private nonisolated static func pass(_ outcome: CollectorOutcome, result: Bool = false) -> AccountCollectorPass {
+        let usage = ProviderUsage(
+            provider: "Gemini", today_usage: 60, week_usage: 60, estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: 100, remaining: 40,
+            tiers: [TierDTO(name: "Pro", quota: 100, remaining: 40)], status_text: "60% used",
+            trend: [], recent_sessions: [], recent_errors: [])
+        return AccountCollectorPass(runs: [AccountCollectorRun(
+            config: gemini, outcome: outcome,
+            scopedResult: result ? AccountScopedCollectorResult(
+                accountID: gemini.accountID, config: gemini, result: CollectorResult(usage: usage, dataKind: .quota)) : nil)])
+    }
+
+    /// One launch of the app, signed in to `user`.
+    @MainActor
+    private final class Launch {
+        let manager: DataRefreshManager
+        private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
+        private let user: String
+        private let owner: String
+
+        /// - Parameter owner: whose the Gemini entry is, when not `user`'s.
+        init(
+            user: String, owner: String? = nil, defaults: UserDefaults, sandboxed: Bool = false,
+            pass: AccountCollectorPass = AntigravityRowTests.pass(.notReady(.antigravityNotShown)),
+            passDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline,
+            collectorGate: RefreshOutcomeGate? = nil
+        ) async {
+            self.user = user
+            self.owner = owner ?? user
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [UploadOutcomeStubProtocol.self]
+            let api = APIClient(
+                supabaseURL: "https://antigravity-row.test", supabaseAnonKey: "anon",
+                session: URLSession(configuration: config), providerAccountFlags: .init(readV2: false, writeV2: false))
+            _ = await api.beginExternalAuthorizationTransition(generation: 1)
+            _ = await api.installExternalAuthenticatedSession(
+                accessToken: "token", refreshToken: "refresh", userID: user, transitionGeneration: 1)
+            manager = DataRefreshManager(
+                api: api,
+                localRuntime: .outcomeTest(
+                    collectorGate: collectorGate, pass: pass,
+                    emptyAntigravityLimits: { await api.emptyAntigravityLimits(authorizationLease: $0) },
+                    isSandboxed: sandboxed),
+                hostIdentity: HostIdentity(provider: { "test-mac" }),
+                uploadOutcomes: UploadOutcomeTracker(
+                    reporter: RecordingUploadReporter(), defaults: UploadOutcomeTests.freshDefaults(), log: { _ in }),
+                collectorPassDeadline: passDeadline,
+                antigravityRowDefaults: defaults)
+        }
+
+        func refresh(isPaired: Bool, consent: LocalScanConsent = .granted) async {
+            await manager.refreshAll(
+                context: RefreshUploadOutcomeTests.context(
+                    isAuthenticated: true, isPaired: isPaired, consent: consent,
+                    configs: [AntigravityRowTests.entry(of: owner)], userID: user),
+                callbacks: DataRefreshManager.Callbacks(
+                    isAuthenticated: { true }, setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
+                    applyPayload: { [weak self] in self?.payloads.append($0) }, sendNotification: { _ in },
+                    afterRefresh: {}, handleTokenExpired: { _ in }, activeSuppressedAlertIDs: { [] },
+                    setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in }, publishScanFirst: { _ in },
+                    setCollectorOutcomes: { _ in }))
+        }
+    }
+
+    private func assertEmptied(_ row: [String: Any], user: String, line: UInt = #line) {
+        XCTAssertEqual(row["provider"] as? String, "Gemini", line: line)
+        XCTAssertEqual(row["user_id"] as? String, user, line: line)
+        for key in ["quota", "plan_type", "reset_time"] {
+            XCTAssertTrue(row[key] is NSNull, "\(key): \(String(describing: row[key]))", line: line)
+        }
+        XCTAssertEqual((row["tiers"] as? [Any])?.count, 0, line: line)
+    }
+
+    // MARK: - What the App Store app shows
+
+    func testTheAppStoreMacLeavesAntigravitysLimitsOut() async throws {
+        for sandboxed in [true, false] {
+            account.holds(Self.antigravity())
+            let mac = await Launch(user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), sandboxed: sandboxed)
+            await mac.refresh(isPaired: true)
+            let payload = try XCTUnwrap(mac.payloads.first)
+            let gemini = try XCTUnwrap(payload.providers.first { $0.provider == "Gemini" })
+            let warnings = payload.alerts.filter { $0.id.lowercased().contains("gemini") }
+            if sandboxed {
+                XCTAssertEqual(gemini.tiers, [])
+                XCTAssertNil(gemini.quota)
+                XCTAssertNil(gemini.plan_type)
+                XCTAssertEqual(warnings.map(\.id), [], "a warning about limits that are not shown")
+            } else {
+                // Control: another Mac's reading, on the build that may have one.
+                XCTAssertEqual(gemini.tiers.count, 4)
+                XCTAssertFalse(warnings.isEmpty)
+            }
+        }
+    }
+
+    // MARK: - The row an earlier version left
+
+    /// Paired, and signed in without pairing.
+    func testTheOldRowIsEmptiedOnce() async throws {
+        for isPaired in [true, false] {
+            for sandboxed in [true, false] {
+                let defaults = UploadOutcomeTests.freshDefaults()
+                let before = account.writes.count
+                account.holds(Self.antigravity())
+                let mac = await Launch(user: "user-a", defaults: defaults, sandboxed: sandboxed)
+                await mac.refresh(isPaired: isPaired)
+                let sent = Array(account.writes.dropFirst(before))
+                XCTAssertEqual(sent.count, 1, "isPaired=\(isPaired) sandboxed=\(sandboxed)")
+                assertEmptied(try XCTUnwrap(sent.first), user: "user-a")
+
+                // Another Mac's reading since then stays, now and after a launch.
+                account.holds(Self.antigravity())
+                await mac.refresh(isPaired: isPaired)
+                let next = await Launch(user: "user-a", defaults: defaults, sandboxed: sandboxed)
+                await next.refresh(isPaired: isPaired)
+                XCTAssertEqual(account.writes.count, before + 1, "isPaired=\(isPaired): emptied again")
+            }
+        }
+    }
+
+    /// The row is judged as the server has it: a limit that has reset is not
+    /// shown here, and is still there for a device without 1.67.
+    func testALimitThatHasResetIsEmptiedToo() async {
+        account.holds(Self.antigravity(resets: -40))
+        let mac = await Launch(user: "user-a", defaults: defaults)
+        await mac.refresh(isPaired: true)
+        XCTAssertEqual(account.writes.count, 1)
+    }
+
+    func testAnotherAccountIsEmptiedToo() async throws {
+        for user in ["user-a", "user-b", "user-a"] {
+            account.holds(Self.antigravity())
+            let mac = await Launch(user: user, defaults: defaults)
+            await mac.refresh(isPaired: false)
+        }
+        XCTAssertEqual(account.writes.map { $0["user_id"] as? String }, ["user-a", "user-b"])
+        assertEmptied(try XCTUnwrap(account.writes.last), user: "user-b")
+    }
+
+    func testAFailedWriteIsTriedAgain() async {
+        let refusals: [UploadOutcomeStubProtocol.Answer] = [
+            .status(503), .status(401), .status(403), .fail(URLError(.networkConnectionLost)),
+        ]
+        for isPaired in [true, false] {
+            for refusal in refusals {
+                let defaults = UploadOutcomeTests.freshDefaults()
+                let before = account.writes.count
+                account.holds(Self.antigravity())
+                let mac = await Launch(user: "user-a", defaults: defaults)
+                account.refuseWrites(refusal)
+                await mac.refresh(isPaired: isPaired)
+                XCTAssertGreaterThan(account.writes.count, before, "control: it was tried")
+                XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults), "\(refusal)")
+
+                account.refuseWrites(nil)
+                let refused = account.writes.count
+                await mac.refresh(isPaired: isPaired)
+                XCTAssertEqual(account.writes.count, refused + 1, "isPaired=\(isPaired) \(refusal): not tried again")
+                XCTAssertTrue(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults))
+            }
+        }
+    }
+
+    /// A Gemini CLI login that works here: its own limits take the row's place.
+    func testAGeminiResultIsNotEmptied() async {
+        for isPaired in [true, false] {
+            account.holds(Self.antigravity())
+            let mac = await Launch(user: "user-a", defaults: defaults, pass: Self.pass(.producedData, result: true))
+            await mac.refresh(isPaired: isPaired)
+        }
+        XCTAssertEqual(account.writes.count, 0)
+        XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults))
+    }
+
+    /// The entry is another CLI Pulse account's: what it reads is not sent to
+    /// this one, so nothing else would ever take the old row's place.
+    func testAResultOfAnotherAccountsEntryDoesNotKeepTheRow() async throws {
+        for isPaired in [true, false] {
+            let before = account.writes.count
+            account.holds(Self.antigravity())
+            let mac = await Launch(
+                user: "user-b", owner: "user-a", defaults: UploadOutcomeTests.freshDefaults(),
+                pass: Self.pass(.producedData, result: true))
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, before + 1, "isPaired=\(isPaired)")
+            assertEmptied(try XCTUnwrap(account.writes.last), user: "user-b")
+        }
+    }
+
+    /// Any other Gemini row is somebody's current reading. It is asked about
+    /// once in a launch, not at every refresh.
+    func testARowWithoutThemIsLeftAloneAndAskedAboutOnce() async {
+        account.holds([TierDTO(name: "Pro", quota: 100, remaining: 2, reset_time: Self.time(3))])
+        let mac = await Launch(user: "user-a", defaults: defaults)
+        for _ in 0..<3 { await mac.refresh(isPaired: false) }
+        XCTAssertEqual(account.writes.count, 0)
+        XCTAssertEqual(account.summaryReads, 1)
+        XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults), "a Mac on 1.66 can still fill it")
+    }
+
+    /// After "Not now" nothing is sent, and a pass that has not returned says
+    /// nothing about Gemini.
+    func testNothingIsSentWithoutAPass() async {
+        account.holds(Self.antigravity())
+        let declined = await Launch(user: "user-a", defaults: defaults)
+        await declined.refresh(isPaired: true, consent: .declined)
+        await declined.refresh(isPaired: false, consent: .declined)
+
+        let gate = RefreshOutcomeGate()
+        let slow = await Launch(user: "user-a", defaults: defaults, passDeadline: 0.05, collectorGate: gate)
+        await slow.refresh(isPaired: true)
+        XCTAssertEqual(slow.payloads.count, 1, "control: the refresh went on without its pass")
+        await gate.open()
+        XCTAssertEqual(account.writes.count, 0)
+    }
+
+    /// With the account-by-account upload on, the plain one sends nothing.
+    /// That is not the server's yes.
+    func testNothingSentIsNotDone() async throws {
+        account.holds(Self.antigravity())
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadOutcomeStubProtocol.self]
+        let api = APIClient(
+            token: "token", supabaseURL: "https://antigravity-row.test", supabaseAnonKey: "anon",
+            session: URLSession(configuration: config), providerAccountFlags: .init(readV2: true, writeV2: true))
+        _ = await api.beginExternalAuthorizationTransition(generation: 1)
+        _ = await api.installExternalAuthenticatedSession(
+            accessToken: "token", refreshToken: "refresh", userID: "user-a", transitionGeneration: 1)
+        let current = await api.authorizationLease()
+        let answer = await api.emptyAntigravityLimits(authorizationLease: try XCTUnwrap(current))
+        XCTAssertEqual(answer, .failed)
+        XCTAssertEqual(account.writes.count, 0)
+    }
+
+    /// The seam these tests fill is filled in the app.
+    func testTheAppsOwnRuntimeAsksTheAccount() async throws {
+        account.holds(Self.antigravity())
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadOutcomeStubProtocol.self]
+        let api = APIClient(
+            supabaseURL: "https://antigravity-row.test", supabaseAnonKey: "anon",
+            session: URLSession(configuration: config), providerAccountFlags: .init(readV2: false, writeV2: false))
+        _ = await api.beginExternalAuthorizationTransition(generation: 1)
+        _ = await api.installExternalAuthenticatedSession(
+            accessToken: "token", refreshToken: "refresh", userID: "user-a", transitionGeneration: 1)
+        let current = await api.authorizationLease()
+        let runtime = DataRefreshManager.LocalRefreshRuntime.live(api: api)
+        let first = await runtime.emptyAntigravityLimits(try XCTUnwrap(current))
+        let second = await runtime.emptyAntigravityLimits(try XCTUnwrap(current))
+        XCTAssertEqual([first, second], [.emptied, .noneThere])
+        XCTAssertEqual(runtime.isSandboxed(), MASSandboxGate.isSandboxed)
+    }
+}
+#endif
