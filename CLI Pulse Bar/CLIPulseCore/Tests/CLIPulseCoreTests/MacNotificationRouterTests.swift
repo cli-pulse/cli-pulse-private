@@ -229,10 +229,10 @@ final class MacNotificationRouterTests: XCTestCase {
     }
 
     private func workbench(
-        _ digests: [SessionDigest], onlyWaiting: Bool = false, done: Set<String> = []
+        _ digests: [SessionDigest], onlyWaiting: Bool = false, query: String = "", done: Set<String> = []
     ) -> SessionWorkbench {
         SessionWorkbench.make(
-            digests: digests, options: .init(onlyWaiting: onlyWaiting),
+            digests: digests, options: .init(onlyWaiting: onlyWaiting, query: query),
             note: { key, _ in
                 var note = SessionNotebook.SessionNote()
                 note.done = done.contains(key)
@@ -248,14 +248,16 @@ final class MacNotificationRouterTests: XCTestCase {
         return try XCTUnwrap(nil, "no card for \(id)")
     }
 
-    func testAFocusTurnsOffOnlyWaiting() throws {
+    func testAFocusTurnsOffTheFiltersThatHideItsCard() throws {
         typealias Board = SessionWorkbenchBoard
         let digests = [digest("waits", .needsYou), digest("idle"), digest("done", .needsYou)]
         let all = workbench(digests, done: ["claude:done"])
         let waiting = workbench(digests, onlyWaiting: true, done: ["claude:done"])
         let (waits, idle, done) = (try card("waits", in: all), try card("idle", in: all), try card("done", in: all))
-        func step(_ focus: String?, _ workbench: SessionWorkbench, onlyWaiting: Bool, reading: Bool = false) -> Board.FocusStep {
-            Board.focusStep(focus, in: workbench, onlyWaiting: onlyWaiting, reading: reading)
+        func step(
+            _ focus: String?, _ workbench: SessionWorkbench, filtering: Bool = false, onlyWaiting: Bool, reading: Bool = false
+        ) -> Board.FocusStep {
+            Board.focusStep(focus, in: workbench, filtering: filtering, onlyWaiting: onlyWaiting, reading: reading)
         }
 
         XCTAssertEqual(step(nil, waiting, onlyWaiting: true), .nothing)
@@ -266,28 +268,37 @@ final class MacNotificationRouterTests: XCTestCase {
         for focus in [idle, done] { XCTAssertEqual(step(focus.id, waiting, onlyWaiting: true), .showAll) }
         XCTAssertEqual(step(idle.id, all, onlyWaiting: false), .show(card: idle.id, project: idle.project, done: false))
         XCTAssertEqual(step(done.id, all, onlyWaiting: false), .show(card: done.id, project: done.project, done: true))
+        // What is typed goes first, and only when it hides the card: "Waiting
+        // for you" may not have to change.
+        let typed = workbench(digests, onlyWaiting: true, query: "other", done: ["claude:done"])
+        XCTAssertEqual(step(waits.id, typed, filtering: true, onlyWaiting: true), .clearFilter)
+        XCTAssertEqual(
+            step(waits.id, waiting, filtering: true, onlyWaiting: true),
+            .show(card: waits.id, project: waits.project, done: false))
         // Not there: later, while the logs are being read; then never.
         XCTAssertEqual(step("s-gone", waiting, onlyWaiting: true, reading: true), .nothing)
+        XCTAssertEqual(step("s-gone", typed, filtering: true, onlyWaiting: true, reading: true), .nothing)
         XCTAssertEqual(step("s-gone", all, onlyWaiting: false), .forget)
     }
 
     private final class Model: ObservableObject {
         @Published var focus: String?
         @Published var onlyWaiting = false
+        @Published var query = ""
     }
 
     private struct Harness: View {
         @ObservedObject var model: Model
         let store: SessionNotebookStore
         let now: Date
-        let make: (Bool) -> SessionWorkbench
+        let make: (Bool, String) -> SessionWorkbench
 
         var body: some View {
             ScrollView {
                 SessionWorkbenchBoard(
-                    workbench: make(model.onlyWaiting), store: store, onlyWaiting: $model.onlyWaiting,
+                    workbench: make(model.onlyWaiting, model.query), store: store, onlyWaiting: $model.onlyWaiting,
                     showAutomated: .constant(false), hidePersonalInfo: false, usage: [], showsCost: false, now: now,
-                    focus: $model.focus)
+                    focus: $model.focus, query: $model.query)
             }
         }
     }
@@ -308,6 +319,7 @@ final class MacNotificationRouterTests: XCTestCase {
         for clickedFirst in [true, false] {
             let model = Model()
             model.onlyWaiting = true
+            model.query = "p0"
             if clickedFirst { model.focus = far.id }
             let window = NSWindow(
                 contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 300),
@@ -316,7 +328,7 @@ final class MacNotificationRouterTests: XCTestCase {
             defer { window.close() }
             window.contentView = NSHostingView(rootView: Harness(
                 model: model, store: SessionNotebookStore(directory: folder), now: now,
-                make: { self.workbench(digests, onlyWaiting: $0, done: done) }))
+                make: { self.workbench(digests, onlyWaiting: $0, query: $1, done: done) }))
             window.orderFrontRegardless()
             func pump(_ timeout: TimeInterval, until reached: () -> Bool) {
                 let deadline = Date().addingTimeInterval(timeout)
@@ -340,6 +352,7 @@ final class MacNotificationRouterTests: XCTestCase {
             }
             pump(3) { model.focus == nil && offset() > 1_000 }
             XCTAssertNil(model.focus, "done with it")
+            XCTAssertEqual(model.query, "", "the text hid the card")
             XCTAssertFalse(model.onlyWaiting, "the card doesn't wait any more")
             XCTAssertGreaterThan(offset(), 1_000, "clicked first: \(clickedFirst)")
         }

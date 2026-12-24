@@ -250,7 +250,8 @@ public struct SessionWorkbenchBoard: View {
     private var canEdit: Bool { !hidePersonalInfo && !store.isReadOnly }
 
     public var body: some View {
-        let step = Self.focusStep(focus, in: workbench, onlyWaiting: onlyWaiting, reading: reading)
+        let step = Self.focusStep(
+            focus, in: workbench, filtering: !query.isEmpty, onlyWaiting: onlyWaiting, reading: reading)
         ScrollViewReader { proxy in
             board
                 .onAppear { follow(step, proxy) }
@@ -263,6 +264,8 @@ public struct SessionWorkbenchBoard: View {
         /// There is none, or it may come once the logs are read.
         case nothing
         case show(card: String, project: String, done: Bool)
+        /// What is typed in the filter may hide it.
+        case clearFilter
         /// It doesn't wait any more, and only waiting sessions are shown.
         case showAll
         /// It is not there any more.
@@ -270,7 +273,7 @@ public struct SessionWorkbenchBoard: View {
     }
 
     static func focusStep(
-        _ focus: String?, in workbench: SessionWorkbench, onlyWaiting: Bool, reading: Bool
+        _ focus: String?, in workbench: SessionWorkbench, filtering: Bool, onlyWaiting: Bool, reading: Bool
     ) -> FocusStep {
         guard let focus else { return .nothing }
         for project in workbench.projects {
@@ -280,6 +283,7 @@ public struct SessionWorkbenchBoard: View {
             }
         }
         if reading { return .nothing }
+        if filtering { return .clearFilter }
         return onlyWaiting ? .showAll : .forget
     }
 
@@ -295,6 +299,8 @@ public struct SessionWorkbenchBoard: View {
             proxy.scrollTo(project)
             DispatchQueue.main.async { proxy.scrollTo(card, anchor: .center) }
             focus = nil
+        case .clearFilter:
+            query = ""
         case .showAll:
             onlyWaiting = false
         case .forget:
