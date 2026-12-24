@@ -80,7 +80,9 @@ extension GeminiCollector.AntigravityQuota {
     }
 }
 
-/// Why a click started nothing. Each has its sentence on the card.
+/// Why a click did not ask for the limits. Each has its sentence on the card.
+/// The keychain dialog and the two locks can also come while the tool says its
+/// version, so theirs do not say that nothing was started.
 enum AntigravityReadObstacle: CaseIterable, Equatable, Sendable {
     /// Another process than the Developer ID app, one about to quit, or a Mac
     /// where the tool has not been used. The button is not there then.

@@ -13,7 +13,7 @@ public final class AntigravityLimitsButton: ObservableObject {
 
     /// From the click until the card has what came of it.
     @Published private(set) var isReading = false
-    /// Why the last click started nothing, for `messageLifetime`: soon after,
+    /// Why the last click brought nothing, for `messageLifetime`: soon after,
     /// it may not be so any more.
     @Published private(set) var message: String?
 

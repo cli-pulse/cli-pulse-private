@@ -2937,7 +2937,7 @@ public enum L10n {
     // MARK: - Antigravity's limits (1.67)
 
     /// The Gemini card's button (`AntigravityLimitsRow`) and why a click
-    /// started nothing (`AntigravityReadAnswer`).
+    /// brought nothing (`AntigravityReadAnswer`).
     public enum antigravityLimits {
         public static var read: String { tr("antigravity_limits.read") }
         public static var reading: String { tr("antigravity_limits.reading") }

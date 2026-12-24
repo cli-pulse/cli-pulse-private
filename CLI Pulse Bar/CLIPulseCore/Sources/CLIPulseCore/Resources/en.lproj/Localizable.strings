@@ -1204,9 +1204,9 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "antigravity_limits.what_it_starts" = "This starts Antigravity's own command-line tool (agy), which also starts the hooks and MCP servers set up in it. It runs only when you click.";
 "antigravity_limits.still_recent" = "Read less than 10 minutes ago, so nothing was started.";
 "antigravity_limits.not_here" = "Nothing was started: CLI Pulse can't run agy here.";
-"antigravity_limits.keychain_dialog" = "Nothing was started: macOS is asking about your keychain. Answer that first, then click again.";
-"antigravity_limits.screen_locked" = "Nothing was started: the screen is locked. Unlock it, then click again.";
-"antigravity_limits.keychain_locked" = "Nothing was started: your login keychain is locked. Unlock it, then click again.";
+"antigravity_limits.keychain_dialog" = "The limits were not read: macOS is asking about your keychain. Answer that first, then click again.";
+"antigravity_limits.screen_locked" = "The limits were not read: the screen is locked. Unlock it, then click again.";
+"antigravity_limits.keychain_locked" = "The limits were not read: your login keychain is locked. Unlock it, then click again.";
 "antigravity_limits.no_account" = "Nothing was started: no Gemini account that is on in CLI Pulse uses this Mac's login.";
 "antigravity_limits.already_started" = "Already being read. Wait a moment, then click again.";
 "collector_status.not_set_up" = "Not set up";

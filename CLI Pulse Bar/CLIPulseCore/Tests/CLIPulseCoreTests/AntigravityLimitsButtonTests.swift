@@ -50,6 +50,23 @@ final class AntigravityLimitsButtonTests: XCTestCase {
         XCTAssertNil(AntigravityLimitsButton.message(for: .failed))
     }
 
+    /// These three can also come while the tool says its version, and that is a
+    /// start.
+    func testWhatCanComeLaterDoesNotSayThatNothingWasStarted() throws {
+        let previous = LocaleOverrideStore.shared.override
+        defer { LocaleOverrideStore.shared.set(previous) }
+        let started = ["en": "started", "ja": "起動", "ko": "실행", "zh-Hans": "启动", "zh-Hant": "啟動", "es": "iniciado"]
+        for localization in LocaleOverrideStore.shippedLocalizations {
+            LocaleOverrideStore.shared.set(localization)
+            let word = try XCTUnwrap(started[localization])
+            XCTAssertTrue(L10n.antigravityLimits.stillRecent.contains(word), "\(localization): control")
+            for obstacle in [AntigravityReadObstacle.keychainDialog, .screenLocked, .keychainLocked] {
+                let said = try XCTUnwrap(AntigravityLimitsButton.message(for: .notStarted(obstacle)))
+                XCTAssertFalse(said.contains(word), "\(localization) \(obstacle): \(said)")
+            }
+        }
+    }
+
     /// The two lines above the button, and what it says it starts.
     func testWhatTheCardSaysInEveryLanguage() throws {
         let previous = LocaleOverrideStore.shared.override

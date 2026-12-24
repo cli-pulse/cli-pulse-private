@@ -1096,9 +1096,9 @@
 "antigravity_limits.what_it_starts" = "Antigravity의 명령줄 도구(agy)를 실행합니다. agy에 설정된 훅과 MCP 서버도 함께 실행됩니다. 클릭할 때만 실행됩니다.";
 "antigravity_limits.still_recent" = "읽은 지 10분이 지나지 않아 아무것도 실행하지 않았습니다.";
 "antigravity_limits.not_here" = "아무것도 실행하지 않았습니다. 여기에서는 CLI Pulse가 agy를 실행할 수 없습니다.";
-"antigravity_limits.keychain_dialog" = "아무것도 실행하지 않았습니다. macOS가 키체인에 대해 묻고 있습니다. 먼저 응답한 다음 다시 클릭하세요.";
-"antigravity_limits.screen_locked" = "아무것도 실행하지 않았습니다. 화면이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
-"antigravity_limits.keychain_locked" = "아무것도 실행하지 않았습니다. 로그인 키체인이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
+"antigravity_limits.keychain_dialog" = "한도를 읽지 않았습니다. macOS가 키체인에 대해 묻고 있습니다. 먼저 응답한 다음 다시 클릭하세요.";
+"antigravity_limits.screen_locked" = "한도를 읽지 않았습니다. 화면이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
+"antigravity_limits.keychain_locked" = "한도를 읽지 않았습니다. 로그인 키체인이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
 "antigravity_limits.no_account" = "아무것도 실행하지 않았습니다. CLI Pulse에서 켜져 있는 Gemini 계정 중 이 Mac의 로그인을 사용하는 계정이 없습니다.";
 "antigravity_limits.already_started" = "이미 읽는 중입니다. 잠시 기다린 다음 다시 클릭하세요.";
 "collector_status.not_set_up" = "설정되지 않음";

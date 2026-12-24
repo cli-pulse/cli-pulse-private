@@ -1109,9 +1109,9 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_limits.what_it_starts" = "Esto inicia la herramienta de línea de comandos de Antigravity (agy), que también inicia los hooks y servidores MCP que tenga configurados. Solo se ejecuta cuando haces clic.";
 "antigravity_limits.still_recent" = "Se leyeron hace menos de 10 minutos, así que no se ha iniciado nada.";
 "antigravity_limits.not_here" = "No se ha iniciado nada: CLI Pulse no puede ejecutar agy aquí.";
-"antigravity_limits.keychain_dialog" = "No se ha iniciado nada: macOS está preguntando por tu Llavero. Responde primero y vuelve a hacer clic.";
-"antigravity_limits.screen_locked" = "No se ha iniciado nada: la pantalla está bloqueada. Desbloquéala y vuelve a hacer clic.";
-"antigravity_limits.keychain_locked" = "No se ha iniciado nada: tu llavero de inicio de sesión está bloqueado. Desbloquéalo y vuelve a hacer clic.";
+"antigravity_limits.keychain_dialog" = "No se han leído los límites: macOS está preguntando por tu Llavero. Responde primero y vuelve a hacer clic.";
+"antigravity_limits.screen_locked" = "No se han leído los límites: la pantalla está bloqueada. Desbloquéala y vuelve a hacer clic.";
+"antigravity_limits.keychain_locked" = "No se han leído los límites: tu llavero de inicio de sesión está bloqueado. Desbloquéalo y vuelve a hacer clic.";
 "antigravity_limits.no_account" = "No se ha iniciado nada: ninguna cuenta de Gemini activada en CLI Pulse usa el inicio de sesión de este Mac.";
 "antigravity_limits.already_started" = "Ya se están leyendo. Espera un momento y vuelve a hacer clic.";
 "collector_status.not_set_up" = "Sin configurar";

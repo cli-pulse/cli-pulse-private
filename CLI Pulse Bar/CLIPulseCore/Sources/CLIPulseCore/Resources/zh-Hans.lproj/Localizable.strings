@@ -1195,9 +1195,9 @@
 "antigravity_limits.what_it_starts" = "这会启动 Antigravity 自己的命令行工具（agy），其中设置的 hook 和 MCP 服务器也会一并启动。只有在你点按时才会运行。";
 "antigravity_limits.still_recent" = "上次读取还不到 10 分钟，因此没有启动。";
 "antigravity_limits.not_here" = "没有启动：CLI Pulse 无法在这里运行 agy。";
-"antigravity_limits.keychain_dialog" = "没有启动：macOS 正在询问有关钥匙串的问题。请先回答，然后再次点按。";
-"antigravity_limits.screen_locked" = "没有启动：屏幕已锁定。请先解锁，然后再次点按。";
-"antigravity_limits.keychain_locked" = "没有启动：登录钥匙串已锁定。请先解锁，然后再次点按。";
+"antigravity_limits.keychain_dialog" = "没有读取限额：macOS 正在询问有关钥匙串的问题。请先回答，然后再次点按。";
+"antigravity_limits.screen_locked" = "没有读取限额：屏幕已锁定。请先解锁，然后再次点按。";
+"antigravity_limits.keychain_locked" = "没有读取限额：登录钥匙串已锁定。请先解锁，然后再次点按。";
 "antigravity_limits.no_account" = "没有启动：CLI Pulse 中已开启的 Gemini 账户都没有使用这台 Mac 的登录信息。";
 "antigravity_limits.already_started" = "正在读取中。请稍候，然后再次点按。";
 "collector_status.not_set_up" = "未配置";
