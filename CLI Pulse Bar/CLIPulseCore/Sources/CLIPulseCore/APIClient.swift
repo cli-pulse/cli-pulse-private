@@ -3975,7 +3975,8 @@ public actor APIClient {
             estimated_cost_today: 0, estimated_cost_week: 0,
             cost_status_today: "Unavailable", cost_status_week: "Unavailable",
             quota: nil, remaining: nil, tiers: [], status_text: "",
-            trend: [], recent_sessions: [], recent_errors: []
+            trend: [],
+            recent_sessions: [], recent_errors: []
         )
         let taken = await upsertProviderQuotas(
             [CollectorResult(usage: empty, dataKind: .quota)], authorizationLease: authorizationLease)
