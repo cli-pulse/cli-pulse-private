@@ -153,6 +153,10 @@ struct CLIPulseBarApp: App {
         ) { [weak state] in
             Task { @MainActor in state?.requestRefresh() }
         }
+        // 1.67: the Gemini card's button may start Antigravity's command-line
+        // tool from now on, under the same conditions. Nothing else does.
+        AntigravityUsageReader.enableForThisApp(
+            allowsLiveCollection: runtimeEnvironment.capabilities.allowsLiveCollection)
         if runtimeEnvironment.capabilities.allowsTelemetry {
             SentryLogger.start(platform: .macOS)
             MainThreadStallProbe.shared.start()

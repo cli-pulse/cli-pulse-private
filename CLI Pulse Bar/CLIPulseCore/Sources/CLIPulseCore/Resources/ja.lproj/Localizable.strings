@@ -1199,6 +1199,20 @@
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Antigravity の上限";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse はここに Antigravity の上限を表示しません。確認するには、ターミナルで agy usage を実行してください。";
+"collector_status.antigravity_waiting" = "Antigravity の上限はまだ読み取っていません";
+"collector_status.antigravity_waiting_hint" = "確認するには、Gemini カードの「Antigravity の上限を読み取る」をクリックしてください。";
+"collector_status.antigravity_failed" = "Antigravity の上限を読み取れませんでした";
+"collector_status.antigravity_failed_hint" = "agy をアップデートするか、ターミナルで agy usage を実行して原因を確認してください。";
+"antigravity_limits.read" = "Antigravity の上限を読み取る";
+"antigravity_limits.reading" = "読み取り中…";
+"antigravity_limits.what_it_starts" = "Antigravity のコマンドラインツール（agy）を起動します。agy に設定されているフックと MCP サーバーも一緒に起動します。実行されるのはクリックしたときだけです。";
+"antigravity_limits.still_recent" = "読み取ってから 10 分たっていないため、何も起動していません。";
+"antigravity_limits.not_here" = "何も起動していません。ここでは CLI Pulse から agy を実行できません。";
+"antigravity_limits.keychain_dialog" = "上限は読み取っていません。macOS がキーチェーンについて確認を求めています。先にそちらに応答してから、もう一度クリックしてください。";
+"antigravity_limits.screen_locked" = "上限は読み取っていません。画面がロックされています。ロックを解除してから、もう一度クリックしてください。";
+"antigravity_limits.keychain_locked" = "上限は読み取っていません。ログインキーチェーンがロックされています。ロックを解除してから、もう一度クリックしてください。";
+"antigravity_limits.no_account" = "何も起動していません。CLI Pulse でオンになっている Gemini アカウントのうち、この Mac のログイン情報を使うものがありません。";
+"antigravity_limits.already_started" = "すでに読み取り中です。少し待ってから、もう一度クリックしてください。";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "設定を開いてこのプロバイダーを接続してください。";
 "collector_status.no_data" = "データが空でした";
@@ -2278,10 +2292,12 @@
 "antigravity_hud.section_title" = "Antigravity HUD のセッション";
 "antigravity_hud.connect" = "接続";
 "antigravity_hud.connect_help" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示されます。";
+"antigravity_hud.connect_help_with_limits" = "この Mac で Antigravity HUD が動作しています。接続すると、現在のセッションがここに表示され、Antigravity の上限を読み取ったときは Antigravity HUD にも渡されます。";
 "antigravity_hud.connecting" = "接続中…";
 "antigravity_hud.pairing_hint" = "Antigravity HUD に同じコードが表示されていたら、そこで「Allow」をクリックしてください。";
 "antigravity_hud.not_running" = "ペアリング済みです。Antigravity HUD は動作していません。";
 "antigravity_hud.shares_note" = "この Mac の中だけで行われます。CLI Pulse は、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を Antigravity HUD から読み取ります。上限、サインイン情報、ほかのプロバイダの情報は一切送りません。";
+"antigravity_hud.shares_note_with_limits" = "この Mac の中だけで行われます。CLI Pulse は Antigravity の上限を読み取ったときに、その使用率とリセット時刻を Antigravity HUD に渡します。また、現在のセッションのコンテキスト、1 ターンあたりのトークン数、キャッシュの残り時間を Antigravity HUD から読み取ります。サインイン情報やほかのプロバイダの情報は一切送りません。";
 "antigravity_hud.guide" = "Antigravity HUD は、Antigravity のセッションをリアルタイムで表示する無料のオープンソースツールです。すでに動作している場合は、アップデートして再起動してください。";
 "antigravity_hud.guide_link" = "Antigravity HUD を入手";
 "antigravity_hud.context" = "コンテキスト %d%%";

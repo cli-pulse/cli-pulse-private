@@ -240,7 +240,7 @@ internal final class DataRefreshManager {
         /// The collector the main app runs for `config`: the registry's, except
         /// Codex, whose main-app collector also reads the account's limit reset
         /// credits for the card (`CodexCollector.mainApp`), and Gemini, whose
-        /// passes Antigravity's limits on to Antigravity HUD
+        /// one knows what the user last had read of Antigravity's limits
         /// (`GeminiCollector.mainApp`). The helper login item resolves through
         /// the registry and does neither.
         static func mainAppCollector(for config: ProviderConfig) -> (any ProviderCollector)? {
@@ -396,7 +396,8 @@ internal final class DataRefreshManager {
     private var scanFirstInFlight: (id: UInt64, read: Task<CostUsageScanResult, Never>)?
     /// The last number drawn for `scanFirstInFlight`.
     private var lastScanFirstID: UInt64 = 0
-    /// 1.67: where `AntigravityRowCleanup` keeps the accounts it is done for.
+    /// 1.67: where `AntigravityRowCleanup` keeps the accounts it is done for,
+    /// and `AntigravityReadingUpload` the reading that was sent.
     private let antigravityRowDefaults: UserDefaults
     /// 1.67: the accounts whose Gemini row held none of Antigravity's limits
     /// when it was asked for: not asked again until the next launch.
@@ -841,16 +842,12 @@ internal final class DataRefreshManager {
                     authenticatedUserID:
                         context.authenticatedUserID
                 )
-            let cloudOwnedAccountIDs = Set(
-                cloudOwnedAccountResults.map(\.accountID)
-            )
+            let resultsToSend = whatGoesToTheAccount(of: cloudOwnedAccountResults)
             let cloudOwnedLocalProviderAccounts =
-                localProviderAccounts.filter {
-                    cloudOwnedAccountIDs.contains($0.id)
-                }
+                Self.accountUsages(from: resultsToSend)
             let cloudOwnedLocalResults =
                 Self.providerCompatibilityResults(
-                    from: cloudOwnedAccountResults
+                    from: resultsToSend
                 )
             let mergedProviderAccounts = Self.mergeProviderAccounts(
                 cloud: cloudProviderAccounts,
@@ -1143,6 +1140,11 @@ internal final class DataRefreshManager {
                 let accounts = await localRuntime.syncAccountQuotas(
                     cloudOwnedLocalProviderAccounts,
                     authorizationLease
+                )
+                await noteOwnReading(
+                    in: cloudOwnedAccountResults,
+                    wasTaken: legacy || accounts,
+                    userID: context.authenticatedUserID
                 )
                 await emptyAntigravityLimitsOnce(
                     after: collectedPass,
@@ -1480,16 +1482,12 @@ internal final class DataRefreshManager {
                 providerConfigs: context.providerConfigs,
                 authenticatedUserID: context.authenticatedUserID
             )
-        let cloudOwnedAccountIDs = Set(
-            cloudOwnedAccountResults.map(\.accountID)
-        )
+        let resultsToSend = whatGoesToTheAccount(of: cloudOwnedAccountResults)
         let cloudOwnedProviderAccounts =
-            providerAccounts.filter {
-                cloudOwnedAccountIDs.contains($0.id)
-            }
+            Self.accountUsages(from: resultsToSend)
         let cloudOwnedCollectorResults =
             Self.providerCompatibilityResults(
-                from: cloudOwnedAccountResults
+                from: resultsToSend
             )
         let scanResult = await localRuntime.scanLocal()
 
@@ -1716,6 +1714,11 @@ internal final class DataRefreshManager {
                         cloudOwnedProviderAccounts,
                         authorizationLease
                     )
+                    await self.noteOwnReading(
+                        in: cloudOwnedAccountResults,
+                        wasTaken: legacy || accounts,
+                        userID: context.authenticatedUserID
+                    )
                     await self.emptyAntigravityLimitsOnce(
                         after: collectedPass,
                         uploaded: cloudOwnedCollectorResults,
@@ -1757,6 +1760,35 @@ internal final class DataRefreshManager {
             consent: context.localScanConsent,
             needsFolderAccess: !unreadableLogs.isEmpty
         )
+    }
+
+    /// 1.67: what of `owned` goes to the account: all but a reading of
+    /// Antigravity's limits it has already, or one too old to send
+    /// (`AntigravityReadingUpload`), and of a reading only the limits another
+    /// device can end (`ProviderUsage.withoutUndatedLimits`).
+    private func whatGoesToTheAccount(of owned: [AccountScopedCollectorResult]) -> [AccountScopedCollectorResult] {
+        owned.compactMap { scoped in
+            let result = scoped.result
+            guard let readAt = result.readAt else { return scoped }
+            guard AntigravityReadingUpload.isDue(readAt, now: Date(), defaults: antigravityRowDefaults) else { return nil }
+            return AccountScopedCollectorResult(
+                accountID: scoped.accountID, config: scoped.config,
+                result: CollectorResult(
+                    usage: result.usage.withoutUndatedLimits(), dataKind: result.dataKind, readAt: readAt),
+                planDetectionStartedAt: scoped.planDetectionStartedAt, observedAt: scoped.observedAt)
+        }
+    }
+
+    /// 1.67: after the uploads of either route. This Mac's own reading of
+    /// Antigravity's limits, when there is one for this account, is not sent
+    /// again once the server has it, and its row is no longer one to empty.
+    ///
+    /// - Parameter wasTaken: the server took a quota of this refresh. One
+    ///   request holds them all.
+    private func noteOwnReading(in owned: [AccountScopedCollectorResult], wasTaken: Bool, userID: String) {
+        guard let readAt = owned.lazy.compactMap(\.result.readAt).first else { return }
+        AntigravityRowCleanup.markDone(for: userID, defaults: antigravityRowDefaults)
+        if wasTaken { AntigravityReadingUpload.markSent(readAt, defaults: antigravityRowDefaults) }
     }
 
     /// 1.67: empties the account's Gemini row, once, when it still holds the
@@ -1902,7 +1934,7 @@ internal final class DataRefreshManager {
                 result: result,
                 planDetectionStartedAt:
                     collectionStartedAt,
-                observedAt: now()
+                observedAt: result.readAt ?? now()
             )
             return AccountCollectorRun(
                 config: config,
@@ -2451,7 +2483,10 @@ internal final class DataRefreshManager {
 
             let name = result.usage.provider
             if let existing = merged[name] {
-                // Collector data is fresher than cloud cache for quota providers.
+                // Collector data is fresher than cloud cache for quota providers,
+                // except Antigravity's limits (`readAt`): this Mac's last reading
+                // is shown, with its time on the card, even when another Mac has
+                // read them since. The account's row has no time to compare with.
                 // Preserve cloud activity/cost series, but always replace quota/tier state.
                 let mergedQuota = result.usage.quota ?? existing.quota
                 let mergedRemaining = result.usage.remaining ?? existing.remaining
@@ -2473,7 +2508,9 @@ internal final class DataRefreshManager {
                     quota: mergedQuota,
                     remaining: mergedRemaining,
                     plan_type: result.usage.plan_type ?? existing.plan_type,
-                    reset_time: result.usage.reset_time ?? existing.reset_time,
+                    // A full limit of Antigravity's has none, and the account's
+                    // row, which gets no full ones, another limit's.
+                    reset_time: result.usage.reset_time ?? (result.readAt == nil ? existing.reset_time : nil),
                     tiers: mergedTiers,
                     status_text: result.usage.status_text.isEmpty ? existing.status_text : result.usage.status_text,
                     trend: existing.trend,

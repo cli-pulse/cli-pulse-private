@@ -1341,6 +1341,14 @@ struct EnhancedProviderCard: View {
                     .padding(.vertical, 2)
                 }
 
+                // 1.67: Antigravity's limits are read when the user clicks here.
+                if kind == .gemini {
+                    AntigravityLimitsCardRow(
+                        outcome: state.collectorOutcomes[.gemini],
+                        tiers: provider.tiers,
+                        configs: accountConfigs)
+                }
+
                 // 1.66: Antigravity HUD's current session, under the limits.
                 if showsAntigravityHUD {
                     AntigravityHUDCardRow()

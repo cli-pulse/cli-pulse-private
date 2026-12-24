@@ -61,7 +61,8 @@ public struct AntigravityHUDRow: View {
             EmptyView()
         case .canConnect:
             row { link(L10n.antigravityHUD.connect, onConnect) }
-                .help(L10n.antigravityHUD.connectHelp)
+                .help(AntigravityUsageReader.isOfferedInThisBuild
+                    ? L10n.antigravityHUD.connectHelpWithLimits : L10n.antigravityHUD.connectHelp)
         case .connecting:
             row {
                 Text(L10n.antigravityHUD.connecting).font(.system(size: 10)).foregroundStyle(.secondary)

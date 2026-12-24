@@ -15,7 +15,7 @@ Two data paths:
 Codex, Claude, and Gemini collectors target **subscription-linked usage/quota endpoints** via local OAuth state:
 - Codex: `~/.codex/auth.json` → `chatgpt.com/backend-api/wham/usage` (ChatGPT subscription). Read only: CLI Pulse never renews this sign-in or writes the file. An expired or refused one waits for Codex (`CollectorNotReadyReason.loginExpired`)
 - Claude: `~/.claude/.credentials.json` → `api.anthropic.com/api/oauth/usage` (Claude subscription OAuth); the same token reads `api.anthropic.com/api/oauth/profile` at most every 6 hours for the plan's display label only (`ClaudePlanLabelCache`)
-- Gemini: `~/.gemini/oauth_creds.json` → `cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` (Gemini CLI subscription). Read only: a renewed token stays in memory. Antigravity's sign-in is not used: where Antigravity is used and nothing else gives limits, the card says that they are not shown (`CollectorNotReadyReason.antigravityNotShown`)
+- Gemini: `~/.gemini/oauth_creds.json` → `cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` (Gemini CLI subscription). Read only: a renewed token stays in memory. Antigravity's sign-in is not used: where Antigravity is used and nothing else gives limits, the Developer ID app shows what `agy usage --json` printed when the user last clicked "Read Antigravity's limits" (`AntigravityUsageReader`; no refresh starts it), and anywhere else the card says that they are not shown (`CollectorNotReadyReason.antigravityNotShown`)
 
 These do **not** use developer API key billing.
 
@@ -25,7 +25,7 @@ These do **not** use developer API key billing.
 |---|---|---|---|---|---|
 | **Codex** | `CodexCollector` | subscription OAuth → REST | `.quota` | `~/.codex/auth.json` has access_token | high |
 | **Claude** | `ClaudeCollector` | subscription OAuth → REST | `.quota` | `~/.claude/.credentials.json` or `CODEXBAR_CLAUDE_OAUTH_TOKEN` | high |
-| **Gemini** | `GeminiCollector` | subscription OAuth → REST | `.quota` | `~/.gemini/oauth_creds.json` has access_token, or `~/.gemini/antigravity-cli` exists (then only to say that Antigravity's limits are not shown) | high |
+| **Gemini** | `GeminiCollector` | subscription OAuth → REST | `.quota` | `~/.gemini/oauth_creds.json` has access_token, or `~/.gemini/antigravity-cli` exists (then only to show Antigravity's limits as last read, or to say why there are none) | high |
 | **OpenRouter** | `OpenRouterCollector` | API token → REST | `.credits` | `config.apiKey` or `OPENROUTER_API_URL` env | high |
 | **JetBrains AI** | `JetBrainsAICollector` | local XML file (no network) | `.quota` | `AIAssistantQuotaManager2.xml` exists | high |
 | **Ollama** | `OllamaCollector` | local HTTP (no auth) | `.statusOnly` | always (server may be down) | high |

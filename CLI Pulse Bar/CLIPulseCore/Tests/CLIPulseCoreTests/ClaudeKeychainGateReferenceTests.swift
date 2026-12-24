@@ -263,6 +263,8 @@ final class ClaudeKeychainGateReferenceTests: XCTestCase {
             "KeychainInteraction.swift": [
                 "SecItemCopyMatching": 1, "SecItemUpdate": 1, "SecItemAdd": 1, "SecItemDelete": 1,
                 "SecKeychainSetUserInteractionAllowed": 1,
+                // Whether the login keychain is locked: no item, and no dialog.
+                "SecKeychainGetStatus": 1,
             ],
             // The data-protection keychain, which has no access-list dialog (checked below).
             "CredentialBridge.swift": [

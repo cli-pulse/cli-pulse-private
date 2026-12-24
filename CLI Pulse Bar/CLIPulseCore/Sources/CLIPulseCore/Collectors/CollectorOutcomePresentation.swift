@@ -195,6 +195,24 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .normal
             )
 
+        case .notReady(.antigravityWaiting):
+            // 1.67. Nothing is wrong: they are read when the user asks, and the
+            // hint names the button that does it (`AntigravityLimitsRow`).
+            return .init(
+                label: L10n.collectorStatus.antigravityWaiting,
+                nextStep: L10n.collectorStatus.antigravityWaitingHint,
+                severity: .normal
+            )
+
+        case .notReady(.antigravityFailed):
+            // 1.67. CLI Pulse knows only that Antigravity's command gave no
+            // limits; run by hand, the command says why.
+            return .init(
+                label: L10n.collectorStatus.antigravityFailed,
+                nextStep: L10n.collectorStatus.antigravityFailedHint,
+                severity: .attention
+            )
+
         case .notReady(.notConnected), .notReady(.unknown):
             // `.unknown`: we could not tell why. Do not guess a cause — point
             // at the one screen that can resolve any of them.
@@ -304,6 +322,9 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
     case waitingForCodex
     /// Gemini, with Antigravity alone (`CollectorNotReadyReason.antigravityNotShown`).
     case antigravityNotShown
+    /// The same, where the card's button reads them, and where that failed.
+    case antigravityWaiting
+    case antigravityFailed
     case needsReconnect
 
     /// - Parameters:
@@ -325,7 +346,14 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
             if outcome == .producedData { return .connected }
         }
         // There is no sign-in to connect again.
-        if kind == .gemini, !isConnected, outcome == .notReady(.antigravityNotShown) { return .antigravityNotShown }
+        if kind == .gemini, !isConnected {
+            switch outcome {
+            case .notReady(.antigravityNotShown): return .antigravityNotShown
+            case .notReady(.antigravityWaiting): return .antigravityWaiting
+            case .notReady(.antigravityFailed): return .antigravityFailed
+            default: break
+            }
+        }
         return isConnected ? .connected : .needsReconnect
     }
 
@@ -348,6 +376,8 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
         case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTaken
         case .waitingForCodex: return L10n.collectorStatus.waitingFor(ProviderKind.codex.rawValue)
         case .antigravityNotShown: return L10n.collectorStatus.antigravity
+        case .antigravityWaiting: return L10n.collectorStatus.antigravityWaiting
+        case .antigravityFailed: return L10n.collectorStatus.antigravityFailed
         case .needsReconnect: return L10n.providers.needsReconnect
         }
     }
@@ -360,6 +390,8 @@ public enum ProviderAccountRowStatus: Sendable, Equatable {
         case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTakenCodexHint
         case .waitingForCodex: return L10n.collectorStatus.waitingForCodexHint
         case .antigravityNotShown: return L10n.collectorStatus.antigravityNotShownHint
+        case .antigravityWaiting: return L10n.collectorStatus.antigravityWaitingHint
+        case .antigravityFailed: return L10n.collectorStatus.antigravityFailedHint
         }
     }
 }

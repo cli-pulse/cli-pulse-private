@@ -125,17 +125,12 @@ enum GeminiOAuthClient {
 ///
 /// 1.67: Antigravity's sign-in is Antigravity's. 1.65.1 and 1.66 read its token
 /// file and asked Google for its limits with it; nothing here opens that file
-/// any more. Where Antigravity is used and nothing else gives limits, the card
+/// any more. Where Antigravity is used and nothing else gives limits, the main
+/// app of the Developer ID build shows what Antigravity's own command said when
+/// the user last asked for it (`AntigravityUsageReader`). Anywhere else the card
 /// says that they are not shown (`CollectorNotReadyReason.antigravityNotShown`).
 public struct GeminiCollector: ProviderCollector, Sendable {
     public let kind = ProviderKind.gemini
-
-    /// 1.66: told what Antigravity's limits are and when they were read, each
-    /// time CLI Pulse has read them. 1.67: nothing reads them at present. nil
-    /// for the registry's instance, which the helper login item runs: only the
-    /// main app is paired with Antigravity HUD (`AntigravityHUDBridge`), so
-    /// only its collector tells.
-    let onAntigravityQuota: (@Sendable (AntigravityQuota, Date) -> Void)?
 
     /// What the collector reads and reaches outside its own code: `live`
     /// everywhere but in tests, which give their own so that a whole `collect`
@@ -151,6 +146,11 @@ public struct GeminiCollector: ProviderCollector, Sendable {
         }
         var read: @Sendable (_ path: String) -> Data? = { SandboxFileAccess.read(path: $0) }
         var antigravityIsUsed: @Sendable () -> Bool = { GeminiCollector.antigravityIsUsed() }
+        /// 1.67: what was read of Antigravity's limits when the user last asked;
+        /// nil where CLI Pulse does not read them: in the registry's instance,
+        /// which the helper login item runs, and in the App Store app. Never
+        /// starts anything.
+        var antigravityReading: @Sendable () -> AntigravityReading? = { nil }
         var load: DataLoader = GeminiCollector.liveLoader
 
         static let live = Environment()
@@ -158,17 +158,16 @@ public struct GeminiCollector: ProviderCollector, Sendable {
 
     let environment: Environment
 
-    public init() { self.init(onAntigravityQuota: nil) }
+    public init() { self.init(environment: .live) }
 
-    init(onAntigravityQuota: (@Sendable (AntigravityQuota, Date) -> Void)?, environment: Environment = .live) {
-        self.onAntigravityQuota = onAntigravityQuota
+    init(environment: Environment) {
         self.environment = environment
     }
 
-    /// The collector the main app's refresh runs (`LocalRefreshRuntime.live`).
-    static let mainApp = GeminiCollector(onAntigravityQuota: { quota, readAt in
-        Task { await AntigravityHUDBridge.shared.quotaWasRead(quota, at: readAt) }
-    })
+    /// The collector the main app's refresh runs (`LocalRefreshRuntime.live`),
+    /// and its Test button.
+    public static let mainApp = GeminiCollector(
+        environment: Environment(antigravityReading: { AntigravityUsageReader.shared.reading }))
 
     /// 1.67: whether Antigravity's command-line tool has been used on this Mac:
     /// its folder is there. Nothing in the folder is opened. In the App Store
@@ -181,7 +180,7 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     /// Whether Antigravity's limits are this entry's to speak about: they are
     /// what this Mac's login stands for, so an entry that may not have that
     /// login, or does not have it, says so instead ("Shared login in use").
-    private func standsForAntigravity(_ config: ProviderConfig) -> Bool {
+    func standsForAntigravity(_ config: ProviderConfig) -> Bool {
         config.sharedCredentialFallbackDisabled != true
             && !Self.ownTokensWereNotLookedAt(config)
             && environment.antigravityIsUsed()
@@ -241,17 +240,24 @@ public struct GeminiCollector: ProviderCollector, Sendable {
     /// 2. the Gemini CLI's login on this Mac.
     ///
     /// 1.67: where neither can give any and Antigravity is used, the limits the
-    /// user works under are Antigravity's, and the card says that they are not
-    /// shown. Only "no login" and "ended for personal accounts" (a login Google
-    /// no longer renews for such an account included) give way to that
-    /// sentence: any other error is about a login that should work, and stays
-    /// visible.
+    /// user works under are Antigravity's: the ones read last while they still
+    /// say something, else a sentence about them. Nothing is read here: a
+    /// refresh, a launch or the timer never starts Antigravity's tool. Only "no
+    /// login" and "ended for personal accounts" (a login Google no longer renews
+    /// for such an account included) give way to them: any other error is about
+    /// a login that should work, and stays visible.
     public func collect(config: ProviderConfig) async throws -> CollectorResult {
         do {
             return try await collectWithALogin(config: config)
         } catch let error as CollectorError where Self.saysThereIsNoGeminiLogin(error) && standsForAntigravity(config) {
-            throw CollectorNotReadyFailure(
-                reason: .antigravityNotShown, providerName: "Gemini", underlying: error)
+            let reading = environment.antigravityReading()
+            if let shown = reading?.result(at: Date()) { return shown }
+            let reason: CollectorNotReadyReason = switch reading?.failed {
+            case nil: .antigravityNotShown
+            case false?: .antigravityWaiting
+            case true?: .antigravityFailed
+            }
+            throw CollectorNotReadyFailure(reason: reason, providerName: "Gemini", underlying: error)
         }
     }
 

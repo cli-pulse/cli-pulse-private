@@ -10,16 +10,22 @@ import Foundation
 // weekly limit.
 //
 // 1.65.1 and 1.66 asked Google for them with Antigravity's own sign-in. 1.67
-// does not use that sign-in (`GeminiCollector`), so nothing here reads limits:
-// this is what they are, and the card made from them.
+// does not use that sign-in: Antigravity's own command gives them, when the
+// user asks (`AntigravityUsageReader`). This is what they are, and the card
+// made from them.
 extension GeminiCollector {
 
     /// Antigravity's limits, as one reading found them.
     struct AntigravityQuota: Sendable, Equatable {
-        enum Group: Sendable, Equatable { case gemini, claudeAndGPT }
-        enum Window: Sendable, Equatable { case fiveHour, weekly }
+        // Kept by name (`AntigravityReading`): do not rename.
+        enum Group: String, Codable, Sendable { case gemini, claudeAndGPT }
+        enum Window: String, Codable, Sendable {
+            case fiveHour, weekly
 
-        struct Bucket: Sendable, Equatable {
+            var length: TimeInterval { self == .fiveHour ? 5 * 3600 : 7 * 24 * 3600 }
+        }
+
+        struct Bucket: Codable, Sendable, Equatable {
             let group: Group
             let window: Window
             let remainingFraction: Double

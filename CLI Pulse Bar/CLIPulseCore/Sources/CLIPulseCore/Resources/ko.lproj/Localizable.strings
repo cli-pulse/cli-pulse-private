@@ -1087,6 +1087,20 @@
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Antigravity 한도";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse는 여기에 Antigravity 한도를 표시하지 않습니다. 확인하려면 터미널에서 agy usage를 실행하세요.";
+"collector_status.antigravity_waiting" = "Antigravity 한도를 아직 읽지 않음";
+"collector_status.antigravity_waiting_hint" = "확인하려면 Gemini 카드에서 'Antigravity 한도 읽기'를 클릭하세요.";
+"collector_status.antigravity_failed" = "Antigravity 한도를 읽지 못함";
+"collector_status.antigravity_failed_hint" = "agy를 업데이트하거나, 터미널에서 agy usage를 실행해 원인을 확인하세요.";
+"antigravity_limits.read" = "Antigravity 한도 읽기";
+"antigravity_limits.reading" = "읽는 중…";
+"antigravity_limits.what_it_starts" = "Antigravity의 명령줄 도구(agy)를 실행합니다. agy에 설정된 훅과 MCP 서버도 함께 실행됩니다. 클릭할 때만 실행됩니다.";
+"antigravity_limits.still_recent" = "읽은 지 10분이 지나지 않아 아무것도 실행하지 않았습니다.";
+"antigravity_limits.not_here" = "아무것도 실행하지 않았습니다. 여기에서는 CLI Pulse가 agy를 실행할 수 없습니다.";
+"antigravity_limits.keychain_dialog" = "한도를 읽지 않았습니다. macOS가 키체인에 대해 묻고 있습니다. 먼저 응답한 다음 다시 클릭하세요.";
+"antigravity_limits.screen_locked" = "한도를 읽지 않았습니다. 화면이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
+"antigravity_limits.keychain_locked" = "한도를 읽지 않았습니다. 로그인 키체인이 잠겨 있습니다. 잠금을 해제한 다음 다시 클릭하세요.";
+"antigravity_limits.no_account" = "아무것도 실행하지 않았습니다. CLI Pulse에서 켜져 있는 Gemini 계정 중 이 Mac의 로그인을 사용하는 계정이 없습니다.";
+"antigravity_limits.already_started" = "이미 읽는 중입니다. 잠시 기다린 다음 다시 클릭하세요.";
 "collector_status.not_set_up" = "설정되지 않음";
 "collector_status.not_set_up_hint" = "설정을 열어 이 공급자를 연결하세요.";
 "collector_status.no_data" = "데이터 없음";
@@ -2236,10 +2250,12 @@
 "antigravity_hud.section_title" = "Antigravity HUD 세션";
 "antigravity_hud.connect" = "연결";
 "antigravity_hud.connect_help" = "이 Mac에서 Antigravity HUD가 실행 중입니다. 연결하면 현재 세션이 여기에 표시됩니다.";
+"antigravity_hud.connect_help_with_limits" = "이 Mac에서 Antigravity HUD가 실행 중입니다. 연결하면 현재 세션이 여기에 표시되고, Antigravity 한도를 읽을 때 Antigravity HUD에도 전달됩니다.";
 "antigravity_hud.connecting" = "연결 중…";
 "antigravity_hud.pairing_hint" = "Antigravity HUD에 같은 코드가 보이면 그곳에서 ‘Allow’를 클릭하세요.";
 "antigravity_hud.not_running" = "페어링되어 있습니다. Antigravity HUD가 실행 중이 아닙니다.";
 "antigravity_hud.shares_note" = "이 Mac 안에서만 이루어집니다. CLI Pulse는 Antigravity HUD에서 현재 세션의 컨텍스트, 턴당 토큰 수, 캐시 남은 시간을 읽습니다. 한도, 로그인 정보, 다른 제공업체의 정보는 절대 보내지 않습니다.";
+"antigravity_hud.shares_note_with_limits" = "이 Mac 안에서만 이루어집니다. CLI Pulse는 Antigravity 한도를 읽을 때 그 사용률과 리셋 시간을 Antigravity HUD에 전달하고, 현재 세션의 컨텍스트, 턴당 토큰 수, 캐시 남은 시간을 읽습니다. 로그인 정보나 다른 제공업체의 정보는 절대 보내지 않습니다.";
 "antigravity_hud.guide" = "Antigravity HUD는 Antigravity 세션을 실시간으로 보여 주는 무료 오픈 소스 도구입니다. 이미 실행 중이라면 업데이트한 뒤 다시 시작하세요.";
 "antigravity_hud.guide_link" = "Antigravity HUD 받기";
 "antigravity_hud.context" = "컨텍스트 %d%%";

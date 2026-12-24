@@ -2,9 +2,10 @@
 import XCTest
 @testable import CLIPulseCore
 
-/// 1.67: what is left in the account of Antigravity's limits. The App Store
-/// app shows none of them, and a signed-in Mac of either edition empties the
-/// row an earlier version left, once for each account.
+/// 1.67: what is in the account of Antigravity's limits. The App Store app
+/// shows none of them, and a signed-in Mac of either edition empties the row an
+/// earlier version left, once for each account. What the Developer ID app reads
+/// on a click takes that row's place, and is sent once.
 ///
 /// Whole refreshes against an invented account; nothing on this Mac is read.
 @MainActor
@@ -29,11 +30,14 @@ final class AntigravityRowTests: XCTestCase {
         private let lock = NSLock()
         private var rows: [[String: Any]] = []
         private var written: [[String: Any]] = []
+        private var writtenAccounts: [[String: Any]] = []
         private var reads = 0
         private var refusal: UploadOutcomeStubProtocol.Answer?
 
         /// Every row sent, taken or not.
         var writes: [[String: Any]] { lock.withLock { written } }
+        /// The same of the account-by-account upload.
+        var accountWrites: [[String: Any]] { lock.withLock { writtenAccounts } }
         var summaryReads: Int { lock.withLock { reads } }
 
         func holds(_ tiers: [TierDTO], provider: String = "Gemini") {
@@ -66,6 +70,12 @@ final class AntigravityRowTests: XCTestCase {
                     if let refusal { return refusal }
                     rows = sent
                     return .status(201, "")
+                case "/rest/v1/rpc/upsert_provider_account_quotas":
+                    let body = request.httpBody
+                        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                    let sent = body?["p_rows"] as? [[String: Any]] ?? []
+                    writtenAccounts += sent
+                    return .status(200, "{\"accounts_synced\":\(sent.count)}")
                 default: return .status(200, "[]")
                 }
             }
@@ -102,6 +112,32 @@ final class AntigravityRowTests: XCTestCase {
                 accountID: gemini.accountID, config: gemini, result: CollectorResult(usage: usage, dataKind: .quota)) : nil)])
     }
 
+    /// The four limits, each with how much is left and in how many hours it
+    /// resets. A full one has no reset time.
+    private nonisolated static func limits(_ limits: [(left: Double, hours: Double?)]) -> [GeminiCollector.AntigravityQuota.Bucket] {
+        zip(GeminiCollector.antigravityRows, limits).map { row, limit in
+            .init(group: row.group, window: row.window, remainingFraction: limit.left, resetTime: limit.hours.map(time))
+        }
+    }
+
+    private nonisolated static let allFull = limits([(1, nil), (1, nil), (1, nil), (1, nil)])
+
+    /// What a refresh finds after a click: the limits read then, `minutes` ago.
+    private nonisolated static func reading(
+        _ minutes: Double, _ buckets: [GeminiCollector.AntigravityQuota.Bucket] = [
+            .init(group: .gemini, window: .weekly, remainingFraction: 0.4, resetTime: time(30)),
+        ]
+    ) -> AccountCollectorPass {
+        let readAt = Date().addingTimeInterval(-minutes * 60)
+        let made = GeminiCollector.buildAntigravityResult(.init(buckets: buckets))
+        return AccountCollectorPass(runs: [AccountCollectorRun(
+            config: gemini, outcome: .producedData,
+            scopedResult: AccountScopedCollectorResult(
+                accountID: gemini.accountID, config: gemini,
+                result: CollectorResult(usage: made.usage, dataKind: made.dataKind, readAt: readAt),
+                observedAt: readAt))])
+    }
+
     /// One launch of the app, signed in to `user`.
     @MainActor
     private final class Launch {
@@ -110,10 +146,14 @@ final class AntigravityRowTests: XCTestCase {
         private let user: String
         private let owner: String
 
-        /// - Parameter owner: whose the Gemini entry is, when not `user`'s.
+        /// - Parameters:
+        ///   - owner: whose the Gemini entry is, when not `user`'s.
+        ///   - sendsQuotas: whether what the pass read is sent, as the app does.
+        ///   - byAccount: whether it is sent account by account.
         init(
             user: String, owner: String? = nil, defaults: UserDefaults, sandboxed: Bool = false,
             pass: AccountCollectorPass = AntigravityRowTests.pass(.notReady(.antigravityNotShown)),
+            sendsQuotas: Bool = false, byAccount: Bool = false,
             passDeadline: TimeInterval = DataRefreshManager.defaultCollectorPassDeadline,
             collectorGate: RefreshOutcomeGate? = nil
         ) async {
@@ -123,15 +163,23 @@ final class AntigravityRowTests: XCTestCase {
             config.protocolClasses = [UploadOutcomeStubProtocol.self]
             let api = APIClient(
                 supabaseURL: "https://antigravity-row.test", supabaseAnonKey: "anon",
-                session: URLSession(configuration: config), providerAccountFlags: .init(readV2: false, writeV2: false))
+                session: URLSession(configuration: config), providerAccountFlags: .init(readV2: false, writeV2: byAccount))
             _ = await api.beginExternalAuthorizationTransition(generation: 1)
             _ = await api.installExternalAuthenticatedSession(
                 accessToken: "token", refreshToken: "refresh", userID: user, transitionGeneration: 1)
+            let send: @Sendable ([CollectorResult], APIAuthorizationLease) async -> Bool = { results, lease in
+                await api.syncProviderQuotas(results, authorizationLease: lease)
+            }
+            let sendAccounts: @Sendable ([ProviderAccountUsage], APIAuthorizationLease) async -> Bool = { accounts, lease in
+                await api.syncProviderAccountQuotas(accounts, authorizationLease: lease)
+            }
             manager = DataRefreshManager(
                 api: api,
                 localRuntime: .outcomeTest(
                     collectorGate: collectorGate, pass: pass,
                     emptyAntigravityLimits: { await api.emptyAntigravityLimits(authorizationLease: $0) },
+                    syncLegacyQuotas: sendsQuotas ? send : nil,
+                    syncAccountQuotas: sendsQuotas ? sendAccounts : nil,
                     isSandboxed: sandboxed),
                 hostIdentity: HostIdentity(provider: { "test-mac" }),
                 uploadOutcomes: UploadOutcomeTracker(
@@ -280,6 +328,176 @@ final class AntigravityRowTests: XCTestCase {
         }
     }
 
+    // MARK: - This Mac's own reading
+
+    /// Paired, and signed in without pairing. Every refresh shows it, and one
+    /// sends it: sent again, it would put itself in the place of what another
+    /// Mac has read since.
+    func testAReadingIsSentOnceAndShownAtEveryRefresh() async throws {
+        for isPaired in [true, false] {
+            let defaults = UploadOutcomeTests.freshDefaults()
+            let before = account.writes.count
+            account.holds(Self.antigravity())
+            let pass = Self.reading(1)
+            let mac = await Launch(user: "user-a", defaults: defaults, pass: pass, sendsQuotas: true)
+            await mac.refresh(isPaired: isPaired)
+            let sent = Array(account.writes.dropFirst(before))
+            XCTAssertEqual(sent.count, 1, "isPaired=\(isPaired)")
+            XCTAssertEqual(sent.first?["remaining"] as? Int, 40)
+            XCTAssertTrue(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults))
+
+            // Another Mac's reading since: neither replaced nor emptied.
+            account.holds(Self.antigravity())
+            await mac.refresh(isPaired: isPaired)
+            let next = await Launch(user: "user-a", defaults: defaults, pass: pass, sendsQuotas: true)
+            await next.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, before + 1, "isPaired=\(isPaired): sent again")
+            for payload in mac.payloads + next.payloads {
+                let gemini = try XCTUnwrap(payload.providers.first { $0.provider == "Gemini" })
+                XCTAssertEqual(gemini.remaining, 40, "isPaired=\(isPaired): the card lost the reading")
+            }
+
+            // The next click's reading is another one.
+            let clicked = await Launch(user: "user-a", defaults: defaults, pass: Self.reading(0), sendsQuotas: true)
+            await clicked.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, before + 2)
+        }
+    }
+
+    func testAReadingTheServerRefusedIsSentAgain() async {
+        for isPaired in [true, false] {
+            let defaults = UploadOutcomeTests.freshDefaults()
+            let mac = await Launch(user: "user-a", defaults: defaults, pass: Self.reading(1), sendsQuotas: true)
+            account.refuseWrites(.status(503))
+            await mac.refresh(isPaired: isPaired)
+            account.refuseWrites(nil)
+            let refused = account.writes.count
+            XCTAssertGreaterThan(refused, 0, "control: it was tried")
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, refused + 1, "isPaired=\(isPaired)")
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, refused + 1, "isPaired=\(isPaired)")
+        }
+    }
+
+    /// A full limit has no reset time: another device could not tell when it
+    /// ends, and would show it as full for good. This Mac knows when it was
+    /// read, and shows it.
+    func testOnlyLimitsWithAResetTimeAreSent() async throws {
+        let halfFull = Self.limits([(1, nil), (0.4, 30), (0.25, 2), (1, nil)])
+        let geminiFull = Self.limits([(1, nil), (1, nil), (0.25, 2), (0.7, 60)])
+        for (buckets, names, remaining, shown) in [
+            (halfFull, ["Gemini (Weekly)", "Claude & GPT (5h)"], 40, 40),
+            // The row's own quota is one of the limits that are sent.
+            (geminiFull, ["Claude & GPT (5h)", "Claude & GPT (Weekly)"], 25, 100),
+        ] {
+            let resetTime = buckets.first { $0.remainingFraction == Double(remaining) / 100 }?.resetTime
+            for isPaired in [true, false] {
+                for byAccount in [false, true] {
+                    let what = "\(names) isPaired=\(isPaired) byAccount=\(byAccount)"
+                    account.holds(Self.antigravity())
+                    let (rows, accounts) = (account.writes.count, account.accountWrites.count)
+                    let mac = await Launch(
+                        user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), pass: Self.reading(1, buckets),
+                        sendsQuotas: true, byAccount: byAccount)
+                    await mac.refresh(isPaired: isPaired)
+                    let sent = Array(byAccount ? account.accountWrites.dropFirst(accounts) : account.writes.dropFirst(rows))
+                    XCTAssertEqual(sent.count, 1, what)
+                    let row = try XCTUnwrap(sent.first)
+                    XCTAssertEqual((row["tiers"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, names, what)
+                    XCTAssertEqual(row["quota"] as? Int, 100, what)
+                    XCTAssertEqual(row["remaining"] as? Int, remaining, what)
+                    XCTAssertEqual((row["reset_time"] as? String).flatMap(sharedISO8601Parse),
+                                   resetTime.flatMap(sharedISO8601Parse), what)
+
+                    // The card, also once the account's row has fewer limits.
+                    await mac.refresh(isPaired: isPaired)
+                    XCTAssertEqual(mac.payloads.count, 2)
+                    for payload in mac.payloads {
+                        let gemini = try XCTUnwrap(payload.providers.first { $0.provider == "Gemini" })
+                        XCTAssertEqual(gemini.tiers.count, 4, what)
+                        XCTAssertEqual(gemini.remaining, shown, what)
+                        XCTAssertEqual(gemini.reset_time, shown == 100 ? nil : resetTime, "\(what): another limit's")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every limit full: nothing another device could show. The older reading
+    /// does not stay, and the empty row counts as sent, like any other.
+    func testAReadingOfFullLimitsEmptiesTheRowOnce() async throws {
+        for isPaired in [true, false] {
+            let defaults = UploadOutcomeTests.freshDefaults()
+            let mac = await Launch(
+                user: "user-a", defaults: defaults, pass: Self.reading(1, Self.allFull), sendsQuotas: true)
+            account.holds(Self.antigravity())
+            account.refuseWrites(.status(503))
+            await mac.refresh(isPaired: isPaired)
+            account.refuseWrites(nil)
+            let refused = account.writes.count
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, refused + 1, "isPaired=\(isPaired): not sent again after a refusal")
+            assertEmptied(try XCTUnwrap(account.writes.last), user: "user-a")
+            XCTAssertTrue(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults))
+
+            // Another Mac's reading since: neither replaced nor emptied.
+            account.holds(Self.antigravity())
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.writes.count, refused + 1, "isPaired=\(isPaired): sent twice")
+            for payload in mac.payloads {
+                let gemini = try XCTUnwrap(payload.providers.first { $0.provider == "Gemini" })
+                XCTAssertEqual(gemini.tiers.map(\.remaining), [100, 100, 100, 100], "isPaired=\(isPaired)")
+            }
+        }
+    }
+
+    /// The same account by account.
+    func testAReadingOfFullLimitsEmptiesTheAccountsEntry() async throws {
+        for isPaired in [true, false] {
+            let mac = await Launch(
+                user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), pass: Self.reading(1, Self.allFull),
+                sendsQuotas: true, byAccount: true)
+            let before = account.accountWrites.count
+            await mac.refresh(isPaired: isPaired)
+            XCTAssertEqual(account.accountWrites.count, before + 1, "isPaired=\(isPaired)")
+            let entry = try XCTUnwrap(account.accountWrites.last)
+            XCTAssertEqual(entry["provider"] as? String, "Gemini")
+            XCTAssertEqual((entry["tiers"] as? [Any])?.count, 0)
+            for key in ["quota", "remaining", "reset_time"] {
+                XCTAssertTrue(entry[key] == nil || entry[key] is NSNull, "\(key): \(String(describing: entry[key]))")
+            }
+        }
+        XCTAssertEqual(account.writes.count, 0, "control: only account by account")
+    }
+
+    /// Ten minutes later it is no news, and the clock can have been set back.
+    func testAnOldReadingIsNotSent() async {
+        for minutes in [10.5, 600, -5] {
+            for isPaired in [true, false] {
+                let mac = await Launch(
+                    user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), pass: Self.reading(minutes),
+                    sendsQuotas: true)
+                await mac.refresh(isPaired: isPaired)
+                XCTAssertEqual(mac.payloads.count, 1)
+            }
+        }
+        XCTAssertEqual(account.writes.count, 0)
+    }
+
+    /// Read with an entry of another CLI Pulse account: not this one's to have.
+    func testAReadingOfAnotherAccountsEntryIsNotSent() async {
+        let defaults = UploadOutcomeTests.freshDefaults()
+        let mac = await Launch(
+            user: "user-b", owner: "user-a", defaults: defaults, pass: Self.reading(1), sendsQuotas: true)
+        await mac.refresh(isPaired: true)
+        await mac.refresh(isPaired: false)
+        XCTAssertEqual(account.writes.count, 0)
+        XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-b", defaults: defaults))
+    }
+
+    // MARK: - The cleanup's limits
+
     /// Any other Gemini row is somebody's current reading. It is asked about
     /// once in a launch, not at every refresh.
     func testARowWithoutThemIsLeftAloneAndAskedAboutOnce() async {
@@ -289,6 +507,30 @@ final class AntigravityRowTests: XCTestCase {
         XCTAssertEqual(account.writes.count, 0)
         XCTAssertEqual(account.summaryReads, 1)
         XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults), "a Mac on 1.66 can still fill it")
+    }
+
+    /// What another Mac read on a click stays, also at the next launches of a
+    /// Mac that has never emptied a row: it is sent only once, so nothing would
+    /// bring it back.
+    func testAnotherMacsNewReadingIsNotTheOldRow() async throws {
+        let reader = await Launch(
+            user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), pass: Self.reading(1), sendsQuotas: true)
+        await reader.refresh(isPaired: true)
+        XCTAssertEqual(account.writes.count, 1)
+        let sent = try XCTUnwrap(account.writes.first)
+        XCTAssertTrue(sent["plan_type"] is NSNull, "what tells it from the old row")
+
+        for isPaired in [true, false] {
+            let other = await Launch(user: "user-a", defaults: defaults)
+            await other.refresh(isPaired: isPaired)
+        }
+        XCTAssertEqual(account.writes.count, 1, "nothing emptied")
+        XCTAssertEqual(account.summaryReads, 4, "control: each launch read the account's row")
+
+        account.holds(Self.antigravity())
+        await Launch(user: "user-a", defaults: defaults).refresh(isPaired: true)
+        XCTAssertEqual(account.writes.count, 2, "a Mac on 1.66 filled it again")
+        assertEmptied(try XCTUnwrap(account.writes.last), user: "user-a")
     }
 
     /// After "Not now" nothing is sent, and a pass that has not returned says

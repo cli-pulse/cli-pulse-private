@@ -1100,6 +1100,20 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Límites de Antigravity";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse no muestra aquí los límites de Antigravity. Para verlos, ejecuta agy usage en Terminal.";
+"collector_status.antigravity_waiting" = "Los límites de Antigravity aún no se han leído";
+"collector_status.antigravity_waiting_hint" = "Para verlos, haz clic en «Leer los límites de Antigravity» en la tarjeta de Gemini.";
+"collector_status.antigravity_failed" = "No se pudieron leer los límites de Antigravity";
+"collector_status.antigravity_failed_hint" = "Actualiza agy o ejecuta agy usage en Terminal para ver el motivo.";
+"antigravity_limits.read" = "Leer los límites de Antigravity";
+"antigravity_limits.reading" = "Leyendo…";
+"antigravity_limits.what_it_starts" = "Esto inicia la herramienta de línea de comandos de Antigravity (agy), que también inicia los hooks y servidores MCP que tenga configurados. Solo se ejecuta cuando haces clic.";
+"antigravity_limits.still_recent" = "Se leyeron hace menos de 10 minutos, así que no se ha iniciado nada.";
+"antigravity_limits.not_here" = "No se ha iniciado nada: CLI Pulse no puede ejecutar agy aquí.";
+"antigravity_limits.keychain_dialog" = "No se han leído los límites: macOS está preguntando por tu Llavero. Responde primero y vuelve a hacer clic.";
+"antigravity_limits.screen_locked" = "No se han leído los límites: la pantalla está bloqueada. Desbloquéala y vuelve a hacer clic.";
+"antigravity_limits.keychain_locked" = "No se han leído los límites: tu llavero de inicio de sesión está bloqueado. Desbloquéalo y vuelve a hacer clic.";
+"antigravity_limits.no_account" = "No se ha iniciado nada: ninguna cuenta de Gemini activada en CLI Pulse usa el inicio de sesión de este Mac.";
+"antigravity_limits.already_started" = "Ya se están leyendo. Espera un momento y vuelve a hacer clic.";
 "collector_status.not_set_up" = "Sin configurar";
 "collector_status.not_set_up_hint" = "Abre Ajustes para conectar este proveedor.";
 "collector_status.no_data" = "Sin datos";
@@ -2249,10 +2263,12 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_hud.section_title" = "Sesión de Antigravity HUD";
 "antigravity_hud.connect" = "Conectar";
 "antigravity_hud.connect_help" = "Antigravity HUD está abierto en este Mac. Conéctalo para ver aquí su sesión actual.";
+"antigravity_hud.connect_help_with_limits" = "Antigravity HUD está abierto en este Mac. Conéctalo para ver aquí su sesión actual y darle los límites de Antigravity cuando los leas.";
 "antigravity_hud.connecting" = "Conectando…";
 "antigravity_hud.pairing_hint" = "En Antigravity HUD, haz clic en “Allow” si muestra este código.";
 "antigravity_hud.not_running" = "Vinculado. Antigravity HUD no está abierto.";
 "antigravity_hud.shares_note" = "Solo en este Mac. CLI Pulse lee de Antigravity HUD el contexto, los tokens por turno y el tiempo de caché de la sesión actual. No envía límites, datos de inicio de sesión ni nada de otros proveedores.";
+"antigravity_hud.shares_note_with_limits" = "Solo en este Mac. Cuando lee los límites de Antigravity, CLI Pulse da a Antigravity HUD los porcentajes usados y las horas de reinicio. También lee de él el contexto, los tokens por turno y el tiempo de caché de la sesión actual. Nunca envía datos de inicio de sesión ni nada de otros proveedores.";
 "antigravity_hud.guide" = "Antigravity HUD es una herramienta gratuita y de código abierto que muestra tu sesión de Antigravity en directo. Si ya está abierta, actualízala y reiníciala.";
 "antigravity_hud.guide_link" = "Obtener Antigravity HUD";
 "antigravity_hud.context" = "Contexto %d%%";

@@ -3928,14 +3928,17 @@ public actor APIClient {
     ///
     /// 1.65: returns whether the server took a quota. A row without one
     /// (`ProviderUsage.hasMeasuredQuota`: a plan alone, or 100 of 100 nobody
-    /// measured) is sent as before and does not count.
+    /// measured) is sent as before and does not count. 1.67: a reading of
+    /// Antigravity's limits (`readAt`) counts also when none of them could be
+    /// sent (`ProviderUsage.withoutUndatedLimits`): the empty row is what the
+    /// account is to have of it, and is not sent again.
     @discardableResult
     public func syncProviderQuotas(
         _ results: [CollectorResult],
         authorizationLease: APIAuthorizationLease
     ) async -> Bool {
         await upsertProviderQuotas(results, authorizationLease: authorizationLease)
-            .contains { $0.usage.hasMeasuredQuota }
+            .contains { $0.usage.hasMeasuredQuota || $0.readAt != nil }
     }
 
     /// 1.67: what became of the account's Antigravity limits.
@@ -3948,12 +3951,15 @@ public actor APIClient {
         case failed
     }
 
-    /// 1.67: empties the account's Gemini row while it still holds Antigravity's
-    /// limits. 1.66 sent them, no Mac sends new ones at each refresh now, and a
-    /// device without 1.67 would show them for good. The row is read first, as
-    /// the server has it: any other Gemini row is somebody's current reading.
-    /// One that another Mac sends between that read and the write is emptied
-    /// with it, and is back when that Mac sends its next.
+    /// 1.67: empties the account's Gemini row while it still holds the limits of
+    /// Antigravity that an earlier version sent: no Mac sends new ones at each
+    /// refresh now, and a device without 1.67 would show them for good. They
+    /// came with a plan, always; a reading by this version has none
+    /// (`GeminiCollector.buildAntigravityResult`) and stays. The row is read
+    /// first, as the server has it: any other Gemini row is somebody's current
+    /// reading. One that another Mac sends between that read and the write is emptied
+    /// with it, and is back when that Mac sends its next: Antigravity's limits
+    /// only after the next click there (`AntigravityReadingUpload`).
     func emptyAntigravityLimits(authorizationLease: APIAuthorizationLease) async -> AntigravityRowAnswer {
         // The write below would not be sent (`upsertProviderQuotas`).
         guard !providerAccountFlags.writeV2 else { return .failed }
@@ -3965,7 +3971,8 @@ public actor APIClient {
                 authorizationLease: authorizationLease
             )
             guard rows.contains(where: {
-                $0.provider == gemini && ($0.tiers ?? []).contains(where: AntigravityLimits.isOne)
+                $0.provider == gemini && $0.plan_type != nil
+                    && ($0.tiers ?? []).contains(where: AntigravityLimits.isOne)
             }) else { return .noneThere }
         } catch {
             return .failed

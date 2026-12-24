@@ -40,7 +40,7 @@ final class GeminiLoginReadOnlyTests: XCTestCase {
 
     /// A collector whose `oauth_creds.json` holds `login`, and nothing else.
     private func collector(login: String, google: Google) -> GeminiCollector {
-        GeminiCollector(onAntigravityQuota: nil, environment: .init(
+        GeminiCollector(environment: .init(
             ownTokens: { _, _ in nil },
             claimLogin: { _ in true },
             read: { $0.hasSuffix("/.gemini/oauth_creds.json") ? Data(login.utf8) : nil },

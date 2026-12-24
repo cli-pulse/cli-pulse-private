@@ -86,9 +86,21 @@ public enum CollectorOutcome: Sendable, Equatable {
     /// the only place that says this reason. An expired Codex sign-in means
     /// Codex has not run for days, so its logs, which otherwise bring the card,
     /// have nothing recent (`DataRefreshManager.localDisplayProviders`). With
-    /// Antigravity alone Gemini never has figures.
+    /// Antigravity alone Gemini has no figures but Antigravity's limits, and
+    /// the card is where the user asks for them.
     var keepsTheCard: Bool {
-        self == .notReady(.loginExpired) || self == .notReady(.antigravityNotShown)
+        self == .notReady(.loginExpired) || lacksAntigravityLimits
+    }
+
+    /// 1.67: the limits the user works under are Antigravity's, and this Mac
+    /// has none of them.
+    var lacksAntigravityLimits: Bool {
+        switch self {
+        case .notReady(.antigravityNotShown), .notReady(.antigravityWaiting), .notReady(.antigravityFailed):
+            return true
+        default:
+            return false
+        }
     }
 
     /// How many characters of `telemetryToken` the server keeps
@@ -192,8 +204,15 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// limits. The limits the user works under are then Antigravity's, and CLI
     /// Pulse does not use its sign-in to read them. Not `missingCredentials`,
     /// and not "ended for personal accounts": nothing here is to be fixed.
-    /// Only Gemini reports this.
+    /// Only Gemini reports this, where this process cannot ask Antigravity's
+    /// own command for them: in the App Store app and in the background helper.
     case antigravityNotShown = "agy_not_shown"
+    /// 1.67: the same, in the Developer ID app, which reads them when the user
+    /// clicks its button (`AntigravityUsageReader`): not yet, or every limit of
+    /// the last reading has reset since.
+    case antigravityWaiting = "agy_waiting"
+    /// 1.67: the user clicked, and Antigravity's command gave no limits.
+    case antigravityFailed = "agy_failed"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }
@@ -554,7 +573,7 @@ public enum CollectorRunner {
         switch outcome {
         case .failed:
             return 7
-        case .notReady(.sharedCredentialTaken), .notReady(.antigravityNotShown):
+        case .notReady where outcome == .notReady(.sharedCredentialTaken) || outcome.lacksAntigravityLimits:
             return 3
         case .notReady:
             return 6

@@ -696,8 +696,8 @@ public final class ClaudeSignInRenewal: @unchecked Sendable {
     }
 
     /// `flock` on a file in the temporary folder, held for the attempt.
-    static func liveInstanceLock() -> (() -> Void)? {
-        let path = NSTemporaryDirectory() + "clipulse_claude_renewal.lock"
+    static func liveInstanceLock(named name: String = "clipulse_claude_renewal.lock") -> (() -> Void)? {
+        let path = NSTemporaryDirectory() + name
         let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { return nil }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
