@@ -19,6 +19,8 @@ public final class AntigravityLimitsButton: ObservableObject {
 
     static let messageLifetime: TimeInterval = 30
 
+    /// Which click `message` belongs to: the next one can say the same.
+    private var clicks = 0
     private let read: @Sendable ([ProviderConfig]) async -> AntigravityReadAnswer
     private let sleep: @Sendable (TimeInterval) async -> Void
 
@@ -34,6 +36,8 @@ public final class AntigravityLimitsButton: ObservableObject {
     ///   alerts and the widgets, or the line that nothing was.
     func click(for configs: [ProviderConfig], refresh: @MainActor () async -> Void) async {
         guard !isReading else { return }
+        clicks += 1
+        let thisClick = clicks
         isReading = true
         message = nil
         let answer = await read(configs)
@@ -42,7 +46,7 @@ public final class AntigravityLimitsButton: ObservableObject {
         guard let said = Self.message(for: answer) else { return }
         message = said
         await sleep(Self.messageLifetime)
-        if message == said { message = nil }
+        if clicks == thisClick { message = nil }
     }
 
     /// nil where the card itself says it: the limits, or that they could not be
@@ -94,7 +98,8 @@ public struct AntigravityLimitsCardRow: View {
     let configs: [ProviderConfig]
 
     /// - Parameters:
-    ///   - tiers: the limits the card draws.
+    ///   - tiers: the provider's limits, as `ProviderCardUsage.outcomeFits` gets
+    ///     them, also on a card that hides them.
     ///   - configs: the Gemini entries of this Mac.
     public init(outcome: CollectorOutcome?, tiers: [TierDTO], configs: [ProviderConfig]) {
         self.outcome = outcome

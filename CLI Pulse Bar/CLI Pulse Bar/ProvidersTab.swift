@@ -1345,7 +1345,7 @@ struct EnhancedProviderCard: View {
                 if kind == .gemini {
                     AntigravityLimitsCardRow(
                         outcome: state.collectorOutcomes[.gemini],
-                        tiers: showsQuota ? provider.tiers : [],
+                        tiers: provider.tiers,
                         configs: accountConfigs)
                 }
 

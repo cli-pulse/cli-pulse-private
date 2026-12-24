@@ -22,7 +22,7 @@ final class AntigravityLimitsButtonTests: XCTestCase {
         }
         XCTAssertTrue(offered(.producedData, antigravitys), "to read them again")
         XCTAssertFalse(offered(.producedData, geminis), "a Gemini login gives the limits")
-        XCTAssertFalse(offered(.producedData), "the card hides its limits")
+        XCTAssertFalse(offered(.producedData), "no limits to read again")
         XCTAssertFalse(offered(nil, antigravitys))
         for outcome in [CollectorOutcome.failed(.network), .notReady(.sharedCredentialTaken), .ranButEmpty] {
             XCTAssertFalse(offered(outcome, antigravitys), "\(outcome)")
@@ -75,7 +75,7 @@ final class AntigravityLimitsButtonTests: XCTestCase {
     }
 
     /// Where the card has limits, its line about the failure is not drawn.
-    func testALastTryThatFailedIsSaidOnce() {
+    func testALastTryThatFailedIsSaidOnce() throws {
         func unsaid(_ failed: Bool, _ outcome: CollectorOutcome, _ tiers: [TierDTO]) -> Bool {
             AntigravityLimitsButton.failureIsUnsaid(lastTryFailed: failed, outcome: outcome, tiers: tiers)
         }
@@ -83,6 +83,22 @@ final class AntigravityLimitsButtonTests: XCTestCase {
         XCTAssertTrue(unsaid(true, .notReady(.antigravityFailed), antigravitys), "another Mac's are")
         XCTAssertFalse(unsaid(true, .notReady(.antigravityFailed), []), "the line above says it")
         XCTAssertFalse(unsaid(false, .producedData, antigravitys))
+
+        // Said by the line or by the button, never by both or neither, as long
+        // as the two get the same limits: also on a card that hides its own.
+        let failed = CollectorOutcome.notReady(.antigravityFailed)
+        for tiers in [[], antigravitys] {
+            XCTAssertNotEqual(ProviderCardUsage.outcomeFits(failed, tiers: tiers), unsaid(true, failed, tiers))
+        }
+        let package = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let card = try String(
+            contentsOf: package.appendingPathComponent("../CLI Pulse Bar/ProvidersTab.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for call in ["ProviderCardUsage.outcomeFits(outcome, tiers: provider.tiers)",
+                     "AntigravityLimitsCardRow( outcome: state.collectorOutcomes[.gemini], tiers: provider.tiers,"] {
+            XCTAssertTrue(card.contains(call), call)
+        }
     }
 
     /// One click for each answer.
@@ -120,6 +136,36 @@ final class AntigravityLimitsButtonTests: XCTestCase {
         func passes(_ seconds: TimeInterval) {
             XCTAssertEqual(seconds, 30)
             shown.append(button?.message)
+        }
+    }
+
+    /// The first click's half minute ends while the second click's sentence,
+    /// the same one, is still new.
+    func testEachClicksSentenceHasItsOwnHalfMinute() async {
+        let sleeps = Sleeps()
+        let button = AntigravityLimitsButton(
+            read: { _ in .notStarted(.keychainLocked) }, sleep: { _ in await sleeps.next() })
+        let entries = [entry]
+        let first = Task { await button.click(for: entries) {} }
+        await sleeps.gates[0].waitUntilEntered()
+        let second = Task { await button.click(for: entries) {} }
+        await sleeps.gates[1].waitUntilEntered()
+
+        await sleeps.gates[0].open()
+        await first.value
+        XCTAssertEqual(button.message, L10n.antigravityLimits.keychainLocked, "the second click is not answered")
+        await sleeps.gates[1].open()
+        await second.value
+        XCTAssertNil(button.message)
+    }
+
+    @MainActor
+    private final class Sleeps {
+        let gates = [RefreshOutcomeGate(), RefreshOutcomeGate()]
+        private var begun = 0
+        func next() async {
+            begun += 1
+            await gates[begun - 1].wait()
         }
     }
 
