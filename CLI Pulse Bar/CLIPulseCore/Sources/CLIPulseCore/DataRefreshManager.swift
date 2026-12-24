@@ -842,14 +842,9 @@ internal final class DataRefreshManager {
                     authenticatedUserID:
                         context.authenticatedUserID
                 )
-            let resultsToSend = withoutSentReading(cloudOwnedAccountResults)
-            let cloudOwnedAccountIDs = Set(
-                resultsToSend.map(\.accountID)
-            )
+            let resultsToSend = whatGoesToTheAccount(of: cloudOwnedAccountResults)
             let cloudOwnedLocalProviderAccounts =
-                localProviderAccounts.filter {
-                    cloudOwnedAccountIDs.contains($0.id)
-                }
+                Self.accountUsages(from: resultsToSend)
             let cloudOwnedLocalResults =
                 Self.providerCompatibilityResults(
                     from: resultsToSend
@@ -1487,14 +1482,9 @@ internal final class DataRefreshManager {
                 providerConfigs: context.providerConfigs,
                 authenticatedUserID: context.authenticatedUserID
             )
-        let resultsToSend = withoutSentReading(cloudOwnedAccountResults)
-        let cloudOwnedAccountIDs = Set(
-            resultsToSend.map(\.accountID)
-        )
+        let resultsToSend = whatGoesToTheAccount(of: cloudOwnedAccountResults)
         let cloudOwnedProviderAccounts =
-            providerAccounts.filter {
-                cloudOwnedAccountIDs.contains($0.id)
-            }
+            Self.accountUsages(from: resultsToSend)
         let cloudOwnedCollectorResults =
             Self.providerCompatibilityResults(
                 from: resultsToSend
@@ -1774,11 +1764,18 @@ internal final class DataRefreshManager {
 
     /// 1.67: what of `owned` goes to the account: all but a reading of
     /// Antigravity's limits it has already, or one too old to send
-    /// (`AntigravityReadingUpload`).
-    private func withoutSentReading(_ owned: [AccountScopedCollectorResult]) -> [AccountScopedCollectorResult] {
-        owned.filter { scoped in
-            guard let readAt = scoped.result.readAt else { return true }
-            return AntigravityReadingUpload.isDue(readAt, now: Date(), defaults: antigravityRowDefaults)
+    /// (`AntigravityReadingUpload`), and of a reading only the limits another
+    /// device can end (`ProviderUsage.withoutUndatedLimits`).
+    private func whatGoesToTheAccount(of owned: [AccountScopedCollectorResult]) -> [AccountScopedCollectorResult] {
+        owned.compactMap { scoped in
+            let result = scoped.result
+            guard let readAt = result.readAt else { return scoped }
+            guard AntigravityReadingUpload.isDue(readAt, now: Date(), defaults: antigravityRowDefaults) else { return nil }
+            return AccountScopedCollectorResult(
+                accountID: scoped.accountID, config: scoped.config,
+                result: CollectorResult(
+                    usage: result.usage.withoutUndatedLimits(), dataKind: result.dataKind, readAt: readAt),
+                planDetectionStartedAt: scoped.planDetectionStartedAt, observedAt: scoped.observedAt)
         }
     }
 
@@ -2511,7 +2508,9 @@ internal final class DataRefreshManager {
                     quota: mergedQuota,
                     remaining: mergedRemaining,
                     plan_type: result.usage.plan_type ?? existing.plan_type,
-                    reset_time: result.usage.reset_time ?? existing.reset_time,
+                    // A full limit of Antigravity's has none, and the account's
+                    // row, which gets no full ones, another limit's.
+                    reset_time: result.usage.reset_time ?? (result.readAt == nil ? existing.reset_time : nil),
                     tiers: mergedTiers,
                     status_text: result.usage.status_text.isEmpty ? existing.status_text : result.usage.status_text,
                     trend: existing.trend,

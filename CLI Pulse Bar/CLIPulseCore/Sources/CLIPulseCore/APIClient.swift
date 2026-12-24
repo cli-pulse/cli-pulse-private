@@ -3928,14 +3928,17 @@ public actor APIClient {
     ///
     /// 1.65: returns whether the server took a quota. A row without one
     /// (`ProviderUsage.hasMeasuredQuota`: a plan alone, or 100 of 100 nobody
-    /// measured) is sent as before and does not count.
+    /// measured) is sent as before and does not count. 1.67: a reading of
+    /// Antigravity's limits (`readAt`) counts also when none of them could be
+    /// sent (`ProviderUsage.withoutUndatedLimits`): the empty row is what the
+    /// account is to have of it, and is not sent again.
     @discardableResult
     public func syncProviderQuotas(
         _ results: [CollectorResult],
         authorizationLease: APIAuthorizationLease
     ) async -> Bool {
         await upsertProviderQuotas(results, authorizationLease: authorizationLease)
-            .contains { $0.usage.hasMeasuredQuota }
+            .contains { $0.usage.hasMeasuredQuota || $0.readAt != nil }
     }
 
     /// 1.67: what became of the account's Antigravity limits.

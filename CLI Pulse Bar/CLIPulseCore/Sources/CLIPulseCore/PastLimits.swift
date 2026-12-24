@@ -42,7 +42,22 @@ extension ProviderUsage {
         // limit that went.
         let headlineHasReset = reset_time == nil ? dropped : hasReset(reset_time)
         guard dropped || headlineHasReset else { return self }
+        // "35% used" is about the row's own quota too.
+        return with(left, newHeadline: headlineHasReset, status: headlineHasReset ? resetStatus : status_text)
+    }
 
+    /// 1.67: what of a reading of Antigravity's limits goes to the account: the
+    /// limits with a reset time. A full one has none, and no other device could
+    /// tell when it ends. Without any left this is an empty row, so that an
+    /// older reading does not stay in its place. This Mac's own card shows the
+    /// full ones too, for as long as their window (`AntigravityReading.result`).
+    func withoutUndatedLimits() -> ProviderUsage {
+        with(tiers.filter { $0.reset_time.flatMap(sharedISO8601Parse) != nil }, newHeadline: true, status: "")
+    }
+
+    /// This row with the limits `left` only. `newHeadline`: its own quota is the
+    /// tightest of them with a reset time, Gemini's first, or none.
+    private func with(_ left: [TierDTO], newHeadline: Bool, status: String) -> ProviderUsage {
         func share(_ tier: TierDTO) -> Double { Double(tier.remaining) / Double(tier.quota) }
         let dated = left.filter { $0.quota > 0 && $0.reset_time.flatMap(sharedISO8601Parse) != nil }
         let geminis = dated.filter { AntigravityLimits.geminiNames.contains($0.name) }
@@ -56,13 +71,12 @@ extension ProviderUsage {
             estimated_cost_30_day: estimated_cost_30_day,
             cost_status_today: cost_status_today,
             cost_status_week: cost_status_week,
-            quota: headlineHasReset ? headline?.quota : quota,
-            remaining: headlineHasReset ? headline?.remaining : remaining,
+            quota: newHeadline ? headline?.quota : quota,
+            remaining: newHeadline ? headline?.remaining : remaining,
             plan_type: plan_type,
-            reset_time: headlineHasReset ? headline?.reset_time : reset_time,
+            reset_time: newHeadline ? headline?.reset_time : reset_time,
             tiers: left,
-            // "35% used" is about the row's own quota too.
-            status_text: headlineHasReset ? resetStatus : status_text,
+            status_text: status,
             trend: trend,
             recent_sessions: recent_sessions,
             recent_errors: recent_errors,

@@ -63,6 +63,30 @@ final class AntigravityLimitsTests: XCTestCase {
         XCTAssertEqual(onlyOthers.withoutPastLimits(now: Date()).remaining, 10)
     }
 
+    /// What of a reading goes to the account: another device cannot tell when a
+    /// limit without a date ends.
+    func testOnlyLimitsWithADateGoToTheAccount() {
+        // The four limits' dates, the row's own quota before, and what is sent.
+        let cases: [(resets: [Double?], headline: (Int, Double?), names: [String], remaining: Int?, reset: Int?)] = [
+            ([nil, 40, 2, 60], (40, 40), ["Gemini (Weekly)", "Claude & GPT (5h)", "Claude & GPT (Weekly)"], 40, 1),
+            // Gemini's tightest has no date: the tightest that has one.
+            ([2, nil, nil, 60], (40, nil), ["Gemini (5h)", "Claude & GPT (Weekly)"], 70, 0),
+            ([nil, nil, 2, 60], (40, nil), ["Claude & GPT (5h)", "Claude & GPT (Weekly)"], 10, 2),
+            ([2, 40, 2, 60], (40, 40), AntigravityLimits.tierNames, 40, 1),
+            ([nil, nil, nil, nil], (40, nil), [], nil, nil),
+        ]
+        for (resets, headline, names, remaining, reset) in cases {
+            let row = Self.gemini(
+                Self.antigravity(fiveHour: resets[0], weekly: resets[1], otherFiveHour: resets[2], otherWeekly: resets[3]),
+                remaining: headline.0, resets: headline.1)
+            let sent = row.withoutUndatedLimits()
+            XCTAssertEqual(sent.tiers.map(\.name), names, "\(resets)")
+            XCTAssertEqual(sent.remaining, remaining, "\(resets)")
+            XCTAssertEqual(sent.quota, remaining == nil ? nil : 100, "\(resets)")
+            XCTAssertEqual(sent.reset_time, reset.flatMap { row.tiers[$0].reset_time }, "\(resets)")
+        }
+    }
+
     func testARowWithoutAntigravitysLimits() {
         let row = Self.gemini(Self.antigravity(fiveHour: 2, weekly: 40), remaining: 40, resets: 40)
         let shown = row.withoutAntigravityLimits()
