@@ -166,7 +166,8 @@ final class ProviderRosterReferenceTests: XCTestCase {
 
     func testEveryPlaceRowsAreCommittedForDisplayLeavesRetiredOnesOut() throws {
         let mac = try source("CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift")
-        XCTAssertEqual(occurrences(of: "ProviderRoster.shown(payload.providers)", in: mac), 1)
+        // For the screen, and for the notices that a used-up limit is back.
+        XCTAssertEqual(occurrences(of: "ProviderRoster.shown(payload.providers)", in: mac), 2)
         XCTAssertEqual(occurrences(of: "ProviderRoster.shown(payload.providerAccounts)", in: mac), 1)
         // The Watch commits rows in three places: its own cloud fetch (rows and
         // accounts) and the two paths that take the iPhone's push.
