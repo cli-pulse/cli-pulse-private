@@ -16,7 +16,7 @@ import Foundation
 ///   without a grant and reads those granted again, and the watcher starts
 ///   again on what is granted.
 ///
-/// Nothing starts it yet (1.66's first PRs are dark).
+/// `SessionDigestFeed` starts it at launch; it runs while the notebook is on.
 @MainActor
 final class SessionDigestMonitor {
     struct Timing: Sendable {

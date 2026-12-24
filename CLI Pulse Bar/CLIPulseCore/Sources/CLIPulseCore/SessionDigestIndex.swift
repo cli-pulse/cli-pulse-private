@@ -10,8 +10,8 @@ struct SessionDigestSources: Equatable, Sendable {
     /// Codex's `session_index.jsonl`: its names for threads.
     var codexSessionIndex: URL?
 
-    /// The folders the usage panel reads (`$CODEX_HOME` and
-    /// `$CLAUDE_CONFIG_DIR` included).
+    /// The folders the usage panel reads (`$CODEX_HOME` included;
+    /// `$CLAUDE_CONFIG_DIR` is not read).
     static func standard() -> SessionDigestSources {
         let options = CostUsageScanner.Options()
         let codex = CostUsageScanner.codexSessionsRoots(options: options)
@@ -99,8 +99,8 @@ struct SessionDigestScanStats: Equatable, Sendable {
 ///   removes it.
 ///
 /// Reads nothing until `start()`, which does nothing outside the main app
-/// (`BookmarkManager.Role`). Still dark in 1.66's first PRs: nothing starts
-/// it yet.
+/// (`BookmarkManager.Role`). The Mac app starts it at launch
+/// (`SessionDigestFeed`); it runs while the notebook is on.
 actor SessionDigestIndex {
     static let window: TimeInterval = 30 * 86_400
     static let maxSessions = 500

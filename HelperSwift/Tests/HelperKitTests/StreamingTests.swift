@@ -180,4 +180,163 @@ final class StreamingTests: XCTestCase {
         XCTAssertEqual(dict["ok"] as? Bool, false)
         XCTAssertEqual((dict["error"] as? [String: Any])?["code"] as? String, "unauthenticated")
     }
+
+    // MARK: - characters cut by the end of a read
+
+    /// A session that runs a shell script instead of a CLI. `$1` is the text.
+    struct ScriptSpawner: ProviderSpawner {
+        let name = "codex"
+        let script: String
+        var text = ""
+        func isAvailable() -> Bool { true }
+        func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] {
+            ["/bin/sh", "-c", "stty -echo; " + script, "sh", text]
+        }
+        func supportsRemoteApproval() -> Bool { false }
+    }
+
+    /// The events of one session, in the order they were published.
+    private final class EventLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [[String: Any]] = []
+        init(_ broker: EventBroker) {
+            broker.subscribe(sessionFilter: nil) { [self] e in lock.lock(); events.append(e); lock.unlock() }
+        }
+        var names: [String] {
+            lock.lock(); defer { lock.unlock() }
+            return events.compactMap { $0["event"] as? String }
+        }
+        var payloads: [String] {
+            lock.lock(); defer { lock.unlock() }
+            return events.compactMap { $0["payload"] as? String }
+        }
+    }
+
+    private func wait(_ timeout: TimeInterval = 10, until done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !done(), Date() < deadline { usleep(10_000) }
+    }
+
+    func testACharacterSplitBetweenTwoReadsArrivesWhole() throws {
+        let text = "漢字かな ┌──┐ 🧪 한글"
+        var config = ManagedSessionManager.Config()
+        config.drainIntervalMs = 1
+        config.drainChunkBytes = 4      // three-byte characters: the first read cuts the second one
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let sink = PublishTailSnapshotTests.CapturingSink()
+        let publisher = TerminalBroadcastPublisher(sink: sink)
+        let manager = ManagedSessionManager(
+            broker: broker, config: config,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"printf '%s' "$1"; exec sleep 30"#, text: text)]),
+            broadcastPublisher: publisher)
+        let session = try manager.startSession(provider: "codex", clientLabel: nil, realtimePrivate: false)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { log.payloads.joined().utf8.count >= text.utf8.count }
+        XCTAssertGreaterThan(log.payloads.count, 1, "the text must have come in several reads")
+        XCTAssertEqual(log.payloads.joined(), text)
+
+        // The live mirror gets the same whole characters.
+        wait { sink.captured.map(\.body).joined().utf8.count >= text.utf8.count }
+        XCTAssertEqual(sink.captured.map(\.body).sorted(), log.payloads.sorted())
+    }
+
+    func testHeldBytesAreSentBeforeTheSessionEnds() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let manager = ManagedSessionManager(
+            broker: broker,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"printf 'ok\344\270'; read line"#)]))
+        let session = try manager.startSession(provider: "codex", clientLabel: nil)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { !log.payloads.isEmpty }
+        XCTAssertEqual(log.payloads, ["ok"], "two of three bytes are not a character yet")
+        XCTAssertTrue(try manager.sendInput(sessionId: session.sessionId, payload: "go"))
+        wait(3) { log.names.contains("session_stopped") }       // the first empty read ends it
+        XCTAssertEqual(log.names, ["session_started", "output_delta", "output_delta", "session_stopped"])
+        XCTAssertEqual(log.payloads, ["ok", "\u{FFFD}"])
+    }
+
+    // MARK: - output still unread when the session ends
+
+    private let mixedText = String(repeating: "漢字かな ┌──┐ 🧪 한글 ", count: 5)
+
+    /// Four bytes a read, so the session is over long before its text is read.
+    private var slowReads: ManagedSessionManager.Config {
+        var config = ManagedSessionManager.Config()
+        config.drainIntervalMs = 10
+        config.drainChunkBytes = 4
+        return config
+    }
+
+    func testOutputLeftByAnExitedSessionArrivesWhole() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        // The process left in the background keeps the terminal open. Without
+        // one, macOS lets the shell exit only when all its output is read.
+        let manager = ManagedSessionManager(
+            broker: broker, config: slowReads,
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                ScriptSpawner(script: #"sleep 5 & printf '%s' "$1""#, text: mixedText)]))
+        let session = try manager.startSession(provider: "codex", clientLabel: nil)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.payloads.joined(), mixedText)
+        XCTAssertEqual(log.names.last, "session_stopped")
+    }
+
+    /// Attaches to a stand-in for tmux that prints `output` as one line of
+    /// control-mode output. The session is gone as soon as the first piece of
+    /// it has been read.
+    private func attachToEndingTmuxSession(output: String, broker: EventBroker, log: EventLog) throws -> ManagedSessionManager {
+        let gone = sockDir.appendingPathComponent("gone")
+        let text = sockDir.appendingPathComponent("output")
+        try Data("%output %0 \(output)\n".utf8).write(to: text)
+        let tmux = sockDir.appendingPathComponent("tmux")
+        try """
+        #!/bin/sh
+        case "$3" in
+        has-session) [ ! -e '\(gone.path)' ] ;;
+        -C) cat '\(text.path)' ;;
+        esac
+        """.write(to: tmux, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmux.path)
+        let manager = ManagedSessionManager(broker: broker, config: slowReads)
+        XCTAssertTrue(manager.attachWrappedSession(
+            sessionId: "wrapped", tmuxSessionName: "wrapped", tmuxBin: tmux.path,
+            socketPath: sockDir.appendingPathComponent("tmux.sock").path))
+        wait { !log.payloads.isEmpty }
+        try Data().write(to: gone)
+        return manager
+    }
+
+    func testOutputLeftByAnEndedTmuxSessionArrivesWhole() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let manager = try attachToEndingTmuxSession(output: mixedText, broker: broker, log: log)
+        defer { manager.shutdown() }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.payloads.joined(), mixedText)
+        XCTAssertEqual(log.names.last, "session_stopped")
+    }
+
+    /// A process left behind can go on writing for as long as it likes. Here a
+    /// tmux backlog that would take minutes to read stands in for it. The limit
+    /// cuts such a backlog too: what is beyond it is lost.
+    func testEndlessOutputDoesNotKeepAnEndedSessionOpen() throws {
+        let broker = EventBroker()
+        let log = EventLog(broker)
+        let output = String(repeating: "x", count: 100_000)
+        let manager = try attachToEndingTmuxSession(output: output, broker: broker, log: log)
+        defer { manager.shutdown() }
+
+        wait { log.names.contains("session_stopped") }
+        XCTAssertEqual(log.names.last, "session_stopped")
+    }
 }

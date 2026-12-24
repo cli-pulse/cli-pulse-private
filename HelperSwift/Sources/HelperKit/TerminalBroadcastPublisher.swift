@@ -142,11 +142,11 @@ public actor TerminalBroadcastPublisher {
         visibility: TerminalBroadcastVisibility = .publicTopic
     ) {
         if chunk.isEmpty { return }
-        // Decode → redact → re-encode. Same lossy contract as
-        // `getTailSnapshot`: corrupted boundary codepoints render
-        // as ▯ in xterm.js. The xterm path is BEST-EFFORT
-        // mirroring; reconnect-snapshot is the authoritative
-        // recovery path.
+        // Decode → redact → re-encode. The drain loop and
+        // `getTailSnapshot` hand over whole characters; bytes that
+        // are not UTF-8 at all render as ▯ in xterm.js. The xterm
+        // path is BEST-EFFORT mirroring; reconnect-snapshot is the
+        // authoritative recovery path.
         let text = String(data: chunk, encoding: .utf8) ?? String(decoding: chunk, as: UTF8.self)
         let redacted = Redactor.redact(text)
         let payload = Data(redacted.utf8)

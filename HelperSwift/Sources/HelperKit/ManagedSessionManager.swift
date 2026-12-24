@@ -1159,9 +1159,11 @@ public final class ManagedSessionManager: @unchecked Sendable {
     /// event replay (which would risk WebKit OOM on backlog burst).
     ///
     /// Returns `nil` if the session isn't owned. Empty `Data` if
-    /// there's nothing buffered yet (brand-new session). UTF-8 decode
-    /// is lossy on chunk boundaries — acceptable for a best-effort
-    /// "catch-up snapshot." Redaction matches the `EventUploader` /
+    /// there's nothing buffered yet (brand-new session). Cutting at
+    /// `maxBytes` can split the first character — acceptable for a
+    /// best-effort "catch-up snapshot." A character still incomplete at
+    /// the end is left out: the next live event brings it whole.
+    /// Redaction matches the `EventUploader` /
     /// `RemoteAgentCloud.swift:456` path so secrets never leak through
     /// this RPC.
     public func getTailSnapshot(sessionId: String, maxBytes: Int, attachedPolicy: AttachedPolicy = .allow) -> Data? {
@@ -1171,7 +1173,8 @@ public final class ManagedSessionManager: @unchecked Sendable {
         let rec = sessions[sessionId]
         lock.unlock()
         guard let rec else { return nil }
-        let raw = rec.tailBuffer.tail(maxBytes: cappedMax)
+        var raw = rec.tailBuffer.tail(maxBytes: cappedMax)
+        raw.removeLast(UTF8Boundary.heldBack(raw))
         if raw.isEmpty { return Data() }
         // Decode → redact → re-encode. Lossy UTF-8 is the right
         // failure mode for terminal content: a half-finished codepoint
@@ -1227,95 +1230,125 @@ public final class ManagedSessionManager: @unchecked Sendable {
 
     // MARK: - drain loop
 
+    /// How many more reads a session gets once its child is gone: about five
+    /// seconds at the default pace. What the child left normally takes far
+    /// fewer, but a process it started can hold the terminal open and write on.
+    /// At the default size this is about 400 KB; a tmux session that ends with
+    /// more than that unread loses the rest.
+    private static let maxReadsAfterExit = 100
+
+    /// Hand a piece of terminal output to the broadcast publisher and the
+    /// event broker, under the consent flags of this moment.
+    private func publishOutput(record: ManagedSessionRecord, bytes: Data) {
+        // v1.24 Phase 2c slice 2: also hand off to the
+        // terminal Broadcast publisher when configured.
+        // Publisher redacts + ships to sink; this call
+        // is fire-and-forget (actor handles its own
+        // queue/drop policy).
+        //
+        // R0 (S2) fail-closed, now with BOTH topics wired.
+        //
+        // `broadcastVisibility` is three-valued on purpose:
+        //   false -> .publicTopic   `term:<sid>`, anon-key fanout
+        //   true  -> .privateTopic  `pterm:<sid>`, edge-relay + RLS
+        //   nil   -> MUTE           privacy unknown, guess nothing
+        //
+        // The old code mirrored only `allowsPublicBroadcast`, which
+        // collapsed true and nil into the same silence. That was
+        // correct while no `pterm:` producer existed and is wrong
+        // now: a positively-private session has a real destination,
+        // and only UNKNOWN should be muted. The publisher stamps the
+        // topic from this value and the routing sink dispatches on
+        // that topic, so a private session cannot reach the public
+        // channel even if this branch were mis-edited later.
+        //
+        // The consent latch is read ONCE here, under the lock, and
+        // used by BOTH the broadcast branch and the broker frame
+        // below. Previously the broker read it and the broadcast
+        // path did not, which is precisely how the private branch
+        // shipped without a consent check.
+        lock.lock()
+        let localOnly = isLocalOnly(record)
+        lock.unlock()
+
+        if let visibility = ManagedSessionManager.broadcastVisibility(
+                realtimePrivate: record.realtimePrivate,
+                localOnly: localOnly,
+                privateEnabled: privateBroadcastEnabled),
+           let publisher = broadcastPublisher {
+            let sid = record.sessionId
+            let payload = bytes
+            Task {
+                await publisher.submit(
+                    sessionId: sid, chunk: payload, visibility: visibility)
+            }
+        }
+        let text = String(data: bytes, encoding: .utf8) ?? String(decoding: bytes, as: UTF8.self)
+        // Latch local_only onto the FRAME (review: codex) — the cloud
+        // observer handles events on a DEFERRED per-event Task, so it
+        // can't reliably query live manager state (the record may be
+        // removed by then). The flag travels with the event →
+        // ordering-independent skip. `localOnly` was read above,
+        // under the lock, for exactly this reason: M4.4d made
+        // `cloudShared` mutable, so a bare read would race
+        // `setCloudShared`.
+        broker?.publish([
+            "event": "output_delta",
+            "session_id": record.sessionId,
+            "payload": text,
+            "ts": Date().timeIntervalSince1970,
+            "attached": record.attached,
+            "local_only": localOnly,
+        ])
+    }
+
     private func drainLoop(record: ManagedSessionRecord) {
         let intervalNs = UInt32(config.drainIntervalMs * 1000)
         // M4.4a: resolve the record's transport ONCE — an attached tmux session
         // reads/reaps through its TmuxTransport, a spawned one through the PTY.
         let t = sessTransport(record)
+        // The start of a character whose rest has not been read yet.
+        var pending = Data()
+        // Reads left since the child was found gone; nil while it lives.
+        var readsLeft: Int?
         while !stopFlag.get() {
             // Has the session been removed from the map (stop
-            // called)? Drain a final chunk + exit.
+            // called)? Then it is over at once: no further read.
             lock.lock()
             let stillManaged = sessions[record.sessionId] === record
             lock.unlock()
             if !stillManaged {
                 break
             }
+            var chunk = Data()
             do {
-                let chunk = try t.readStdout(record.handle, maxBytes: config.drainChunkBytes)
+                chunk = try t.readStdout(record.handle, maxBytes: config.drainChunkBytes)
                 if !chunk.isEmpty {
                     // v1.24 Phase 2c slice 1: feed the tail buffer
                     // for get_tail_snapshot foreground-recovery.
                     // Stored verbatim; redaction at read time.
                     record.tailBuffer.append(chunk)
                     observeRemoteControl(record: record, chunk: chunk)
-                    // v1.24 Phase 2c slice 2: also hand off to the
-                    // terminal Broadcast publisher when configured.
-                    // Publisher redacts + ships to sink; this call
-                    // is fire-and-forget (actor handles its own
-                    // queue/drop policy).
-                    //
-                    // R0 (S2) fail-closed, now with BOTH topics wired.
-                    //
-                    // `broadcastVisibility` is three-valued on purpose:
-                    //   false -> .publicTopic   `term:<sid>`, anon-key fanout
-                    //   true  -> .privateTopic  `pterm:<sid>`, edge-relay + RLS
-                    //   nil   -> MUTE           privacy unknown, guess nothing
-                    //
-                    // The old code mirrored only `allowsPublicBroadcast`, which
-                    // collapsed true and nil into the same silence. That was
-                    // correct while no `pterm:` producer existed and is wrong
-                    // now: a positively-private session has a real destination,
-                    // and only UNKNOWN should be muted. The publisher stamps the
-                    // topic from this value and the routing sink dispatches on
-                    // that topic, so a private session cannot reach the public
-                    // channel even if this branch were mis-edited later.
-                    //
-                    // The consent latch is read ONCE here, under the lock, and
-                    // used by BOTH the broadcast branch and the broker frame
-                    // below. Previously the broker read it and the broadcast
-                    // path did not, which is precisely how the private branch
-                    // shipped without a consent check.
-                    lock.lock()
-                    let localOnly = isLocalOnly(record)
-                    lock.unlock()
-
-                    if let visibility = ManagedSessionManager.broadcastVisibility(
-                            realtimePrivate: record.realtimePrivate,
-                            localOnly: localOnly,
-                            privateEnabled: privateBroadcastEnabled),
-                       let publisher = broadcastPublisher {
-                        let sid = record.sessionId
-                        let payload = chunk
-                        Task {
-                            await publisher.submit(
-                                sessionId: sid, chunk: payload, visibility: visibility)
-                        }
-                    }
-                    let text = String(data: chunk, encoding: .utf8) ?? String(decoding: chunk, as: UTF8.self)
-                    // Latch local_only onto the FRAME (review: codex) — the cloud
-                    // observer handles events on a DEFERRED per-event Task, so it
-                    // can't reliably query live manager state (the record may be
-                    // removed by then). The flag travels with the event →
-                    // ordering-independent skip. `localOnly` was read above,
-                    // under the lock, for exactly this reason: M4.4d made
-                    // `cloudShared` mutable, so a bare read would race
-                    // `setCloudShared`.
-                    broker?.publish([
-                        "event": "output_delta",
-                        "session_id": record.sessionId,
-                        "payload": text,
-                        "ts": Date().timeIntervalSince1970,
-                        "attached": record.attached,
-                        "local_only": localOnly,
-                    ])
+                    // `publishOutput` decodes each piece on its own, so a
+                    // character cut by the end of this read waits for the
+                    // read that completes it.
+                    var ready = pending + chunk
+                    pending = Data(ready.suffix(UTF8Boundary.heldBack(ready)))
+                    ready.removeLast(pending.count)
+                    if !ready.isEmpty { publishOutput(record: record, bytes: ready) }
                 }
             } catch {
                 // Drain errors typically mean the child went away
                 // mid-read; let the next isAlive check confirm.
             }
             observeRemoteControl(record: record, chunk: nil)
-            if !t.isAlive(record.handle) {
+            // An exit does not mean that all output has been read. So the loop
+            // goes on as before, until a read comes back empty: the terminal
+            // has nothing more, or it is closed.
+            if let left = readsLeft, left <= 1 || chunk.isEmpty {
+                // The rest of a held character never came. Send what there is
+                // while the session is still listed and before `session_stopped`.
+                if !pending.isEmpty { publishOutput(record: record, bytes: pending) }
                 // Phase 4E Slice 3: capture exit code so
                 // RemoteAgentCloud can decide stopped vs errored
                 // status. `waitChild(timeoutSec: 0)` is a poll —
@@ -1351,6 +1384,11 @@ public final class ManagedSessionManager: @unchecked Sendable {
                 broker?.publish(stoppedEvent)
                 registry?.unregisterSession(record.sessionId)
                 break
+            }
+            if let left = readsLeft {
+                readsLeft = left - 1
+            } else if !t.isAlive(record.handle) {
+                readsLeft = Self.maxReadsAfterExit
             }
             usleep(intervalNs)
         }

@@ -49,4 +49,29 @@ final class PublishTailSnapshotTests: XCTestCase {
         XCTAssertEqual(sink.captured.count, 0,
                        "must not publish for an unowned session")
     }
+
+    /// The snapshot is followed by live events, and the next one starts with
+    /// the character the snapshot would have cut.
+    func testASnapshotEndsOnAWholeCharacter() throws {
+        let manager = ManagedSessionManager(
+            providerRegistry: ProviderSpawnerRegistry(spawners: [
+                StreamingTests.ScriptSpawner(script: #"printf '%s\344\270' "$1"; read line; printf '\255'; exec sleep 30"#,
+                                             text: "漢字")]))
+        let session = try manager.startSession(provider: "codex", clientLabel: nil)
+        defer { _ = manager.stopSession(session.sessionId) }
+
+        func snapshot(once done: (String) -> Bool) -> String {
+            var text = ""
+            for _ in 0..<1_000 {
+                text = manager.getTailSnapshot(sessionId: session.sessionId, maxBytes: 8192)
+                    .map { String(decoding: $0, as: UTF8.self) } ?? "no session"
+                if done(text) { break }
+                usleep(10_000)
+            }
+            return text
+        }
+        XCTAssertEqual(snapshot { !$0.isEmpty }, "漢字")
+        XCTAssertTrue(try manager.sendInput(sessionId: session.sessionId, payload: "go"))
+        XCTAssertEqual(snapshot { $0 != "漢字" }, "漢字中")
+    }
 }
