@@ -392,16 +392,21 @@ Starting the scan turns on:
   you click Refresh. CLI Pulse then starts Antigravity's own tool, `agy`, on your
   Mac with the command that prints its limits (`agy usage`), after asking it for
   its version. It starts it in an empty temporary folder, sends it no prompt, and
-  ends it after 20 seconds at the latest. **`agy` starts as it does in Terminal:
-  the hooks and MCP servers you have set up in it start with it.** It uses its own
-  sign-in, renews it when it has to, contacts Google, and writes its own log and
-  caches in `~/.gemini`; CLI Pulse sees none of that sign-in. It may ask macOS for
-  keychain access. CLI Pulse keeps, on your Mac, the percentage left of each limit,
-  when each resets, and when it last read them, or failed to; while you are signed
-  in it uploads the limits once for each reading, like any other provider's. A
-  click starts nothing while your screen or your login keychain is locked, while
-  Gemini is switched off in CLI Pulse, or within ten minutes of the last reading
-  unless a limit has reset since.
+  ends it after 20 seconds at the latest. If you quit CLI Pulse meanwhile, it
+  ends the tool before it goes, after a second by force. **`agy` starts as it
+  does in Terminal: the hooks and MCP servers you have set up in it start with
+  it.** It uses its own sign-in, renews it when it has to, contacts Google, and
+  writes its own log and caches in `~/.gemini`; CLI Pulse sees none of that
+  sign-in. It may ask macOS for keychain access. CLI Pulse keeps, on your Mac,
+  the percentage left of each limit, when each resets, and when it last read
+  them, or failed to. While you are signed in it uploads, once for each reading,
+  the limits that have a reset time. A full limit has none and stays on your Mac,
+  because your other devices could not tell when it ends; when no limit has one,
+  CLI Pulse uploads that there are none, in place of an earlier reading. A click
+  starts nothing while your screen or your login keychain is locked (CLI Pulse
+  looks again before it asks for the limits), while Gemini is switched off in CLI
+  Pulse, or within ten minutes of the last reading unless a limit has reset
+  since.
 * **macOS Keychain prompts, which macOS shows you itself**: once for Claude
   Code's token; in the direct-download build, possibly once for Zed's own
   credential, if you use Zed; and, for a provider whose cookie source is
