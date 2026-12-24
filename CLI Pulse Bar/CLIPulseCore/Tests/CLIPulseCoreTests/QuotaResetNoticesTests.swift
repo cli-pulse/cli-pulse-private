@@ -541,7 +541,7 @@ final class QuotaResetNoticesTests: XCTestCase {
             localRuntime: .init(
                 prepareCredentials: {}, collectAccountPass: { _ in .empty }, readHelperSnapshot: { _ in .empty },
                 scanLocal: {
-                    LocalScanResult(sessions: [], providers: local, totalUsage: 0, totalCost: 0, activeSessionCount: 0)
+                    LocalScanResult(sessions: [], providers: local, totalUsage: 0, activeSessionCount: 0)
                 },
                 scanCostUsage: { CostUsageScanResult(entries: []) }, logProvidersWithoutAccess: { [] },
                 syncLegacyQuotas: { _, _ in false }, syncDailyUsage: { _, _ in .signedOut },
