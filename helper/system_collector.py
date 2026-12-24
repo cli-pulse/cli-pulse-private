@@ -8,16 +8,18 @@ import logging
 import math as _math
 import os
 import re
+import shutil
 import sqlite3
 import stat as _stat
 import subprocess
+import tempfile
 import threading as _threading
 import time as _time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid as _uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -644,13 +646,12 @@ def _fetch_claude_usage() -> dict | None:
     local collector (ClaudeWebStrategy) to use as fallback when OAuth fails.
     """
     token = None
-    refresh_token = None
     plan_type = None
     tier_raw = ""
 
     # Step 1: Read OAuth token + plan from Keychain, unless Settings › Privacy
-    # says not to (`privacy_switches`). Skipped, there is no token and no
-    # refresh; the web and CLI steps below still run, as in the app.
+    # says not to (`privacy_switches`). Skipped, there is no token; the web and
+    # CLI steps below still run, as in the app.
     try:
         proc = (
             subprocess.run(
@@ -665,19 +666,17 @@ def _fetch_claude_usage() -> dict | None:
             # Support both camelCase and snake_case credential formats
             oauth = data.get("claudeAiOauth", {}) or data.get("claude_ai_oauth", {})
             token = oauth.get("accessToken") or oauth.get("access_token")
-            refresh_token = oauth.get("refreshToken") or oauth.get("refresh_token")
             tier_raw = (oauth.get("rateLimitTier") or oauth.get("rate_limit_tier") or "").lower()
             sub_type = (oauth.get("subscriptionType") or "").lower()
             plan_type = _infer_claude_plan(tier_raw, sub_type)
-            # Check token expiry and refresh if needed
+            # An expired token is not sent, and not renewed here: the login is
+            # Claude Code's, which renews it when it next runs.
             exp_ms = oauth.get("expiresAt") or oauth.get("expires_at") or 0
             if isinstance(exp_ms, (int, float)) and exp_ms > 1e12:
                 exp_ms = exp_ms / 1000
             if exp_ms and datetime.now(timezone.utc).timestamp() > exp_ms:
-                logger.debug("Claude OAuth token expired, attempting refresh")
-                refreshed = _refresh_claude_token(refresh_token)
-                if refreshed:
-                    token = refreshed
+                logger.debug("Claude OAuth token expired, skipping the OAuth step")
+                token = None
     except (FileNotFoundError, subprocess.TimeoutExpired, Exception) as e:
         logger.debug(f"Keychain read failed: {e}")
 
@@ -709,46 +708,6 @@ def _fetch_claude_usage() -> dict | None:
             "plan_type": plan_type,
             "reset_time": None, "tiers": [],
         }
-    return None
-
-
-def _refresh_claude_token(refresh_token: str | None) -> str | None:
-    """Try to refresh an expired Claude OAuth token using the refresh_token.
-
-    Returns the new access_token on success, None on failure.
-    Does NOT update the keychain (Claude CLI owns keychain writes).
-    """
-    if not refresh_token:
-        return None
-    if not _cycle_still_allowed("Claude token refresh"):
-        return None
-    # Try known Anthropic OAuth token endpoints
-    endpoints = [
-        "https://api.anthropic.com/v1/oauth/token",
-        "https://console.anthropic.com/v1/oauth/token",
-    ]
-    for endpoint in endpoints:
-        try:
-            body = _json.dumps({
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-            }).encode()
-            req = urllib.request.Request(
-                endpoint,
-                data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": "CLI-Pulse-Helper/0.2",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = _json.loads(resp.read())
-            new_token = data.get("access_token", "")
-            if new_token and new_token.startswith("sk-ant-oat"):
-                logger.debug(f"Claude token refresh succeeded via {endpoint}")
-                return new_token
-        except Exception as e:
-            logger.debug(f"Claude token refresh failed via {endpoint}: {e}")
     return None
 
 
@@ -1005,6 +964,19 @@ def _claude_cookie_candidates() -> list[tuple[str, Path, list[str]]]:
     return candidates
 
 
+def _cookie_store_state(db_path: Path) -> list[tuple[int, int, int] | None]:
+    """Differs after any write to the store or to its `-wal` or `-journal` file,
+    and after one of them appeared or went away (None: not there)."""
+    state: list[tuple[int, int, int] | None] = []
+    for suffix in ("", "-wal", "-journal"):
+        try:
+            info = os.stat(f"{db_path}{suffix}")
+            state.append((info.st_ino, info.st_size, info.st_mtime_ns))
+        except FileNotFoundError:
+            state.append(None)
+    return state
+
+
 def _extract_session_key_from_cookie_db(db_path: Path, keychain_services: list[str]) -> str | None:
     query = """
         SELECT host_key, encrypted_value
@@ -1012,8 +984,29 @@ def _extract_session_key_from_cookie_db(db_path: Path, keychain_services: list[s
         WHERE name = 'sessionKey' AND host_key LIKE '%claude.ai%'
         ORDER BY host_key DESC
     """
-    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
-        rows = conn.execute(query).fetchall()
+    # Read from a private copy, deleted at once, never in place: even read-only,
+    # opening a browser's store can leave `-wal` and `-shm` files beside it, and
+    # fails while the browser is writing. The newest rows may still be in
+    # `-wal`. `-journal` undoes a write the copy caught half-way, which SQLite
+    # does only in a database it may write to, so the copy is not opened
+    # read-only. Files copied while the browser wrote do not belong together: if
+    # it moved `-wal` into the store in between, the copy would hold an old
+    # cookie. Such a copy is not read but made again, in a new folder.
+    for _ in range(3):
+        with tempfile.TemporaryDirectory(prefix="cli-pulse-") as folder:
+            copy = Path(folder) / "Cookies"
+            before = _cookie_store_state(db_path)
+            shutil.copyfile(db_path, copy)
+            for suffix in ("-wal", "-journal"):
+                with suppress(FileNotFoundError):
+                    shutil.copyfile(f"{db_path}{suffix}", f"{copy}{suffix}")
+            if _cookie_store_state(db_path) == before:
+                with closing(sqlite3.connect(copy)) as conn:
+                    rows = conn.execute(query).fetchall()
+                break
+        _time.sleep(0.05)  # let the browser finish its write
+    else:
+        raise OSError("the store changed during every copy")
 
     if not rows:
         return None
@@ -1237,11 +1230,10 @@ def _fetch_claude_cli(plan_type: str | None) -> dict | None:
     Asks the cycle gate first: the Claude CLI can refresh its own OAuth token
     while it runs, which rewrites its Keychain item or
     ~/.claude/.credentials.json, so a "Not now" given mid-cycle must stop it
-    like the token refreshes above.
+    like the token refresh below.
     """
     if not _cycle_still_allowed("claude /usage probe"):
         return None
-    import shutil
     # Search common Claude CLI locations beyond PATH
     binary = shutil.which("claude")
     if not binary:

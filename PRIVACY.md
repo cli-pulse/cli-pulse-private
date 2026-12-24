@@ -459,7 +459,8 @@ uploaded), and the Settings toggle turns it off.
   starting a Claude session from CLI Pulse, in the Sessions tab or from a
   paired phone over your network, makes the built-in agent read
   `~/.claude/.credentials.json` to sign the session in, and, when that token
-  has expired, renew it and rewrite the file. And the app
+  has expired, renew it and rewrite the file; the Companion CLI does the same
+  for a Claude session it starts (see its section). And the app
   contacts services other than the AI providers' own APIs: our server (for anonymous
   install statistics, and for your account if you are signed in), Sentry for
   crash reports, GitHub to check for updates, the providers' public status pages
@@ -581,7 +582,11 @@ server, with its program, the name of its project folder and its label, and
 posts what the session prints, with secrets redacted, its status and short
 notes about it, such as an exit code. Our server accepts these only while
 "Mac control requests from your other devices" is on for the paired account,
-and no CLI Pulse app shows them any more.
+and no CLI Pulse app shows them any more. When it starts a Claude session it
+reads Claude Code's sign-in, whatever you answered, to sign the session in:
+`~/.claude/.credentials.json`, or Claude Code's Keychain item if that file holds
+no renewal token and neither Privacy switch below is on. If the token has
+expired or is about to, it renews it and rewrites that file.
 
 **Which versions follow your answer.** Companion CLI 1.30.0 and earlier versions
 do not read the app's answer, its
@@ -611,8 +616,8 @@ with CLI Pulse 1.55, and later releases follow them:
   either, and the one it wrote earlier is deleted at its next cycle. The app,
   in Strict privacy mode, does not use such a cookie, including one written by
   Companion CLI 1.30.0 or earlier. Neither switch stops `claude /usage`.
-* It checks before each upload and before each credential write, so its cycle
-  sees a change within one cycle; before it asks our server for
+* It checks before each upload and before each credential write of its cycle, so
+  it sees a change within one cycle; before it asks our server for
   remote-control or machine-control requests, about once a second; and before
   each thing it sends about a session. It has no way to be told sooner.
 

@@ -24,8 +24,11 @@ a throwaway HOME, and check what the helper then reads and sends:
     fails the test if called) and sends nothing;
   * that an answer given while a cycle runs drops what the cycle collected,
     before each upload, the git lookup, the commit submit, the Claude snapshot
-    write, any Claude or Gemini token refresh (the Gemini one rewrites its
-    credential file), and the `claude /usage` fallback;
+    write, the Gemini token refresh (it rewrites its credential file), and
+    the `claude /usage` fallback;
+  * that the helper itself neither renews nor sends an expired Claude login to
+    read the quota (a managed session's token is `claude_oauth`'s, with its own
+    tests);
   * that the UDS `hello` reply reads no credential file for
     `provider_plan_status` while the answer pauses the scan;
   * that the daemon and the `heartbeat` / `sync` / `run-demo` subcommands are
@@ -51,6 +54,7 @@ import argparse
 import json
 import os
 import plistlib
+import subprocess
 import sys
 import threading
 import time
@@ -992,21 +996,57 @@ def test_a_paused_cycle_refreshes_no_token_and_rewrites_no_credential(home, monk
 
     def fake_urlopen(req, timeout=None):
         requests.append(req.full_url)
-        if "googleapis" in req.full_url:
-            return _TokenResponse(b'{"access_token": "new", "expires_in": 3600}')
-        return _TokenResponse(b'{"access_token": "sk-ant-oat-new"}')
+        return _TokenResponse(b'{"access_token": "new", "expires_in": 3600}')
 
     monkeypatch.setattr(sc.urllib.request, "urlopen", fake_urlopen)
     creds = _gemini_creds(home)
-    claude = sc._refresh_claude_token("rt")
     gemini = sc._refresh_gemini_token(creds)
     if paused:
-        assert (claude, gemini, requests) == (None, None, [])
+        assert (gemini, requests) == (None, [])
         assert '"old"' in creds.read_text()
     else:
-        assert (claude, gemini) == ("sk-ant-oat-new", "new")
-        assert len(requests) == 2
+        assert gemini == "new"
+        assert len(requests) == 1
         assert '"new"' in creds.read_text()
+
+
+@pytest.mark.parametrize("expired", [True, False], ids=["expired", "valid"])
+def test_an_expired_claude_login_is_not_renewed_for_the_quota(home, monkeypatch, expired):
+    # The helper does not renew Claude Code's login to read the quota. Expired,
+    # it goes nowhere: no request carries the access token or the refresh token,
+    # and the steps that need neither still run.
+    expires_at_ms = int((time.time() + (-60 if expired else 3600)) * 1000)
+    login = {"claudeAiOauth": {
+        "accessToken": "sk-ant-oat01-TEST-ONLY", "refreshToken": "sk-ant-ort01-TEST-ONLY",
+        "expiresAt": expires_at_ms, "subscriptionType": "max",
+    }}
+    sent: list[tuple[str, str]] = []
+    steps: list[str] = []
+
+    def fake_urlopen(req, timeout=None):
+        sent.append((req.full_url, f"{req.header_items()} {req.data!r}"))
+        # What a renewal would get back, and no usage answer.
+        return _TokenResponse(b'{"access_token": "sk-ant-oat01-RENEWED"}')
+
+    monkeypatch.setattr(sc.subprocess, "run", lambda argv, **_kw: subprocess.CompletedProcess(
+        argv, 0, stdout=json.dumps(login), stderr=""))
+    monkeypatch.setattr(sc.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(sc, "_fetch_claude_web_usage", lambda _plan: steps.append("web"))
+    monkeypatch.setattr(sc, "_fetch_claude_cli", lambda _plan: steps.append("cli"))
+
+    usage = sc._fetch_claude_usage()
+
+    if expired:
+        assert sent == []
+    else:
+        # The recorder does see a request that carries this login.
+        [(url, contents)] = sent
+        assert url == "https://api.anthropic.com/api/oauth/usage"
+        assert "sk-ant-oat01-TEST-ONLY" in contents
+        assert "sk-ant-ort01-TEST-ONLY" not in contents
+    assert steps == ["web", "cli"]
+    # The plan is still read from an expired login.
+    assert usage["plan_type"] == "Max 5x"
 
 
 class _Ran:

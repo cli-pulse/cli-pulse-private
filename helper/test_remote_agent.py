@@ -1319,6 +1319,42 @@ def test_stdout_post_failure_is_non_fatal():
     assert attempted, "expected at least one stdout post attempt"
 
 
+def _posted(rpc_log, kind):
+    return [p["p_payload"] for n, p in rpc_log
+            if n == "remote_helper_post_event" and p.get("p_kind") == kind]
+
+
+def test_a_character_split_between_two_reads_arrives_whole():
+    """A read takes whatever bytes the terminal has, so it can end inside a
+    character. The other half comes with the next read."""
+    text = "进度 ▓▓░ 完成 🎉\n"
+    raw = text.encode()
+    for size in range(1, len(raw)):
+        mgr, transport, rpc_log = _make_manager()
+        sid = _spawn(mgr)
+        for start in range(0, len(raw), size):
+            transport.canned_stdout[sid] = raw[start:start + size]
+            mgr.tick()
+        transport.alive[sid] = False
+        ring = mgr._sessions[sid].raw_ring
+        mgr.tick()
+        assert "".join(_posted(rpc_log, "stdout")) == text, size
+        assert ring.decode() == text, size
+
+
+def test_half_a_character_at_exit_is_posted_before_the_status():
+    mgr, transport, rpc_log = _make_manager()
+    sid = _spawn(mgr)
+    transport.canned_stdout[sid] = "bye 🎉".encode()[:-1]
+    mgr.tick()
+    transport.alive[sid] = False
+    transport.exit_code[sid] = 0
+    mgr.tick()
+    assert [(p["p_kind"], p["p_payload"]) for n, p in rpc_log if n == "remote_helper_post_event"] == [
+        ("stdout", "bye \N{REPLACEMENT CHARACTER}"), ("status", "stopped"),
+    ]
+
+
 def test_stdout_post_does_not_collide_with_status_payload_exactness():
     """Regression guard: adding the stdout uploader must not regress the
     `status='errored'` exact-payload posture pinned in iter1.
@@ -1828,6 +1864,23 @@ def test_unshare_revokes_and_stops_upload(monkeypatch):
     assert mgr._post_stdout_chunk("ext-c", "post-revocation secret") is True
     after = len([c for c in rpc if c[0] == "remote_helper_post_event"])
     assert after == before, "no output may upload after the user revokes sharing"
+
+
+def test_revoking_a_share_drops_the_half_character(monkeypatch):
+    """The first bytes of a character read while the session was shared are
+    output the user no longer shares, like the text still in the batcher."""
+    mgr, _shared, rpc = _make_manager()
+    fake = _attach_fake_tmux(mgr, monkeypatch)
+    reads = ["before é".encode()[:-1], "é".encode()[1:] + b" after"]
+    monkeypatch.setattr(fake, "read_stdout", lambda *_a, **_k: reads.pop(0) if reads else b"")
+    mgr.set_wrapped_session_cloud_shared("ext-c", True)
+    mgr._drain_running_sessions_stdout()
+
+    mgr.set_wrapped_session_cloud_shared("ext-c", False)
+    mgr.set_wrapped_session_cloud_shared("ext-c", True)
+    mgr._drain_running_sessions_stdout()
+    mgr._flush_session_batcher("ext-c", mgr._sessions["ext-c"])
+    assert _posted(rpc, "stdout") == ["\N{REPLACEMENT CHARACTER} after"]
 
 
 def test_unsharing_a_never_shared_session_posts_nothing(monkeypatch):
