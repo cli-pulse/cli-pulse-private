@@ -1444,7 +1444,8 @@ struct SessionsTab: View {
     /// non-nil — never on PTY output text. Pinned by tests in
     /// SessionControlIter2BTests.
     private func localPendingApproval(for session: RemoteSession) -> PendingApproval? {
-        state.localPendingApprovals[session.id]?.first
+        // The one its banner is about; the helper's list has no order.
+        state.localPendingApprovals[session.id]?.min { $0.createdAt < $1.createdAt }
     }
 
 

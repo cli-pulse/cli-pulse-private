@@ -130,6 +130,7 @@ actor SessionDigestIndex {
         var build = SessionDigestIndex.appBuild
         var now: @Sendable () -> Date = { Date() }
         var processStart: @Sendable (Int32) -> Int? = { ClaudeLiveSessions.systemProcessStart($0) }
+        var parentName: @Sendable (Int32) -> String? = { ClaudeLiveSessions.systemParentName($0) }
     }
 
     private let settings: Settings
@@ -880,7 +881,9 @@ enum SessionDigestScan {
                 state: result.state, stateSince: result.since, waitReason: result.waitReason,
                 lastActivity: min(digest.lastEvent?.at ?? written, written, now),
                 contextTokens: digest.contextTokens, contextWindow: nil,
-                origin: origin, logPaths: [log.path]))
+                origin: origin,
+                startedByHelper: liveSession.map { settings.parentName($0.pid) == ClaudeLiveSessions.helperName } ?? false,
+                logPaths: [log.path]))
             heads.append(head)
         }
         return mergeContinuations(digests, heads: heads, directories: logs.filter { files[$0.path] != nil }.map(\.directory))

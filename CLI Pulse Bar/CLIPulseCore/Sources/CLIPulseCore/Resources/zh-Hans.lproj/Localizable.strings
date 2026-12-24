@@ -152,6 +152,11 @@
 "settings.desktop_notifications_hint" = "配额不足或出错时发送提醒";
 "settings.session_quota_notifications" = "会话配额通知";
 "settings.session_quota_hint" = "5 小时会话配额用完时通知";
+"settings.session_waiting_notifications" = "会话在等你";
+"settings.session_waiting_hint" = "终端里的 Claude Code 会话请你批准、向你提问或因错误停下时通知；CLI Pulse 启动的 Claude 会话请你批准时也会通知";
+"settings.session_finished_notifications" = "会话完成了一轮";
+"settings.session_finished_hint" = "终端里的 Claude Code 会话完成一轮、在等你的下一条消息时通知";
+"settings.session_notifications_need_notebook" = "只有会话记事本打开时，才会跟踪终端里的会话（「设置 › 隐私」）。";
 "settings.notifications_denied" = "macOS 未允许 CLI Pulse 发送通知。";
 "settings.open_notification_settings" = "打开系统设置";
 "settings.alert_notifications" = "告警通知";
@@ -2275,6 +2280,14 @@
 "session_notebook.delete_body" = "这会删除这台 Mac 上所有的下一步、项目备注、置顶和完成标记。如果你还装了另一个版本的 CLI Pulse（App Store 版或直接下载版），它的便签会保留。此操作无法撤销。";
 "session_notebook.delete_body_read_only" = "这会删除这台 Mac 上所有的下一步、项目备注、置顶和完成标记，包括更新版本的 CLI Pulse 写入的便签文件。如果你还装了另一个版本的 CLI Pulse（App Store 版或直接下载版），它的便签会保留。此操作无法撤销。";
 "session_notebook.delete_failed" = "有些便签没能删除。";
+
+/* ── 1.67: the banners about sessions (SessionBanners); %@ is the tool ── */
+"session_banner.needs_approval" = "%@ 需要你批准";
+"session_banner.question" = "%@ 向你提了一个问题";
+"session_banner.error" = "%@ 因错误停下了";
+"session_banner.finished" = "%@ 完成了这一轮";
+"session_banner.managed_needs_approval" = "%@ 需要你批准";
+"session_banner.managed_body" = "%@。一分钟内没有答复，请求会被拒绝。";
 
 /* Antigravity HUD (1.66) */
 "antigravity_hud.title" = "Antigravity HUD";

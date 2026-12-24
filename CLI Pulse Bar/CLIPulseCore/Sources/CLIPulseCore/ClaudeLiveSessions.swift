@@ -38,11 +38,27 @@ enum ClaudeLiveSessions {
     typealias ProcessStart = (Int32) -> Int?
 
     static let systemProcessStart: ProcessStart = { pid in
+        process(pid).map { Int($0.kp_proc.p_un.__p_starttime.tv_sec) }
+    }
+
+    /// The name (16 characters at most) of the process that started this one,
+    /// while it runs.
+    static let systemParentName: @Sendable (Int32) -> String? = { pid in
+        process(pid).flatMap { process($0.kp_eproc.e_ppid) }.map { parent in
+            withUnsafeBytes(of: parent.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+    }
+
+    /// CLI Pulse's helper, which runs the sessions started from the app: each
+    /// tool is its direct child.
+    static let helperName = "cli_pulse_helper"
+
+    private static func process(_ pid: Int32) -> kinfo_proc? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_proc.p_pid == pid else { return nil }
-        return Int(info.kp_proc.p_un.__p_starttime.tv_sec)
+        return info
     }
 
     static func defaultFolder() -> URL {

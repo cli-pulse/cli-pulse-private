@@ -1060,6 +1060,10 @@ public final class AppState: ObservableObject {
     @AppStorage("cli_pulse_notifications") public var notificationsEnabled = true
     @AppStorage("cli_pulse_check_provider_status") public var checkProviderStatus = true
     @AppStorage("cli_pulse_session_quota_notifications") public var sessionQuotaNotifications = true
+    /// 1.67: a banner when a session waits for the user (an approval, a
+    /// question, an error), and when it finished its turn. Off until turned on.
+    @AppStorage("cli_pulse_session_waiting_notifications") public var sessionWaitingNotifications = false
+    @AppStorage("cli_pulse_session_finished_notifications") public var sessionFinishedNotifications = false
     /// "Hide personal information". Views that mask account labels read the
     /// same key directly (`PersonalInfoMask`), so they redraw when it changes;
     /// the notification lets the iPhone send the Watch the new choice.
