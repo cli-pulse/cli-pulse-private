@@ -11,6 +11,9 @@ final class AntigravityUsageProcessTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        // Any test that ends the app's reader has it on.
+        AntigravityUsageProcess.isQuitting = false
+        addTeardownBlock { AntigravityUsageProcess.isQuitting = false }
         folder = NSTemporaryDirectory() + "agy-tests-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         addTeardownBlock { [folder] in try? FileManager.default.removeItem(atPath: folder) }
@@ -38,6 +41,36 @@ final class AntigravityUsageProcessTests: XCTestCase {
         }
         kill(pid, SIGKILL)
         return false
+    }
+
+    /// Whether nothing of what `tool` started runs, or soon after a SIGKILL it
+    /// does not. Until it is reaped, a process that has ended is no longer one
+    /// of its group that can be signalled.
+    private func nothingRuns(of tool: pid_t) -> Bool {
+        for _ in 0..<100 {
+            if kill(-tool, 0) == -1 { return true }
+            usleep(5_000)
+        }
+        kill(-tool, SIGKILL)
+        return false
+    }
+
+    /// Starts `script`, and waits for the process it writes down as `tool`. In
+    /// the app the thread that watches it goes when `stopRunning` returns. Here
+    /// it lives on, and would end whatever that left: so it looks once at the
+    /// start, and again only after three seconds.
+    private func start(_ script: String) async throws -> (pid: pid_t, answer: Task<Data?, Never>) {
+        let tool = try tool(script)
+        let answer = Task { await AntigravityUsageProcess.run(tool, [], limit: 60, lookingEvery: 3) }
+        for _ in 0..<500 where (try? pid("tool")) == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        return (try pid("tool"), answer)
+    }
+
+    /// How long the app's end is held up.
+    private func quit() -> TimeInterval {
+        let start = ProcessInfo.processInfo.systemUptime
+        AntigravityUsageProcess.stopRunning()
+        return ProcessInfo.processInfo.systemUptime - start
     }
 
     func testTheLaunchEnvironmentIsBuiltFromNothing() async throws {
@@ -145,23 +178,49 @@ final class AntigravityUsageProcessTests: XCTestCase {
         XCTAssertTrue(isGone(try pid("child")))
     }
 
-    /// The app quits while the tool runs.
+    /// The app quits while the tool runs. It waits no longer than the tool takes
+    /// to end, not for what the tool started, and not at all when none runs.
     func testQuittingEndsTheToolAndItsChildren() async throws {
-        let tool = try tool("""
-            sleep 300 &
+        let (parent, answer) = try await start("""
+            (trap '' TERM; echo > $folder/deaf; while :; do sleep 1; done) &
             echo $! > $folder/child
+            while [ ! -e $folder/deaf ]; do :; done
             echo $$ > $folder/tool
             wait
             """)
-        async let answer = AntigravityUsageProcess.run(tool, [], limit: 60)
-        for _ in 0..<500 where (try? pid("tool")) == nil { try await Task.sleep(nanoseconds: 10_000_000) }
-        let (parent, child) = (try pid("tool"), try pid("child"))
-        AntigravityUsageProcess.stopRunning()
-        let ended = await answer
+        let child = try pid("child")
+        XCTAssertLessThan(quit(), AntigravityUsageProcess.graceWhileQuitting)
+        XCTAssertTrue(nothingRuns(of: parent))
+        let ended = await answer.value
         XCTAssertNil(ended)
         XCTAssertTrue(isGone(parent))
         XCTAssertTrue(isGone(child))
-        AntigravityUsageProcess.stopRunning()
+        XCTAssertLessThan(quit(), 0.5, "waited for a tool that is gone")
+    }
+
+    /// Neither listens to a polite end.
+    func testQuittingKillsADeafAgyAndItsChildren() async throws {
+        let (parent, answer) = try await start("""
+            trap '' TERM
+            sleep 300 &
+            echo $$ > $folder/tool
+            while :; do sleep 1; done
+            """)
+        let waited = quit()
+        XCTAssertTrue(nothingRuns(of: parent), "still running after the app has quit")
+        XCTAssertGreaterThanOrEqual(waited, 1, "it had no time to end by itself")
+        XCTAssertLessThan(waited, 2)
+        let ended = await answer.value
+        XCTAssertNil(ended)
+    }
+
+    /// A click whose tool was about to start when the app began to quit.
+    func testNothingIsStartedOnceTheAppQuits() async throws {
+        let tool = try tool("echo $$ > $folder/tool; echo limits")
+        _ = quit()
+        let answer = await AntigravityUsageProcess.run(tool, [], limit: 10)
+        XCTAssertNil(answer)
+        XCTAssertNil(try? pid("tool"), "started")
     }
 }
 #endif

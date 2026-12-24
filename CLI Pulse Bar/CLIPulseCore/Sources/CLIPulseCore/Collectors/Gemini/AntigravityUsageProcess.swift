@@ -14,11 +14,15 @@ enum AntigravityUsageProcess {
     static let longestAnswer = 256 * 1024
     /// Between SIGTERM and SIGKILL.
     static let grace: TimeInterval = 2
+    /// The same while the app quits, which waits for it.
+    static let graceWhileQuitting: TimeInterval = 1
 
     private static let logger = Logger(subsystem: "com.clipulse", category: "AntigravityUsage")
     private static let lock = NSLock()
     /// The tool that runs, until it is reaped: its number is nobody else's.
     nonisolated(unsafe) private static var runningPID: pid_t?
+    /// From `stopRunning` on nothing is started. Tests set it back.
+    nonisolated(unsafe) static var isQuitting = false
 
     /// What the tool gets: nothing of the app's own environment but the
     /// language. The short `PATH` also keeps most MCP servers from starting
@@ -49,22 +53,45 @@ enum AntigravityUsageProcess {
 
     /// What it printed. nil when it did not start, was ended after `limit`
     /// seconds, printed too much, or said by its exit code that it failed.
-    static func run(_ tool: String, _ arguments: [String], limit: TimeInterval) async -> Data? {
+    /// `lookingEvery`: how often it is looked at; tests make that rare.
+    static func run(
+        _ tool: String, _ arguments: [String], limit: TimeInterval, lookingEvery interval: TimeInterval = 0.05
+    ) async -> Data? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: runToItsEnd(tool, arguments, limit: limit))
+                continuation.resume(returning: runToItsEnd(tool, arguments, limit: limit, interval: interval))
             }
         }
     }
 
-    /// The app is quitting. Whatever does not end now, launchd reaps.
+    /// The app is quitting, and the thread in `runToItsEnd` goes with it. So the
+    /// tool and what it started are asked to end, and killed, before this
+    /// returns: as soon as the tool has ended, and after `graceWhileQuitting`
+    /// when it does not. launchd reaps them.
+    ///
+    /// The lock is held for one look at a time, so that thread can still reap;
+    /// `runningPID` is nil then, and the number is not signalled again.
     static func stopRunning() {
         lock.withLock {
+            isQuitting = true
             if let runningPID { _ = kill(-runningPID, SIGTERM) }
+        }
+        let asked = uptime()
+        while true {
+            let isOver = lock.withLock {
+                guard let runningPID else { return true }
+                guard hasEnded(runningPID) || uptime() - asked >= graceWhileQuitting else { return false }
+                _ = kill(-runningPID, SIGKILL)
+                return true
+            }
+            if isOver { return }
+            usleep(20_000)
         }
     }
 
-    private static func runToItsEnd(_ tool: String, _ arguments: [String], limit: TimeInterval) -> Data? {
+    private static func runToItsEnd(
+        _ tool: String, _ arguments: [String], limit: TimeInterval, interval: TimeInterval
+    ) -> Data? {
         var ends: [Int32] = [-1, -1]
         guard pipe(&ends) == 0 else { return nil }
         defer { close(ends[0]) }
@@ -85,15 +112,19 @@ enum AntigravityUsageProcess {
             ended = hasEnded(pid)
             answer.append(available(ends[0]))
             if ended || answer.count > longestAnswer || uptime() - start >= limit { break }
-            usleep(50_000)
+            usleep(useconds_t(interval * 1_000_000))
         }
         if !ended {
             _ = kill(-pid, SIGTERM)
             let asked = uptime()
-            while !hasEnded(pid), uptime() - asked < grace { usleep(50_000) }
+            while !hasEnded(pid) {
+                if uptime() - asked >= grace { _ = kill(-pid, SIGKILL) }
+                usleep(50_000)
+            }
         }
         // What it started and left behind goes too, while the unreaped process
-        // still holds the group's number.
+        // still holds the group's number. It has ended: nothing here waits, so
+        // the lock never holds up the app's end.
         var status: Int32 = 0
         lock.withLock {
             _ = kill(-pid, SIGTERM)
@@ -136,6 +167,7 @@ enum AntigravityUsageProcess {
         }
         return lock.withLock {
             var pid: pid_t = 0
+            guard !isQuitting else { return nil }
             guard posix_spawn(&pid, tool, &fileActions, &attributes, &argv, &envp) == 0, pid > 0 else { return nil }
             runningPID = pid
             return pid
