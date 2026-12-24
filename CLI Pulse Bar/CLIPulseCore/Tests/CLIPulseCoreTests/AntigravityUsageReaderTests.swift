@@ -69,6 +69,8 @@ final class AntigravityUsageReaderTests: XCTestCase {
         var tool: String? = "/invented/agy"
         var version: Data? = Data("1.6.2\n".utf8)
         var usage: Data? = AntigravityUsageReaderTests.answer(AntigravityUsageReaderTests.fourLimits)
+        /// While the tool says its version.
+        var duringVersion: () -> Void = {}
         /// While the tool runs.
         var during: () async -> Void = {}
 
@@ -99,11 +101,20 @@ final class AntigravityUsageReaderTests: XCTestCase {
                 XCTAssertEqual(self.locksHeld, 1)
                 self.runs.append(arguments)
                 self.limits.append(limit)
-                guard arguments == ["usage", "--json"] else { return self.version }
+                guard arguments == ["usage", "--json"] else {
+                    self.duringVersion()
+                    return self.version
+                }
                 await self.during()
                 return self.usage
             },
             stop: { self.stops += 1 }, defaults: defaults))
+
+        /// As it is stored, for the next launch too.
+        var kept: AntigravityReading? {
+            defaults.data(forKey: AntigravityUsageReader.key)
+                .flatMap { try? JSONDecoder().decode(AntigravityReading.self, from: $0) }
+        }
 
         func launch() -> AntigravityUsageReader {
             reader.enableInThisProcess { self.told.append(($0, $1)) }
@@ -178,6 +189,41 @@ final class AntigravityUsageReaderTests: XCTestCase {
         XCTAssertEqual(answer, .notStarted(.notHere))
         XCTAssertNil(mac.reader.reading)
         XCTAssertEqual(mac.runs, [])
+    }
+
+    /// Saying its version can take the tool five seconds. A gate that closes in
+    /// that time holds the reading back as a closed one does at the click, and
+    /// is no failure: what was kept before the click stays.
+    func testAGateThatClosesBeforeTheReadingStartsNothing() async {
+        let closing: [(AntigravityReadObstacle, (Mac) -> Void)] = [
+            (.keychainDialog, { $0.dialogUp = true }),
+            (.screenLocked, { $0.screenLocked = true }),
+            (.screenLocked, { $0.screenLocked = nil }),
+            (.keychainLocked, { $0.keychainUnlocked = false }),
+            // The app begins to quit.
+            (.notHere, { $0.reader.appWillTerminate() }),
+        ]
+        for (obstacle, close) in closing {
+            // Nothing read before, a good reading, and a failure after one.
+            for clicksBefore in 0...2 {
+                let mac = Mac()
+                let reader = mac.launch()
+                for click in 0..<clicksBefore {
+                    mac.usage = click == 0 ? Self.answer(Self.fourLimits) : nil
+                    _ = await reader.read(for: [entry])
+                    mac.now += 3600
+                }
+                let (kept, runs) = (mac.kept ?? AntigravityReading(), mac.runs.count)
+                XCTAssertEqual(kept.failed, clicksBefore == 2, "control")
+                mac.usage = Self.answer(Self.fourLimits)
+                mac.duringVersion = { close(mac) }
+                let answer = await reader.read(for: [entry])
+                XCTAssertEqual(answer, .notStarted(obstacle))
+                XCTAssertEqual(Array(mac.runs.dropFirst(runs)), [["--version"]], "\(obstacle): the reading was started")
+                XCTAssertEqual(mac.kept, kept, "\(obstacle): counted as an attempt")
+                XCTAssertEqual(mac.locksHeld, 0)
+            }
+        }
     }
 
     /// Which entries have this Mac's login is the collector's own question.
@@ -296,9 +342,7 @@ final class AntigravityUsageReaderTests: XCTestCase {
         mac.during = {
             XCTAssertEqual(reader.reading?.failed, false)
             XCTAssertFalse(reader.lastTryFailed)
-            let stored = mac.defaults.data(forKey: AntigravityUsageReader.key)
-                .flatMap { try? JSONDecoder().decode(AntigravityReading.self, from: $0) }
-            XCTAssertEqual(stored?.failed, true, "a crash would leave no failure")
+            XCTAssertEqual(mac.kept?.failed, true, "a crash would leave no failure")
             said.append(await refreshed())
         }
         // The second click comes after a failure that was one.

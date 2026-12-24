@@ -130,7 +130,7 @@ public final class AntigravityUsageReader: @unchecked Sendable {
         var findTool: () -> String?
         /// What the tool printed; nil unless it ended well within `limit`.
         var run: (_ tool: String, _ arguments: [String], _ limit: TimeInterval) async -> Data?
-        /// Ends a tool that is still running.
+        /// Ends a tool that is still running, before it returns.
         var stop: () -> Void
         var defaults: UserDefaults
 
@@ -261,20 +261,25 @@ public final class AntigravityUsageReader: @unchecked Sendable {
         guard isFirst else { return .notStarted(.alreadyStarted) }
         defer { lock.withLock { running = false } }
 
-        if let obstacle = obstacle(for: configs) {
-            Self.logger.info("Antigravity's limits not read: \(String(describing: obstacle), privacy: .public)")
-            return .notStarted(obstacle)
-        }
-        var reading = load()
-        if reading.isRecent(at: environment.now()) { return .stillRecent }
+        if let obstacle = obstacle(for: configs) { return .notStarted(obstacle) }
+        let before = load()
+        if before.isRecent(at: environment.now()) { return .stillRecent }
         guard let releaseInstanceLock = environment.acquireInstanceLock() else { return .notStarted(.alreadyStarted) }
         defer { releaseInstanceLock() }
 
         // Kept before the start, as a failure, so that a crash leaves that.
+        var reading = before
         reading.attemptedAt = environment.now()
         reading.failed = true
         save(reading)
-        guard let quota = await askTheTool() else { return .failed }
+        guard let tool = await newEnoughTool() else { return .failed }
+        // Its version can take seconds, and the screen or the keychain can be
+        // locked by then. That is no attempt either: what was kept stays.
+        if let obstacle = obstacle(for: configs) {
+            save(before)
+            return .notStarted(obstacle)
+        }
+        guard let quota = await limits(from: tool) else { return .failed }
         let readAt = environment.now()
         reading.failed = false
         reading.readAt = readAt
@@ -286,6 +291,14 @@ public final class AntigravityUsageReader: @unchecked Sendable {
 
     /// The first reason to start nothing. It is not an attempt: nothing is kept.
     private func obstacle(for configs: [ProviderConfig]) -> AntigravityReadObstacle? {
+        let obstacle = firstObstacle(for: configs)
+        if let obstacle {
+            Self.logger.info("Antigravity's limits not read: \(String(describing: obstacle), privacy: .public)")
+        }
+        return obstacle
+    }
+
+    private func firstObstacle(for configs: [ProviderConfig]) -> AntigravityReadObstacle? {
         guard canRead, !environment.isSandboxed(), environment.antigravityIsUsed() else { return .notHere }
         if environment.isKeychainDialogUp() { return .keychainDialog }
         if environment.isScreenLocked() ?? true { return .screenLocked }
@@ -293,8 +306,8 @@ public final class AntigravityUsageReader: @unchecked Sendable {
         return environment.hasTheLogin(configs) ? nil : .noAccount
     }
 
-    /// Logged without anything the tool printed: it can name the account.
-    private func askTheTool() async -> GeminiCollector.AntigravityQuota? {
+    /// Where the tool is, when its version is one to ask for the limits.
+    private func newEnoughTool() async -> String? {
         guard let tool = environment.findTool() else {
             Self.logger.notice("Antigravity's limits: agy was not found")
             return nil
@@ -304,8 +317,12 @@ public final class AntigravityUsageReader: @unchecked Sendable {
             Self.logger.notice("Antigravity's limits: agy is older than \(Self.oldestVersion, privacy: .public), or did not say")
             return nil
         }
-        // The app may have begun to quit meanwhile.
-        guard canRead, let answer = await environment.run(tool, ["usage", "--json"], Self.usageLimit) else { return nil }
+        return tool
+    }
+
+    /// Logged without anything the tool printed: it can name the account.
+    private func limits(from tool: String) async -> GeminiCollector.AntigravityQuota? {
+        guard let answer = await environment.run(tool, ["usage", "--json"], Self.usageLimit) else { return nil }
         let quota = GeminiCollector.AntigravityQuota(agyUsage: answer)
         Self.logger.info("Antigravity's limits: \(quota?.buckets.count ?? 0, privacy: .public) read")
         return quota
