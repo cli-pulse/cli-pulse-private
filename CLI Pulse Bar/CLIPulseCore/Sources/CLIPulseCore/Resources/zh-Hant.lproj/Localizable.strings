@@ -2182,7 +2182,7 @@
 "session_notebook.invite_not_now" = "暫時不要";
 "session_notebook.invite_later" = "你隨時可以在「設定 › 隱私」裡開啟或關閉它。";
 "session_notebook.only_waiting" = "等你處理（%d）";
-"session_notebook.only_waiting_help" = "只顯示在等你的工作階段：輪到你、工具或核准、發生錯誤。";
+"session_notebook.only_waiting_help" = "只顯示在等你的工作階段：等你核准、向你提問、本輪完成或已中斷、發生錯誤。Codex 不會記錄核准請求，所以在等你核准的 Codex 工作階段不計入。「工具或核准」的工作階段也不計入，因為那可能只是耗時較長的指令。";
 "session_notebook.show_automated" = "自動執行（%d）";
 "session_notebook.show_automated_help" = "顯示自行執行的工作階段，例如排程任務和 codex exec 執行。";
 "session_notebook.open_in_window" = "在視窗中開啟";
@@ -2193,7 +2193,13 @@
 "session_notebook.worktree_help" = "這個工作階段在專案儲存庫的一份副本（worktree）裡工作。";
 "session_notebook.untitled" = "%@ 工作階段";
 "session_notebook.state_working" = "工作中";
+"session_notebook.state_working_codex_help" = "Codex 不會記錄核准請求：在等你核准的工作階段也會顯示為「工作中」，之後變為「閒置」。";
+"session_notebook.state_needs_approval" = "等你核准";
+"session_notebook.state_asked_question" = "向你提問";
+"session_notebook.state_finished_turn" = "本輪完成";
+"session_notebook.state_interrupted" = "已中斷";
 "session_notebook.state_needs_you" = "輪到你";
+"session_notebook.state_needs_you_help" = "這個工作階段在等你。Claude Code 的記錄裡沒有說在等什麼。";
 "session_notebook.state_tool_or_approval" = "工具或核准";
 "session_notebook.state_tool_or_approval_help" = "有個工具已經執行了一段時間：可能是耗時較長的指令，也可能是在等你核准。日誌裡看不出是哪一種。";
 "session_notebook.state_errored" = "發生錯誤";

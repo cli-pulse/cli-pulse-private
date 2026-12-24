@@ -1605,6 +1605,12 @@
   },
   {
    "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/QARenderSessionNotebook.swift",
+   "literal": "\"Remove the old feature flags\"",
+   "count": 1,
+   "reason": "KEEP_DEBUG_OR_QA_ONLY: a made-up session title in QARenderSnapshot.sessionWorkbenchSample, the session notebook's sample for the QA build's offscreen review renders (QASnapshotRenderer.swift, #if CLIPULSE_QA_RENDER, Debug QA only). It stands for the title of the user's own session, which the app shows as written in every language; no production view reaches the sample."
+  },
+  {
+   "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/QARenderSessionNotebook.swift",
    "literal": "\"Investigate slow queries\"",
    "count": 1,
    "reason": "KEEP_DEBUG_OR_QA_ONLY: a made-up session title in QARenderSnapshot.sessionWorkbenchSample, the session notebook's sample for the QA build's offscreen review renders (QASnapshotRenderer.swift, #if CLIPULSE_QA_RENDER, Debug QA only). It stands for the title of the user's own session, which the app shows as written in every language; no production view reaches the sample."

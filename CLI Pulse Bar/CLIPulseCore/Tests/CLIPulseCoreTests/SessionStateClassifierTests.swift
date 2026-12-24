@@ -14,13 +14,21 @@ final class SessionStateClassifierTests: XCTestCase {
         subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, unattended: Bool = false,
         lastWrite: TimeInterval = 0
     ) -> SessionDigestState {
+        result(event, ago: seconds, subagent: subagent, live: live, gone: gone, unattended: unattended,
+               lastWrite: lastWrite).state
+    }
+
+    private func result(
+        _ event: SessionEvent?, ago seconds: TimeInterval = 0,
+        subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, unattended: Bool = false,
+        lastWrite: TimeInterval = 0
+    ) -> SessionStateClassifier.Result {
         SessionStateClassifier.classify(
             last: event.map { SessionEventAt($0, at: ago(seconds)) },
             subagentLast: subagent.map(ago),
             process: live.map { .running($0) } ?? (gone ? .gone : .unknown),
             unattendedRun: unattended,
-            lastWrite: ago(lastWrite), now: now
-        ).state
+            lastWrite: ago(lastWrite), now: now)
     }
 
     private struct Row {
@@ -70,6 +78,78 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(state(.turnEnded, ago: 10, live: busy), .working)
         let waiting = ClaudeLiveStatus(status: .waiting(for: "approve Bash"), since: ago(30))
         XCTAssertEqual(state(.toolCall, ago: 5, live: waiting), .needsYou)
+    }
+
+    // MARK: - Why it waits
+
+    func test_what_a_waiting_claude_session_waits_for() {
+        let expected: [(String?, SessionWaitReason?)] = [
+            ("permission prompt", .approval), ("sandbox request", .approval), ("worker request", .approval),
+            ("goal proposal", .approval), ("Permission Prompt", .approval),
+            ("input needed", .question),
+            // Also a menu the user opened, a text of another version, none.
+            ("dialog open", nil), ("something new", nil), ("", nil), (nil, nil),
+        ]
+        for (text, reason) in expected {
+            let live = ClaudeLiveStatus(status: .waiting(for: text), since: ago(30))
+            // The log's last event does not matter: a tool's call, or a turn
+            // that ended before a menu was opened.
+            for event in [SessionEvent.toolCall, .turnEnded, .interrupted, .failed] {
+                let result = result(event, ago: 60, live: live)
+                XCTAssertEqual(result.state, .needsYou, "\(text ?? "nil") \(event)")
+                XCTAssertEqual(result.waitReason, reason, "\(text ?? "nil") \(event)")
+                XCTAssertEqual(result.since, ago(30), "since the live record's status")
+            }
+        }
+    }
+
+    func test_an_unnamed_wait_after_a_question_is_a_question() {
+        for text in ["dialog open", nil] {
+            let live = ClaudeLiveStatus(status: .waiting(for: text), since: ago(30))
+            let result = result(.askedUser, ago: 60, live: live)
+            XCTAssertEqual(result.waitReason, .question, text ?? "nil")
+            XCTAssertEqual(result.since, ago(60), "since the question: a menu opened over it is no new one")
+        }
+        // The live record's own word comes first.
+        let live = ClaudeLiveStatus(status: .waiting(for: "permission prompt"), since: ago(30))
+        XCTAssertEqual(result(.askedUser, ago: 60, live: live).waitReason, .approval)
+    }
+
+    func test_the_logs_last_event_gives_the_reason() {
+        let events: [(SessionEvent, SessionDigestState, SessionWaitReason)] = [
+            (.turnEnded, .needsYou, .finished), (.askedUser, .needsYou, .question),
+            (.interrupted, .needsYou, .interrupted), (.failed, .errored, .error),
+        ]
+        let idle = ClaudeLiveStatus(status: .idle, since: ago(30))
+        let idleBefore = ClaudeLiveStatus(status: .idle, since: ago(120))
+        for (event, state, reason) in events {
+            for (name, result) in [
+                ("unknown", result(event, ago: 60)), ("gone", result(event, ago: 60, gone: true)),
+                ("idle", result(event, ago: 60, live: idle)), ("idle, status older", result(event, ago: 60, live: idleBefore)),
+            ] {
+                XCTAssertEqual(result.state, state, "\(event) \(name)")
+                XCTAssertEqual(result.waitReason, reason, "\(event) \(name)")
+                XCTAssertEqual(result.since, ago(60), "\(event) \(name)")
+            }
+        }
+    }
+
+    func test_no_reason_without_a_wait() {
+        let quiet = SessionStateClassifier.toolQuiet
+        let wait = SessionStateClassifier.waitingLimit
+        let busy = ClaudeLiveStatus(status: .busy, since: ago(30))
+        let rows: [(SessionStateClassifier.Result, SessionDigestState)] = [
+            (result(.turnEnded, ago: 60, live: busy), .working), (result(.userInput, ago: 60), .working),
+            (result(.toolCall, ago: quiet), .toolOrApproval),
+            (result(.turnEnded, ago: wait), .idle), (result(.askedUser, ago: wait), .idle), (result(.failed, ago: wait), .idle),
+            (result(nil, lastWrite: 60), .idle),
+            (result(.turnEnded, ago: SessionStateClassifier.endedAfter), .ended),
+            (result(.askedUser, ago: 60, gone: true, unattended: true), .ended),
+        ]
+        for (result, state) in rows {
+            XCTAssertEqual(result.state, state)
+            XCTAssertNil(result.waitReason, "\(state)")
+        }
     }
 
     func test_live_idle_ends_the_working_states_unless_the_log_is_newer() {

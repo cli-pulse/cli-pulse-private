@@ -183,6 +183,21 @@ final class MacSettingsCopyTests: XCTestCase {
         }
     }
 
+    /// The notebook's help texts name badges by the words on them.
+    func test_theNotebooksHelpNamesItsBadgesAsTheyRead() throws {
+        for localization in LocaleOverrideStore.shippedLocalizations {
+            let texts = Dictionary(try values(localization).map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last })
+            func names(_ help: String, _ badge: String) throws -> Bool {
+                let help = try XCTUnwrap(texts["session_notebook.\(help)"], localization)
+                let badge = try XCTUnwrap(texts["session_notebook.\(badge)"], localization)
+                return help.range(of: badge, options: .caseInsensitive) != nil
+            }
+            XCTAssertTrue(try names("only_waiting_help", "state_tool_or_approval"), localization)
+            XCTAssertTrue(try names("state_working_codex_help", "state_working"), localization)
+            XCTAssertTrue(try names("state_working_codex_help", "state_idle"), localization)
+        }
+    }
+
     /// The brand is "CLI Pulse", two words, in every language. Three strings
     /// spelled it "CLIPulse" in all six catalogues, and About and Quit used the
     /// Xcode target's name, "CLI Pulse Bar".

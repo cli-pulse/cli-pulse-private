@@ -507,8 +507,8 @@ struct SessionWorkbenchCardView: View {
                     .help(L10n.sessionNotebook.worktreeHelp)
             }
             Spacer(minLength: 4)
-            StatusBadge(text: card.state.notebookText, color: card.state.notebookColor)
-                .help(card.state == .toolOrApproval ? L10n.sessionNotebook.stateToolOrApprovalHelp : "")
+            StatusBadge(text: card.badgeText, color: card.state.notebookColor)
+                .help(card.badgeHelp)
         }
     }
 
@@ -728,6 +728,34 @@ struct SessionWorkbenchCardView: View {
                 .lineLimit(6)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+        }
+    }
+}
+
+extension SessionWorkbench.Card {
+    /// What the session waits for; its state when it doesn't wait, or when
+    /// Claude Code doesn't say for what.
+    var badgeText: String { waitReason?.notebookText ?? state.notebookText }
+
+    /// What the badge cannot say in a word: what isn't known.
+    var badgeHelp: String {
+        switch state {
+        case .toolOrApproval: return L10n.sessionNotebook.stateToolOrApprovalHelp
+        case .needsYou where waitReason == nil: return L10n.sessionNotebook.stateNeedsYouHelp
+        case .working where tool == .codex: return L10n.sessionNotebook.stateWorkingCodexHelp
+        default: return ""
+        }
+    }
+}
+
+extension SessionWaitReason {
+    var notebookText: String {
+        switch self {
+        case .approval: return L10n.sessionNotebook.stateNeedsApproval
+        case .question: return L10n.sessionNotebook.stateAskedQuestion
+        case .finished: return L10n.sessionNotebook.stateFinishedTurn
+        case .interrupted: return L10n.sessionNotebook.stateInterrupted
+        case .error: return L10n.sessionNotebook.stateErrored
         }
     }
 }

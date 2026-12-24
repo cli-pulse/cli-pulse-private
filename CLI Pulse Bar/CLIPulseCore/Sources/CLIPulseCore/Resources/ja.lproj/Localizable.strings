@@ -2195,7 +2195,7 @@
 "session_notebook.invite_not_now" = "今はしない";
 "session_notebook.invite_later" = "「設定 › プライバシー」でいつでもオン・オフできます。";
 "session_notebook.only_waiting" = "あなた待ち（%d）";
-"session_notebook.only_waiting_help" = "あなたを待っているセッションだけを表示します（あなたの番、ツールまたは承認、エラー）。";
+"session_notebook.only_waiting_help" = "あなたを待っているセッションだけを表示します（承認、質問、完了または中断した応答、エラー）。Codex は承認のプロンプトを記録しないため、それを待っているセッションは数に入りません。「ツールまたは承認」のセッションも、時間のかかるコマンドかもしれないため、数に入りません。";
 "session_notebook.show_automated" = "自動実行（%d）";
 "session_notebook.show_automated_help" = "スケジュールされたタスクや codex exec の実行など、自動で動いたセッションを表示します。";
 "session_notebook.open_in_window" = "ウィンドウで開く";
@@ -2206,7 +2206,13 @@
 "session_notebook.worktree_help" = "このセッションは、プロジェクトのリポジトリのコピー（worktree）で作業しています。";
 "session_notebook.untitled" = "%@ のセッション";
 "session_notebook.state_working" = "作業中";
+"session_notebook.state_working_codex_help" = "Codex は承認のプロンプトを記録しません。承認を待っているセッションも「作業中」と表示され、その後「アイドル」になります。";
+"session_notebook.state_needs_approval" = "承認待ち";
+"session_notebook.state_asked_question" = "質問あり";
+"session_notebook.state_finished_turn" = "応答完了";
+"session_notebook.state_interrupted" = "中断";
 "session_notebook.state_needs_you" = "あなたの番";
+"session_notebook.state_needs_you_help" = "セッションはあなたを待っています。何を待っているかは、Claude Code の記録からは分かりません。";
 "session_notebook.state_tool_or_approval" = "ツールまたは承認";
 "session_notebook.state_tool_or_approval_help" = "ツールがしばらく実行中です。時間のかかるコマンドか、承認を待っているプロンプトです。ログからはどちらか分かりません。";
 "session_notebook.state_errored" = "エラー";

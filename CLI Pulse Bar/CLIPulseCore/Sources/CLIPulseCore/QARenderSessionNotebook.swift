@@ -8,7 +8,8 @@ public extension QARenderSnapshot {
     /// The workbench drawn from the sample: three projects (one with a
     /// worktree, a pull request and a session marked done), a session with no
     /// folder, and an automated one left out. Every state a card can be in,
-    /// and each kind of progress line.
+    /// the reasons a session waits for (all but an interruption), and each
+    /// kind of progress line.
     @MainActor
     static func sessionWorkbenchSample(
         now: Date, hidePersonalInfo: Bool = false, onlyWaiting: Bool = false
@@ -86,7 +87,7 @@ public extension QARenderSnapshot {
                 cwd: app, originalCwd: app, branch: "feat/offline-sync",
                 lastUserInput: "Use the existing cache layer; don't add a new dependency.",
                 lastAssistantText: "Should the cache expire after 24 hours, or keep entries until the next sync?",
-                state: .needsYou, stateSince: ago(3), lastActivity: ago(3),
+                state: .needsYou, stateSince: ago(3), waitReason: .question, lastActivity: ago(3),
                 contextTokens: 142_000, contextWindow: 200_000, origin: .terminal, logPaths: []),
             SessionDigest(
                 key: "claude:sample-demo-app/a2", aliasKeys: [], tool: .claude, sessionId: "a2",
@@ -99,13 +100,13 @@ public extension QARenderSnapshot {
                 state: .working, stateSince: ago(1), lastActivity: ago(1),
                 contextTokens: 64_000, contextWindow: 200_000, origin: .terminal, logPaths: []),
             SessionDigest(
-                key: "codex:a3", aliasKeys: [], tool: .codex, sessionId: "a3",
-                title: "Write migration tests", titleSource: .threadName,
+                key: "claude:sample-demo-app/a3", aliasKeys: [], tool: .claude, sessionId: "a3",
+                title: "Write migration tests", titleSource: .customTitle,
                 cwd: app, branch: "main",
                 lastUserInput: "Run the migration tests against a fresh database.",
                 lastAssistantText: "Running the test suite now.",
                 state: .toolOrApproval, stateSince: ago(6), lastActivity: ago(6),
-                contextTokens: 88_000, contextWindow: 258_000, origin: .terminal, logPaths: []),
+                contextTokens: 88_000, contextWindow: 200_000, origin: .terminal, logPaths: []),
             SessionDigest(
                 key: "claude:sample-demo-app/a4", aliasKeys: [], tool: .claude, sessionId: "a4",
                 title: "Bump dependencies", titleSource: .firstPrompt,
@@ -115,12 +116,20 @@ public extension QARenderSnapshot {
                 state: .ended, stateSince: ago(2 * 1_440), lastActivity: ago(2 * 1_440),
                 origin: .terminal, logPaths: []),
             SessionDigest(
+                key: "claude:sample-demo-app/a5", aliasKeys: [], tool: .claude, sessionId: "a5",
+                title: "Remove the old feature flags", titleSource: .customTitle,
+                cwd: app, branch: "chore/feature-flags",
+                lastUserInput: "Remove the flags that are on for everyone.",
+                lastAssistantText: "Three flags are on for everyone. I'll delete their files next.",
+                state: .needsYou, stateSince: ago(8), waitReason: .approval, lastActivity: ago(8),
+                contextTokens: 52_000, contextWindow: 200_000, origin: .terminal, logPaths: []),
+            SessionDigest(
                 key: "codex:b1", aliasKeys: [], tool: .codex, sessionId: "b1",
                 title: "Investigate slow queries", titleSource: .threadName,
                 cwd: service, branch: "perf/query-plan",
                 lastUserInput: "Find out why the report query takes nine seconds.",
                 lastAssistantText: "The connection to the database was refused.",
-                state: .errored, stateSince: ago(12), lastActivity: ago(12),
+                state: .errored, stateSince: ago(12), waitReason: .error, lastActivity: ago(12),
                 contextTokens: 31_000, origin: .desktop, logPaths: []),
             SessionDigest(
                 key: "claude:sample-service/b2", aliasKeys: [], tool: .claude, sessionId: "b2",
@@ -135,7 +144,7 @@ public extension QARenderSnapshot {
                 key: "codex:c1", aliasKeys: [], tool: .codex, sessionId: "c1",
                 lastUserInput: "Summarise yesterday's error log.",
                 lastAssistantText: "Three errors, all from the same timeout in the export job.",
-                state: .idle, stateSince: ago(180), lastActivity: ago(180),
+                state: .needsYou, stateSince: ago(180), waitReason: .finished, lastActivity: ago(180),
                 origin: .terminal, logPaths: []),
             SessionDigest(
                 key: "codex:d1", aliasKeys: [], tool: .codex, sessionId: "d1",

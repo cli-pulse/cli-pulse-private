@@ -70,6 +70,9 @@ struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var prURL: String?
     var state: SessionDigestState
     var stateSince: Date
+    /// Why the session waits for the user; nil when it doesn't, or when its
+    /// records don't say.
+    var waitReason: SessionWaitReason?
     var lastActivity: Date
     /// Tokens in the context at the last request, and the window, when known.
     var contextTokens: Int?
@@ -91,7 +94,9 @@ struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
 public enum SessionDigestState: String, Codable, Sendable, CaseIterable {
     /// The model or a tool is working.
     case working
-    /// The session waits for the user: a finished turn, a question.
+    /// The session waits for the user: an approval, a question, a finished or
+    /// interrupted turn, or something Claude Code doesn't name
+    /// (`SessionWaitReason`).
     case needsYou
     /// A tool call has had no result for a while: a long command, or an
     /// approval prompt. The log does not say which.

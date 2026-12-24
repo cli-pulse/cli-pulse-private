@@ -9,10 +9,13 @@ final class SessionNotebookViewsTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     @MainActor
-    private func card(key: String, tool: SessionTool = .claude, aliases: [String] = []) throws -> SessionWorkbench.Card {
+    private func card(
+        key: String, tool: SessionTool = .claude, aliases: [String] = [],
+        state: SessionDigestState = .idle, waitReason: SessionWaitReason? = nil
+    ) throws -> SessionWorkbench.Card {
         let digest = SessionDigest(
             key: key, aliasKeys: aliases, tool: tool, sessionId: "s1", cwd: "/work/app",
-            state: .idle, stateSince: now, lastActivity: now, origin: .terminal, logPaths: [])
+            state: state, stateSince: now, waitReason: waitReason, lastActivity: now, origin: .terminal, logPaths: [])
         let workbench = SessionWorkbench.make(
             digests: [digest], options: .init(), note: { _, _ in .init() }, projectNote: { _ in "" },
             folderExists: { _ in false })
@@ -26,6 +29,37 @@ final class SessionNotebookViewsTests: XCTestCase {
             provider: provider.rawValue, session: session,
             date: DayKey.string(from: now.addingTimeInterval(-Double(daysAgo) * 86_400)),
             model: "model-a", inputTokens: input, cachedTokens: 0, outputTokens: output, costUSD: cost)
+    }
+
+    // MARK: - Badge
+
+    @MainActor
+    func testEveryReasonHasItsOwnBadge() throws {
+        var texts: Set<String> = [L10n.sessionNotebook.stateNeedsYou]
+        for reason in SessionWaitReason.allCases {
+            let card = try card(key: "claude:x/a", state: reason == .error ? .errored : .needsYou, waitReason: reason)
+            XCTAssertEqual(card.badgeText, reason.notebookText)
+            XCTAssertEqual(card.badgeHelp, "", "\(reason): the badge says it")
+            texts.insert(card.badgeText)
+        }
+        XCTAssertEqual(texts.count, SessionWaitReason.allCases.count + 1, "each its own, none \"Your turn\"")
+        for state in SessionDigestState.allCases {
+            XCTAssertEqual(try card(key: "claude:x/a", state: state).badgeText, state.notebookText, "\(state)")
+        }
+    }
+
+    /// What isn't known is said: a wait with no reason, a tool that may be an
+    /// approval, and a Codex session, whose log has no approval prompts.
+    @MainActor
+    func testTheBadgesHelpSaysWhatIsNotKnown() throws {
+        func help(_ state: SessionDigestState, _ tool: SessionTool) throws -> String {
+            try card(key: "x", tool: tool, state: state).badgeHelp
+        }
+        XCTAssertEqual(try help(.needsYou, .claude), L10n.sessionNotebook.stateNeedsYouHelp)
+        XCTAssertEqual(try help(.toolOrApproval, .claude), L10n.sessionNotebook.stateToolOrApprovalHelp)
+        XCTAssertEqual(try help(.working, .codex), L10n.sessionNotebook.stateWorkingCodexHelp)
+        XCTAssertEqual(try help(.working, .claude), "", "Claude Code records its approval prompts")
+        XCTAssertEqual(try help(.idle, .codex), "")
     }
 
     // MARK: - Usage
@@ -254,6 +288,11 @@ final class SessionNotebookViewsTests: XCTestCase {
         let workbench = QARenderSnapshot.sessionWorkbenchSample(now: now)
         let cards = workbench.projects.flatMap { $0.cards + $0.done }
         XCTAssertEqual(Set(cards.map(\.state)), [.working, .needsYou, .toolOrApproval, .errored, .idle, .ended])
+        XCTAssertEqual(Set(cards.compactMap(\.waitReason)), [.approval, .question, .finished, .error])
+        for card in cards {
+            XCTAssertEqual(card.waitReason != nil, card.waitsForUser, "\(card.key): a reason with every wait, no other")
+            XCTAssertFalse(card.tool == .codex && card.state == .toolOrApproval, "\(card.key): never Codex, which logs no tool's start")
+        }
         var kinds: Set<String> = []
         for card in cards {
             switch card.progress {

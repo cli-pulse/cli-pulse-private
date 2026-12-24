@@ -113,7 +113,8 @@ final class CodexLogDigestTests: XCTestCase {
         XCTAssertEqual(digest([Self.item("CommandExecution", at: 1)]).lastEvent?.event, .toolResult)
         XCTAssertEqual(digest([Self.item("Reasoning", at: 1)]).lastEvent?.event, .toolResult)
         XCTAssertEqual(digest([Self.agentMessage("working on it", at: 1)]).lastEvent?.event, .toolResult)
-        XCTAssertEqual(digest([Self.agentMessage("Which one?", at: 1, questions: [["title": "pick", "options": ["a", "b"]]])]).lastEvent?.event, .askedUser)
+        XCTAssertEqual(digest([Self.agentMessage("Which one?", at: 1, questions: [["title": "pick", "options": ["a", "b"]]])]).lastEvent?.event, .toolResult,
+                       "Codex asks without stopping")
         XCTAssertEqual(digest([Self.item("ContextCompaction", at: 1)]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.json(["type": "compacted", "timestamp": Self.stamp(1), "payload": ["message": "m"]])]).lastEvent?.event, .compaction)
         XCTAssertEqual(digest([Self.event("turn_aborted", at: 1, ["reason": "interrupted"])]).lastEvent?.event, .interrupted)
@@ -141,6 +142,27 @@ final class CodexLogDigestTests: XCTestCase {
                         Self.userMessage("<send_user_message_question_reply>a</send_user_message_question_reply>", at: 2)])
         XCTAssertEqual(d.lastPrompt, "typed")
         XCTAssertEqual(d.lastEvent?.at, CostUsageScanner.instantFromTimestamp(Self.stamp(2)))
+    }
+
+    func test_a_question_stays_open_until_a_message_or_a_new_turn() {
+        let asked = Self.agentMessage("Which one?", at: 2, questions: [["title": "pick", "options": ["a", "b"]]])
+        let worksOn = [Self.item("CommandExecution", at: 3), Self.agentMessage("Going on.", at: 4), Self.event("task_complete", at: 5)]
+        let answer = Self.userMessage("<send_user_message_question_reply>a</send_user_message_question_reply>", at: 6)
+        for order in [SessionLogOrder.oldestFirst, .newestFirst] {
+            func open(_ lines: [String]) -> Bool? { digest([Self.userMessage("go", at: 1)] + lines, order: order).hasOpenQuestion }
+            XCTAssertEqual(open([Self.agentMessage("No question.", at: 2)]), false, "\(order)")
+            XCTAssertEqual(open([asked]), true, "\(order)")
+            XCTAssertEqual(open([asked] + worksOn), true, "\(order): Codex asks without stopping")
+            XCTAssertEqual(open([asked] + worksOn + [answer]), false, "\(order)")
+            XCTAssertEqual(open([asked, Self.userMessage("never mind", at: 3)]), false, "\(order): any message")
+            XCTAssertEqual(open([asked, answer, asked]), true, "\(order): asked again")
+            // The message that began the next turn may be missing: too long to
+            // read.
+            let nextTurn = [Self.event("task_started", at: 7), Self.agentMessage("Done.", at: 8), Self.event("task_complete", at: 9)]
+            XCTAssertEqual(open([asked] + worksOn + nextTurn), false, "\(order): a new turn")
+            XCTAssertEqual(open([Self.event("task_started", at: 1), asked] + worksOn), true, "\(order): its own turn")
+        }
+        XCTAssertNil(digest([Self.event("task_complete", at: 1)]).hasOpenQuestion)
     }
 
     func test_broken_and_missing_input_does_not_crash() {
@@ -263,6 +285,28 @@ final class CodexLogDigestTests: XCTestCase {
             let d = try CodexLogDigest.read(fileURL: url, needsPrompt: true)
             XCTAssertEqual(d.lastEvent?.event, .turnStarted, url.lastPathComponent)
             XCTAssertEqual(d.lastPrompt, "please fix the parser", "the prompt before it")
+        }
+    }
+
+    func test_an_overlong_answer_closes_the_question() throws {
+        // Answered with an image: that line is longer than one is read.
+        let image = Self.item("UserMessage", at: 8, ["content": [["type": "text", "text": "this one"],
+                                                                 ["type": "image", "data": String(repeating: "A", count: SessionLogTail.maxLineLength)]]])
+        let asked = turn.dropLast(3) + [Self.agentMessage("Which one?", at: 6, questions: [["title": "pick", "options": ["a", "b"]]]),
+                                        Self.event("task_complete", at: 6)]
+        let answered = asked + [Self.event("task_started", at: 7), image, Self.agentMessage("Done.", at: 9),
+                                Self.tokenCount(input: 7000, at: 9), Self.event("task_complete", at: 10)]
+        for (lines, open) in [(asked, true), (answered, false)] {
+            let content = Data((lines.joined(separator: "\n") + "\n").utf8)
+            let plain = folder.appendingPathComponent("rollout-answer.jsonl")
+            try content.write(to: plain)
+            let compressed = folder.appendingPathComponent("rollout-answer.jsonl.zst")
+            try ZstdTestFrames.write(content, to: compressed)
+            for url in [plain, compressed] {
+                let d = try CodexLogDigest.read(fileURL: url, needsPrompt: true)
+                XCTAssertEqual(d.lastEvent?.event, .turnEnded, url.lastPathComponent)
+                XCTAssertEqual(d.hasOpenQuestion, open, url.lastPathComponent)
+            }
         }
     }
 
