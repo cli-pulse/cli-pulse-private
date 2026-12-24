@@ -1628,6 +1628,12 @@
    "reason": "KEEP_DEBUG_OR_QA_ONLY: a made-up session title in QARenderSnapshot.sessionWorkbenchSample, the session notebook's sample for the QA build's offscreen review renders (QASnapshotRenderer.swift, #if CLIPULSE_QA_RENDER, Debug QA only). It stands for the title of the user's own session, which the app shows as written in every language; no production view reaches the sample."
   },
   {
+   "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/SessionWorkbench.swift",
+   "literal": "\"Pull request: \"",
+   "count": 1,
+   "reason": "KEEP_BY_DECISION: a line of the hand-off prompt (SessionWorkbench.HandOff.prompt, 1.67), which goes to the clipboard for another coding agent and is never on screen. The prompt is in English in every app language, so that no translation changes what the agent does; its last sentence asks the agent to answer in the user's language. The menu item that copies it and the warning above it are translated."
+  },
+  {
    "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/AntigravityHUD/AntigravityHUDProtocol.swift",
    "literal": "\"Claude & GPT\"",
    "count": 1,

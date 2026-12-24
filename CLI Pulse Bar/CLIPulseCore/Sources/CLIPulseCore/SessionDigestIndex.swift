@@ -666,6 +666,12 @@ enum SessionDigestScan {
             }
             guard let head = entry.codexHead else { return entry }
             let needsPrompt = head.startedBy != .automation
+            // Looked for again only while the file was shorter than what is
+            // looked through, or could not be read at all.
+            if needsPrompt, head.firstPrompt == nil,
+               !sameFile || old?.codexHead == nil || (old?.stamp.size ?? 0) < UInt64(CodexLogHead.promptReadLimit) {
+                entry.codexHead?.firstPrompt = CodexLogHead.firstPrompt(fileURL: url)
+            }
             if LogByteReader.isCompressed(url) {
                 entry.codex = try CodexLogDigest.read(fileURL: url, needsPrompt: needsPrompt)
                 stats.tailReads += 1
@@ -866,7 +872,7 @@ enum SessionDigestScan {
             digests.append(SessionDigest(
                 key: log.key, aliasKeys: [], tool: .claude, sessionId: log.sessionId,
                 hostSessionId: liveSession?.hostSessionId,
-                title: title, titleSource: titleSource,
+                title: title, titleSource: titleSource, firstPrompt: head?.firstPrompt,
                 cwd: liveSession?.cwd ?? digest.cwd ?? head?.firstCwd, originalCwd: head?.firstCwd,
                 branch: digest.branch,
                 lastUserInput: digest.lastPrompt, lastAssistantText: digest.lastAssistantText,
@@ -984,7 +990,9 @@ enum SessionDigestScan {
             let origin: SessionDigest.Origin
             if mainHead.startedBy == .automation {
                 origin = .automated
-            } else if mainHead.originator?.lowercased().contains("desktop") == true {
+            } else if let originator = mainHead.originator?.lowercased(),
+                      originator.hasPrefix("codex"), originator.contains("desktop") {
+                // Codex's own app: a link opens its session there.
                 origin = .desktop
             } else if mainHead.source == "cli" {
                 origin = .terminal
@@ -992,12 +1000,14 @@ enum SessionDigestScan {
                 origin = .unknown
             }
             let name = mainHead.threadId.flatMap { names[$0] }
+            let titleSource: SessionDigest.TitleSource? = name != nil ? .threadName
+                : mainHead.firstPrompt != nil ? .firstPrompt : nil
 
             digests.append(SessionDigest(
                 key: key, aliasKeys: [], tool: .codex,
                 sessionId: mainHead.sessionId ?? mainHead.threadId ?? URL(fileURLWithPath: main).lastPathComponent,
                 hostSessionId: nil,
-                title: name, titleSource: name == nil ? nil : .threadName,
+                title: name ?? mainHead.firstPrompt, titleSource: titleSource, firstPrompt: mainHead.firstPrompt,
                 cwd: mainHead.cwd, originalCwd: mainHead.cwd, branch: mainHead.branch,
                 lastUserInput: digest.lastPrompt, lastAssistantText: digest.lastAssistantText,
                 compactSummaryHead: nil, prURL: nil,

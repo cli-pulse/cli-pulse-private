@@ -44,10 +44,10 @@ public extension QARenderSnapshot {
     }
 
     /// What `hide-personal-info-session-notebook` looks for: every title,
-    /// branch, prompt, answer, summary, pull-request link, folder and session
-    /// key of the sample, each project's folder name, every note, and
-    /// "/Users/". Not anything shorter than five characters (the branch
-    /// "main" is a word).
+    /// first prompt, branch, last prompt, answer, summary, pull-request link,
+    /// folder and session key of the sample, each project's folder name,
+    /// every note, and "/Users/". Not anything shorter than five characters
+    /// (the branch "main" is a word).
     static func sessionNotebookPersonalStrings(now: Date) -> [String] {
         var found: Set<String> = ["/Users/"]
         func add(_ value: String?) {
@@ -55,7 +55,7 @@ public extension QARenderSnapshot {
             found.insert(value)
         }
         for digest in sessionNotebookDigests(now: now) {
-            for value in [digest.title, digest.branch, digest.lastUserInput, digest.lastAssistantText,
+            for value in [digest.title, digest.firstPrompt, digest.branch, digest.lastUserInput, digest.lastAssistantText,
                           digest.compactSummaryHead, digest.prURL, digest.cwd, digest.key] {
                 add(value)
             }
@@ -92,6 +92,7 @@ public extension QARenderSnapshot {
             SessionDigest(
                 key: "claude:sample-demo-app/a2", aliasKeys: [], tool: .claude, sessionId: "a2",
                 title: "Fix the login redirect loop", titleSource: .customTitle,
+                firstPrompt: "The login page redirects forever.",
                 cwd: app + "/.claude/worktrees/fix-login", originalCwd: app + "/.claude/worktrees/fix-login",
                 branch: "fix/login-redirect",
                 lastUserInput: "Open a pull request when the tests pass.",

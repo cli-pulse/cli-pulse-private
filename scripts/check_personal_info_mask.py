@@ -100,8 +100,8 @@ This reads the app targets' Swift (and one Core file) and checks five things:
 
   7. A SESSION DIGEST'S TEXT STAYS IN CLIPULSECORE (v1.66, the session notebook).
      `SessionDigest` carries what the session notebook read from a
-     conversation or a folder: its title, folders, branch, last prompt and
-     answer, summary, pull request, ids and log paths; the notebook store
+     conversation or a folder: its title, folders, branch, first and last
+     prompt, last answer, summary, pull request, ids and log paths; the notebook store
      carries the user's notes. An app shows them only through
      `SessionWorkbench`, which leaves them out while the switch is on, so:
        * `struct SessionDigest` and `struct SessionNotebook` are not `public`
@@ -162,7 +162,7 @@ VISIBLE = re.compile(r"\b(public|open|package)\b")
 INTERNAL_TYPES = [(DIGEST, "SessionDigest"), (NOTEBOOK, "SessionNotebook")]
 NOTEBOOK_GETTERS = [r"var\s+notebook\b", r"func\s+note\s*\(", r"func\s+projectNote\s*\("]
 DIGEST_PRIVATE_FIELDS = [
-    "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "cwd", "originalCwd",
+    "key", "aliasKeys", "sessionId", "hostSessionId", "title", "titleSource", "firstPrompt", "cwd", "originalCwd",
     "branch", "lastUserInput", "lastAssistantText", "compactSummaryHead", "prURL", "logPaths",
 ]
 # v1.60 (C9): views in CLIPulseCore that show a device's name, scanned like the

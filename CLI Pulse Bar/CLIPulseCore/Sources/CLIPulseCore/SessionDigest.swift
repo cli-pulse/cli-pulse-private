@@ -59,6 +59,8 @@ struct SessionDigest: Codable, Equatable, Sendable, Identifiable {
     var hostSessionId: String?
     var title: String?
     var titleSource: TitleSource?
+    /// The start of the first prompt: the title when there is no better one.
+    var firstPrompt: String?
     /// The folder the session works in now.
     var cwd: String?
     /// The folder it started in (Claude files its log under that one).

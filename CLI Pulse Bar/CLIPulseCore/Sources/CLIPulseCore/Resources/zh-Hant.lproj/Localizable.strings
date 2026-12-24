@@ -2180,7 +2180,7 @@
 "session_notebook.invite_reads_title" = "它會讀取對話內容，而不只是用量";
 "session_notebook.invite_reads" = "它會從 CLI Pulse 已在掃描的工作階段日誌中讀取每個工作階段的標題、分支和 PR 連結，你第一則提示詞、最後一則提示詞和最後一段回答的開頭，壓縮摘要的開頭，以及上下文的使用量。它也會讀取 ~/.codex/session_index.jsonl 和 ~/.claude/sessions/。看起來像金鑰或權杖的文字會先被移除（盡力而為）。";
 "session_notebook.invite_stays_title" = "它只留在這台 Mac 上";
-"session_notebook.invite_stays" = "不會上傳，也不會同步。讀到的內容會快取在這台 Mac 上，在你關閉記事本、在本機掃描中選擇「暫時不要」或登出時刪除。你的便條會另存成一個檔案，直到你刪除為止，登出後也會保留；App Store 版和直接下載版各自保存。你複製的恢復指令中含有工作階段的資料夾和 ID。";
+"session_notebook.invite_stays" = "不會上傳，也不會同步。讀到的內容會快取在這台 Mac 上，在你關閉記事本、在本機掃描中選擇「暫時不要」或登出時刪除。你的便條會另存成一個檔案，直到你刪除為止，登出後也會保留；App Store 版和直接下載版各自保存。你複製的恢復指令中含有工作階段的資料夾和 ID。交接提示詞中含有工作階段的標題、資料夾、分支和 PR 連結，你的提示詞和最後一段回答的開頭，你寫的下一步，以及日誌的路徑。";
 "session_notebook.invite_turn_on" = "開啟工作階段記事本";
 "session_notebook.invite_not_now" = "暫時不要";
 "session_notebook.invite_later" = "你隨時可以在「設定 › 隱私」裡開啟或關閉它。";
@@ -2188,6 +2188,7 @@
 "session_notebook.only_waiting_help" = "只顯示在等你的工作階段：等你核准、向你提問、本輪完成或已中斷、發生錯誤。Codex 不會記錄核准請求，所以在等你核准的 Codex 工作階段不計入。「工具或核准」的工作階段也不計入，因為那可能只是耗時較長的指令。";
 "session_notebook.show_automated" = "自動執行（%d）";
 "session_notebook.show_automated_help" = "顯示自行執行的工作階段，例如排程任務和 codex exec 執行。";
+"session_notebook.filter_placeholder" = "依標題、專案、提示詞或便條篩選";
 "session_notebook.open_in_window" = "在視窗中開啟";
 "session_notebook.keep_on_top" = "保持在最上層";
 "session_notebook.no_folder" = "沒有資料夾";
@@ -2230,6 +2231,8 @@
 "session_notebook.show_folder" = "在 Finder 中顯示資料夾";
 "session_notebook.open_pull_request" = "開啟 PR";
 "session_notebook.copy_session_id" = "複製工作階段 ID";
+"session_notebook.copy_hand_off" = "複製交接提示詞";
+"session_notebook.hand_off_warning" = "貼到哪個服務，哪個服務就會讀到這個工作階段的日誌";
 "session_notebook.copied" = "已複製";
 "session_notebook.show_details" = "顯示詳細資訊";
 "session_notebook.hide_details" = "隱藏詳細資訊";
@@ -2240,6 +2243,7 @@
 "session_notebook.save_failed" = "便條的最後一次修改無法儲存。";
 "session_notebook.empty" = "最近 30 天這台 Mac 上沒有 Claude Code 或 Codex 工作階段。";
 "session_notebook.empty_waiting" = "沒有在等你的工作階段。";
+"session_notebook.empty_filter" = "沒有符合的工作階段。篩選只看標題、專案、分支、便條和備註，以及最後一則提示詞和最後一段回答的開頭，不看整段對話。";
 "session_notebook.reading" = "正在讀取工作階段日誌…";
 "session_notebook.empty_only_automated" = "最近 30 天這台 Mac 上只有自動執行的工作階段。開啟上方的「自動執行」即可查看。";
 "session_notebook.all_sessions" = "活躍和最近的工作階段（%d）";

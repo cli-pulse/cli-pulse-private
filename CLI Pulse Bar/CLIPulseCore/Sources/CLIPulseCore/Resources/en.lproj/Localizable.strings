@@ -2192,7 +2192,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.invite_reads_title" = "It reads your conversations, not just usage";
 "session_notebook.invite_reads" = "From the session logs CLI Pulse already scans, it reads each session's title, branch and pull-request links, the start of your first prompt, of your last prompt and of the last answer, the start of a compaction summary, and how full the context is. It also reads ~/.codex/session_index.jsonl and ~/.claude/sessions/. Text that looks like a key or token is removed first, as far as CLI Pulse can tell.";
 "session_notebook.invite_stays_title" = "It stays on this Mac";
-"session_notebook.invite_stays" = "Nothing is uploaded or synced. What it reads is cached on this Mac and deleted when you turn the notebook off, choose “Not now” for the local scan, or sign out. Your notes are kept in a file of their own until you delete them, also after you sign out; the App Store and direct-download versions each keep their own. A resume command you copy contains the session's folder and ID.";
+"session_notebook.invite_stays" = "Nothing is uploaded or synced. What it reads is cached on this Mac and deleted when you turn the notebook off, choose “Not now” for the local scan, or sign out. Your notes are kept in a file of their own until you delete them, also after you sign out; the App Store and direct-download versions each keep their own. A resume command you copy contains the session's folder and ID. A hand-off prompt contains its title, folder, branch and pull-request link, the start of your prompts and of the last answer, your next step, and the path of its log.";
 "session_notebook.invite_turn_on" = "Turn On Session Notebook";
 "session_notebook.invite_not_now" = "Not now";
 "session_notebook.invite_later" = "You can turn it on or off any time in Settings › Privacy.";
@@ -2200,6 +2200,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.only_waiting_help" = "Show only the sessions waiting for you: an approval, a question, a finished or interrupted turn, or an error. Codex doesn't record its approval prompts, so a session waiting at one isn't counted. A session at “Tool or approval” isn't counted either: that may be a long command.";
 "session_notebook.show_automated" = "Automated (%d)";
 "session_notebook.show_automated_help" = "Show sessions that ran on their own, such as scheduled tasks and codex exec runs.";
+"session_notebook.filter_placeholder" = "Filter by title, project, prompt or note";
 "session_notebook.open_in_window" = "Open in Window";
 "session_notebook.keep_on_top" = "Keep on Top";
 "session_notebook.no_folder" = "No folder";
@@ -2242,6 +2243,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.show_folder" = "Show Folder in Finder";
 "session_notebook.open_pull_request" = "Open Pull Request";
 "session_notebook.copy_session_id" = "Copy Session ID";
+"session_notebook.copy_hand_off" = "Copy Hand-off Prompt";
+"session_notebook.hand_off_warning" = "The service you paste it into will read this session's log";
 "session_notebook.copied" = "Copied";
 "session_notebook.show_details" = "Show details";
 "session_notebook.hide_details" = "Hide details";
@@ -2252,6 +2255,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "session_notebook.save_failed" = "Your last change to the notes couldn't be saved.";
 "session_notebook.empty" = "No Claude Code or Codex sessions on this Mac in the last 30 days.";
 "session_notebook.empty_waiting" = "No session is waiting for you.";
+"session_notebook.empty_filter" = "No session matches. The filter looks at titles, projects, branches, notes and the start of the last prompt and answer, not at whole conversations.";
 "session_notebook.reading" = "Reading your session logs…";
 "session_notebook.empty_only_automated" = "In the last 30 days this Mac has only automated sessions. Turn on “Automated” above to see them.";
 "session_notebook.all_sessions" = "Active and recent sessions (%d)";

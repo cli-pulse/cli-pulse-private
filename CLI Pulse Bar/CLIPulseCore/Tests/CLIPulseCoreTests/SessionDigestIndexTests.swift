@@ -407,6 +407,107 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(digests.first?.lastAssistantText, "Broke it.")
     }
 
+    func test_a_codex_session_without_a_name_is_named_by_its_first_prompt() async throws {
+        let turns = [X.event("task_started", at: 1), X.userMessage("add a parser", at: 1), X.event("task_complete", at: 2),
+                     X.event("task_started", at: 3), X.userMessage("now test it", at: 3), X.event("task_complete", at: 4)]
+        for (id, originator, source) in [("t-1", "codex_cli_rs", "cli"), ("t-2", "codex_cli_rs", "cli"), ("t-3", "codex_exec", "exec")] {
+            try write(lines([X.meta(originator: originator, source: source, ["id": id])] + turns),
+                      to: codexRoot.appendingPathComponent("2026/12/08/rollout-\(id).jsonl"), at: 3604)
+        }
+        try write(X.json(["id": "t-1", "thread_name": "demo thread"]) + "\n", to: codexIndex, at: 3604)
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        let byId = Dictionary(uniqueKeysWithValues: digests.map { ($0.sessionId, $0) })
+        XCTAssertEqual(byId["t-1"]?.title, "demo thread", "its name first")
+        XCTAssertEqual(byId["t-1"]?.titleSource, .threadName)
+        XCTAssertEqual(byId["t-1"]?.firstPrompt, "add a parser")
+        XCTAssertEqual(byId["t-2"]?.title, "add a parser")
+        XCTAssertEqual(byId["t-2"]?.titleSource, .firstPrompt)
+        XCTAssertEqual(byId["t-2"]?.lastUserInput, "now test it")
+        XCTAssertNil(byId["t-3"]?.title, "nobody typed in an automated run")
+        XCTAssertNil(byId["t-3"]?.titleSource)
+        XCTAssertNil(byId["t-3"]?.firstPrompt)
+    }
+
+    func test_a_codex_session_is_named_once_its_first_prompt_is_there() async throws {
+        let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        try write(lines([X.meta()]), to: url, at: 3600)
+        let index = await started(settings())
+        await index.refresh()
+        var digests = await index.digests
+        XCTAssertNil(try XCTUnwrap(digests.first).title)
+
+        try append(lines([X.event("task_started", at: 1), X.userMessage("add a parser", at: 1)]), to: url, at: 3601)
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "add a parser")
+
+        try append(lines([X.userMessage("now test it", at: 2)]), to: url, at: 3602)
+        await index.refresh()
+        digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "add a parser", "the first one stays")
+        XCTAssertEqual(digests.first?.lastUserInput, "now test it")
+    }
+
+    /// The rest of a rollout that had no prompt in what is looked through is
+    /// not looked at, nor is its start read again each time it grows.
+    func test_the_first_prompt_is_not_looked_for_again_in_a_long_rollout() async throws {
+        let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        let padding = X.responseItem(String(repeating: "x", count: CodexLogHead.promptReadLimit), at: 1)
+        try write(lines([X.meta(), padding]), to: url, at: 3601)
+        let index = await started(settings())
+        await index.refresh()
+
+        // Written over at its start, which only a second look would see.
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.write(contentsOf: Data(lines([X.meta(), X.userMessage("add a parser", at: 1)]).utf8))
+        try handle.close()
+        try append(lines([X.userMessage("now test it", at: 2)]), to: url, at: 3602)
+        await index.refresh()
+        let stats = await index.lastScanStats
+        XCTAssertEqual(stats.appendReads, 1)
+        let digests = await index.digests
+        XCTAssertEqual(digests.first?.lastUserInput, "now test it")
+        XCTAssertNil(try XCTUnwrap(digests.first).firstPrompt)
+    }
+
+    /// A long rollout that could not be opened at first was not looked
+    /// through: its first prompt is looked for once it can be.
+    func test_a_long_rollout_opened_late_gets_its_first_prompt() async throws {
+        let url = codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl")
+        let padding = X.responseItem(String(repeating: "x", count: CodexLogHead.promptReadLimit), at: 1)
+        try write(lines([X.meta(), X.userMessage("add a parser", at: 1), padding]), to: url, at: 3601)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        let index = await started(settings())
+        await index.refresh()
+        let unread = await index.digests
+        XCTAssertEqual(unread, [], "it cannot be opened")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try append(lines([X.userMessage("now test it", at: 2)]), to: url, at: 3602)
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.first?.title, "add a parser")
+        XCTAssertEqual(digests.first?.lastUserInput, "now test it")
+    }
+
+    /// A chat a person started in another app through Codex is theirs, but no
+    /// link opens it in Codex's app.
+    func test_another_apps_codex_session_gets_no_codex_link() async throws {
+        let turn = [X.event("task_started", at: 1), X.userMessage("add a parser", at: 1), X.event("task_complete", at: 2)]
+        for (id, originator, source) in [("t-1", "sample_desktop", "vscode"), ("t-2", "Codex Desktop", "vscode"),
+                                         ("t-3", "sample_desktop", "cli")] {
+            try write(lines([X.meta(originator: originator, source: source, ["id": id, "thread_source": "user"])] + turn),
+                      to: codexRoot.appendingPathComponent("2026/12/08/rollout-\(id).jsonl"), at: 3602)
+        }
+        let index = await started(settings())
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: digests.map { ($0.sessionId, $0.origin) }),
+                       ["t-1": .unknown, "t-2": .desktop, "t-3": .terminal])
+    }
+
     func test_codex_names_are_read_again_only_when_their_index_changes() async throws {
         try write(lines([X.meta(), X.event("task_complete", at: 6)]),
                   to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3606)
@@ -1107,6 +1208,26 @@ final class SessionDigestIndexTests: XCTestCase {
         SessionDigestIndex.saveCache(["/tmp/demo.jsonl": entry], in: cacheFolder, build: "100")
         XCTAssertEqual(SessionDigestIndex.loadCache(in: cacheFolder, build: "100"), ["/tmp/demo.jsonl": entry])
         XCTAssertNil(SessionDigestIndex.loadCache(in: cacheFolder, build: "101"))
+    }
+
+    /// What the version before cached lacks the first prompt: its logs are
+    /// read again, though none of them changed.
+    func test_a_log_the_version_before_cached_gets_its_new_fields() async throws {
+        try write(lines([X.meta(), X.event("task_started", at: 1), X.userMessage("add a parser", at: 1), X.event("task_complete", at: 2)]),
+                  to: codexRoot.appendingPathComponent("2026/12/08/rollout-t-1.jsonl"), at: 3602)
+        var older = settings()
+        older.build = "100"
+        await started(older).refresh()
+        var cached = try XCTUnwrap(SessionDigestIndex.loadCache(in: cacheFolder, build: "100"))
+        for path in cached.keys { cached[path]?.codexHead?.firstPrompt = nil }
+        SessionDigestIndex.saveCache(cached, in: cacheFolder, build: "100")
+
+        var newer = settings()
+        newer.build = "101"
+        let index = await started(newer)
+        await index.refresh()
+        let digests = await index.digests
+        XCTAssertEqual(digests.map(\.title), ["add a parser"])
     }
 
     func test_clear_forgets_everything_and_reads_nothing_until_started() async throws {

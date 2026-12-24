@@ -191,7 +191,22 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(views.contains("if on { inviteDismissed = true }"))
         XCTAssertTrue(views.contains("reading: !feed.hasRead,"))
         XCTAssertTrue(views.contains("lacksFolderAccess: workbench.projects.isEmpty && "
-            + "CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()))"))
+            + "CostUsageScanner.lacksEveryLogFolder(CostUsageScanner.logProvidersWithoutFolderAccess()),"))
+    }
+
+    /// The live board passes on what is typed, and neither draws the field nor
+    /// says "no match" while personal information is hidden.
+    func testTheFieldFiltersTheBoardUnlessPersonalInformationIsHidden() throws {
+        let views = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(views.contains("hidePersonalInfo: hidePersonalInfo, numbers: numbers, query: query))"))
+        XCTAssertTrue(views.contains("query: $query)"))
+        XCTAssertTrue(views.contains(
+            "if !hidePersonalInfo && (!workbench.projects.isEmpty || !query.isEmpty) { searchField }"))
+        XCTAssertEqual(views.components(separatedBy: "searchField").count - 1, 2, "declared, and drawn there only")
+        XCTAssertTrue(views.contains("filtering: !hidePersonalInfo && query.contains { !$0.isWhitespace }"))
     }
 
     /// What is typed is not lost when its card or section scrolls away: the
@@ -206,6 +221,18 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertTrue(views.contains("noteDraft = project.note ?? \"\" editingNote = project.id"))
         XCTAssertTrue(views.contains("ProjectNoteEditor(text: $noteDraft)"))
         XCTAssertTrue(views.contains("struct ProjectNoteEditor: View { @Binding private var text: String"))
+    }
+
+    /// The hand-off prompt carries the next step in the card's field, also
+    /// one still being typed: the menu opens without ending the editing.
+    func testTheHandOffPromptCarriesTheStepInTheField() throws {
+        let views = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/SessionNotebookViews.swift"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(views.contains("commit() copy(handOff.prompt(nextStep: draft)) }"))
+        // The stored step when nothing is typed.
+        XCTAssertTrue(views.contains(".onAppear { draft = card.nextStep ?? \"\" baseline = draft }"))
     }
 
     /// Delete All Notes empties every open editor: none writes a deleted note
@@ -231,21 +258,24 @@ final class SessionNotebookViewsTests: XCTestCase {
         XCTAssertEqual(text(nil, nil), "")
     }
 
-    /// The empty board says why: still reading, no folder it may read, then
-    /// the filters, before "no sessions".
+    /// The empty board says why: still reading, no folder it may read, the
+    /// text typed, then the filters, before "no sessions".
     @MainActor
     func testTheEmptyBoardSaysWhyItIsEmpty() {
-        func text(_ reading: Bool, _ noAccess: Bool, _ waiting: Bool, _ automated: Int) -> String {
+        func text(_ reading: Bool, _ noAccess: Bool, _ filtering: Bool, _ waiting: Bool, _ automated: Int) -> String {
             SessionWorkbenchBoard.emptyText(
-                reading: reading, lacksFolderAccess: noAccess, onlyWaiting: waiting, hiddenAutomated: automated)
+                reading: reading, lacksFolderAccess: noAccess, filtering: filtering, onlyWaiting: waiting,
+                hiddenAutomated: automated)
         }
-        XCTAssertEqual(text(true, true, true, 1), L10n.sessionNotebook.reading)
-        XCTAssertEqual(text(false, true, true, 1), L10n.providers.grantAccessBody)
-        XCTAssertEqual(text(false, false, true, 1), L10n.sessionNotebook.emptyWaiting)
-        XCTAssertEqual(text(false, false, false, 1), L10n.sessionNotebook.emptyOnlyAutomated)
-        XCTAssertEqual(text(false, false, false, 0), L10n.sessionNotebook.empty)
-        XCTAssertEqual(Set([text(true, false, false, 0), text(false, true, false, 0), text(false, false, true, 0),
-                            text(false, false, false, 1), text(false, false, false, 0)]).count, 5)
+        XCTAssertEqual(text(true, true, true, true, 1), L10n.sessionNotebook.reading)
+        XCTAssertEqual(text(false, true, true, true, 1), L10n.providers.grantAccessBody)
+        XCTAssertEqual(text(false, false, true, true, 1), L10n.sessionNotebook.emptyFilter)
+        XCTAssertEqual(text(false, false, false, true, 1), L10n.sessionNotebook.emptyWaiting)
+        XCTAssertEqual(text(false, false, false, false, 1), L10n.sessionNotebook.emptyOnlyAutomated)
+        XCTAssertEqual(text(false, false, false, false, 0), L10n.sessionNotebook.empty)
+        XCTAssertEqual(Set([text(true, false, false, false, 0), text(false, true, false, false, 0),
+                            text(false, false, true, false, 0), text(false, false, false, true, 0),
+                            text(false, false, false, false, 1), text(false, false, false, false, 0)]).count, 6)
     }
 
     @MainActor

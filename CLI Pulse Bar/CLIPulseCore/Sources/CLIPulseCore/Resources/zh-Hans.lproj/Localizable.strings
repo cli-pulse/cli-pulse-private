@@ -2180,7 +2180,7 @@
 "session_notebook.invite_reads_title" = "它会读取对话内容，而不只是用量";
 "session_notebook.invite_reads" = "它从 CLI Pulse 已在扫描的会话日志中读取每个会话的标题、分支和 PR 链接，你第一条提示词、最后一条提示词和最后一段回答的开头，压缩摘要的开头，以及上下文的占用。它还会读取 ~/.codex/session_index.jsonl 和 ~/.claude/sessions/。看起来像密钥或令牌的文字会先被去掉（尽力而为）。";
 "session_notebook.invite_stays_title" = "它只留在这台 Mac 上";
-"session_notebook.invite_stays" = "不上传，也不同步。读到的内容缓存在这台 Mac 上，在你关闭记事本、在本地扫描中选择「暂时不要」或退出登录时删除。你的便签单独存成一个文件，直到你删除为止，退出登录后也会保留；App Store 版和直接下载版各存各的。你复制的恢复命令里含有会话的文件夹和 ID。";
+"session_notebook.invite_stays" = "不上传，也不同步。读到的内容缓存在这台 Mac 上，在你关闭记事本、在本地扫描中选择「暂时不要」或退出登录时删除。你的便签单独存成一个文件，直到你删除为止，退出登录后也会保留；App Store 版和直接下载版各存各的。你复制的恢复命令里含有会话的文件夹和 ID。交接提示词里含有会话的标题、文件夹、分支和 PR 链接，你的提示词和最后一段回答的开头，你写的下一步，以及日志的路径。";
 "session_notebook.invite_turn_on" = "打开会话记事本";
 "session_notebook.invite_not_now" = "暂时不要";
 "session_notebook.invite_later" = "你随时可以在「设置 › 隐私」里打开或关闭它。";
@@ -2188,6 +2188,7 @@
 "session_notebook.only_waiting_help" = "只显示在等你的会话：等你批准、向你提问、本轮完成或已中断、出错。Codex 不记录批准请求，所以在等你批准的 Codex 会话不计入。「工具或批准」的会话也不计入，因为那可能只是耗时较长的命令。";
 "session_notebook.show_automated" = "自动运行（%d）";
 "session_notebook.show_automated_help" = "显示自己运行的会话，例如定时任务和 codex exec 运行。";
+"session_notebook.filter_placeholder" = "按标题、项目、提示词或便签筛选";
 "session_notebook.open_in_window" = "在窗口中打开";
 "session_notebook.keep_on_top" = "保持在最前面";
 "session_notebook.no_folder" = "没有文件夹";
@@ -2230,6 +2231,8 @@
 "session_notebook.show_folder" = "在访达中显示文件夹";
 "session_notebook.open_pull_request" = "打开 PR";
 "session_notebook.copy_session_id" = "复制会话 ID";
+"session_notebook.copy_hand_off" = "复制交接提示词";
+"session_notebook.hand_off_warning" = "粘贴到哪个服务，哪个服务就会读到这个会话的日志";
 "session_notebook.copied" = "已复制";
 "session_notebook.show_details" = "显示详情";
 "session_notebook.hide_details" = "隐藏详情";
@@ -2240,6 +2243,7 @@
 "session_notebook.save_failed" = "便签的最后一次修改没能保存。";
 "session_notebook.empty" = "最近 30 天这台 Mac 上没有 Claude Code 或 Codex 会话。";
 "session_notebook.empty_waiting" = "没有在等你的会话。";
+"session_notebook.empty_filter" = "没有匹配的会话。筛选只看标题、项目、分支、便签和备注，以及最后一条提示词和最后一段回答的开头，不看整段对话。";
 "session_notebook.reading" = "正在读取会话日志…";
 "session_notebook.empty_only_automated" = "最近 30 天这台 Mac 上只有自动运行的会话。打开上方的「自动运行」即可查看。";
 "session_notebook.all_sessions" = "活跃和最近的会话（%d）";
