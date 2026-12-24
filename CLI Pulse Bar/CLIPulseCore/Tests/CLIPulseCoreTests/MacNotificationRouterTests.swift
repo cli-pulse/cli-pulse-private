@@ -283,22 +283,37 @@ final class MacNotificationRouterTests: XCTestCase {
 
     private final class Model: ObservableObject {
         @Published var focus: String?
-        @Published var onlyWaiting = false
-        @Published var query = ""
+        /// The filters the board was last drawn with.
+        var onlyWaiting = true
+        var query = "p0"
     }
 
+    /// Holds the filters as `SessionWorkbenchView` does, in the view: SwiftUI
+    /// limits how often such a value may change in one frame.
     private struct Harness: View {
         @ObservedObject var model: Model
+        @State private var onlyWaiting: Bool
+        @State private var query: String
         let store: SessionNotebookStore
         let now: Date
         let make: (Bool, String) -> SessionWorkbench
 
+        init(
+            model: Model, store: SessionNotebookStore, now: Date, make: @escaping (Bool, String) -> SessionWorkbench
+        ) {
+            self.model = model
+            _onlyWaiting = State(initialValue: model.onlyWaiting)
+            _query = State(initialValue: model.query)
+            (self.store, self.now, self.make) = (store, now, make)
+        }
+
         var body: some View {
-            ScrollView {
+            (model.onlyWaiting, model.query) = (onlyWaiting, query)
+            return ScrollView {
                 SessionWorkbenchBoard(
-                    workbench: make(model.onlyWaiting, model.query), store: store, onlyWaiting: $model.onlyWaiting,
+                    workbench: make(onlyWaiting, query), store: store, onlyWaiting: $onlyWaiting,
                     showAutomated: .constant(false), hidePersonalInfo: false, usage: [], showsCost: false, now: now,
-                    focus: $model.focus, query: $model.query)
+                    focus: $model.focus, query: $query)
             }
         }
     }
@@ -318,8 +333,6 @@ final class MacNotificationRouterTests: XCTestCase {
 
         for clickedFirst in [true, false] {
             let model = Model()
-            model.onlyWaiting = true
-            model.query = "p0"
             if clickedFirst { model.focus = far.id }
             let window = NSWindow(
                 contentRect: NSRect(x: -10_000, y: -10_000, width: 420, height: 300),
@@ -333,7 +346,8 @@ final class MacNotificationRouterTests: XCTestCase {
             func pump(_ timeout: TimeInterval, until reached: () -> Bool) {
                 let deadline = Date().addingTimeInterval(timeout)
                 repeat {
-                    window.contentView?.layoutSubtreeIfNeeded()
+                    // No layout by hand: that splits up the frame in which
+                    // the filters change, and hides a step that got lost.
                     RunLoop.main.run(until: Date().addingTimeInterval(0.02))
                 } while !reached() && Date() < deadline
             }
@@ -350,7 +364,7 @@ final class MacNotificationRouterTests: XCTestCase {
                 XCTAssertEqual(offset(), 0, "nothing was clicked")
                 model.focus = far.id
             }
-            pump(3) { model.focus == nil && offset() > 1_000 }
+            pump(10) { model.focus == nil && offset() > 1_000 }
             XCTAssertNil(model.focus, "done with it")
             XCTAssertEqual(model.query, "", "the text hid the card")
             XCTAssertFalse(model.onlyWaiting, "the card doesn't wait any more")

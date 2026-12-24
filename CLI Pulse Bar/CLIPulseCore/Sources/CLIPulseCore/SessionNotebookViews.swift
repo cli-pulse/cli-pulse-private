@@ -299,10 +299,13 @@ public struct SessionWorkbenchBoard: View {
             proxy.scrollTo(project)
             DispatchQueue.main.async { proxy.scrollTo(card, anchor: .center) }
             focus = nil
+        // Each in a turn of its own: SwiftUI stops calling `onChange` for a
+        // value that keeps changing within one frame, and the card is the
+        // third step when both filters hide it.
         case .clearFilter:
-            query = ""
+            DispatchQueue.main.async { query = "" }
         case .showAll:
-            onlyWaiting = false
+            DispatchQueue.main.async { onlyWaiting = false }
         case .forget:
             focus = nil
         }
