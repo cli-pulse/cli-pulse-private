@@ -237,7 +237,16 @@ public final class AntigravityUsageReader: @unchecked Sendable {
     public var canRead: Bool { lock.withLock { enabled } }
 
     /// What was read last; nil in a process that reads nothing.
-    var reading: AntigravityReading? { canRead ? load() : nil }
+    var reading: AntigravityReading? {
+        lock.withLock {
+            guard enabled else { return nil }
+            var kept = load()
+            // `read` keeps a failure before the start, for a crash. While the
+            // tool still runs it is none, and a refresh would show it.
+            if running { kept.failed = false }
+            return kept
+        }
+    }
 
     /// For the card's line under the limits.
     public var lastRead: Date? { reading?.readAt }

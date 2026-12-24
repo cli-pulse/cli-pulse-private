@@ -2486,7 +2486,10 @@ internal final class DataRefreshManager {
 
             let name = result.usage.provider
             if let existing = merged[name] {
-                // Collector data is fresher than cloud cache for quota providers.
+                // Collector data is fresher than cloud cache for quota providers,
+                // except Antigravity's limits (`readAt`): this Mac's last reading
+                // is shown, with its time on the card, even when another Mac has
+                // read them since. The account's row has no time to compare with.
                 // Preserve cloud activity/cost series, but always replace quota/tier state.
                 let mergedQuota = result.usage.quota ?? existing.quota
                 let mergedRemaining = result.usage.remaining ?? existing.remaining

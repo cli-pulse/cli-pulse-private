@@ -278,6 +278,39 @@ final class AntigravityUsageReaderTests: XCTestCase {
         XCTAssertEqual(mac.runs.count, 2)
     }
 
+    /// The start is kept as a failure, so that a crash leaves one. While the
+    /// tool runs it is none, and a refresh meanwhile must not say so.
+    func testNoFailureIsShownWhileTheToolRuns() async throws {
+        try isolateSharedCredentialOwner()
+        let mac = Mac()
+        let reader = mac.launch()
+        let gemini = collector { reader.reading }
+        func refreshed() async -> CollectorNotReadyReason? {
+            do {
+                _ = try await gemini.collect(config: entry)
+                return nil
+            } catch { return (error as? CollectorNotReadyFailure)?.reason }
+        }
+        var said: [CollectorNotReadyReason?] = []
+        mac.usage = nil
+        mac.during = {
+            XCTAssertEqual(reader.reading?.failed, false)
+            XCTAssertFalse(reader.lastTryFailed)
+            let stored = mac.defaults.data(forKey: AntigravityUsageReader.key)
+                .flatMap { try? JSONDecoder().decode(AntigravityReading.self, from: $0) }
+            XCTAssertEqual(stored?.failed, true, "a crash would leave no failure")
+            said.append(await refreshed())
+        }
+        // The second click comes after a failure that was one.
+        for _ in 0..<2 {
+            let answer = await reader.read(for: [entry])
+            XCTAssertEqual(answer, .failed)
+            XCTAssertEqual(reader.reading?.failed, true)
+            said.append(await refreshed())
+        }
+        XCTAssertEqual(said, [.antigravityWaiting, .antigravityFailed, .antigravityWaiting, .antigravityFailed])
+    }
+
     func testQuittingStopsTheToolAndStartsNoOther() async {
         let mac = Mac()
         let reader = mac.launch()
