@@ -2934,6 +2934,23 @@ public enum L10n {
         public static var allowCodexFolderHelp: String { tr("reset_credits.allow_codex_folder_help") }
     }
 
+    // MARK: - Antigravity's limits (1.67)
+
+    /// The Gemini card's button (`AntigravityLimitsRow`) and why a click
+    /// started nothing (`AntigravityReadAnswer`).
+    public enum antigravityLimits {
+        public static var read: String { tr("antigravity_limits.read") }
+        public static var reading: String { tr("antigravity_limits.reading") }
+        public static var whatItStarts: String { tr("antigravity_limits.what_it_starts") }
+        public static var stillRecent: String { tr("antigravity_limits.still_recent") }
+        public static var notHere: String { tr("antigravity_limits.not_here") }
+        public static var keychainDialog: String { tr("antigravity_limits.keychain_dialog") }
+        public static var screenLocked: String { tr("antigravity_limits.screen_locked") }
+        public static var keychainLocked: String { tr("antigravity_limits.keychain_locked") }
+        public static var noAccount: String { tr("antigravity_limits.no_account") }
+        public static var alreadyStarted: String { tr("antigravity_limits.already_started") }
+    }
+
     // MARK: - Antigravity HUD (1.66)
 
     public enum antigravityHUD {
@@ -2942,10 +2959,13 @@ public enum L10n {
         public static var sectionTitle: String { tr("antigravity_hud.section_title") }
         public static var connect: String { tr("antigravity_hud.connect") }
         public static var connectHelp: String { tr("antigravity_hud.connect_help") }
+        /// 1.67: where CLI Pulse can read Antigravity's limits, the HUD gets them too.
+        public static var connectHelpWithLimits: String { tr("antigravity_hud.connect_help_with_limits") }
         public static var connecting: String { tr("antigravity_hud.connecting") }
         public static var pairingHint: String { tr("antigravity_hud.pairing_hint") }
         public static var notRunning: String { tr("antigravity_hud.not_running") }
         public static var sharesNote: String { tr("antigravity_hud.shares_note") }
+        public static var sharesNoteWithLimits: String { tr("antigravity_hud.shares_note_with_limits") }
         public static var guide: String { tr("antigravity_hud.guide") }
         public static var guideLink: String { tr("antigravity_hud.guide_link") }
         public static func context(_ percent: Int) -> String { tr("antigravity_hud.context", percent) }

@@ -3288,7 +3288,8 @@ struct QASetupStates: View {
 }
 
 /// The reason lines `QARenderSurface.collectorReasons` draws: the card's own
-/// row (`CollectorOutcomeRow`) for the reasons told apart since 1.65.
+/// row (`CollectorOutcomeRow`) for the reasons told apart since 1.65; and,
+/// 1.67, the Gemini card's row that reads Antigravity's limits, in each state.
 struct QACollectorReasons: View {
     static let rows: [(kind: ProviderKind, reason: CollectorNotReadyReason)] = [
         (.codex, .folderAccess),
@@ -3297,7 +3298,18 @@ struct QACollectorReasons: View {
         (.cursor, .noBrowserSession),
         (.codex, .loginExpired),
         (.gemini, .antigravityNotShown),
+        (.gemini, .antigravityWaiting),
+        (.gemini, .antigravityFailed),
     ]
+
+    private static var limitsRows: [(lastRead: Date?, isReading: Bool, message: String?)] {
+        [
+            (nil, false, nil),
+            (nil, true, nil),
+            (nil, false, L10n.antigravityLimits.keychainLocked),
+            (Date().addingTimeInterval(-3 * 3600), false, nil),
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -3315,6 +3327,15 @@ struct QACollectorReasons: View {
                 .frame(width: 356, alignment: .leading)
                 .background(PulseTheme.cardBackground.opacity(0.5))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            ForEach(Self.limitsRows.indices, id: \.self) { index in
+                let row = Self.limitsRows[index]
+                AntigravityLimitsRow(
+                    lastRead: row.lastRead, isReading: row.isReading, message: row.message, onRead: {})
+                    .padding(10)
+                    .frame(width: 356, alignment: .leading)
+                    .background(PulseTheme.cardBackground.opacity(0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
         .padding(12)

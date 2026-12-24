@@ -140,7 +140,8 @@ public struct AntigravityHUDSettingsRows: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            note(L10n.antigravityHUD.sharesNote)
+            note(AntigravityUsageReader.isOfferedInThisBuild
+                ? L10n.antigravityHUD.sharesNoteWithLimits : L10n.antigravityHUD.sharesNote)
         }
     }
 

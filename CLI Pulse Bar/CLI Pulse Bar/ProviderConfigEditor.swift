@@ -837,10 +837,13 @@ struct ProviderConfigEditor: View {
                 : nil
         )
 
-        guard let collector = CollectorRegistry.collector(for: kind, config: probeConfig) else {
+        guard let registered = CollectorRegistry.collector(for: kind, config: probeConfig) else {
             testState = .failure(L10n.providerConfig.testNoCollector)
             return
         }
+        // 1.67: the one the refresh runs, which knows what was last read of
+        // Antigravity's limits. It does not start Antigravity's tool either.
+        let collector: any ProviderCollector = kind == .gemini ? GeminiCollector.mainApp : registered
 
         let start = Date()
         // What Strict privacy mode stopped this test reading (v1.55), so a

@@ -309,6 +309,38 @@ final class AntigravityUsageReaderTests: XCTestCase {
         XCTAssertEqual(mac.runs.count, 2, "only the click's own start")
     }
 
+    /// The one call that starts the tool is the button's, and the one place
+    /// that turns it on is the Mac app's launch.
+    func testOnlyTheMainAppsButtonMayStartAgy() throws {
+        let package = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        var found: [String: [String]] = [:]
+        var seen = 0
+        for root in ["Sources/CLIPulseCore", "../CLI Pulse Bar", "../CLIPulseHelper"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(
+                at: package.appendingPathComponent(root), includingPropertiesForKeys: nil))
+            for case let url as URL in files where url.pathExtension == "swift" {
+                seen += 1
+                for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+                where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                    for call in ["AntigravityUsageReader.shared.read(", "AntigravityUsageReader.enableForThisApp(",
+                                 "AntigravityUsageProcess.run(", "AntigravityLimitsButton.shared", "button.click(for:"]
+                    where line.contains(call) {
+                        found[call, default: []].append(url.lastPathComponent)
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(seen, 300, "the sources were not found")
+        XCTAssertEqual(found, [
+            "AntigravityUsageReader.shared.read(": ["AntigravityLimitsRow.swift"],
+            "AntigravityUsageReader.enableForThisApp(": ["CLIPulseBarApp.swift"],
+            "AntigravityUsageProcess.run(": ["AntigravityUsageReader.swift"],
+            "AntigravityLimitsButton.shared": ["AntigravityLimitsRow.swift"],
+            "button.click(for:": ["AntigravityLimitsRow.swift"],
+        ])
+    }
+
     /// The helper login item runs the registry's collector, which knows of no
     /// reading even in a process where the button is on.
     func testOnlyTheMainAppsCollectorKnowsTheReading() throws {
