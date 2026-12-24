@@ -37,6 +37,9 @@ final class SessionBannerPoster {
 
     private var policy: SessionBannerPolicy?
     private var announces: Set<SessionWaitReason> = []
+    /// The ids this run has shown and not taken away. macOS lists a banner
+    /// only a moment after it got it.
+    private var shown: Set<String> = []
     /// Whether what was shown has been taken away, so that a switch that is
     /// off asks Notification Center once and not at every change.
     private var isClear = false
@@ -104,23 +107,35 @@ final class SessionBannerPoster {
                 policy = SessionBannerPolicy(announces: announces, sameWait: sameWait)
                 self.announces = announces
                 isClear = false
-                leftOver = Set(await notices.delivered(prefix: prefix).map { String($0.dropFirst(prefix.count)) })
+                leftOver = Set(await up().map { String($0.dropFirst(prefix.count)) })
                 // The first read takes what waited before that question. A
                 // wait that began since is new.
                 isDue = true
             }
             guard let step = policy?.read(
                 banners.map(\.session), delivered: leftOver, onScreen: onScreen, now: now()) else { return }
-            notices.withdraw(step.withdraw.map { prefix + $0 })
+            withdraw(step.withdraw.map { prefix + $0 })
             for banner in banners where step.show.contains(banner.session) {
-                notices.show(id: prefix + banner.session.id, title: banner.title, body: banner.body, at: nil)
+                let id = prefix + banner.session.id
+                shown.insert(id)
+                notices.show(id: id, title: banner.title, body: banner.body, at: nil)
             }
             if let next = [step.next, until].compactMap({ $0 }).min() { wake(at: next) }
         }
     }
 
+    /// The ids that are up, or about to be.
+    private func up() async -> Set<String> {
+        await notices.delivered(prefix: prefix).union(shown)
+    }
+
     private func withdrawAll() async {
-        notices.withdraw(await notices.delivered(prefix: prefix).sorted())
+        withdraw(await up().sorted())
+    }
+
+    private func withdraw(_ ids: [String]) {
+        shown.subtract(ids)
+        notices.withdraw(ids)
     }
 
     private func wake(at date: Date) {

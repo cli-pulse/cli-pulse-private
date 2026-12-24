@@ -16,6 +16,8 @@ final class RecordedNotices: MacNotices {
     /// "+id" for each one shown, "-id" for each one taken away.
     private(set) var log: [String] = []
     private(set) var asked = 0
+    /// Whether it lists nothing yet, as macOS does right after it got a banner.
+    var isBehind = false
 
     init(leftOver: [String] = []) {
         for id in leftOver { up[id] = Notice(title: "", body: "") }
@@ -32,7 +34,7 @@ final class RecordedNotices: MacNotices {
 
     func delivered(prefix: String) async -> Set<String> {
         asked += 1
-        return Set(up.keys.filter { $0.hasPrefix(prefix) })
+        return isBehind ? [] : Set(up.keys.filter { $0.hasPrefix(prefix) })
     }
 
     func pending(prefix: String) async -> [String: Date] { [:] }
@@ -468,6 +470,40 @@ final class SessionBannersTests: XCTestCase {
         seen = await mac.update()
         XCTAssertEqual(seen, [])
         XCTAssertEqual(mac.notices.up.keys.sorted(), ["quota-Claude-Weekly-80"])
+    }
+
+    /// macOS lists a banner a moment after it got it. The switch can change in
+    /// between, and the banner names the project.
+    func testABannerMacOSDoesNotListYetGoesToo() async {
+        let changes: [(String, @MainActor (Mac) -> Void)] = [
+            ("hide personal information", { $0.hides = true }),
+            ("both switches off", { ($0.waitingSwitch, $0.finishedSwitch) = (false, false) }),
+            ("its switch off", { $0.waitingSwitch = false }),
+            ("the notebook off", { ($0.mode, $0.digests) = (.erased, nil) }),
+        ]
+        for (name, change) in changes {
+            let mac = mac()
+            mac.notices.isBehind = true
+            _ = await mac.update([])
+            var seen = await mac.update([digest()])
+            XCTAssertEqual(seen, ["+" + banner()], name)
+            change(mac)
+            seen = await mac.update()
+            XCTAssertEqual(seen, ["-" + banner()], name)
+            seen = await mac.update()
+            XCTAssertEqual(seen, [], "\(name): once")
+        }
+
+        // The other switch leaves it up, and the answer still takes it away.
+        let mac = mac()
+        mac.notices.isBehind = true
+        _ = await mac.update([])
+        _ = await mac.update([digest()])
+        mac.finishedSwitch = false
+        var seen = await mac.update()
+        XCTAssertEqual(seen, [])
+        seen = await mac.update([])
+        XCTAssertEqual(seen, ["-" + banner()], "answered")
     }
 
     /// The last run can have ended before it had taken them away.
