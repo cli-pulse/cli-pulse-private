@@ -960,9 +960,13 @@ extension AppState {
     ) {
         switch landing {
         case .localMode:
+            // 1.67: a click on a notification can launch the app, and may have
+            // chosen its tab before the restore got here.
+            let chosen = selectedTab
             continueWithoutAccount(
                 startRefreshing: startRefreshing
             )
+            if chosen != .settings { selectedTab = chosen }
         case .signIn:
             selectedTab = .settings
             // No session to restore and no local mode: signed out, whatever
@@ -1582,6 +1586,8 @@ extension AppState {
         // 1.66: the session notebook's index of this Mac's logs goes too; the
         // user's notes stay.
         SessionDigestFeed.shared.signedOut()
+        // The Sessions tab goes, and what it had open with it.
+        selectedManagedSessionID = nil
         #endif
         // Yield Score is account data as well: the rows and the account's
         // `track_git_activity`. Left set, a sign-out into local mode kept the

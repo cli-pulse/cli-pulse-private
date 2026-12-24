@@ -328,6 +328,26 @@ public enum AlertGenerator {
         return alerts
     }
 
+    /// 1.67: the ids of `evaluateQuotaAlerts` for every threshold a window is
+    /// past. The alert itself is only the one of the highest.
+    static func passedQuotaAlertIDs(providers: [ProviderUsage], thresholds: [Int]) -> Set<String> {
+        Set(thresholds
+            .flatMap { evaluateQuotaAlerts(providers: providers, thresholds: [$0]) }
+            .compactMap { $0["id"] as? String })
+    }
+
+    /// 1.67: how the ids of this provider's quota alerts begin, one for each
+    /// window it reports; the threshold follows.
+    static func quotaAlertPrefixes(_ provider: ProviderUsage) -> [String] {
+        let windows: [String]
+        if !provider.tiers.isEmpty {
+            windows = provider.tiers.filter { $0.quota > 0 }.map(\.name)
+        } else {
+            windows = (provider.quota ?? 0) > 0 && provider.remaining != nil ? ["Overall"] : []
+        }
+        return windows.map { "quota-\(provider.provider)-\($0)-" }
+    }
+
     /// Convert one of the dictionary alerts emitted above into an
     /// `AlertRecord` so it can flow through `RefreshPayload.alerts` alongside
     /// cloud-supplied alerts.

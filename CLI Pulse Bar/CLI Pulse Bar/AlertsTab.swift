@@ -33,11 +33,12 @@ struct AlertsTab: View {
 
     var body: some View {
         alertsContent
-            // Notification authorization is asked for here, and only here.
-            // Opening Alerts is the one moment that is foreground, post
-            // sign-in, and unambiguously *about* the thing the notification
-            // would carry. See `AppState.alertsTabDidAppear()` for why it is
-            // no longer attached to the Remote Control switch.
+            // Notification authorization is asked for here, and when a switch
+            // in Settings › Notifications is turned on
+            // (`MacNotificationPermission.ask`). Opening Alerts is foreground
+            // and unambiguously *about* the thing the notification would
+            // carry. See `AppState.alertsTabDidAppear()` for why it is no
+            // longer attached to the Remote Control switch.
             .task { state.alertsTabDidAppear() }
     }
 

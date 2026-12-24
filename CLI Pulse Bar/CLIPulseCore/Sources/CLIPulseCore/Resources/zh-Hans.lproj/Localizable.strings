@@ -152,6 +152,8 @@
 "settings.desktop_notifications_hint" = "配额不足或出错时发送提醒";
 "settings.session_quota_notifications" = "会话配额通知";
 "settings.session_quota_hint" = "5 小时会话配额用完时通知";
+"settings.notifications_denied" = "macOS 未允许 CLI Pulse 发送通知。";
+"settings.open_notification_settings" = "打开系统设置";
 "settings.alert_notifications" = "告警通知";
 "settings.session_quota_alerts" = "会话配额告警";
 "settings.check_provider_status" = "检查服务商状态";

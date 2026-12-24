@@ -152,6 +152,8 @@
 "settings.desktop_notifications_hint" = "Alert when quota is low or errors occur";
 "settings.session_quota_notifications" = "Session quota notifications";
 "settings.session_quota_hint" = "Notify when the 5-hour session quota runs out";
+"settings.notifications_denied" = "macOS doesn't allow notifications from CLI Pulse.";
+"settings.open_notification_settings" = "Open System Settings";
 "settings.alert_notifications" = "Alert notifications";
 "settings.session_quota_alerts" = "Session quota alerts";
 "settings.check_provider_status" = "Check provider status";

@@ -152,6 +152,8 @@
 "settings.desktop_notifications_hint" = "クォータ不足やエラー発生時に通知";
 "settings.session_quota_notifications" = "セッションのクォータ通知";
 "settings.session_quota_hint" = "5時間のセッションクォータを使い切ったときに通知";
+"settings.notifications_denied" = "macOS が CLI Pulse からの通知を許可していません。";
+"settings.open_notification_settings" = "システム設定を開く";
 "settings.alert_notifications" = "アラート通知";
 "settings.session_quota_alerts" = "セッションのクォータアラート";
 "settings.check_provider_status" = "プロバイダーの状態を確認";

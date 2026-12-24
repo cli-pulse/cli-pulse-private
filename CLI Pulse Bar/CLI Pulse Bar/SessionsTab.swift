@@ -6,7 +6,10 @@ struct SessionsTab: View {
     /// P1: open the real per-session terminal window (value-keyed WindowGroup
     /// in CLIPulseBarApp). DEVID-only; the CTA is gated on the same probe.
     @Environment(\.openWindow) private var openWindow
-    @State private var selectedManagedSessionId: String?
+    private var selectedManagedSessionId: String? {
+        get { state.selectedManagedSessionID }
+        nonmutating set { state.selectedManagedSessionID = newValue }
+    }
     @State private var promptText: String = ""
     /// User-explicit "Show output" toggle. Default OFF — output upload
     /// is happening regardless (helper writes events while RC is on),

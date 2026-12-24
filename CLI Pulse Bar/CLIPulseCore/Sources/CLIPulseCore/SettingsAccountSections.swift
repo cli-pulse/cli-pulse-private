@@ -23,6 +23,10 @@ import Foundation
 /// The rest needs a paired account and stays with it: the subscription, Remote
 /// Control, and the General / Display / Providers / Advanced picker.
 ///
+/// 1.67: Settings › Notifications is in the picker's General, and on its own
+/// wherever else this Mac reads something (`notifications`): those Macs have
+/// alerts too, and had no switch for them.
+///
 /// v1.56: two things no longer wait for a paired account.
 ///
 /// - **The Developer ID updater** (`AppUpdaterSection`, `#if DEVID_BUILD`) is
@@ -54,6 +58,8 @@ public struct SettingsAccountSections: Equatable, Sendable {
     public let companionCLI: Bool
     /// Settings › Privacy.
     public let privacy: Bool
+    /// Settings › Notifications outside the section picker.
+    public let notifications: Bool
     /// Settings › Advanced: what it holds, or nil for no Advanced at all.
     /// `.full` is the picker's; the others are drawn without a picker.
     public let advanced: Advanced?
@@ -118,6 +124,7 @@ public struct SettingsAccountSections: Equatable, Sendable {
         let scans = isAuthenticated || isLocalMode
         pairedAccountSettings = isAuthenticated && isPaired
         privacy = scans
+        notifications = scans && !pairedAccountSettings
         companionCLI = scans && runtimeOffersCompanionCLI
         if pairedAccountSettings {
             advanced = .full

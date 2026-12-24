@@ -760,6 +760,10 @@ public final class AppState: ObservableObject {
     /// local-managed-only without waiting for Supabase freshness.
     @Published public var localManagedSessions: [SessionControlSummary] = []
 
+    /// The managed session the Sessions tab has open. Here, not in the tab, so
+    /// that a click on a notification can open one (`MacNotificationRouter`).
+    @Published public var selectedManagedSessionID: String?
+
     /// Diagnostic snapshot from the most recent
     /// `refreshLocalSessionControlState` tick. Surfaced in the
     /// "Diagnose" panel under Sessions so the user (and Codex) can
