@@ -1186,6 +1186,10 @@
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Antigravity 的限额";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse 不会在这里显示 Antigravity 的限额。如需查看，请在「终端」中运行 agy usage。";
+"collector_status.antigravity_waiting" = "尚未读取 Antigravity 的限额";
+"collector_status.antigravity_waiting_hint" = "如需查看，请点按 Gemini 卡片上的「读取 Antigravity 的限额」。";
+"collector_status.antigravity_failed" = "无法读取 Antigravity 的限额";
+"collector_status.antigravity_failed_hint" = "请更新 agy，或在「终端」中运行 agy usage 查看原因。";
 "collector_status.not_set_up" = "未配置";
 "collector_status.not_set_up_hint" = "打开设置来连接这个服务商。";
 "collector_status.no_data" = "没有返回数据";

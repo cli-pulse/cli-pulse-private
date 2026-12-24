@@ -352,8 +352,8 @@ struct ProviderSettingsSection: View {
     private func statusColor(_ status: ProviderAccountRowStatus) -> Color {
         switch status {
         case .connected: return .green
-        case .needsReconnect: return .orange
-        case .sharedLoginTaken, .waitingForCodex, .antigravityNotShown: return .secondary
+        case .needsReconnect, .antigravityFailed: return .orange
+        case .sharedLoginTaken, .waitingForCodex, .antigravityNotShown, .antigravityWaiting: return .secondary
         }
     }
 

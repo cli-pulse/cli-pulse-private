@@ -16,10 +16,15 @@ public enum CollectorDataKind: Sendable {
 public struct CollectorResult: Sendable {
     public let usage: ProviderUsage
     public let dataKind: CollectorDataKind
+    /// 1.67: when it was read, for a result that every refresh shows again:
+    /// Antigravity's limits, which only a click reads (`AntigravityReading`).
+    /// nil: by this very collection.
+    public let readAt: Date?
 
-    public init(usage: ProviderUsage, dataKind: CollectorDataKind) {
+    public init(usage: ProviderUsage, dataKind: CollectorDataKind, readAt: Date? = nil) {
         self.usage = usage
         self.dataKind = dataKind
+        self.readAt = readAt
     }
 }
 

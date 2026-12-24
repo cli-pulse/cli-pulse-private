@@ -289,18 +289,18 @@ public struct ProviderCardUsage: Sendable, Equatable {
     }
 
     /// 1.67: whether a card without a quota warns "Quota data unavailable".
-    /// Not where its collector line has just said, as a plain fact, that
-    /// Antigravity's limits are not shown: there is nothing to put right.
+    /// Not where its collector line has just said that Antigravity's limits
+    /// are not shown, not read yet or could not be read: that is the reason.
     public static func warnsOfMissingQuota(supportsQuota: Bool, collectorOutcome: CollectorOutcome?) -> Bool {
-        supportsQuota && collectorOutcome != .notReady(.antigravityNotShown)
+        supportsQuota && collectorOutcome?.lacksAntigravityLimits != true
     }
 
     /// 1.67: whether the collector's line is true above the limits the card
-    /// draws. "Antigravity's limits are not shown" is not while the account
-    /// still holds some: what an earlier version left, until it is removed, or
-    /// what another Mac that still runs one sends.
+    /// draws. "Antigravity's limits are not shown", or not read, is not while
+    /// the account still holds some: what an earlier version left, until it is
+    /// removed, or what another Mac has read.
     public static func outcomeFits(_ outcome: CollectorOutcome, tiers: [TierDTO]) -> Bool {
-        outcome != .notReady(.antigravityNotShown) || !tiers.contains(where: AntigravityLimits.isOne)
+        !outcome.lacksAntigravityLimits || !tiers.contains(where: AntigravityLimits.isOne)
     }
 
     /// What the card's small chart says on hover and to VoiceOver: what the

@@ -741,6 +741,11 @@ public enum L10n {
         public static var antigravity: String { tr("collector_status.antigravity") }
         /// Names the command of Antigravity's own that shows them.
         public static var antigravityNotShownHint: String { tr("collector_status.antigravity_not_shown_hint") }
+        public static var antigravityWaiting: String { tr("collector_status.antigravity_waiting") }
+        /// Names the card's button (`antigravityLimits.read`), word for word.
+        public static var antigravityWaitingHint: String { tr("collector_status.antigravity_waiting_hint") }
+        public static var antigravityFailed: String { tr("collector_status.antigravity_failed") }
+        public static var antigravityFailedHint: String { tr("collector_status.antigravity_failed_hint") }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
         public static var noData: String { tr("collector_status.no_data") }

@@ -4,10 +4,10 @@ import Foundation
 
 /// 1.66: CLI Pulse's end of Pulse Bridge v1, with the Antigravity HUD that
 /// runs on this Mac. It reads the HUD's current session while the Gemini card
-/// is on screen, and would tell the HUD Antigravity's limits each time the
-/// Gemini collector read them (`GeminiCollector.mainApp`): since 1.67 nothing
-/// reads them, so it sends none. The main app only: the helper login item has
-/// no part in it.
+/// is on screen, and tells the HUD Antigravity's limits each time the user has
+/// them read (`AntigravityUsageReader`): since 1.67 only the Developer ID app
+/// can, so the App Store app sends none. The main app only: the helper login
+/// item has no part in it.
 ///
 /// Silent by design. On its own it looks for a HUD only where Antigravity is
 /// used, or when it is paired, and after a miss not again for `probeInterval`;

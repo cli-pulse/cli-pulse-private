@@ -287,6 +287,19 @@ final class KeychainInteraction: @unchecked Sendable {
     #endif
 }
 
+#if os(macOS)
+extension KeychainInteraction {
+    /// 1.67: whether the login keychain is unlocked. Asks for its state only:
+    /// no item, no dialog, and nothing the switch above is for. An error
+    /// counts as locked.
+    static func loginKeychainIsUnlocked() -> Bool {
+        if KeychainTestBoundary.refusesRealReads { return false }
+        var state: UInt32 = 0
+        return SecKeychainGetStatus(nil, &state) == errSecSuccess && state & kSecUnlockStateStatus != 0
+    }
+}
+#endif
+
 extension KeychainInteraction.Raw {
     /// The real keychain, except under XCTest (`KeychainTestBoundary`).
     static let live = KeychainInteraction.Raw(

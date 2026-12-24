@@ -6,6 +6,7 @@ import XCTest
 /// Where Antigravity is used and nothing else gives Gemini limits, the card says
 /// that Antigravity's are not shown; a Gemini CLI login that works still gives
 /// its own, and one that should work and does not still says what is wrong.
+/// What the Developer ID app reads on a click: `AntigravityUsageReaderTests`.
 ///
 /// Every sign-in here is invented, and no test reads this Mac's keychain, its
 /// home folder or the network.
@@ -43,7 +44,7 @@ final class GeminiWithAntigravityTests: XCTestCase {
     private func collector(
         file: Data?, antigravity: Bool = true, google: @escaping Google = serving
     ) -> GeminiCollector {
-        GeminiCollector(onAntigravityQuota: nil, environment: .init(
+        GeminiCollector(environment: .init(
             ownTokens: { _, _ in nil },
             read: { $0.hasSuffix("/.gemini/oauth_creds.json") ? file : nil },
             antigravityIsUsed: { antigravity },

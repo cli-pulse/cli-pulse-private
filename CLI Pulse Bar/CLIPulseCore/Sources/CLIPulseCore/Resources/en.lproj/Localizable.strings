@@ -1195,6 +1195,10 @@ This switch used to also enable remote CLI sessions and remote permission approv
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Antigravity's limits";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse does not show Antigravity's limits here. To see them, run agy usage in Terminal.";
+"collector_status.antigravity_waiting" = "Antigravity's limits not read yet";
+"collector_status.antigravity_waiting_hint" = "To see them, click “Read Antigravity's limits” on the Gemini card.";
+"collector_status.antigravity_failed" = "Antigravity's limits could not be read";
+"collector_status.antigravity_failed_hint" = "Update agy, or run agy usage in Terminal to see why.";
 "collector_status.not_set_up" = "Not set up";
 "collector_status.not_set_up_hint" = "Open Settings to connect this provider.";
 "collector_status.no_data" = "No data returned";

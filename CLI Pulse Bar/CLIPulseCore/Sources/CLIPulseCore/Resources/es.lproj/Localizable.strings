@@ -1100,6 +1100,10 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 /* 1.67: Antigravity is used and nothing else gives Gemini limits. "agy usage" is a command and stays as it is */
 "collector_status.antigravity" = "Límites de Antigravity";
 "collector_status.antigravity_not_shown_hint" = "CLI Pulse no muestra aquí los límites de Antigravity. Para verlos, ejecuta agy usage en Terminal.";
+"collector_status.antigravity_waiting" = "Los límites de Antigravity aún no se han leído";
+"collector_status.antigravity_waiting_hint" = "Para verlos, haz clic en «Leer los límites de Antigravity» en la tarjeta de Gemini.";
+"collector_status.antigravity_failed" = "No se pudieron leer los límites de Antigravity";
+"collector_status.antigravity_failed_hint" = "Actualiza agy o ejecuta agy usage en Terminal para ver el motivo.";
 "collector_status.not_set_up" = "Sin configurar";
 "collector_status.not_set_up_hint" = "Abre Ajustes para conectar este proveedor.";
 "collector_status.no_data" = "Sin datos";
