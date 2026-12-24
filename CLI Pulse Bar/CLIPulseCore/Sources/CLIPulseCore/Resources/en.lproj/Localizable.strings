@@ -151,7 +151,7 @@
 "settings.desktop_notifications" = "Desktop notifications";
 "settings.desktop_notifications_hint" = "Alert when quota is low or errors occur";
 "settings.session_quota_notifications" = "Session quota notifications";
-"settings.session_quota_hint" = "Notify when the 5-hour session quota runs out";
+"settings.session_quota_hint" = "Notify when a quota passes your thresholds, and when a limit past your highest threshold should be back";
 "settings.session_waiting_notifications" = "Session needs you";
 "settings.session_waiting_hint" = "Notify when a Claude Code session in a terminal asks for approval, asks a question or stops on an error, and when a Claude session CLI Pulse started asks for approval";
 "settings.session_finished_notifications" = "Session finished its turn";
@@ -1891,6 +1891,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "alert_kind.quota_message" = "Quota window “%1$@” is %2$@%% used (%3$@%% left).";
 "alert_kind.quota_message_reset" = "Quota window “%1$@” is %2$@%% used (%3$@%% left, resets %4$@).";
 "alert_kind.quota_title" = "%1$@ %2$@ at %3$@%%";
+"quota_reset.title" = "%@ limit should be back";
+"quota_reset.body" = "“%@” was past your highest threshold and was due to reset.";
 "alert_kind.session_cpu_message_process" = "Process CPU is %1$@%% for %2$@.";
 "alert_kind.session_cpu_message_process_in_project" = "Process CPU is %1$@%% for %2$@ in %3$@.";
 "alert_kind.session_cpu_message_process_in_hidden_project" = "Process CPU is %1$@%% for %2$@ in a hidden project.";

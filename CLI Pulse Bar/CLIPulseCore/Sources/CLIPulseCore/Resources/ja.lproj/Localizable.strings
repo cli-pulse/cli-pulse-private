@@ -151,7 +151,7 @@
 "settings.desktop_notifications" = "デスクトップ通知";
 "settings.desktop_notifications_hint" = "クォータ不足やエラー発生時に通知";
 "settings.session_quota_notifications" = "セッションのクォータ通知";
-"settings.session_quota_hint" = "5時間のセッションクォータを使い切ったときに通知";
+"settings.session_quota_hint" = "クォータがしきい値を超えたときと、最も高いしきい値を超えた上限がリセットされたはずのときに通知";
 "settings.session_waiting_notifications" = "セッションがあなたを待っているとき";
 "settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したとき、および CLI Pulse が開始した Claude のセッションが承認を求めたときに通知";
 "settings.session_finished_notifications" = "セッションの応答が終わったとき";
@@ -1892,6 +1892,8 @@
 "alert_kind.quota_message" = "クォータ期間「%1$@」は %2$@%% 使用済みです（残り %3$@%%）。";
 "alert_kind.quota_message_reset" = "クォータ期間「%1$@」は %2$@%% 使用済みです（残り %3$@%%、%4$@ にリセット）。";
 "alert_kind.quota_title" = "%1$@ の「%2$@」クォータが %3$@%% に到達";
+"quota_reset.title" = "%@ の上限がリセットされたはずです";
+"quota_reset.body" = "「%@」は最も高いしきい値を超えていて、リセットの予定時刻になりました。";
 "alert_kind.session_cpu_message_process" = "%2$@ のプロセス CPU は %1$@%% です。";
 "alert_kind.session_cpu_message_process_in_project" = "%3$@ 内の %2$@ のプロセス CPU は %1$@%% です。";
 "alert_kind.session_cpu_message_process_in_hidden_project" = "非表示のプロジェクト内の %2$@ のプロセス CPU は %1$@%% です。";

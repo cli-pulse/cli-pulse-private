@@ -151,7 +151,7 @@
 "settings.desktop_notifications" = "桌面通知";
 "settings.desktop_notifications_hint" = "配額不足或出錯時傳送提醒";
 "settings.session_quota_notifications" = "工作階段配額通知";
-"settings.session_quota_hint" = "5 小時工作階段配額用完時通知";
+"settings.session_quota_hint" = "配額超過你的臨界值時通知；超過最高臨界值的限額應該已恢復時也會通知";
 "settings.session_waiting_notifications" = "工作階段在等你";
 "settings.session_waiting_hint" = "終端機裡的 Claude Code 工作階段請你核准、向你提問或因錯誤停下時通知；CLI Pulse 啟動的 Claude 工作階段請你批准時也會通知";
 "settings.session_finished_notifications" = "工作階段完成了一輪";
@@ -1879,6 +1879,8 @@
 "alert_kind.quota_message" = "「%1$@」配額已使用 %2$@%%（剩餘 %3$@%%）。";
 "alert_kind.quota_message_reset" = "「%1$@」配額已使用 %2$@%%（剩餘 %3$@%%，%4$@ 重置）。";
 "alert_kind.quota_title" = "%1$@「%2$@」配額已使用 %3$@%%";
+"quota_reset.title" = "%@ 的限額應該已恢復";
+"quota_reset.body" = "「%@」先前超過了你的最高臨界值，現在到了預定的重置時間。";
 "alert_kind.session_cpu_message_process" = "%2$@ 程序的 CPU 使用率為 %1$@%%。";
 "alert_kind.session_cpu_message_process_in_project" = "%3$@ 中 %2$@ 程序的 CPU 使用率為 %1$@%%。";
 "alert_kind.session_cpu_message_process_in_hidden_project" = "隱藏的專案中 %2$@ 程序的 CPU 使用率為 %1$@%%。";

@@ -3454,6 +3454,13 @@ public enum L10n {
         public static var sourceSwarm: String { tr("alert_kind.source_swarm") }
     }
 
+    /// 1.67: the notification for a limit that should be back
+    /// (`QuotaResetNotices`). `limit` is the limit's name on the card.
+    public enum quotaReset {
+        public static func title(_ provider: String) -> String { tr("quota_reset.title", provider) }
+        public static func body(_ limit: String) -> String { tr("quota_reset.body", limit) }
+    }
+
     // MARK: - Siri / Shortcuts (runtime text)
 
     /// Text the App Intents build at RUNTIME — dialogs and the spoken summary.

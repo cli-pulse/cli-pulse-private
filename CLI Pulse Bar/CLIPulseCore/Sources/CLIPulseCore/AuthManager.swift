@@ -1436,6 +1436,10 @@ extension AppState {
         if userId != session.userId { resetWebhookEventFilter() }
         // 1.60: "Last cloud upload" was the other account's.
         if !userId.isEmpty, userId != session.userId { CloudUploadStatusStore.shared.reset() }
+        #if os(macOS)
+        // 1.67: and so were the limits.
+        if !userId.isEmpty, userId != session.userId { quotaResetNotices.withdrawAll() }
+        #endif
         userId = session.userId
         userName = session.userName
         userEmail = session.userEmail
@@ -1588,6 +1592,8 @@ extension AppState {
         SessionDigestFeed.shared.signedOut()
         // The Sessions tab goes, and what it had open with it.
         selectedManagedSessionID = nil
+        // 1.67: the limits were this account's.
+        quotaResetNotices.withdrawAll()
         #endif
         // Yield Score is account data as well: the rows and the account's
         // `track_git_activity`. Left set, a sign-out into local mode kept the
