@@ -118,8 +118,8 @@ final class QuotaResetNoticesTests: XCTestCase {
         }
     }
 
-    /// "Should be back" would be false: the bonus expires then, and Zed's row is
-    /// the share of the month that has passed.
+    /// "Should be back" would be false: Warp's bonus and Alibaba's credits expire
+    /// then, and Zed's row is the share of the month that has passed.
     func testATimeThatIsNoResetSchedulesNothing() {
         let now = Date()
         let warp = WarpCollector().buildResult(.init(
@@ -129,10 +129,15 @@ final class QuotaResetNoticesTests: XCTestCase {
             planV3: "zed_free", githubLogin: "someone", editUsed: 1, editLimit: .limited(100),
             cycleStart: now.addingTimeInterval(-60 * Self.day), cycleEnd: now.addingTimeInterval(Self.day),
             hasOverdueInvoices: false)).usage
-        let alerts = AlertGenerator.evaluateQuotaAlerts(providers: [warp, zed], thresholds: [95]).compactMap { $0["id"] as? String }
-        XCTAssertEqual(
-            alerts, ["quota-Warp-Requests-95", "quota-Warp-Bonus Credits-95", "quota-Zed-Billing Cycle-95"], "control")
-        XCTAssertEqual(Set(plan([warp, zed], now: now).add.keys), ["Warp.Requests"])
+        let alibaba = AlibabaTokenPlanCollector.buildResult(.init(
+            planName: nil, used: nil, total: 1000, remaining: 10, resetsAt: now.addingTimeInterval(Self.day))).usage
+        let rows = [warp, zed, alibaba]
+        let alerts = AlertGenerator.evaluateQuotaAlerts(providers: rows, thresholds: [95]).compactMap { $0["id"] as? String }
+        XCTAssertEqual(alerts, [
+            "quota-Warp-Requests-95", "quota-Warp-Bonus Credits-95", "quota-Zed-Billing Cycle-95",
+            "quota-Alibaba Token Plan-Token Plan-95",
+        ], "control")
+        XCTAssertEqual(Set(plan(rows, now: now).add.keys), ["Warp.Requests"])
     }
 
     /// As the cards: no Antigravity limits in the App Store app, none that has

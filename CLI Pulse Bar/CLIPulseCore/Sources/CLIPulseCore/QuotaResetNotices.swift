@@ -105,13 +105,14 @@ final class QuotaResetNotices {
     }
 
     /// The windows the quota alerts look at, without those the notice would be
-    /// false for: Warp's bonus credits expire at their time, and Zed's row counts
-    /// the days of the month. A Claude quota without its limits is not on the
-    /// card (`AppState.computedProviderDetails`).
+    /// false for: Warp's bonus credits and Alibaba's token plan expire at their
+    /// time, and Zed's row counts the days of the month. A Claude quota without
+    /// its limits is not on the card (`AppState.computedProviderDetails`).
     private static func windows(of row: ProviderUsage) -> [AlertGenerator.QuotaWindow] {
         let windows = AlertGenerator.quotaWindows(of: row)
         switch row.provider {
         case ProviderKind.warp.rawValue: return windows.filter { $0.name != "Bonus Credits" }
+        case ProviderKind.alibabaTokenPlan.rawValue: return []
         case ProviderKind.zed.rawValue: return windows.filter { $0.name != "Billing Cycle" }
         case ProviderKind.claude.rawValue where row.tiers.isEmpty: return []
         default: return windows
