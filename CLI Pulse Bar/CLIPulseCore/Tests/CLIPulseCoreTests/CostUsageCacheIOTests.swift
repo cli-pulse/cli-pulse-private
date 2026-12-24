@@ -195,7 +195,7 @@ final class CostUsageCacheIOTests: XCTestCase {
         XCTAssertEqual(loaded.lastScanUnixMs, 42, "save→load roundtrip should not be invalidated by the stamping policy")
     }
 
-    func testCurrentPricingVersionIsSeven() {
+    func testCurrentPricingVersionIsEleven() {
         // Pin the constant so future bumps land in this test as a
         // grep-able diff. When you change pricing, bump the constant
         // AND this expectation in the same commit so the diff makes
@@ -213,7 +213,10 @@ final class CostUsageCacheIOTests: XCTestCase {
         // 5.1 and Sonnet 5.5 rows, Sonnet 5 at $2 / $10, 1-hour cache writes,
         // the long-context tier per request and dated). A cache written under
         // 6 holds each response's cost at the old table.
-        XCTAssertEqual(costUsageCachePricingVersion, 7)
+        // 11 — 1.67, Anthropic's prices of 2026-12-23: rows for Fable 5.2, Opus
+        // 5.6, Sonnet 5.6 and Haiku 5.5, Sonnet 5.5's cheaper cache hits, and
+        // Fast mode. 8 to 10 are the Codex cache's.
+        XCTAssertEqual(costUsageCachePricingVersion, 11)
     }
 
     // MARK: - rules version per provider (1.56)
@@ -230,7 +233,7 @@ final class CostUsageCacheIOTests: XCTestCase {
         try! JSONSerialization.data(withJSONObject: payload).write(to: url)
     }
 
-    func testCurrentCodexRulesVersionIsTen() {
+    func testCurrentCodexRulesVersionIsTwelve() {
         // 5 — 1.56: Codex files count on their own (subagents included), a file
         // of one thread is a copy when its events lie within another's (nested
         // spans), the cumulative baseline only rises, a child's copied history
@@ -244,9 +247,12 @@ final class CostUsageCacheIOTests: XCTestCase {
         // read, so the Codex history rebuild runs again and finds them.
         // 10 — 1.60 (A4, A5): Fast turns at the Fast rate, free Auto-review
         // at $0, and slot 4 (requests with no rate) on every Codex row.
-        XCTAssertEqual(costUsageCodexCacheRulesVersion, 10)
-        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "codex"), 10)
-        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "Codex"), 10)
+        // 12 — 1.67, OpenAI's prices of 2026-12-23: rows for GPT-6.1 Terra,
+        // GPT-6.2, GPT-6.3 and Cyber, Sol back at $5, Ultrafast turns, and the
+        // family fallback. 11 is the Claude cache's.
+        XCTAssertEqual(costUsageCodexCacheRulesVersion, 12)
+        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "codex"), 12)
+        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "Codex"), 12)
         XCTAssertEqual(CostUsageCacheRules.version(forProvider: "claude"), costUsageCachePricingVersion)
     }
 

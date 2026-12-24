@@ -775,7 +775,7 @@ final class CodexTokenAccountingTests: XCTestCase {
         }
         XCTAssertEqual(
             [UInt64(costUsageCodexCacheRulesVersion), hash],
-            [10, 4_796_790_004_104_045_051],
+            [12, 10_046_434_770_049_626_385],
             "Codex rates changed: bump costUsageCodexCacheRulesVersion, then pin the new version and hash"
         )
     }

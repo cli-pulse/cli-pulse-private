@@ -77,7 +77,16 @@ import Foundation
 ///   8 — not used for Claude. It is the Codex cache's (1.56, P0-1b).
 ///   9 — not used for Claude. It is the Codex cache's (1.59.1, N1).
 ///  10 — not used for Claude. It is the Codex cache's (1.60, A4/A5).
-let costUsageCachePricingVersion: Int = 7
+///  11 — 1.67: Anthropic's prices on 2026-12-23. Rows for Fable 5.2 and
+///       Mythos 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5, which had borrowed an
+///       older model's rate (Haiku 5.5 ten times its own input price), with
+///       Haiku 5.5's step at a prompt of 100,000 tokens; Sonnet 5.5's cache
+///       hits at $0.10 from 2026-10-07 (it was $0.20 throughout); and a
+///       response in Fast mode (`usage.speed`) at the Fast price
+///       (`ClaudePricingTable.fastMultipliers`), not the standard one. A cache
+///       written under 7 holds costs at the old table.
+///  12 — not used for Claude. It is the Codex cache's (1.67).
+let costUsageCachePricingVersion: Int = 11
 
 /// Cache-rules version for the Codex cache (`codex-v2.json`). Bump it when
 /// `CodexPricingTable` changes (a row added, removed or repriced, a dated rate,
@@ -137,7 +146,17 @@ let costUsageCachePricingVersion: Int = 7
 ///       Codex day × model row gains slot 4, the number of its requests that
 ///       had no rate. A cache written under 9 holds Fast turns at standard
 ///       rates and every Auto-review request unpriced.
-let costUsageCodexCacheRulesVersion: Int = 10
+///  11 — not used for Codex. It is the Claude cache's (1.67, Anthropic's
+///       prices on 2026-12-23).
+///  12 — 1.67: OpenAI's prices on 2026-12-23. Rows for GPT-6.1 Terra, GPT-6.2
+///       Astra and Sol, GPT-6.3 Astra and GPT-6 and 6.2 Cyber, which had
+///       borrowed another model's rate; GPT-5.6 Sol back at $5 / $30 from
+///       2026-12-01; Fast for the new rows and for GPT-5.1, GPT-5.2 and
+///       GPT-5.3 Codex; an Ultrafast turn at the Ultrafast rate
+///       (`CodexPricingTable.ultrafastMultiplier`), not the standard one; and a
+///       model with no row borrows its own family's rate first (Terra from
+///       Terra). A cache written under 10 holds costs at the old table.
+let costUsageCodexCacheRulesVersion: Int = 12
 
 enum CostUsageCacheRules {
     /// The rules version a cache for `provider` must carry to be trusted.
@@ -237,13 +256,13 @@ struct CostUsageClaudeOpenRow: Codable, Equatable {
     var packed: [Int]
     var incomplete: Bool
 
-    /// A stable 64-bit hash of what the row adds, cost aside: the cost follows
-    /// from the model and the tokens under the cache's rules version (and
-    /// from the line's time and 1-hour cache writes, which a repeat of the
-    /// same line shares).
+    /// A stable 64-bit hash of what a priced row adds. The cost is part of it:
+    /// two lines with the same tokens can cost different amounts (the speed the
+    /// response ran at, the 1-hour part of its cache writes, the line's time).
+    /// Under one cache rules version the same line always costs the same.
     var fingerprint: UInt64 {
         let p = packed
-        let text = "\(day)\u{1F}\(model)\u{1F}\(p[safeIdx: 0] ?? 0),\(p[safeIdx: 1] ?? 0),\(p[safeIdx: 2] ?? 0),\(p[safeIdx: 3] ?? 0)\u{1F}\(incomplete ? 1 : 0)"
+        let text = "\(day)\u{1F}\(model)\u{1F}\(p[safeIdx: 0] ?? 0),\(p[safeIdx: 1] ?? 0),\(p[safeIdx: 2] ?? 0),\(p[safeIdx: 3] ?? 0),\(p[safeIdx: 4] ?? 0)\u{1F}\(incomplete ? 1 : 0)"
         return CostUsageClaudeLogState.stableHash(text)
     }
 }
@@ -358,8 +377,9 @@ struct CostUsageCodexFileState: Codable, Equatable {
     /// Such a child has counted tokens. nil for not yet.
     var openingSettled: Bool?
     /// 1.60 (A4): the `service_tier` of the last `thread_settings_applied`
-    /// read ("priority" is Fast). nil until one has been read. Kept so an
-    /// incremental read knows the setting written before its offset.
+    /// read ("priority" is Fast, "ultrafast" Ultrafast). nil until one has
+    /// been read. Kept so an incremental read knows the setting written before
+    /// its offset.
     var serviceTier: String?
     /// 1.60 (A4): the tier the current turn runs on — `serviceTier` as it was
     /// at the last `task_started`, as upstream latches it. Its token counts

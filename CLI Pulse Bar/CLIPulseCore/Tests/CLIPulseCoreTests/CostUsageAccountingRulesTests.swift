@@ -135,19 +135,17 @@ final class CostUsageAccountingRulesTests: XCTestCase {
     }
 
     /// Two lines of a response are the same line again when they add the same
-    /// tokens to the same day and model. The cost is left out: it follows from
-    /// the model and the tokens.
-    func test_aFingerprintCoversWhatALineAddsButNotItsCost() {
+    /// tokens to the same day and model at the same cost. The cost is not
+    /// implied by the tokens: it depends on the response's speed and on how its
+    /// cache writes are split too.
+    func test_aFingerprintCoversEverythingALineAdds() {
         let row = CostUsageClaudeOpenRow(key: "k", day: "2026-09-30", model: "m", packed: [1, 2, 3, 4, 5], incomplete: false)
-        var sameButCost = row
-        sameButCost.packed[4] = 99
-        XCTAssertEqual(row.fingerprint, sameButCost.fingerprint)
         var otherKey = row
         otherKey.key = "other"
         XCTAssertEqual(row.fingerprint, otherKey.fingerprint, "the key is stored beside it")
 
         var changes: [CostUsageClaudeOpenRow] = []
-        for slot in 0..<4 {
+        for slot in 0..<5 {
             var changed = row
             changed.packed[slot] += 1
             changes.append(changed)

@@ -879,8 +879,14 @@ public enum CostUsageScanner {
         /// risk: `gpt-5.4-pro` costs 12x `gpt-5.4`. Charging an unknown `-pro`
         /// at base rates would under-report by an order of magnitude, so a
         /// `-pro`/`-mini`/`-nano` suffix only ever falls back to the same
-        /// suffix. An unknown suffix (`-sol`, `-terra`, `-codex-max`) is treated
-        /// as base tier, which is where every non-suffixed Codex model has sat.
+        /// suffix. An unknown suffix (`-codex-max`) is treated as base tier,
+        /// which is where every non-suffixed Codex model has sat.
+        ///
+        /// 1.67: OpenAI prices by family word now (`codexFamilies`): GPT-6 Astra
+        /// is a hundred times GPT-6 Luna. A model whose name has one borrows
+        /// the newest earlier row of the same family, and only without such a
+        /// row the newest of its tier: `gpt-6.2-terra` is charged at
+        /// `gpt-6.1-terra`'s rate, not `gpt-6.2-sol`'s.
         static func codexPricingKey(_ raw: String) -> String? {
             codexPriceResolution(raw)?.key
         }
@@ -910,20 +916,37 @@ public enum CostUsageScanner {
 
         private static func codexFallbackKey(_ normalized: String) -> String? {
             guard let (version, tier) = codexVersionTier(normalized) else { return nil }
-            var best: (key: String, version: (Int, Int))?
-            for key in codexModels.keys {
-                guard let (otherVersion, otherTier) = codexVersionTier(key),
-                      otherTier == tier,
-                      key != normalized,
-                      otherVersion <= version   // same never-fall-forward rule
-                else { continue }
-                if best == nil || isBetterFallback(
-                    candidate: (key, otherVersion), than: best!
-                ) {
-                    best = (key, otherVersion)
+            func newest(where matches: (String) -> Bool) -> String? {
+                var best: (key: String, version: (Int, Int))?
+                for key in codexModels.keys {
+                    guard let (otherVersion, otherTier) = codexVersionTier(key),
+                          otherTier == tier,
+                          key != normalized,
+                          otherVersion <= version,   // same never-fall-forward rule
+                          matches(key)
+                    else { continue }
+                    if best == nil || isBetterFallback(
+                        candidate: (key, otherVersion), than: best!
+                    ) {
+                        best = (key, otherVersion)
+                    }
                 }
+                return best?.key
             }
-            return best?.key
+            if let family = codexFamily(normalized), let key = newest(where: { codexFamily($0) == family }) {
+                return key
+            }
+            return newest(where: { _ in true })
+        }
+
+        /// The words OpenAI names its newer models by, each with a price of its
+        /// own.
+        static let codexFamilies: Set<String> = ["astra", "sol", "terra", "luna", "cyber"]
+
+        /// The family word in a model's name, after its version:
+        /// `gpt-6.3-astra-law` is "astra". nil when it has none.
+        static func codexFamily(_ model: String) -> String? {
+            model.split(separator: "-").dropFirst(2).map(String.init).first(where: codexFamilies.contains)
         }
 
         /// `gpt-<major>[.<minor>][-<suffix>…]` → ((major, minor), tier).
@@ -1115,18 +1138,22 @@ public enum CostUsageScanner {
             "gpt-5.7", "gpt-5.7-pro", "gpt-6-astra", "gpt-4.1", "o3", "codex-mini-latest",
             "gpt-5.6", "gpt-5.6-2026-08-01", "gpt-reserve", "gpt-daybreak-red-latest",
             "gpt-6-sol", "gpt-6.2",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+            "gpt-6.2-terra", "gpt-6.2-luna", "gpt-6.4-astra", "gpt-7-sol", "gpt-6.3", "gpt-6.3-astra-law",
         ]
 
         /// Everything a stored Codex cost depends on, as text: every key and
         /// every rate of `CodexPricingTable.current`, every dated entry in
-        /// `superseded` (in the order the lookup reads them), every alias, and
-        /// how each of `codexFingerprintModelNames` resolves to a row. An
-        /// alias changes which row a name is billed at without changing any
-        /// row, so it moves stored costs just the same.
+        /// `superseded` (in the order the lookup reads them), every alias, how
+        /// each of `codexFingerprintModelNames` resolves to a row, every Fast
+        /// and Ultrafast multiple with the end of the Ultrafast promotion, and
+        /// the date Auto-review became free. An alias changes which row a name
+        /// is billed at without changing any row, so it moves stored costs just
+        /// the same.
         ///
-        /// The tables are parameters only so a test can show that a change to
-        /// any of them changes the fingerprint; the name lines always use the
-        /// real resolution.
+        /// The rows, dated entries and aliases are parameters only so a test
+        /// can show that a change to any of them changes the fingerprint; the
+        /// other lines always use the real values.
         static func codexRatesFingerprint(
             current: [String: CodexPricingTable.Rates] = CodexPricingTable.current,
             superseded: [String: [CodexPricingTable.DatedRates]] = CodexPricingTable.superseded,
@@ -1158,6 +1185,13 @@ public enum CostUsageScanner {
                 let longContext = CodexPricingTable.fastLongContextRows.contains(key) ? "long-context" : "standard-only"
                 lines.append("fast \(key) x\(number(CodexPricingTable.fastMultipliers[key])) \(longContext)")
             }
+            // 1.67: what an Ultrafast turn costs.
+            for key in CodexPricingTable.ultrafastRows.sorted() {
+                let promotion = CodexPricingTable.ultrafastPromotionRows.contains(key)
+                    ? " x\(number(CodexPricingTable.ultrafastPromotionMultiplier)) until \(Int(CodexPricingTable.ultrafastPromotionEnd.timeIntervalSince1970))"
+                    : ""
+                lines.append("ultrafast \(key) x\(number(CodexPricingTable.ultrafastMultiplier))\(promotion)")
+            }
             lines.append("auto-review \(CodexPricingTable.autoReviewModel) free since \(Int(CodexPricingTable.autoReviewFreeSince.timeIntervalSince1970))")
             return lines.joined(separator: "\n")
         }
@@ -1170,6 +1204,10 @@ public enum CostUsageScanner {
         /// decided by its whole prompt (`ClaudePricingTable.requestCostUSD`).
         /// `cacheCreation1hInputTokens` is the part of the cache writes that
         /// went to the 1-hour cache, charged 2x input instead of 1.25x.
+        ///
+        /// 1.67: `fast` is a response that ran in Fast mode, charged at the
+        /// Fast multiple of the rate (`ClaudePricingTable.fastMultipliers`),
+        /// only for a row the model is exactly, never a borrowed one.
         static func claudeCostUSD(
             model: String,
             inputTokens: Int,
@@ -1177,11 +1215,12 @@ public enum CostUsageScanner {
             cacheCreationInputTokens: Int,
             cacheCreation1hInputTokens: Int = 0,
             outputTokens: Int,
+            fast: Bool = false,
             at date: Date? = nil
         ) -> Double? {
-            guard let key = claudePricingKey(model),
-                  let rates = ClaudePricingTable.rates(forKey: key, at: date) else { return nil }
-            return ClaudePricingTable.requestCostUSD(
+            guard let resolution = claudePriceResolution(model),
+                  let rates = ClaudePricingTable.rates(forKey: resolution.key, at: date) else { return nil }
+            let cost = ClaudePricingTable.requestCostUSD(
                 rates: rates,
                 inputTokens: inputTokens,
                 cacheReadTokens: cacheReadInputTokens,
@@ -1189,6 +1228,9 @@ public enum CostUsageScanner {
                 cacheWrite1hTokens: cacheCreation1hInputTokens,
                 outputTokens: outputTokens
             )
+            guard fast, !resolution.isApproximate,
+                  let multiplier = ClaudePricingTable.fastMultipliers[resolution.key] else { return cost }
+            return cost * multiplier
         }
 
         /// What a day's SUM of Claude responses would cost at today's
@@ -1219,17 +1261,21 @@ public enum CostUsageScanner {
             "claude-haiku-4-5-20251001", "claude-opus-4-1-20250805",
             "claude-opus-6", "claude-opus-5-9", "claude-fable-6", "claude-sonnet-6", "claude-sonnet-4-9",
             "claude-haiku-5", "claude-brandnew-1", "<synthetic>",
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6",
+            "claude-haiku-5-5", "claude-haiku-6",
         ]
 
         /// Everything a stored Claude cost depends on, as text: every key and
         /// rate of `ClaudePricingTable.current`, every dated entry in
-        /// `superseded` (in the order the lookup reads them), and how each of
-        /// `claudeFingerprintModelNames` resolves to a row. The tables are
-        /// parameters only so a test can show that a change to either changes
-        /// the fingerprint; the name lines always use the real resolution.
+        /// `superseded` (in the order the lookup reads them), every Fast
+        /// multiple, and how each of `claudeFingerprintModelNames` resolves to
+        /// a row. The tables are parameters only so a test can show that a
+        /// change to any of them changes the fingerprint; the name lines always
+        /// use the real resolution.
         static func claudeRatesFingerprint(
             current: [String: ClaudePricingTable.Rates] = ClaudePricingTable.current,
-            superseded: [String: [ClaudePricingTable.DatedRates]] = ClaudePricingTable.superseded
+            superseded: [String: [ClaudePricingTable.DatedRates]] = ClaudePricingTable.superseded,
+            fastMultipliers: [String: Double] = ClaudePricingTable.fastMultipliers
         ) -> String {
             func number(_ value: Double) -> String { String(format: "%.17g", value) }
             func prices(_ r: ClaudePricingTable.TokenRates?) -> String {
@@ -1248,6 +1294,10 @@ public enum CostUsageScanner {
             for name in claudeFingerprintModelNames {
                 let resolution = claudePriceResolution(name)
                 lines.append("name \(name) -> \(normalizeClaudeModel(name)) -> \(resolution?.key ?? "nil") \(resolution?.isApproximate == true ? "approximate" : "exact")")
+            }
+            // 1.67: what a response in Fast mode costs.
+            for key in fastMultipliers.keys.sorted() {
+                lines.append("fast \(key) x\(number(fastMultipliers[key] ?? 1))")
             }
             return lines.joined(separator: "\n")
         }
@@ -1627,6 +1677,8 @@ public enum CostUsageScanner {
         /// (`CodexPricingTable.fastMultiplier`, only for a row the model is
         /// exactly, never a borrowed one), and a free Auto-review request at
         /// $0. A request with no rate adds 1 to the row's slot 4.
+        /// 1.67: an Ultrafast turn's request at its own multiple
+        /// (`CodexPricingTable.ultrafastMultiplier`), under the same condition.
         func file(_ counted: CodexTokenAccountant.Counted) {
             let event = counted.event
             let resolution: Pricing.PriceResolution?
@@ -1641,13 +1693,19 @@ public enum CostUsageScanner {
             var priced = resolution != nil
             if let key = resolution?.key, let rates = CodexPricingTable.rates(forKey: key, at: event.instant) {
                 var cost = Pricing.codexEventCostUSD(rates: rates, counted: counted.delta, request: event.last)
-                // The multiple is today's, applied to the rate in force at the
-                // event's time (a dated one included): OpenAI lists Fast as a
-                // multiple of the standard rate, not as dated rows of its own.
-                if event.fast, resolution?.isApproximate == false,
-                   let multiplier = CodexPricingTable.fastMultiplier(
-                       forKey: key, requestInputTokens: (event.last ?? counted.delta).input) {
-                    cost *= multiplier
+                // The Fast multiple is today's, applied to the rate in force at
+                // the event's time (a dated one included): OpenAI lists Fast as
+                // a multiple of the standard rate, not as dated rows of its own.
+                // Ultrafast's is dated where OpenAI dates it.
+                if resolution?.isApproximate == false {
+                    let multiplier: Double?
+                    switch event.speed {
+                    case .standard: multiplier = nil
+                    case .fast: multiplier = CodexPricingTable.fastMultiplier(
+                        forKey: key, requestInputTokens: (event.last ?? counted.delta).input)
+                    case .ultrafast: multiplier = CodexPricingTable.ultrafastMultiplier(forKey: key, at: event.instant)
+                    }
+                    cost *= multiplier ?? 1
                 }
                 let nanos = cost * costScale
                 if nanos.isFinite { costNanos = Int(min(max(0, nanos), 1e18).rounded()) }
@@ -1761,7 +1819,7 @@ public enum CostUsageScanner {
                     last: last,
                     model: modelFromInfo ?? currentModel ?? "gpt-5",
                     line: lineIndex,
-                    fast: turnServiceTier == "priority"
+                    speed: .init(serviceTier: turnServiceTier)
                 )
                 for counted in accountant.receive(event) { file(counted) }
             })
@@ -2150,13 +2208,14 @@ public enum CostUsageScanner {
         }
 
         /// What pricing a line needs beyond its row: when it was written (a
-        /// response is charged the rate in force then) and how many of its
-        /// cache writes went to the 1-hour cache.
+        /// response is charged the rate in force then), how many of its cache
+        /// writes went to the 1-hour cache, and whether it ran in Fast mode.
         struct LinePricing {
             var at: Date?
             var cacheCreate1h: Int
+            var fast: Bool
             /// For a row whose cost is already in it; `priced` is not called on it.
-            static var alreadyPriced: LinePricing { LinePricing(at: nil, cacheCreate1h: 0) }
+            static var alreadyPriced: LinePricing { LinePricing(at: nil, cacheCreate1h: 0, fast: false) }
         }
 
         /// The row with its cost in slot 4. A response is priced once, for
@@ -2172,6 +2231,7 @@ public enum CostUsageScanner {
                 cacheCreationInputTokens: p[safeIdx: 2] ?? 0,
                 cacheCreation1hInputTokens: line.cacheCreate1h,
                 outputTokens: p[safeIdx: 3] ?? 0,
+                fast: line.fast,
                 at: line.at
             )
             while row.packed.count < 5 { row.packed.append(0) }
@@ -2252,11 +2312,13 @@ public enum CostUsageScanner {
                 let output = max(0, toInt(usage["output_tokens"]))
                 if input == 0, cacheCreate == 0, cacheRead == 0, output == 0 { return }
                 // Claude Code splits the writes by cache lifetime; a log
-                // without the split is charged at the 5-minute rate.
+                // without the split is charged at the 5-minute rate. `speed` is
+                // the one the response ran at, "fast" or "standard".
                 let cacheCreation = usage["cache_creation"] as? [String: Any]
                 let pricing = LinePricing(
                     at: instant,
-                    cacheCreate1h: max(0, toInt(cacheCreation?["ephemeral_1h_input_tokens"]))
+                    cacheCreate1h: max(0, toInt(cacheCreation?["ephemeral_1h_input_tokens"])),
+                    fast: (usage["speed"] as? String) == "fast"
                 )
 
                 let incomplete = CostUsageAccountingRules.isPreliminaryClaudeProxyUsage(
@@ -2290,12 +2352,12 @@ public enum CostUsageScanner {
                 } else if let fingerprint = counted[CostUsageClaudeLogState.stableHash(key)] {
                     // An earlier read of this log counted this response, and it
                     // is no longer open.
-                    if fingerprint == row.fingerprint {
+                    let read = priced(row, pricing)
+                    if fingerprint == read.fingerprint {
                         // The same line again: Claude Code writes earlier lines
                         // of a log again further down it. Already in the totals.
-                        let same = priced(row, pricing)
-                        responses[key] = Pending(row: same, priced: true, touched: sequence, line: .alreadyPriced)
-                        alreadyCounted[key] = same
+                        responses[key] = Pending(row: read, priced: true, touched: sequence, line: .alreadyPriced)
+                        alreadyCounted[key] = read
                     } else if !incomplete {
                         // A different line replaces what was counted for this
                         // response, and that is not kept here.
