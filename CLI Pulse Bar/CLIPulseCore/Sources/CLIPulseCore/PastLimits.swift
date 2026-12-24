@@ -155,10 +155,10 @@ extension ProviderAccountUsage {
 
 /// 1.67: the accounts whose Gemini row this Mac has emptied of Antigravity's
 /// limits (`DataRefreshManager.emptyAntigravityLimitsOnce`), by user ID: one
-/// Mac can be signed in to one account after another. Once is enough, and a
-/// second time could empty what another Mac has read since. An account this Mac
-/// has read them for itself is done too: its own reading takes the old one's
-/// place, and must not be emptied.
+/// Mac can be signed in to one account after another. Once is enough: a Mac
+/// that still runs an earlier version sends them again at its next refresh. An
+/// account this Mac has read them for itself is done too: its own reading takes
+/// the old one's place, and must not be emptied.
 enum AntigravityRowCleanup {
     static let key = "cli_pulse_antigravity_row_cleared"
 

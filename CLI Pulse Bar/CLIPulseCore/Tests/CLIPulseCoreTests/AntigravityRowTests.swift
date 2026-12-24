@@ -509,6 +509,30 @@ final class AntigravityRowTests: XCTestCase {
         XCTAssertFalse(AntigravityRowCleanup.isDone(for: "user-a", defaults: defaults), "a Mac on 1.66 can still fill it")
     }
 
+    /// What another Mac read on a click stays, also at the next launches of a
+    /// Mac that has never emptied a row: it is sent only once, so nothing would
+    /// bring it back.
+    func testAnotherMacsNewReadingIsNotTheOldRow() async throws {
+        let reader = await Launch(
+            user: "user-a", defaults: UploadOutcomeTests.freshDefaults(), pass: Self.reading(1), sendsQuotas: true)
+        await reader.refresh(isPaired: true)
+        XCTAssertEqual(account.writes.count, 1)
+        let sent = try XCTUnwrap(account.writes.first)
+        XCTAssertTrue(sent["plan_type"] is NSNull, "what tells it from the old row")
+
+        for isPaired in [true, false] {
+            let other = await Launch(user: "user-a", defaults: defaults)
+            await other.refresh(isPaired: isPaired)
+        }
+        XCTAssertEqual(account.writes.count, 1, "nothing emptied")
+        XCTAssertEqual(account.summaryReads, 4, "control: each launch read the account's row")
+
+        account.holds(Self.antigravity())
+        await Launch(user: "user-a", defaults: defaults).refresh(isPaired: true)
+        XCTAssertEqual(account.writes.count, 2, "a Mac on 1.66 filled it again")
+        assertEmptied(try XCTUnwrap(account.writes.last), user: "user-a")
+    }
+
     /// After "Not now" nothing is sent, and a pass that has not returned says
     /// nothing about Gemini.
     func testNothingIsSentWithoutAPass() async {

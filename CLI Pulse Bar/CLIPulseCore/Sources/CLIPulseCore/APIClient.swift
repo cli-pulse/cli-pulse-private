@@ -3951,11 +3951,13 @@ public actor APIClient {
         case failed
     }
 
-    /// 1.67: empties the account's Gemini row while it still holds Antigravity's
-    /// limits. 1.66 sent them, no Mac sends new ones at each refresh now, and a
-    /// device without 1.67 would show them for good. The row is read first, as
-    /// the server has it: any other Gemini row is somebody's current reading.
-    /// One that another Mac sends between that read and the write is emptied
+    /// 1.67: empties the account's Gemini row while it still holds the limits of
+    /// Antigravity that an earlier version sent: no Mac sends new ones at each
+    /// refresh now, and a device without 1.67 would show them for good. They
+    /// came with a plan, always; a reading by this version has none
+    /// (`GeminiCollector.buildAntigravityResult`) and stays. The row is read
+    /// first, as the server has it: any other Gemini row is somebody's current
+    /// reading. One that another Mac sends between that read and the write is emptied
     /// with it, and is back when that Mac sends its next: Antigravity's limits
     /// only after the next click there (`AntigravityReadingUpload`).
     func emptyAntigravityLimits(authorizationLease: APIAuthorizationLease) async -> AntigravityRowAnswer {
@@ -3969,7 +3971,8 @@ public actor APIClient {
                 authorizationLease: authorizationLease
             )
             guard rows.contains(where: {
-                $0.provider == gemini && ($0.tiers ?? []).contains(where: AntigravityLimits.isOne)
+                $0.provider == gemini && $0.plan_type != nil
+                    && ($0.tiers ?? []).contains(where: AntigravityLimits.isOne)
             }) else { return .noneThere }
         } catch {
             return .failed
