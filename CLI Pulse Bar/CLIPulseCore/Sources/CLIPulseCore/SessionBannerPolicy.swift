@@ -14,6 +14,8 @@ struct SessionBannerPolicy {
         /// nil: it waits, but nothing says for what. Never announced.
         let reason: SessionWaitReason?
         let since: Date
+        /// It gets no banner until this ends, and keeps one that is up.
+        var isHeldBack = false
     }
 
     struct Step: Equatable {
@@ -102,11 +104,11 @@ struct SessionBannerPolicy {
         }
         shown.subtract(over)
         step.withdraw = over.sorted()
-        held = held.filter { id, entry in byID[id].map(entry.wait.isStill) ?? false }
+        held = held.filter { id, entry in byID[id].map { !$0.isHeldBack && entry.wait.isStill($0) } ?? false }
 
         for (session, wait) in waiting {
             let id = session.id
-            if announced[id]?.isStill(session) == true { continue }
+            if session.isHeldBack || announced[id]?.isStill(session) == true { continue }
             guard let until = held[id]?.until else {
                 held[id] = (wait, now.addingTimeInterval(Self.hold))
                 continue

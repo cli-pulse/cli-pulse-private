@@ -33,7 +33,7 @@ public final class SessionBanners {
             let hides = PersonalInfoMask.isOn()
             return Self.reading(
                 announces: Self.announces(state), mode: feed.mode, digests: feed.hasRead ? feed.digests : nil,
-                managedRequestedAt: managed.claudeRequestedAt, store: store, hidesPersonalInfo: hides,
+                hasManagedRequest: managed.hasClaudeRequest, store: store, hidesPersonalInfo: hides,
                 numbers: { state.projectNameNumbers(hidePersonalInfo: hides) },
                 isBoardOnScreen: SessionBannerPoster.isAppInFront && MacNotificationRouter.shared.boardsOnScreen > 0)
         }
@@ -54,25 +54,18 @@ public final class SessionBanners {
 
     /// - Parameters:
     ///   - digests: nil until the index has read the logs.
-    ///   - managedRequestedAt: since when a session CLI Pulse started asks for
-    ///     approval, with a banner for it (`ManagedApprovalBanners`); nil while
-    ///     none does. Claude Code can say in its own record too that this
-    ///     session waits: one request, one banner. A wait that began before is
-    ///     not that request and keeps its own.
+    ///   - hasManagedRequest: a session CLI Pulse started asks for approval,
+    ///     and has a banner for it (`ManagedApprovalBanners`). Claude Code can
+    ///     say in its own record too that this session waits: one request, one
+    ///     banner. The request doesn't say which session of the index it comes
+    ///     from, so each that can be it is held back until it is over.
     static func reading(
         announces: Set<SessionWaitReason>, mode: SessionDigestFeed.Mode?, digests: [SessionDigest]?,
-        managedRequestedAt: Date?, store: SessionNotebookStore, hidesPersonalInfo: Bool,
+        hasManagedRequest: Bool, store: SessionNotebookStore, hidesPersonalInfo: Bool,
         numbers: () -> ProjectNameNumbers, isBoardOnScreen: Bool
     ) -> SessionBannerPoster.Reading {
         guard !announces.isEmpty, mode != .erased else { return .off }
-        guard var digests else { return .unknown }
-        if let managedRequestedAt {
-            let earliest = managedRequestedAt.addingTimeInterval(-SessionBannerPolicy.sameWait)
-            digests.removeAll {
-                $0.startedByHelper && ($0.waitReason == .approval || $0.waitReason == .question)
-                    && $0.stateSince >= earliest
-            }
-        }
+        guard let digests else { return .unknown }
         // Most of the time nothing waits, and the index can change once a
         // second: no workbench is made for that.
         let waits = digests.contains {
@@ -85,12 +78,17 @@ public final class SessionBanners {
         let workbench = SessionWorkbench.make(
             digests: digests, options: .init(hidePersonalInfo: hidesPersonalInfo, numbers: numbers()),
             store: store, folderExists: { _ in false })
+        let heldBack = Set(digests.filter {
+            hasManagedRequest && $0.startedByHelper && ($0.waitReason == .approval || $0.waitReason == .question)
+        }.map(\.key))
         let banners = workbench.projects.flatMap { project in
             project.cards.compactMap { card -> SessionBannerPoster.Banner? in
                 guard card.tool == .claude, card.origin == .terminal,
                       let reason = card.waitReason, let title = title(for: reason) else { return nil }
                 return .init(
-                    session: .init(id: card.id, project: project.id, reason: reason, since: card.stateSince),
+                    session: .init(
+                        id: card.id, project: project.id, reason: reason, since: card.stateSince,
+                        isHeldBack: heldBack.contains(card.key)),
                     title: title, body: project.name ?? L10n.sessionNotebook.noFolder)
             }
         }

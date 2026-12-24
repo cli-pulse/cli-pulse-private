@@ -108,7 +108,7 @@ final class SessionBannersTests: XCTestCase {
         var digests: [SessionDigest]? = []
         var hides = false
         var isBoardOnScreen = false
-        var managedRequestedAt: Date?
+        var hasManagedRequest = false
         let store: SessionNotebookStore
         let notices: RecordedNotices
         let clock = BannerClock()
@@ -121,7 +121,7 @@ final class SessionBannersTests: XCTestCase {
         ) { [unowned self] in
             SessionBanners.reading(
                 announces: SessionBannerPolicy.announces(waiting: waitingSwitch, finished: finishedSwitch),
-                mode: mode, digests: digests, managedRequestedAt: managedRequestedAt, store: store,
+                mode: mode, digests: digests, hasManagedRequest: hasManagedRequest, store: store,
                 hidesPersonalInfo: hides,
                 numbers: {
                     self.workbenches += 1
@@ -171,6 +171,12 @@ final class SessionBannersTests: XCTestCase {
             state: reason == .error ? .errored : reason == nil ? .working : .needsYou,
             stateSince: start.addingTimeInterval(since), waitReason: reason, lastActivity: start,
             origin: origin, logPaths: ["/logs/zebra.jsonl"])
+    }
+
+    private func byHelper(_ digest: SessionDigest) -> SessionDigest {
+        var digest = digest
+        digest.startedByHelper = true
+        return digest
     }
 
     private func banner(_ id: String = "a") -> String {
@@ -277,42 +283,64 @@ final class SessionBannersTests: XCTestCase {
     func testASessionTheHelperStartedHasOneBannerForOneRequest() async {
         let mac = mac()
         _ = await mac.update([])
-        mac.managedRequestedAt = start
-        var managed = digest("managed"), asks = digest("asks", .question, project: "example-docs")
-        managed.startedByHelper = true
-        asks.startedByHelper = true
+        mac.hasManagedRequest = true
+        let managed = byHelper(digest("managed")), asks = byHelper(digest("asks", .question, project: "example-docs"))
         let own = digest("own", project: "example-app")
         var seen = await mac.update([managed, asks, own])
         XCTAssertEqual(seen, ["+" + banner("own")])
         // Its other waits are only in its record, and so is one that is still
         // there without a request.
-        var failed = digest("failed", .error, project: "example-api")
-        failed.startedByHelper = true
+        let failed = byHelper(digest("failed", .error, project: "example-api"))
         seen = await mac.update([managed, asks, own, failed])
         XCTAssertEqual(seen, ["+" + banner("failed")])
-        mac.managedRequestedAt = nil
+        mac.hasManagedRequest = false
         seen = await mac.update()
         XCTAssertEqual(seen.sorted(), ["+" + banner("asks"), "+" + banner("managed")].sorted())
     }
 
-    /// One session's request says nothing about what another waited for
-    /// before it.
-    func testAnOlderWaitKeepsItsBannerDuringARequest() async {
+    /// One session's request says nothing about what another waits for: a
+    /// banner that is up stays, and one that isn't comes after the request.
+    func testARequestLeavesTheBannersThatAreUp() async {
+        for seconds in [1.0, 60] {
+            let mac = mac()
+            _ = await mac.update([])
+            let asks = byHelper(digest("asks", .question))
+            var seen = await mac.update([asks])
+            XCTAssertEqual(seen, ["+" + banner("asks")])
+
+            mac.clock.now += seconds
+            mac.hasManagedRequest = true
+            let since = mac.clock.now.timeIntervalSince(start)
+            let managed = byHelper(digest("managed", project: "example-docs", since: since))
+            let late = byHelper(digest("late", .question, project: "example-app", since: since))
+            seen = await mac.update([asks, managed, late])
+            XCTAssertEqual(seen, [], "up for \(seconds) s")
+
+            mac.hasManagedRequest = false
+            seen = await mac.update([asks, digest("managed", nil), late])
+            XCTAssertEqual(seen, ["+" + banner("late")], "answered")
+            seen = await mac.update([])
+            XCTAssertEqual(seen.sorted(), ["-" + banner("asks"), "-" + banner("late")].sorted())
+        }
+    }
+
+    func testHidingPersonalInformationDuringARequest() async {
         let mac = mac()
         _ = await mac.update([])
-        var asks = digest("asks", .question)
-        asks.startedByHelper = true
-        var seen = await mac.update([asks])
-        XCTAssertEqual(seen, ["+" + banner("asks")])
-
-        // The record of the session that asks can be dated a little earlier
-        // than its request.
-        mac.managedRequestedAt = start.addingTimeInterval(60)
-        var managed = digest("managed", project: "example-docs", since: 59)
-        managed.startedByHelper = true
-        seen = await mac.update([asks, managed])
+        let asks = byHelper(digest("asks", .question, project: "example-docs"))
+        _ = await mac.update([asks])
+        mac.hasManagedRequest = true
+        let managed = byHelper(digest("managed", since: 3))
+        var seen = await mac.update([asks, managed])
         XCTAssertEqual(seen, [])
-        XCTAssertEqual(Array(mac.notices.up.keys), [banner("asks")])
+        mac.hides = true
+        seen = await mac.update()
+        XCTAssertEqual(seen, ["-" + banner("asks")])
+        // Not answered in time: Claude Code asks in its own terminal.
+        mac.hasManagedRequest = false
+        seen = await mac.update()
+        XCTAssertEqual(seen, ["+" + banner("managed")])
+        XCTAssertEqual(mac.notices.up[banner("managed")]?.body, L10n.projects.anonymous(3))
     }
 
     func testNoWorkbenchWhileNothingWaits() async {
@@ -459,10 +487,10 @@ final class SessionBannersTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try Data((ClaudeLogDigestTests.user("go", at: 1) + "\n").utf8).write(to: log)
-        func record(_ status: [String: Any], at date: Date = Date().addingTimeInterval(-60)) throws {
+        func record(_ status: [String: Any], secondsAgo: TimeInterval = 60) throws {
             let common: [String: Any] = [
                 "pid": 101, "sessionId": "s-1", "cwd": "/tmp/demo-project", "procStart": "Mon Dec  7 17:10:26 2026",
-                "entrypoint": "cli", "statusUpdatedAt": date.timeIntervalSince1970 * 1000,
+                "entrypoint": "cli", "statusUpdatedAt": (Date().timeIntervalSince1970 - secondsAgo) * 1000,
             ]
             try JSONSerialization.data(withJSONObject: common.merging(status) { $1 })
                 .write(to: live.appendingPathComponent("101.json"), options: .atomic)
@@ -507,15 +535,21 @@ final class SessionBannersTests: XCTestCase {
         let gone = await until { notices.up.isEmpty }
         XCTAssertTrue(gone, "answered in the terminal")
 
-        let asked = Date()
-        try record(["status": "waiting", "waitingFor": "permission prompt"], at: asked)
-        let next = await until { !notices.up.isEmpty }
-        XCTAssertTrue(next)
         helper.yield(.approvalRequested(approval: .init(
             approvalId: "a", sessionId: "m-1", type: "Bash", title: "Bash", summary: "", toolMetadata: ["provider": "claude"],
-            status: "pending", createdAt: asked, expiresAt: nil)))
-        let one = await until { notices.up.isEmpty }
-        XCTAssertTrue(one, "the helper's request has a banner of its own")
+            status: "pending", createdAt: Date(), expiresAt: nil)))
+        let requested = await until { managed.hasClaudeRequest }
+        XCTAssertTrue(requested)
+        try record(["status": "waiting", "waitingFor": "permission prompt"], secondsAgo: 0)
+        let waits = await until { feed.digests.first?.waitReason == .approval }
+        XCTAssertTrue(waits)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let over = Date()
+        helper.yield(.approvalResolved(sessionId: "m-1", approvalId: "a", decision: "rejected", status: "expired"))
+        let next = await until { !notices.up.isEmpty }
+        XCTAssertTrue(next, "it asks in the terminal now")
+        XCTAssertGreaterThanOrEqual(
+            Date().timeIntervalSince(over), SessionBannerPolicy.hold, "the helper's request had a banner of its own")
         state.sessionWaitingNotifications = false
         feed.apply(.stopped)
         await feed.settle()

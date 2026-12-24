@@ -175,16 +175,15 @@ final class ManagedApprovalBannersTests: XCTestCase {
     }
 
     /// The terminal banners go by it (`SessionBanners`).
-    func testTheOldestClaudeRequestSaysSinceWhen() async {
+    func testOnlyAClaudeRequestCountsForTheTerminalBanners() async {
         let mac = Mac()
         mac.start()
         await mac.helper.send(snapshot(), .approvalRequested(approval: request("a", provider: "codex")))
-        XCTAssertNil(mac.banners.claudeRequestedAt, "Codex")
-        let first = request("b", session: "s-2", at: 3), second = request("c", session: "s-3", at: 5)
-        await mac.helper.send(.approvalRequested(approval: first), .approvalRequested(approval: second))
-        XCTAssertEqual(mac.banners.claudeRequestedAt, first.createdAt)
+        XCTAssertFalse(mac.banners.hasClaudeRequest, "Codex")
+        await mac.helper.send(.approvalRequested(approval: request("b", session: "s-2")))
+        XCTAssertTrue(mac.banners.hasClaudeRequest)
         await mac.helper.send(resolved("b", session: "s-2"))
-        XCTAssertEqual(mac.banners.claudeRequestedAt, second.createdAt)
+        XCTAssertFalse(mac.banners.hasClaudeRequest)
     }
 
     func testAnsweredExpiredCancelledAndStoppedWithdraw() async {
@@ -400,13 +399,13 @@ final class ManagedApprovalBannersTests: XCTestCase {
         await mac.helper.send(snapshot(), .approvalRequested(approval: request("a")))
         var changes = await mac.pass(SessionBannerPolicy.hold)
         XCTAssertEqual(changes, ["+s-1"])
-        XCTAssertNotNil(mac.banners.claudeRequestedAt)
+        XCTAssertTrue(mac.banners.hasClaudeRequest)
 
         mac.state.isAuthenticated = false
         for _ in 0..<200 where !mac.notices.up.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
         changes = await mac.changes()
         XCTAssertEqual(changes, ["-s-1"], "signed out")
-        XCTAssertNil(mac.banners.claudeRequestedAt)
+        XCTAssertFalse(mac.banners.hasClaudeRequest)
         XCTAssertEqual(mac.helper.connections, 1)
     }
 

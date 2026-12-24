@@ -128,11 +128,10 @@ public final class ManagedApprovalBanners: ObservableObject {
             && deviceID()?.isEmpty == false
     }
 
-    /// Since when a Claude Code session waits for an approval here; nil while
-    /// none does. Its own record can say so at the same time
-    /// (`SessionBanners`).
-    var claudeRequestedAt: Date? {
-        requests.values.filter { Self.provider(of: $0) == SessionTool.claude.rawValue }.map(\.createdAt).min()
+    /// Whether a Claude Code session waits for an approval here. Its own
+    /// record can say so at the same time (`SessionBanners`).
+    var hasClaudeRequest: Bool {
+        requests.values.contains { Self.provider(of: $0) == SessionTool.claude.rawValue }
     }
 
     // MARK: - The connection

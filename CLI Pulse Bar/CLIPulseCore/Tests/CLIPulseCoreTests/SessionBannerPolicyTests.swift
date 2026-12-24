@@ -10,9 +10,10 @@ final class SessionBannerPolicyTests: XCTestCase {
     private func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
 
     private func session(
-        _ reason: SessionWaitReason?, id: String = "a", project: String = "example", since: TimeInterval = 0
+        _ reason: SessionWaitReason?, id: String = "a", project: String = "example", since: TimeInterval = 0,
+        isHeldBack: Bool = false
     ) -> Policy.Session {
-        Policy.Session(id: id, project: project, reason: reason, since: at(since))
+        Policy.Session(id: id, project: project, reason: reason, since: at(since), isHeldBack: isHeldBack)
     }
 
     /// Both switches on, and the first read done while nothing waited.
@@ -185,6 +186,49 @@ final class SessionBannerPolicyTests: XCTestCase {
             banners(&policy, [(0, finished), (3, finished), (20, [session(.question, since: 20)]),
                               (21, finished), (24, finished)]),
             ["+a", "-a"])
+    }
+
+    // MARK: - Held back
+
+    func testHoldingBackLeavesABannerThatIsUp() {
+        let question = [session(.question)], heldBack = [session(.question, isHeldBack: true)]
+        for up in [1.0, 60] {
+            var policy = started()
+            XCTAssertEqual(banners(&policy, [(0, question), (3, question)]), ["+a"])
+            XCTAssertEqual(
+                banners(&policy, [(3 + up, heldBack), (33 + up, heldBack), (34 + up, question), (37 + up, question)]),
+                [], "up for \(up) s")
+            // It goes with its wait, also while held back.
+            XCTAssertEqual(read(&policy, heldBack, 40 + up), Policy.Step())
+            XCTAssertEqual(read(&policy, [session(.approval, since: 41 + up, isHeldBack: true)], 41 + up).withdraw, ["a"])
+        }
+    }
+
+    func testWhatIsHeldBackIsShownOnceItIsReleased() {
+        var policy = started()
+        let waiting = [session(.question)], heldBack = [session(.question, isHeldBack: true)]
+        XCTAssertNotNil(read(&policy, waiting, 0).next)
+        XCTAssertEqual(read(&policy, heldBack, 1), Policy.Step(), "in the middle of its hold")
+        XCTAssertEqual(read(&policy, heldBack, 60), Policy.Step())
+        XCTAssertEqual(read(&policy, waiting, 61), Policy.Step(next: at(61 + Policy.hold)), "a hold of its own")
+        XCTAssertEqual(read(&policy, waiting, 61 + Policy.hold), Policy.Step(show: waiting))
+    }
+
+    /// A record can say for a moment longer that the session waits, and keep
+    /// one date through two prompts in a row.
+    func testAWaitThatEndsWithItsRequestIsNeverShown() {
+        var policy = started()
+        let waiting = [session(.approval)], heldBack = [session(.approval, isHeldBack: true)]
+        XCTAssertEqual(
+            banners(&policy, [(0, heldBack), (20, waiting), (21, heldBack), (40, waiting), (41, []), (60, [])]), [])
+    }
+
+    func testTheFirstReadPassesOverWhatIsHeldBack() {
+        var policy = Policy(announces: Policy.announces(waiting: true, finished: true))
+        let heldBack = [session(.question, isHeldBack: true), session(.question, id: "up", isHeldBack: true)]
+        let waiting = [session(.question), session(.question, id: "up")]
+        XCTAssertEqual(read(&policy, heldBack, 0, delivered: ["up"]), Policy.Step())
+        XCTAssertEqual(banners(&policy, [(1, heldBack), (60, waiting), (63, waiting), (64, [])]), ["-up"])
     }
 
     // MARK: - One per project, none for what is on screen
