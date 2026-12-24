@@ -150,8 +150,6 @@ final class SessionBannerPolicyTests: XCTestCase {
             banners(&policy, [(0, log), (2, record), (3, log), (6, record), (9, log), (12, record)]), ["+a"])
     }
 
-    /// Opening a menu in a session that has finished its turn takes it off the
-    /// list, and closing the menu puts it back with the same date.
     /// A request to the helper has an exact date: a later one is another.
     func testWithExactDatesEveryLaterWaitIsNew() {
         var policy = Policy(announces: [.approval], sameWait: 0)
@@ -164,6 +162,8 @@ final class SessionBannerPolicyTests: XCTestCase {
             ["+a", "-a", "+a"])
     }
 
+    /// Opening a menu in a session that has finished its turn takes it off the
+    /// list, and closing the menu puts it back with the same date.
     func testAMenuOpenedAndClosedDoesNotRepeatTheBanner() {
         var policy = started()
         let finished = [session(.finished)], menu = [session(nil, since: 20)]
