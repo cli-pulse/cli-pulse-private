@@ -124,7 +124,7 @@ final class SessionBannerPoster {
         }
     }
 
-    /// The ids that are up, or about to be.
+    /// The ids that may be up: what macOS lists, and what this run has shown.
     private func up() async -> Set<String> {
         await notices.delivered(prefix: prefix).union(shown)
     }

@@ -491,7 +491,7 @@ final class SessionBannersTests: XCTestCase {
             seen = await mac.update()
             XCTAssertEqual(seen, ["-" + banner()], name)
             seen = await mac.update()
-            XCTAssertEqual(seen, [], "\(name): once")
+            XCTAssertEqual(seen, [], "\(name): it does not come back")
         }
 
         // The other switch leaves it up, and the answer still takes it away.
