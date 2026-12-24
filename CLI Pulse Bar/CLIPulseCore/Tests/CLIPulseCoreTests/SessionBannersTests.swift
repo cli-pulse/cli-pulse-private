@@ -468,6 +468,21 @@ final class SessionBannersTests: XCTestCase {
         XCTAssertEqual(mac.notices.up.keys.sorted(), ["quota-Claude-Weekly-80"])
     }
 
+    /// The last run can have ended before it had taken them away.
+    func testBannersFromBeforeALaunchThatHidesPersonalInformationGo() async {
+        let mac = mac(leftOver: [banner("waits"), "quota-Claude-Weekly-80"])
+        mac.hides = true
+        var seen = await mac.update([digest("waits")])
+        XCTAssertEqual(seen, ["-" + banner("waits")], "it names the project")
+        seen = await mac.update()
+        XCTAssertEqual(seen, [], "it waited before the launch")
+        seen = await mac.update([digest("waits", since: 60)])
+        XCTAssertEqual(seen, ["+" + banner("waits")])
+        seen = await mac.update()
+        XCTAssertEqual(seen, [], "this one says Project 3")
+        XCTAssertEqual(mac.notices.up.keys.sorted(), [banner("waits"), "quota-Claude-Weekly-80"].sorted())
+    }
+
     // MARK: - In the app
 
     /// From Claude Code's own record of a permission prompt to the banner,

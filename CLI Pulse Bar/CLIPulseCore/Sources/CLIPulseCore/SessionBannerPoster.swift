@@ -41,7 +41,9 @@ final class SessionBannerPoster {
     /// Whether what was shown has been taken away, so that a switch that is
     /// off asks Notification Center once and not at every change.
     private var isClear = false
-    private var wasHiding: Bool
+    /// False at launch: the last run can have ended before it had taken away
+    /// the banners that name a project.
+    private var wasHiding = false
     private var isDue = false
     private(set) var work: Task<Void, Never>?
     private(set) var timer: Task<Void, Never>?
@@ -64,7 +66,6 @@ final class SessionBannerPoster {
         self.now = now
         self.sleep = sleep
         self.reading = reading
-        wasHiding = hidesPersonalInfo()
     }
 
     func update() {
