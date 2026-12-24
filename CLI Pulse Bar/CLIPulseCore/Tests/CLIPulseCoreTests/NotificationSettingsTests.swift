@@ -179,7 +179,7 @@ final class NotificationSettingsTests: XCTestCase {
                     readHelperSnapshot: { _ in .empty },
                     scanLocal: {
                         LocalScanResult(
-                            sessions: [], providers: reading.windows.map { provider($0.key, tiers: $0.value) }, totalUsage: 0, totalCost: 0,
+                            sessions: [], providers: reading.windows.map { provider($0.key, tiers: $0.value) }, totalUsage: 0,
                             activeSessionCount: 0)
                     },
                     scanCostUsage: { CostUsageScanResult(entries: []) },
