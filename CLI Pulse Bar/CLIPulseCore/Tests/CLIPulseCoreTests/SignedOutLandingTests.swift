@@ -199,14 +199,24 @@ final class SignedOutLandingTests: XCTestCase {
     /// as on) until relaunch: in local mode the settings read that would
     /// correct the flag throws `notAuthenticated`, and nothing else clears it.
     func testApplySignedOutStateClearsYieldScoreState() {
-        let state = AppState()
+        let suite = "SignedOutLandingTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(
+            runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
+            defaults: defaults,
+            performLaunchSetup: false)
         state.gitTrackingEnabled = true
         state.yieldScoreDailyRows = [
             YieldScoreRow(
                 provider: "Claude", day: "2026-09-29",
-                total_cost: 4, weighted_commit_count: 2, raw_commit_count: 2,
+                weighted_commit_count: 2, raw_commit_count: 2,
                 ambiguous_commit_count: 0
             ),
+        ]
+        state.yieldScoreCosts = [
+            DailyUsage(date: "2026-09-29", provider: "Claude", model: "m",
+                       inputTokens: 1, cachedTokens: 0, outputTokens: 1, cost: 4),
         ]
 
         state.applySignedOutState()
@@ -215,6 +225,8 @@ final class SignedOutLandingTests: XCTestCase {
                        "the previous account's tracking opt-in must not outlive sign-out")
         XCTAssertTrue(state.yieldScoreDailyRows.isEmpty,
                       "the previous account's yield rows must not outlive sign-out")
+        XCTAssertTrue(state.yieldScoreCosts.isEmpty,
+                      "the previous account's costs must not outlive sign-out")
         // What that leaves the local-mode Overview with: no helper, not
         // paired, tracking off, no rows — no card.
         XCTAssertEqual(

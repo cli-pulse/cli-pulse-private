@@ -560,6 +560,9 @@ public final class AppState: ObservableObject {
 
     // MARK: - Yield Score
     @Published public var yieldScoreDailyRows: [YieldScoreRow] = []
+    /// The account's daily usage rows over the longest range: Yield Score's
+    /// dollars. Read only when there are `yieldScoreDailyRows`.
+    @Published public var yieldScoreCosts: [DailyUsage] = []
     @Published public var yieldScoreRange: YieldScoreRange = .thirtyDays
     /// Server-persisted opt-in for git activity tracking. Source of truth is
     /// `user_settings.track_git_activity`. Mirrored locally for UI toggle binding.
@@ -843,9 +846,10 @@ public final class AppState: ObservableObject {
     #endif
 
     /// Aggregated per-provider summaries over the currently-selected range.
-    /// Re-derived on every access; cheap because rows is small (≤ providers × days).
+    /// Re-derived on every access; cheap because the rows are few (≤ providers ×
+    /// days, and per model for the costs).
     public var yieldScoreSummaries: [YieldScoreSummary] {
-        YieldScoreAggregator.summarize(rows: yieldScoreDailyRows, range: yieldScoreRange)
+        YieldScoreAggregator.summarize(rows: yieldScoreDailyRows, costs: yieldScoreCosts, range: yieldScoreRange)
     }
 
     // MARK: - Auth Flow

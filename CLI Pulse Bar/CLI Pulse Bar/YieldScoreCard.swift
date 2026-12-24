@@ -145,7 +145,6 @@ struct YieldScoreCard: View {
     }
 
     private func costLine(_ s: YieldScoreSummary) -> String {
-        let cost = CostFormatter.format(s.totalCost)
         let commits: String
         if s.weightedCommits > 0 && abs(s.weightedCommits - Double(s.rawCommits)) < 0.01 {
             commits = L10n.yield.commitsCount(s.rawCommits)
@@ -154,7 +153,9 @@ struct YieldScoreCard: View {
         } else {
             commits = L10n.yield.commitsCount(0)
         }
-        return "\(cost) → \(commits)"
+        // No cost is known for this provider: say what is, not "$0.00".
+        guard s.totalCost > 0 else { return commits }
+        return "\(CostFormatter.format(s.totalCost)) → \(commits)"
     }
 
     private func yieldLine(_ s: YieldScoreSummary) -> String {
@@ -219,13 +220,15 @@ struct YieldScoreDetailView: View {
                         .font(.system(.body, design: .monospaced))
                         .foregroundStyle(.purple)
                 } else {
-                    Text(L10n.yield.noCommits)
+                    Text(s.weightedCommits > 0 ? "—" : L10n.yield.noCommits)
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 16) {
-                Label(CostFormatter.format(s.totalCost), systemImage: "dollarsign.circle")
+                if s.totalCost > 0 {
+                    Label(CostFormatter.format(s.totalCost), systemImage: "dollarsign.circle")
+                }
                 Label(L10n.yield.commitsCount(s.rawCommits), systemImage: "checkmark.circle")
                 if s.ambiguousCommits > 0 {
                     Label(L10n.yield.ambiguousCount(s.ambiguousCommits), systemImage: "questionmark.circle")

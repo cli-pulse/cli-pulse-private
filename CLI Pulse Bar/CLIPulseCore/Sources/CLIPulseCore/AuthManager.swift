@@ -1589,6 +1589,7 @@ extension AppState {
         // settings read that would clear the flag needs an account.
         gitTrackingEnabled = false
         yieldScoreDailyRows = []
+        yieldScoreCosts = []
         // The webhook event filter is the account's too (1.58 reads it). Left
         // set, the next account would see these chips, and its first change
         // would save them into that account; a save still queued for this

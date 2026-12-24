@@ -207,9 +207,10 @@ final class DemoMatchesProductionTests: XCTestCase {
     /// the Companion CLI's SessionDetector, the desktop app's, or the Python
     /// helper's they were ported from. Each writes, for a process alive
     /// `runtime` seconds, started_at = scan time - runtime and last_active_at
-    /// = scan time, a request per 45 s of it, and usage of runtime times
-    /// max(1.5, CPU% + 1), at least 500. So a row's own timestamps bound its
-    /// figures from below: requests >= runtime / 45, usage >= runtime x 1.5.
+    /// = scan time, a request per 45 s of it, and usage of runtime times 1.5
+    /// (LocalScanner) or times max(1.5, CPU% + 1) (the others), at least 500.
+    /// So a row's own timestamps bound its figures from below: requests >=
+    /// runtime / 45, usage >= runtime x 1.5.
     ///
     /// Until 1.55 this compared usage with requests x 67.5, which takes the
     /// request count as a stand-in for runtime: four of Demo's five sessions
@@ -234,43 +235,29 @@ final class DemoMatchesProductionTests: XCTestCase {
         }
     }
 
-    /// On a Mac a session's cost comes from the LoginItem helper, whose
-    /// LocalScanner charges usage / 1000 x the provider's default rate
-    /// (`ProviderKind.defaultCostRate`: HelperDaemon scans with no rate
-    /// lookup), or from the Companion CLI, which sends none (stored as 0).
-    /// Production's helper rows match the flat rates. Demo's Mac sessions cost
-    /// about six times that: ios-dashboard showed $0.29 for 24.5K Codex usage,
-    /// where the helper writes $0.05.
-    func testASessionOnAMacCostsTheHelpersFlatRateOrNothing() throws {
+    /// No producer sends a session's cost: a process list has none. Until 1.66
+    /// the LoginItem helper sent its usage at a flat rate per provider, and
+    /// Demo's Mac sessions had such a cost.
+    func testNoDemoSessionCarriesACost() throws {
         let demo = DemoDataProvider.generate()
-        let systems = Dictionary(uniqueKeysWithValues: demo.devices.map { ($0.name, $0.system) })
-        var onMac: [String] = []
+        XCTAssertFalse(demo.sessions.isEmpty, "Demo has no sessions; this test checks nothing")
         for session in demo.sessions {
-            let system = try XCTUnwrap(systems[session.device_name],
-                                       "\(session.name) is on \(session.device_name), which is no Demo device")
-            guard system.hasPrefix("macOS") else { continue }
-            onMac.append(session.name)
-            let kind = try XCTUnwrap(ProviderKind(rawValue: session.provider), "\(session.provider) is no provider")
-            let flat = Double(session.total_usage) / 1000 * kind.defaultCostRate
-            XCTAssertTrue(session.estimated_cost == 0 || abs(session.estimated_cost - flat) < 0.0005, """
-                \(session.name): $\(session.estimated_cost) for \(session.total_usage) \(session.provider) usage; \
-                the helper writes $\(flat), the Companion CLI nothing
-                """)
+            XCTAssertEqual(session.estimated_cost, 0, "\(session.name) has a cost no producer writes")
         }
-        // Positive control: the rule still covers sessions.
-        XCTAssertGreaterThanOrEqual(onMac.count, 2, "Demo's Mac sessions: \(onMac)")
 
+        // The production half; the other producers' is in
+        // `testTheProcessScansCountAndCostSessionsAsDemoAssumes`.
         let daemon = Self.codeOnly(try String(
             contentsOf: Self.appSourceRoot.appendingPathComponent("CLIPulseHelper/HelperDaemon.swift"), encoding: .utf8))
-        XCTAssertTrue(daemon.contains("LocalScanner.shared.scan()"),
-                      "the helper now scans with a rate lookup (or not at all); recheck Demo's Mac session costs")
+        let upload = try XCTUnwrap(daemon.range(of: "func sessionToDict("), "the helper builds its rows elsewhere")
+        XCTAssertTrue(daemon[upload.lowerBound...].contains(#""total_usage": session.total_usage,"#),
+                      "sessionToDict builds the row another way")
+        XCTAssertFalse(daemon.contains(#""exact_cost""#), "the helper sends a session cost again")
         let scanner = Self.codeOnly(try String(
             contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/LocalScanner.swift"),
             encoding: .utf8))
-        XCTAssertTrue(scanner.contains("?? ProviderKind(rawValue: provider)?.defaultCostRate"),
-                      "LocalScanner prices a session another way")
-        XCTAssertTrue(scanner.contains("return Double(usage) / 1000.0 * rate"),
-                      "LocalScanner prices a session another way")
+        XCTAssertTrue(scanner.contains("estimated_cost: 0,"), "LocalScanner prices a session again")
+        XCTAssertFalse(scanner.contains("defaultCostRate"), "LocalScanner prices a session again")
     }
 
     /// Off a Mac, sessions come from the desktop app's process scan, which
@@ -294,9 +281,10 @@ final class DemoMatchesProductionTests: XCTestCase {
     }
 
     /// The production half of the tests above, read from the sources:
-    /// LocalScanner, the Companion CLI and the Python helper count usage and
-    /// requests the same way and stamp a session's runtime into its
-    /// timestamps, the Companion CLI and the Python helper send no cost, and
+    /// LocalScanner, the Companion CLI and the Python helper count requests the
+    /// same way and stamp a session's runtime into its timestamps; usage is at
+    /// least 1.5 a second in each, and in the latter two more for a busy
+    /// process; the Companion CLI and the Python helper send no cost, and
     /// helper_sync turns a missing cost into 0. (The desktop app, in its own
     /// repository, ports the Python helper's scan and sends
     /// `exact_cost: None` too.)
@@ -305,9 +293,9 @@ final class DemoMatchesProductionTests: XCTestCase {
         let scanner = Self.codeOnly(try String(
             contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/LocalScanner.swift"),
             encoding: .utf8))
-        XCTAssertTrue(scanner.contains("max(1.5, cpu + 1.0)"), "LocalScanner counts usage another way")
+        XCTAssertTrue(scanner.contains("max(500, Int(Double(elapsed) * 1.5))"), "LocalScanner counts usage another way")
         XCTAssertTrue(scanner.contains("max(1, elapsed / 45)"), "LocalScanner counts requests another way")
-        XCTAssertTrue(scanner.contains("started_at: sharedISO8601Formatter.string(from: Date().addingTimeInterval(-Double(elapsed)))"),
+        XCTAssertTrue(scanner.contains("started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt - elapsed)))"),
                       "LocalScanner dates a session's start another way")
         XCTAssertTrue(scanner.contains("last_active_at: now,"), "LocalScanner dates a session's last activity another way")
 
@@ -429,9 +417,6 @@ final class DemoMatchesProductionTests: XCTestCase {
             if !system.hasPrefix("macOS") {
                 XCTAssertTrue(session.id.hasPrefix(SessionRecord.companionScanIDPrefix),
                               "\(session.name) on \(system): only the desktop app writes sessions there, as proc-")
-            } else if session.estimated_cost > 0 {
-                XCTAssertTrue(session.id.hasPrefix(SessionRecord.localScanIDPrefix),
-                              "\(session.name) has the LoginItem helper's flat-rate cost, so its id is local-")
             }
             XCTAssertEqual(SessionFreshnessTierClassifier.classify(session, now: now), .activeProcess,
                            "\(session.name) does not read Running")
@@ -495,16 +480,12 @@ final class DemoMatchesProductionTests: XCTestCase {
 
     // MARK: - Alerts and the sessions they name
 
-    /// The Swift helper's session-CPU rule fires when a session reaches 40% of
-    /// the machine, by LocalScanner's figure: the session's CPU time over its
-    /// whole life. The same figure sets the session's usage, runtime x
-    /// (CPU% + 1), which is 100 per CPU-second plus one per second. And
-    /// helper_sync keeps an alert's first created_at, rewriting only its text.
-    /// So a session the rule caught at P% of N cores, T seconds into its life,
-    /// had burned P/100 x N x T CPU-seconds by then and shows at least
-    /// P x N x T usage on top of its runtime. Demo's alert, dated 30 minutes
-    /// before the refresh on ios-dashboard 90 minutes into its life, implied
-    /// 2.5M; the session showed 24.5K.
+    /// The Swift helper's session-CPU rule fires when a session that has run a
+    /// minute (`AlertGenerator.sessionCPUMinimumAge`) reaches 40% of the
+    /// machine, by LocalScanner's figure: the session's CPU time over its whole
+    /// life. And helper_sync keeps an alert's first created_at, rewriting only
+    /// its text. So the alert is dated a minute or more after its session's
+    /// start.
     func testTheSessionCPUAlertComesFromASessionThatCouldRaiseIt() throws {
         let demo = DemoDataProvider.generate()
         let systems = Dictionary(uniqueKeysWithValues: demo.devices.map { ($0.name, $0.system) })
@@ -522,7 +503,6 @@ final class DemoMatchesProductionTests: XCTestCase {
                 try XCTUnwrap(Range(match.range(at: index), in: text).map { String(text[$0]) })
             }
             let percent = try XCTUnwrap(Double(try group(1)))
-            let cores = try XCTUnwrap(Double(try group(2)))
             XCTAssertEqual(try group(3), session.provider, "\(alert.id) names another provider than its session's")
             XCTAssertGreaterThanOrEqual(percent, 40, "\(alert.id) is under the rule's 40%")
             // Only the LoginItem helper writes this template, and it runs on a Mac.
@@ -532,18 +512,11 @@ final class DemoMatchesProductionTests: XCTestCase {
             let started = try XCTUnwrap(sharedISO8601Parse(session.started_at))
             let lastActive = try XCTUnwrap(sharedISO8601Parse(session.last_active_at))
             let raisedAt = try XCTUnwrap(sharedISO8601Parse(alert.created_at))
-            let firstSeen = raisedAt.timeIntervalSince(started)
-            let runtime = lastActive.timeIntervalSince(started)
-            XCTAssertGreaterThan(firstSeen, 0, "\(alert.id) was raised before \(session.name) started")
+            #if os(macOS)
+            XCTAssertGreaterThanOrEqual(raisedAt.timeIntervalSince(started), AlertGenerator.sessionCPUMinimumAge,
+                                        "\(alert.id) was raised before the rule looks at \(session.name)")
+            #endif
             XCTAssertLessThanOrEqual(raisedAt, lastActive, "\(alert.id) was raised after \(session.name) was last seen")
-            // The rounding the figures go through: the percentage to a whole
-            // number (so at least P - 0.5), and the CPU% that sets the usage
-            // to one decimal (up to 0.05 x runtime less).
-            let least = (percent - 0.5) * cores * firstSeen + 0.95 * runtime - 1
-            XCTAssertGreaterThanOrEqual(Double(session.total_usage), least, """
-                \(session.name): \(session.total_usage) usage, but the rule caught it at \(Int(percent))% of \
-                \(Int(cores)) cores \(Int(firstSeen)) s into its life, which leaves at least \(Int(least))
-                """)
         }
     }
 
@@ -705,10 +678,9 @@ final class DemoMatchesProductionTests: XCTestCase {
             contentsOf: sources.appendingPathComponent("LocalScanner.swift"), encoding: .utf8))
         XCTAssertTrue(scanner.contains("pcpu = min(max(cpuNanos / elapsedNanos * 100.0, 0), 10_000)"),
                       "LocalScanner's CPU figure is no longer the session's lifetime average")
-        XCTAssertTrue(scanner.contains("let usage = max(500, Int(Double(elapsed) * max(1.5, cpu + 1.0)))"),
-                      "LocalScanner's usage no longer follows its CPU figure")
-        XCTAssertTrue(scanner.contains("sessionCPU[session.id] = cpu"),
-                      "the alert and the usage read different CPU figures")
+        XCTAssertTrue(scanner.contains("sessionCPU[session.id] = cpu"), "the alert reads another CPU figure")
+        XCTAssertTrue(generator.contains("Self.hasRunLongEnough(session, now: now)"),
+                      "the session-CPU rule no longer waits a minute")
 
         let sync = try String(
             contentsOf: repoRoot.appendingPathComponent("backend/supabase/helper_rpc.sql"), encoding: .utf8)

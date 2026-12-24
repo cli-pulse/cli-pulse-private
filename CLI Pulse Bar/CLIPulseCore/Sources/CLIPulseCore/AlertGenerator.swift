@@ -10,6 +10,11 @@ import Foundation
 public enum AlertGenerator {
 
     #if os(macOS)
+    /// A process younger than this is judged by its start, not by what it does:
+    /// `sessionCPU` is an average over its whole life, and a compiler can hold
+    /// most of the Mac for its first seconds.
+    static let sessionCPUMinimumAge: TimeInterval = 60
+
     /// Generate alerts based on device snapshot and active sessions.
     ///
     /// - `device`: device-level CPU/memory snapshot
@@ -94,7 +99,8 @@ public enum AlertGenerator {
             // recycling can't suppress new alerts when a fresh process
             // lands on a recently-resolved PID.
             let sid = AlertGenerator.alertSessionIDSuffix(session)
-            if let cpu = sessionCPU[session.id], cpu / systemCapacity >= systemFractionThreshold {
+            if let cpu = sessionCPU[session.id], cpu / systemCapacity >= systemFractionThreshold,
+               Self.hasRunLongEnough(session, now: now) {
                 let systemPct = Int(round(cpu / systemCapacity * 100))
                 alerts.append([
                     "id": "session-spike-\(sid)",
@@ -169,6 +175,15 @@ public enum AlertGenerator {
         let payload = "\(session.id)|\(stableStarted)"
         let digest = sha256Prefix(payload, prefixBytes: 4)
         return "\(session.id)-\(digest)"
+    }
+
+    /// Whether `session` is at least `sessionCPUMinimumAge` old. One whose
+    /// `started_at` does not parse is not. A process whose start the scanner
+    /// could not read passes, with a made-up one, but it has no CPU figure that
+    /// raises an alert (`LocalScanner.ageAndCPU`).
+    private static func hasRunLongEnough(_ session: SessionRecord, now: Date) -> Bool {
+        guard let started = sharedISO8601Parse(session.started_at) else { return false }
+        return now.timeIntervalSince(started) >= sessionCPUMinimumAge
     }
 
     private static func sha256Prefix(_ s: String, prefixBytes: Int) -> String {

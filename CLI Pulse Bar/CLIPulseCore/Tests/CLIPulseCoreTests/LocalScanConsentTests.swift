@@ -393,7 +393,6 @@ extension DataRefreshManager.LocalRefreshRuntime {
                     sessions: [],
                     providers: [],
                     totalUsage: 0,
-                    totalCost: 0,
                     activeSessionCount: 0
                 )
             },

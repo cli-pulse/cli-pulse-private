@@ -565,6 +565,14 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
         return min(1.0, Double(used) / Double(quota))
     }
 
+    /// Whether `today_usage` / `week_usage` are tokens the provider's own
+    /// collector counted, so that 0 is a count. A quota provider's are a
+    /// percentage. A row without metadata comes from the process scan
+    /// (`LocalScanner`), which counts nothing.
+    public var countsItsOwnTokens: Bool {
+        metadata.map { !$0.supports_quota } ?? false
+    }
+
     public init(
         provider: String, today_usage: Int, week_usage: Int,
         estimated_cost_today: Double, estimated_cost_week: Double,
@@ -755,16 +763,20 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
     /// Whether the row's `total_usage` / `estimated_cost` / `requests`
     /// fields are derived from heuristics rather than parsed usage.
     /// True for every process-scan row (`isProcessScanRow`), where:
-    ///   total_usage = max(500, elapsed_seconds * (1.5 + cpu))
+    ///   total_usage = max(500, elapsed_seconds * 1.5)
     ///   requests    = max(1, elapsed_seconds // 45)
-    /// and the cost, where there is one, is that usage at a flat rate.
+    /// and there is no cost. (The Companion CLI's and the desktop app's usage,
+    /// and LocalScanner's until 1.66, is elapsed_seconds * (cpu + 1) where that
+    /// is more; and until 1.66 LocalScanner priced it at a flat rate, so rows
+    /// synced by an older Mac have a cost.)
     /// All grow with how long the process has been alive, with no
     /// relationship to actual API/token usage: Claude.app open 8 h reads
     /// "Requests 640". They are not even labelled as estimates.
     ///
-    /// The UI uses this flag to suppress the `usage / cost / requests`
-    /// trio for these rows; the green "Running" status pill plus the
-    /// row's provider/project label is enough to convey "this is alive."
+    /// The UI and the exports use this flag to suppress the
+    /// `usage / cost / requests` trio for these rows; the green "Running"
+    /// status pill plus the row's provider/project label is enough to convey
+    /// "this is alive."
     public var hasProcessHeuristicMetrics: Bool {
         isProcessScanRow
     }

@@ -776,6 +776,8 @@ final class HelperDaemon {
 
     // MARK: - Helpers
 
+    /// No `exact_cost`: a process list has no cost, and helper_sync stores a
+    /// missing one as 0, as it does for every other producer's sessions.
     private func sessionToDict(_ session: SessionRecord) -> [String: Any] {
         var dict: [String: Any] = [
             "id": session.id,
@@ -784,7 +786,6 @@ final class HelperDaemon {
             "project": session.project,
             "status": session.status,
             "total_usage": session.total_usage,
-            "exact_cost": session.estimated_cost,
             "requests": session.requests,
             "error_count": session.error_count,
             "collection_confidence": session.collection_confidence ?? "medium",

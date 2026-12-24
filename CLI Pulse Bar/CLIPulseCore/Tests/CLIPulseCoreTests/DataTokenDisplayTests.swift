@@ -305,8 +305,8 @@ final class DataTokenDisplayTests: XCTestCase {
             Wiring(file: "CLI Pulse Bar/GeneralSection.swift", mapped: ".fixedSize()"),
             // Local mode's provider line is English data like the collectors' lines.
             Wiring(file: "CLIPulseCore/Sources/CLIPulseCore/LocalScanner.swift",
-                   mapped: "status_text: CollectorStatusText.activeSessions(data.sessions),",
-                   raw: [#"status_text: "\(data.sessions) active""#]),
+                   mapped: "status_text: CollectorStatusText.activeSessions(count),",
+                   raw: [#"status_text: "\(count) active""#]),
             Wiring(file: "CLI Pulse Bar iOS/iOSProvidersTab.swift", mapped: "account.planEvidence.localizedDisplay"),
             Wiring(file: "CLI Pulse Bar Watch/QuotaRingsView.swift",
                    mapped: "account.planEvidence.localizedDisplay", count: 2),

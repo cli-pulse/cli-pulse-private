@@ -69,6 +69,119 @@ final class DailyUsageFetchTests: XCTestCase {
         XCTAssertEqual(rows?.count, 0)
         XCTAssertTrue(DailyUsageStubProtocol.recordedRequests().isEmpty)
     }
+
+    // MARK: - Yield Score's dollars
+
+    /// The server's answers for a refresh of the Yield Score: `rollup` rows,
+    /// the account's daily rows (nil: that read fails), and no settings.
+    private func answerYieldRefresh(rollup: String, daily: String?) {
+        DailyUsageStubProtocol.handler = { request in
+            switch request.url?.path {
+            case "/rest/v1/yield_score_daily": return (200, Data(rollup.utf8))
+            case "/rest/v1/rpc/get_daily_usage": return daily.map { (200, Data($0.utf8)) } ?? (500, Data())
+            default: return (200, Data("[]".utf8))
+            }
+        }
+    }
+
+    private static let rollup = #"[{"provider":"Claude","day":"2026-10-14","weighted_commit_count":2,"#
+        + #""raw_commit_count":2,"ambiguous_commit_count":0}]"#
+    private static let daily = #"[{"metric_date":"2026-10-14","provider":"Claude","model":"m","#
+        + #""input_tokens":1,"cached_tokens":0,"output_tokens":1,"cost":1.5}]"#
+
+    @MainActor
+    private func state(api: APIClient) -> (AppState, () -> Void) {
+        let suite = "DailyUsageFetchTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let state = AppState(
+            runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
+            defaults: defaults, api: api,
+            providerAccountDeletionOutbox: ProviderAccountDeletionOutbox(defaults: defaults, storageKey: "outbox"),
+            performLaunchSetup: false)
+        state.isAuthenticated = true
+        state.userId = "user-a"
+        return (state, { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    private func dailyUsageReads() throws -> [Int?] {
+        try DailyUsageStubProtocol.recordedRequests()
+            .filter { $0.url?.path == "/rest/v1/rpc/get_daily_usage" }
+            .map { try JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any] }
+            .map { $0?["days"] as? Int }
+    }
+
+    @MainActor
+    func test_the_yield_refresh_reads_the_costs_when_there_are_rows() async throws {
+        let (state, clean) = state(api: await api(signedIn: true))
+        defer { clean() }
+
+        // An account that never tracked commits: nothing to put a price on.
+        answerYieldRefresh(rollup: "[]", daily: Self.daily)
+        await state.refreshYieldScore()
+        XCTAssertEqual(try dailyUsageReads(), [], "the costs were read for no row")
+
+        answerYieldRefresh(rollup: Self.rollup, daily: Self.daily)
+        await state.refreshYieldScore()
+        XCTAssertEqual(try dailyUsageReads(), [91], "the longest range and one day more")
+        XCTAssertEqual(state.yieldScoreDailyRows.map(\.provider), ["Claude"])
+        XCTAssertEqual(state.yieldScoreCosts.map(\.cost), [1.5])
+        let rollupRead = try XCTUnwrap(DailyUsageStubProtocol.recordedRequests()
+            .last { $0.url?.path == "/rest/v1/yield_score_daily" }?.url?.absoluteString)
+        XCTAssertFalse(rollupRead.contains("total_cost"), rollupRead)
+
+        // A failed read keeps the dollars on the card.
+        answerYieldRefresh(rollup: Self.rollup, daily: nil)
+        await state.refreshYieldScore()
+        XCTAssertEqual(state.yieldScoreCosts.map(\.cost), [1.5], "a failed read emptied the costs")
+    }
+
+    /// The dollars must be the account's whose commits are shown, and nobody's
+    /// after a sign-out. A sign-out or a sign-in while a read is out ends the
+    /// refresh, also when the first account is back before the read is.
+    @MainActor
+    func test_a_yield_refresh_that_outlives_its_session_is_dropped() async throws {
+        let commits = "/rest/v1/yield_score_daily"
+        let costs = "/rest/v1/rpc/get_daily_usage"
+        let settings = "/rest/v1/user_settings"
+        // `switches`: who signs in ("": a sign-out) while the read is out.
+        let cases: [(name: String, switches: [String: [String]], reads: [String], shown: Bool, applied: Bool)] = [
+            ("control: nobody", [:], [commits, costs, settings], true, true),
+            ("a sign-out during the costs", [costs: [""]], [commits, costs], false, false),
+            ("B during the commits, A again during the costs",
+             [commits: ["user-b"], costs: ["user-a"]], [commits], false, false),
+            ("B and A again during the commits", [commits: ["user-b", "user-a"]], [commits], false, false),
+            ("B and A again during the costs", [costs: ["user-b", "user-a"]], [commits, costs], false, false),
+            ("B during the settings", [settings: ["user-b"]], [commits, costs, settings], true, false),
+        ]
+        for (name, switches, reads, shown, applied) in cases {
+            DailyUsageStubProtocol.reset()
+            let (state, clean) = state(api: await api(signedIn: true))
+            defer { clean() }
+            DailyUsageStubProtocol.handler = { request in
+                let path = request.url?.path ?? ""
+                for user in switches[path] ?? [] {
+                    // As `applySignedOutState` and `applyAuthenticatedState` do.
+                    DispatchQueue.main.sync {
+                        MainActor.assumeIsolated {
+                            state.beginSessionGeneration()
+                            state.userId = user
+                        }
+                    }
+                }
+                switch path {
+                case commits: return (200, Data(Self.rollup.utf8))
+                case costs: return (200, Data(Self.daily.utf8))
+                default: return (200, Data(#"[{"user_id":"user-a","track_git_activity":true}]"#.utf8))
+                }
+            }
+            await state.refreshYieldScore()
+            XCTAssertEqual(state.yieldScoreDailyRows.count, shown ? 1 : 0, "\(name): the commits")
+            XCTAssertEqual(state.yieldScoreCosts.count, shown ? 1 : 0, "\(name): the costs")
+            XCTAssertEqual(state.gitTrackingEnabled, applied, "\(name): the settings")
+            XCTAssertEqual(DailyUsageStubProtocol.recordedRequests().compactMap(\.url?.path), reads,
+                           "\(name): the reads")
+        }
+    }
 }
 
 private final class DailyUsageStubProtocol: URLProtocol {

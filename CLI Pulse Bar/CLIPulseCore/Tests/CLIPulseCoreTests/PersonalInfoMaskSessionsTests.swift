@@ -413,7 +413,7 @@ final class PersonalInfoMaskSessionsTests: XCTestCase {
         let on = try pdfText(true)
         XCTAssertEqual(leaks(on), [])
         XCTAssertTrue(on.contains("项目 1"), on)
-        XCTAssertTrue(try pdfText(false).contains("sample-service"), "negative control: the switch off")
+        XCTAssertTrue(try pdfText(false).contains("demo-app"), "negative control: the switch off")
     }
     #endif
 

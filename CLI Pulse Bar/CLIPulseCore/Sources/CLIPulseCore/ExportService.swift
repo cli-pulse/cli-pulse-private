@@ -16,6 +16,10 @@ public enum ExportService {
     /// in English whatever the reader's language: this is a data file, whose
     /// headers, Status and stored values are English too. With it off both
     /// columns are the stored values, as before.
+    ///
+    /// Usage, Cost and Requests are "N/A", as the provider export writes a
+    /// value it does not have, on a row found by a process scan: its figures
+    /// are its running time (`SessionRecord.hasProcessHeuristicMetrics`).
     public static func exportSessionsCSV(
         sessions: [SessionRecord],
         hidePersonalInfo: Bool,
@@ -40,9 +44,10 @@ public enum ExportService {
                 ? PersonalInfoMask.sessionProject(
                     s, numbers: projectNumbers, hidePersonalInfo: true, english: true) ?? ""
                 : s.project
+            let measured = !s.hasProcessHeuristicMetrics
             csv += "\(esc(s.id)),\(esc(name)),\(esc(s.provider)),\(esc(project)),"
-            csv += "\(esc(s.status)),\(s.total_usage),\(s.estimated_cost),"
-            csv += "\(s.requests),\(s.error_count),\(esc(s.started_at)),\(esc(s.last_active_at))\n"
+            csv += "\(esc(s.status)),\(measured ? "\(s.total_usage)" : "N/A"),\(measured ? "\(s.estimated_cost)" : "N/A"),"
+            csv += "\(measured ? "\(s.requests)" : "N/A"),\(s.error_count),\(esc(s.started_at)),\(esc(s.last_active_at))\n"
         }
         return csv
     }
@@ -103,6 +108,17 @@ public enum ExportService {
     }
 
     // MARK: - Cost Report CSV
+
+    /// The rows of "Top Sessions by Cost", in the cost report and the PDF:
+    /// not the ones found by a process scan. Such a row has no cost
+    /// (`SessionRecord.hasProcessHeuristicMetrics`), and rows synced before
+    /// 1.67 carry its running time at a flat rate as one. Both leave the
+    /// section out when this is empty.
+    static func topSessions(_ sessions: [SessionRecord], limit: Int) -> [SessionRecord] {
+        Array(sessions.filter { !$0.hasProcessHeuristicMetrics }
+            .sorted { $0.estimated_cost > $1.estimated_cost }
+            .prefix(limit))
+    }
 
     /// Export a combined cost report with dashboard + provider breakdown.
     public static func exportCostReportCSV(
@@ -184,11 +200,12 @@ public enum ExportService {
                         p.remaining.map(String.init) ?? na, p.quota.map(String.init) ?? na])
         }
 
+        let top = topSessions(sessions, limit: 20)
+        guard !top.isEmpty else { return csv }
         csv += "\n" + row([esc(L10n.pdf.topSessions)])
         csv += row([L10n.pdf.hProvider, L10n.pdf.hProject, L10n.pdf.hCost,
                     L10n.pdf.hUsage, L10n.pdf.hStatus].map(esc))
-        let topSessions = sessions.sorted { $0.estimated_cost > $1.estimated_cost }.prefix(20)
-        for s in topSessions {
+        for s in top {
             let project = PersonalInfoMask.sessionDetailProject(
                 s, numbers: projectNumbers, hidePersonalInfo: hidePersonalInfo)
             csv += row([esc(s.provider), esc(project), "\(s.estimated_cost)", "\(s.total_usage)", esc(s.status)])

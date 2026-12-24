@@ -618,7 +618,9 @@ struct EnhancedProviderCard: View {
     /// utilization % (0-100), not tokens. Displaying that raw number next to
     /// the label "Today" is misleading — "37" looked like a token count.
     /// Prefer real token counts from the JSONL scan when available.
-    private var isQuotaProvider: Bool { provider.metadata?.supports_quota ?? false }
+    /// 1.67: the same for a provider that only has a running process. Its 0 is
+    /// no count (`ProviderUsage.countsItsOwnTokens`).
+    private var isQuotaProvider: Bool { !provider.countsItsOwnTokens }
 
     /// v1.57: the chart measures what the usage panel was last set to.
     @AppStorage(UsageChartMetric.defaultsKey) private var chartMetricRaw = UsageChartMetric.tokens.rawValue

@@ -1530,9 +1530,9 @@ internal final class DataRefreshManager {
             return .authorizationChanged
         }
 
-        // The process scan's rows, then the collectors' over them, then a row
-        // from this Mac's log scan for an enabled provider that has neither
-        // (v1.59, 59-15 F1), priced from the scan (v1.9.3). Display only:
+        // The collectors' rows, then one from this Mac's log scan for an
+        // enabled provider without one (v1.59, 59-15 F1), then the process
+        // scan's, priced from the log scan (v1.9.3). Display only:
         // the uploads below read the collector results and the scan itself.
         let outcomes = collectedPass?.providerOutcomes ?? context.collectorOutcomes
         let providers = Self.localDisplayProviders(
@@ -2422,10 +2422,11 @@ internal final class DataRefreshManager {
     }
 
     /// The providers a local refresh shows, from its three sources: the
-    /// process scan's rows (`LocalScanner`: a running `claude` or `codex`,
-    /// Developer ID only, as the App Store sandbox denies the process list),
-    /// the collectors that returned, which win over those, and this Mac's
-    /// session-log scan. Sorted and priced from the scan (`applyCostScan`).
+    /// collectors that returned, this Mac's session-log scan for a provider
+    /// without a collector row, and the process scan's rows (`LocalScanner`: a
+    /// running `claude` or `codex`, Developer ID only, as the App Store sandbox
+    /// denies the process list) for one that has neither. Sorted and priced
+    /// from the log scan (`applyCostScan`).
     ///
     /// v1.59 (59-15 F1): the log scan used to price only rows that already
     /// existed, so a Mac whose logs were read but whose collector was not
@@ -2434,9 +2435,11 @@ internal final class DataRefreshManager {
     /// providers" right under it. The collector's not-ready reason was drawn
     /// nowhere, because only a provider card draws it, and on the App Store
     /// build an install that detected nothing in its first session never did.
-    /// Now an enabled provider with scan rows in the rolling week and no row
-    /// of its own gets one from the scan (`scanBackedProviders`). 1.67: so does
-    /// one in `keptKinds`, without figures (`CollectorOutcome.keepsTheCard`).
+    /// Now an enabled provider with scan rows in the rolling week and no
+    /// collector row gets one from the scan (`scanBackedProviders`). 1.67: the
+    /// log scan's row wins over the process scan's, which has no figures; and
+    /// one in `keptKinds` that none of the three has gets an empty row
+    /// (`CollectorOutcome.keepsTheCard`).
     ///
     /// Display only. The uploads read the collector results and the scan
     /// itself, never this list.
@@ -2449,11 +2452,11 @@ internal final class DataRefreshManager {
         now: Date = Date()
     ) -> [ProviderUsage] {
         var merged: [String: ProviderUsage] = [:]
-        for row in processRows { merged[row.provider] = row }
-        for row in collectorRows { merged[row.provider] = row }
         let scanRows = scanBackedProviders(
-            scan: scan, excluding: Set(merged.keys), enabledKinds: enabledKinds, now: now)
+            scan: scan, excluding: Set(collectorRows.map(\.provider)), enabledKinds: enabledKinds, now: now)
+        for row in processRows { merged[row.provider] = row }
         for row in scanRows { merged[row.provider] = row }
+        for row in collectorRows { merged[row.provider] = row }
         for kind in keptKinds.intersection(enabledKinds) where merged[kind.rawValue] == nil {
             merged[kind.rawValue] = emptyRow(kind.rawValue)
         }
@@ -4228,16 +4231,35 @@ extension AppState {
         )
     }
 
-    /// Pull last 90 days of daily yield rollups so the UI can re-aggregate
-    /// over any of the supported windows (7/30/90) without an extra round trip.
+    /// Pull last 90 days of daily yield rollups, and of the account's daily
+    /// usage rows for their dollars, so the UI can re-aggregate over any of
+    /// the supported windows (7/30/90) without an extra round trip.
     /// Also re-syncs the user's track_git_activity opt-in and (1.58) the saved
     /// webhook event filter from the server. Internal so a test can run the
     /// read the refresh runs.
     func refreshYieldScore() async {
+        // A sign-out, another account or Demo can come while a read is out. What
+        // the read brings is then dropped and nothing more is read: a session
+        // that is signed in runs a refresh of its own. The account's id alone
+        // does not tell: the same account can be back before the read is.
+        let generation = sessionGeneration
         let rows = await api.fetchYieldScoreDaily(days: 90)
+        guard sessionGeneration == generation else { return }
+        #if os(macOS)
+        // Without a rollup row no provider is listed, so nothing needs a cost.
+        // One day more than the longest range, whose first day is 90 days ago.
+        let costs = rows.isEmpty
+            ? nil : await api.fetchDailyUsageRows(days: YieldScoreRange.ninetyDays.days + 1)
+        guard sessionGeneration == generation else { return }
+        #else
+        // Only the Mac has the Yield Score card.
+        let costs: [DailyUsage]? = nil
+        #endif
+        // A failed read keeps the last costs, as `adoptFetchedDailyUsage` does.
+        if let costs { yieldScoreCosts = costs }
         yieldScoreDailyRows = rows
         let webhookFilterEpoch = webhookEventFilterEpoch
-        if let snapshot = try? await api.settings() {
+        if let snapshot = try? await api.settings(), sessionGeneration == generation {
             // The saved webhook filter comes with the same read (1.58). The
             // Mac used to start every launch with no chips selected and save
             // those chips over the account's filter at the first change.
