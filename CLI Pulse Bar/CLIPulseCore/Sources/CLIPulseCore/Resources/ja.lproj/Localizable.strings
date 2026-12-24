@@ -153,7 +153,7 @@
 "settings.session_quota_notifications" = "セッションのクォータ通知";
 "settings.session_quota_hint" = "5時間のセッションクォータを使い切ったときに通知";
 "settings.session_waiting_notifications" = "セッションがあなたを待っているとき";
-"settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したとき、および CLI Pulse が開始したセッションが承認を求めたときに通知";
+"settings.session_waiting_hint" = "ターミナルの Claude Code セッションが承認を求めたとき、質問したとき、エラーで停止したとき、および CLI Pulse が開始した Claude のセッションが承認を求めたときに通知";
 "settings.session_finished_notifications" = "セッションの応答が終わったとき";
 "settings.session_finished_hint" = "ターミナルの Claude Code セッションが応答を終え、次のメッセージを待っているときに通知";
 "settings.session_notifications_need_notebook" = "ターミナルのセッションが対象になるのは、セッションノートがオンの間だけです（「設定 › プライバシー」）。";
