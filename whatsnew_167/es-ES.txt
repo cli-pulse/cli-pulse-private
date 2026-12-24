@@ -1,0 +1,8 @@
+Los widgets ahora pueden actualizarse con CLI Pulse cerrado, y algunas cifras de Claude y Codex cambiarán cuando actualices CLI Pulse en tu Mac.
+
+• Si permites las notificaciones de CLI Pulse, tus widgets ahora pueden actualizarse con la app cerrada. Antes se quedaban con las cifras de la última vez que la abriste. iOS decide si se actualizan y cuándo. No se actualizan mientras el dispositivo está bloqueado ni si la actualización en segundo plano está desactivada. Si cierras la app deslizándola hacia arriba en el selector de apps, no se actualizan hasta que vuelvas a abrirla.
+• Las notificaciones de cuota ya no llegan cuando el uso baja, por ejemplo del 96% al 85%, ni se repiten después de una lectura fallida.
+• Claude: cuando creas una rama de una conversación en Claude Code, las respuestas copiadas ahora cuentan una sola vez. Antes volvían a contar en cada rama. Los totales de los últimos 30 días pueden bajar; los días anteriores conservan sus cifras.
+• Los costos de Codex de días pasados y los de Claude de los últimos 30 días se vuelven a calcular en tu Mac con los precios actualizados, y pueden subir o bajar.
+• A partir de la versión 1.67, CLI Pulse ya no usa en tu Mac el inicio de sesión de Antigravity. Los límites que leía así dejan de mostrarse aquí una vez que se han reiniciado o que tu Mac los ha eliminado de tu cuenta. Para ver los límites de Antigravity, ejecuta el comando del propio Antigravity, agy usage, en la app Terminal de tu Mac.
+• La exportación de sesiones ahora indica «N/A» en uso, costo y solicitudes, y el informe de costos ya no incluye «Sesiones con mayor costo». Esas cifras eran solo una estimación a partir del tiempo que un programa llevaba en marcha.

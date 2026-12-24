@@ -1251,7 +1251,7 @@
 "local_scan_consent.derived_title" = "會得出什麼，以及正在執行的程式";
 "local_scan_consent.derived_detail" = "token 數、費用預估、模型名稱和日期，以及每段對話的檔案路徑、專案資料夾和工作階段 ID；Codex 對話還有其儲存庫位址的單向雜湊（從不保留位址本身）。「工作階段」清單靠這些來命名你的對話，「專案」靠它們依專案資料夾彙總用量（Codex 的 worktree 或臨時 clone 計入它所來自的那份儲存庫副本），「用量歷史」中的「工作階段」清單靠它們依工作階段彙總最近 30 天。它也會查看正在執行的程式，以找出 AI CLI 工作階段；登入且開啟背景同步時，每個工作階段的程式名稱與專案資料夾名稱會同步到你的帳號。工作階段記事本在你於「工作階段」分頁或「設定 › 隱私」中開啟之前一直是關閉的；開啟後它還會讀取對話內容的一部分，這兩處都會在你開啟前說明讀取哪些。";
 "local_scan_consent.network_title" = "用這台 Mac 上既有的憑證存取服務商網站";
-"local_scan_consent.network_detail" = "為了顯示即時配額，CLI Pulse 會用各家 CLI 自己存在本機的權杖去呼叫它們。";
+"local_scan_consent.network_detail" = "為了顯示即時配額，CLI Pulse 會用各家 CLI 存在本機的權杖，連線到對應的服務商。";
 "local_scan_consent.keychain_title" = "鑰匙圈裡 Claude Code 的權杖等項目";
 "local_scan_consent.keychain_detail" = "在 CLI Pulse 讀取以下各項之前，macOS 會針對每一項先問你一次。Claude Code 的權杖：只在你點「連線 Claude Code」或「重新整理」之後才問。另外兩項只有直接下載版會讀取：瀏覽器的 Cookie 金鑰，只在你點「重新整理」之後才問，供 Cursor（除非你更改，否則它的 Cookie 來源預設為「自動」）和你設為「自動」的其他服務商使用；以及 Zed 的權杖，前提是你有使用 Zed。拒絕其中一項，只會少了對應服務商的配額數字，其他都不受影響。";
 "local_scan_consent.telemetry_title" = "匿名統計是另一回事";
