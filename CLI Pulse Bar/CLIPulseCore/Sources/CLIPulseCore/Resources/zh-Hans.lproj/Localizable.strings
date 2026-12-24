@@ -1169,6 +1169,7 @@
 "collector_status.not_signed_in_hint" = "在 %@ 自己的应用或命令行里登录即可，不需要在这里填密钥。";
 "collector_status.shared_login_taken" = "共享登录已占用";
 "collector_status.shared_login_taken_hint" = "这台 Mac 上的 %@ 登录信息已被另一个账户占用。请给这个账户单独填入 API 密钥，或移除那个账户。";
+"collector_status.shared_login_taken_codex_hint" = "另一个账户已经在显示这台 Mac 上的 Codex 登录。Codex 同一时间只保留一个登录，请移除这个账户或另一个账户。";
 "collector_status.strict_privacy_mode" = "严格隐私模式下不读取";
 "collector_status.strict_privacy_mode_cookie_hint" = "严格隐私模式下，CLI Pulse 不会从浏览器导入 %@ 的 Cookie。可将它的「Cookie 来源」设为「手动」并粘贴 Cookie，或在「设置 › 隐私」中关闭严格隐私模式。";
 "collector_status.strict_privacy_mode_keychain_hint" = "严格隐私模式下，CLI Pulse 不会读取 %@ 的钥匙串项目。如需让 CLI Pulse 读取，请在「设置 › 隐私」中关闭严格隐私模式。";
@@ -1178,6 +1179,10 @@
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "钥匙串访问需要授权";
 "collector_status.keychain_approval_needed_hint" = "点按「连接 Claude Code」，输入这台 Mac 的登录密码，再点按「始终允许」，CLI Pulse 就能读取你的 Claude Code 登录信息并显示配额。如果不想再被询问，请在「设置 › 隐私」中开启「跳过 Claude Code 钥匙串访问」。";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "等待 %@ 运行";
+"collector_status.waiting_for_codex_hint" = "这台 Mac 上的 Codex 登录需要续期，而且只有 Codex 自己能续期。下次运行 Codex 时，这些限额就会更新。";
+"collector_status.last_read" = "上次在这台 Mac 上读取：%@";
 "collector_status.not_set_up" = "未配置";
 "collector_status.not_set_up_hint" = "打开设置来连接这个服务商。";
 "collector_status.no_data" = "没有返回数据";
@@ -1919,7 +1924,6 @@
 "collector_credential.no_endpoint_set_env" = "没有端点（请设置 %@）";
 "collector_credential.set_env_pair" = "请设置 %1$@ + %2$@";
 "collector_credential.no_file_found" = "未找到 %@";
-"collector_credential.no_refresh_token" = "没有刷新令牌";
 "collector_credential.no_gcp_project" = "未设置 GCP 项目 — 请运行 `%@`";
 "collector_credential.gcloud_adc_not_found" = "未找到 gcloud ADC — 请运行 `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC 中没有 refresh_token";
@@ -1959,7 +1963,6 @@
 "collector_credential.token_expired_no_refresh_token" = "令牌已过期，且没有可用的 refresh_token";
 "collector_credential.token_expired_silenced" = "令牌已过期（首次报错后 %@ 分钟内不再提示）";
 "collector_credential.token_refresh_failed_run" = "令牌刷新失败（%1$@）— 请重新运行 `%2$@`";
-"collector_credential.access_token_nil_after_refresh" = "%@ 访问令牌在刷新后变为空";
 "collector_credential.auth_file_missing_access_token" = "未找到 %@ auth.json，或其中没有访问令牌";
 "collector_credential.api_key_not_configured" = "未配置 %@ API 密钥";
 "collector_credential.detail" = "%@";

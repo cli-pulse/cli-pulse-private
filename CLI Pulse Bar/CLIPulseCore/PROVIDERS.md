@@ -13,7 +13,7 @@ Two data paths:
 ## Auth Model
 
 Codex, Claude, and Gemini collectors target **subscription-linked usage/quota endpoints** via local OAuth state:
-- Codex: `~/.codex/auth.json` → `chatgpt.com/backend-api/wham/usage` (ChatGPT subscription)
+- Codex: `~/.codex/auth.json` → `chatgpt.com/backend-api/wham/usage` (ChatGPT subscription). Read only: CLI Pulse never renews this sign-in or writes the file. An expired or refused one waits for Codex (`CollectorNotReadyReason.loginExpired`)
 - Claude: `~/.claude/.credentials.json` → `api.anthropic.com/api/oauth/usage` (Claude subscription OAuth); the same token reads `api.anthropic.com/api/oauth/profile` at most every 6 hours for the plan's display label only (`ClaudePlanLabelCache`)
 - Gemini: `~/.gemini/oauth_creds.json` → `cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` (Gemini CLI subscription)
 

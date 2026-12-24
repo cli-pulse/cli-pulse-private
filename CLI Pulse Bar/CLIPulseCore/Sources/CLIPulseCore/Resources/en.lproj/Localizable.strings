@@ -1178,6 +1178,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_status.not_signed_in_hint" = "Sign in to %@ in its own app or CLI — no key needed here.";
 "collector_status.shared_login_taken" = "Shared login in use";
 "collector_status.shared_login_taken_hint" = "Another account here is already using this Mac's %@ login. Give this one its own API key, or remove the other account.";
+"collector_status.shared_login_taken_codex_hint" = "Another account here already shows this Mac's Codex login. Codex keeps one login at a time, so remove this account or the other one.";
 "collector_status.strict_privacy_mode" = "Not read in Strict privacy mode";
 "collector_status.strict_privacy_mode_cookie_hint" = "Strict privacy mode stops CLI Pulse from importing %@'s cookie from your browser. Set its Cookie source to Manual and paste the cookie yourself, or turn off Strict privacy mode in Settings › Privacy.";
 "collector_status.strict_privacy_mode_keychain_hint" = "Strict privacy mode stops CLI Pulse from reading %@'s keychain item. Turn off Strict privacy mode in Settings › Privacy to let CLI Pulse read it.";
@@ -1187,6 +1188,10 @@ This switch used to also enable remote CLI sessions and remote permission approv
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "Keychain access needs approval";
 "collector_status.keychain_approval_needed_hint" = "Click Connect Claude Code, type your Mac password, and choose Always Allow. CLI Pulse can then read your Claude Code login and show your quota. To stop being asked, turn on “Skip Claude Code keychain access” in Settings › Privacy.";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "Waiting for %@";
+"collector_status.waiting_for_codex_hint" = "Codex's sign-in on this Mac needs renewing, and only Codex does that. These limits update the next time Codex runs.";
+"collector_status.last_read" = "Last read on this Mac: %@";
 "collector_status.not_set_up" = "Not set up";
 "collector_status.not_set_up_hint" = "Open Settings to connect this provider.";
 "collector_status.no_data" = "No data returned";
@@ -1931,7 +1936,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_credential.no_endpoint_set_env" = "no endpoint (set %@)";
 "collector_credential.set_env_pair" = "set %1$@ + %2$@";
 "collector_credential.no_file_found" = "no %@ found";
-"collector_credential.no_refresh_token" = "no refresh token";
 "collector_credential.no_gcp_project" = "no GCP project — run `%@`";
 "collector_credential.gcloud_adc_not_found" = "gcloud ADC not found — run `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC has no refresh_token";
@@ -1971,7 +1975,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_credential.token_expired_no_refresh_token" = "token expired, no refresh_token available";
 "collector_credential.token_expired_silenced" = "token expired (silenced for %@min after first error)";
 "collector_credential.token_refresh_failed_run" = "token refresh failed (%1$@) — run `%2$@` again";
-"collector_credential.access_token_nil_after_refresh" = "%@ access token became nil after refresh";
 "collector_credential.auth_file_missing_access_token" = "%@ auth.json not found or has no access token";
 "collector_credential.api_key_not_configured" = "%@ API key not configured";
 "collector_credential.detail" = "%@";

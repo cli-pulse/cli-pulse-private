@@ -241,12 +241,21 @@ struct ProviderSettingsSection: View {
     private func accountRow(
         _ config: ProviderConfig
     ) -> some View {
-        let usage = providerState.providerAccounts.first {
+        let loginIsTaken = providerState.codexAccountsWithoutTheLogin
+            .contains(config.accountID)
+        // What the server may still have for such an account is another one's
+        // (`ProviderAccountQuotaSummaryView.scopedUsages`).
+        let usage = loginIsTaken ? nil : providerState.providerAccounts.first {
             $0.id == config.accountID
         }
-        let isConnected = accountIsConnected(
-            config,
-            usage: usage
+        let status = ProviderAccountRowStatus.of(
+            config.kind,
+            isConnected: accountIsConnected(
+                config,
+                usage: usage
+            ),
+            loginIsTaken: loginIsTaken,
+            outcome: state.collectorOutcomes[config.kind]
         )
         let isLockedByTier =
             !config.isEnabled
@@ -288,15 +297,11 @@ struct ProviderSettingsSection: View {
                     .font(.system(size: 8))
                     .foregroundStyle(.secondary)
 
-                    Text(
-                        isConnected
-                            ? L10n.providers.connected
-                            : L10n.providers.needsReconnect
-                    )
-                    .font(.system(size: 7, weight: .medium))
-                    .foregroundStyle(
-                        isConnected ? .green : .orange
-                    )
+                    Text(status.label)
+                        .font(.system(size: 7, weight: .medium))
+                        .foregroundStyle(statusColor(status))
+                        .help(status.hint ?? "")
+                        .accessibilityHint(status.hint ?? "")
 
                     if isLockedByTier {
                         Text(L10n.providers.limitedFree)
@@ -342,6 +347,14 @@ struct ProviderSettingsSection: View {
         .padding(7)
         .background(Color.secondary.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func statusColor(_ status: ProviderAccountRowStatus) -> Color {
+        switch status {
+        case .connected: return .green
+        case .needsReconnect: return .orange
+        case .sharedLoginTaken, .waitingForCodex: return .secondary
+        }
     }
 
     private func accountIsConnected(

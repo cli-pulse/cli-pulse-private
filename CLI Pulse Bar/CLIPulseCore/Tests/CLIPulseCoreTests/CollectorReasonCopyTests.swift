@@ -53,6 +53,37 @@ final class CollectorReasonCopyTests: XCTestCase {
         }
     }
 
+    /// 1.67: Codex renews its own sign-in, so the text names Codex, asks for
+    /// nothing in CLI Pulse and is not a problem.
+    func testAnExpiredCodexSignInWaitsForCodex() throws {
+        LocaleOverrideStore.shared.set("en")
+        let english = [
+            L10n.collectorStatus.waitingFor("Codex"), L10n.collectorStatus.waitingForCodexHint,
+            L10n.collectorStatus.lastRead("X"),
+        ]
+        for localization in LocaleOverrideStore.shippedLocalizations {
+            LocaleOverrideStore.shared.set(localization)
+            let shown = CollectorOutcomePresentation.of(.notReady(.loginExpired), providerName: "Codex")
+            let hint = try XCTUnwrap(shown.nextStep)
+            let age = L10n.collectorStatus.lastRead("X")
+            XCTAssertEqual(shown.severity, .normal)
+            for text in [shown.label, hint] {
+                XCTAssertTrue(text.contains("Codex"), "\(localization): \(text)")
+            }
+            XCTAssertTrue(age.contains("X"), "\(localization): \(age)")
+            for other in [L10n.collectorStatus.notSignedIn, L10n.collectorStatus.authFailed, L10n.collectorStatus.notSetUp] {
+                XCTAssertNotEqual(shown.label, other, localization)
+            }
+            let texts = [shown.label, hint, age]
+            XCTAssertFalse(texts.contains { $0.contains("collector_status.") }, "\(localization): a raw key: \(texts)")
+            if localization != "en" {
+                for (text, english) in zip(texts, english) {
+                    XCTAssertNotEqual(text, english, "\(localization) shows the English text")
+                }
+            }
+        }
+    }
+
     /// No folder access in the App Store build reads as the grant it needs.
     func testNoFolderAccessReadsAsAccessBlocked() {
         let shown = CollectorOutcomePresentation.of(.notReady(.folderAccess), providerName: "Codex")

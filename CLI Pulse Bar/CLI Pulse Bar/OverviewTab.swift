@@ -901,6 +901,7 @@ struct OverviewTab: View {
                                 providerState.providerAccounts.filter {
                                     $0.provider == kind
                                 },
+                            outcome: state.collectorOutcomes[kind],
                             showProviderCostNote: true,
                             showsToggles: false,
                             onToggle: { _, _ in }

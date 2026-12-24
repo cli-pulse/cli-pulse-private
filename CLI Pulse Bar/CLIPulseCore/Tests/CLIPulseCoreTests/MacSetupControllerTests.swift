@@ -624,6 +624,34 @@ final class MacSetupControllerTests: XCTestCase {
         }
     }
 
+    /// 1.67: the card of a Codex that only waits has nothing on it, so it is not
+    /// "something to show", and the row for another tool's folder stays.
+    func testAnEmptyWaitingCardIsNotData() throws {
+        let state = self.state()
+        state.providerConfigs.append(ProviderConfig(kind: .gemini))
+        state.collectorOutcomes = [.codex: .notReady(.loginExpired), .gemini: .notReady(.folderAccess)]
+        state.providers = DataRefreshManager.localDisplayProviders(
+            processRows: [], collectorRows: [], scan: nil, enabledKinds: [.codex, .gemini], keptKinds: [.codex])
+        let inputs = state.setupInputs(privacy: privacy())
+        XCTAssertEqual(inputs.shownKinds, [.codex], "control: it has a card")
+        XCTAssertEqual(inputs.measuredKinds, [])
+        XCTAssertEqual(state.setupRows(on: .overview, privacy: privacy()), [.tools([.gemini], .noAccess)])
+
+        // With the last read's limits, or usage from the logs, it is data; and
+        // so is an empty card that is not there for its reason.
+        let empty = try XCTUnwrap(state.providers.first)
+        for (quota, week) in [(100, 0), (nil, 500)] as [(Int?, Int)] {
+            state.providers = [ProviderUsage(
+                provider: "Codex", today_usage: 0, week_usage: week, estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Estimated", cost_status_week: "Estimated", quota: quota, remaining: quota.map { $0 / 2 },
+                status_text: "", trend: [], recent_sessions: [], recent_errors: [])]
+            XCTAssertEqual(state.setupInputs(privacy: privacy()).measuredKinds, [.codex])
+        }
+        state.providers = [empty]
+        state.collectorOutcomes[.codex] = .notReady(.missingCredentials)
+        XCTAssertEqual(state.setupInputs(privacy: privacy()).measuredKinds, [.codex])
+    }
+
     // MARK: - The window
 
     func testTheWindowOpensReadableOverAFullScreenAppAndAsksNothing() throws {

@@ -82,6 +82,14 @@ public enum CollectorOutcome: Sendable, Equatable {
         }
     }
 
+    /// 1.67: the provider keeps its card, with or without figures: the card is
+    /// the only place that says this reason. An expired Codex sign-in means
+    /// Codex has not run for days, so its logs, which otherwise bring the card,
+    /// have nothing recent (`DataRefreshManager.localDisplayProviders`).
+    var keepsTheCard: Bool {
+        self == .notReady(.loginExpired)
+    }
+
     /// How many characters of `telemetryToken` the server keeps
     /// (`helper_report_app_version`, `left(v, 24)`).
     public static let telemetryTokenStoredLength = 24
@@ -121,7 +129,7 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// supply `COPILOT_API_TOKEN` — so telling them to sign in to the Copilot
     /// app and that "no key is needed here" is advice that cannot work.
     case missingApiKey = "missing_api_key"
-    /// A provider whose credentials are one machine-wide login (Claude,
+    /// A provider whose credentials are one machine-wide login (Claude, Codex,
     /// Gemini) can only be read by ONE account entry — otherwise two entries
     /// would report the same quota as if it were two. This entry is not the
     /// one holding it.
@@ -174,6 +182,11 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
     /// for the browser's cookie key, which only a refresh the user starts lets
     /// it do. Nothing was sent, so nothing was rejected: not `failed_auth`.
     case noBrowserSession = "no_session"
+    /// 1.67: the tool's own sign-in has expired, and only the tool renews it:
+    /// CLI Pulse reads it and nothing else. Not `missingCredentials`: the user
+    /// is signed in, and running the tool is all it takes. Only Codex reports
+    /// this today.
+    case loginExpired = "login_expired"
     /// `isAvailable` said no and the collector did not say why.
     case unknown
 }
@@ -501,7 +514,8 @@ public enum CollectorRunner {
     /// The most actionable outcome wins so one broken account is not hidden by
     /// a healthy sibling. Equal-rank outcomes use their stable telemetry token
     /// as an order-independent tie-breaker; async completion order never enters
-    /// the decision.
+    /// the decision. 1.67: an account whose login another account here has says
+    /// nothing about the provider, so whatever that other account got is shown.
     public static func providerOutcomeMap(
         _ runs: [CollectorRun]
     ) -> [ProviderKind: CollectorOutcome] {
@@ -531,13 +545,15 @@ public enum CollectorRunner {
     private static func outcomeRank(_ outcome: CollectorOutcome) -> Int {
         switch outcome {
         case .failed:
-            return 6
-        case .notReady:
-            return 5
-        case .ranButEmpty:
-            return 4
-        case .producedData:
+            return 7
+        case .notReady(.sharedCredentialTaken):
             return 3
+        case .notReady:
+            return 6
+        case .ranButEmpty:
+            return 5
+        case .producedData:
+            return 4
         case .unsupported:
             return 2
         case .disabled:
@@ -612,6 +628,21 @@ public enum CollectorReadinessProbe {
         let lookup = owner ?? { ProviderSharedCredentialOwner.owner(kind: $0) }
         guard let current = lookup(kind), current != accountID else { return nil }
         return .notReady(.sharedCredentialTaken)
+    }
+
+    /// 1.67: the Codex accounts in `configs` that have nothing to show because
+    /// another one has this Mac's login. Codex only: a Claude or Gemini account
+    /// can have a sign-in of its own, so there "Needs reconnect" can be true.
+    static func codexAccountsWithoutTheLogin(
+        in configs: [ProviderConfig],
+        owner: ((ProviderKind) -> UUID?)? = nil
+    ) -> Set<UUID> {
+        let codex = configs.filter { $0.kind == .codex }
+        let lookup = owner ?? { ProviderSharedCredentialOwner.owner(kind: $0) }
+        // One account is the usual case, answered without the lock the lookup
+        // takes. With more it is taken once, for all of them.
+        guard codex.count > 1, let holder = lookup(.codex) else { return [] }
+        return Set(codex.map(\.accountID)).subtracting([holder])
     }
 
     /// Distinguish "the tool was never installed" from "it is installed and we

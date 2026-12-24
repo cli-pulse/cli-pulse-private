@@ -1169,6 +1169,7 @@
 "collector_status.not_signed_in_hint" = "在 %@ 自己的 App 或命令列登入即可，不需要在這裡填入金鑰。";
 "collector_status.shared_login_taken" = "共用登入被佔用";
 "collector_status.shared_login_taken_hint" = "這台 Mac 上只能有一個 %@ 登入，已被另一個帳號佔用。為這個帳號單獨填入一組 API 金鑰，或移除另一個帳號。";
+"collector_status.shared_login_taken_codex_hint" = "另一個帳號已經在顯示這台 Mac 上的 Codex 登入。Codex 同一時間只保留一個登入，請移除這個帳號或另一個帳號。";
 "collector_status.strict_privacy_mode" = "嚴格隱私模式下不讀取";
 "collector_status.strict_privacy_mode_cookie_hint" = "嚴格隱私模式下，CLI Pulse 不會從瀏覽器匯入 %@ 的 Cookie。可將它的「Cookie 來源」設為「手動」並貼上 Cookie，或在「設定 › 隱私」中關閉嚴格隱私模式。";
 "collector_status.strict_privacy_mode_keychain_hint" = "嚴格隱私模式下，CLI Pulse 不會讀取 %@ 的鑰匙圈項目。若要讓 CLI Pulse 讀取，請在「設定 › 隱私」中關閉嚴格隱私模式。";
@@ -1178,6 +1179,10 @@
 /* 1.64 (SEN-1): Claude Code's keychain item, which macOS has to ask about; only a refresh the user starts lets it */
 "collector_status.keychain_approval_needed" = "鑰匙圈存取需要授權";
 "collector_status.keychain_approval_needed_hint" = "點「連線 Claude Code」，輸入這台 Mac 的登入密碼，再點「永遠允許」，CLI Pulse 就能讀取你的 Claude Code 登入資訊並顯示配額。如果不想再被詢問，請在「設定 › 隱私」中開啟「略過 Claude Code 鑰匙圈存取」。";
+/* 1.67: Codex's sign-in has expired, and only Codex renews it. waiting_for takes the tool's name, last_read a relative time ("3d ago") */
+"collector_status.waiting_for" = "等待 %@ 執行";
+"collector_status.waiting_for_codex_hint" = "這台 Mac 上的 Codex 登入需要續期，而且只有 Codex 自己能續期。下次執行 Codex 時，這些限額就會更新。";
+"collector_status.last_read" = "上次在這台 Mac 上讀取：%@";
 "collector_status.not_set_up" = "未設定";
 "collector_status.not_set_up_hint" = "開啟設定來連接這個服務商。";
 "collector_status.no_data" = "沒有回傳資料";
@@ -1919,7 +1924,6 @@
 "collector_credential.no_endpoint_set_env" = "沒有端點（請設定 %@）";
 "collector_credential.set_env_pair" = "請設定 %1$@ + %2$@";
 "collector_credential.no_file_found" = "找不到 %@";
-"collector_credential.no_refresh_token" = "沒有更新權杖";
 "collector_credential.no_gcp_project" = "沒有 GCP 專案 — 請執行 `%@`";
 "collector_credential.gcloud_adc_not_found" = "找不到 gcloud ADC — 請執行 `%@`";
 "collector_credential.adc_no_refresh_token" = "ADC 中沒有 refresh_token";
@@ -1959,7 +1963,6 @@
 "collector_credential.token_expired_no_refresh_token" = "權杖已過期，且沒有可用的 refresh_token";
 "collector_credential.token_expired_silenced" = "權杖已過期（首次出錯後暫停 %@ 分鐘）";
 "collector_credential.token_refresh_failed_run" = "權杖更新失敗（%1$@）— 請重新執行 `%2$@`";
-"collector_credential.access_token_nil_after_refresh" = "%@ 存取權杖在更新後變為空值";
 "collector_credential.auth_file_missing_access_token" = "找不到 %@ auth.json，或其中沒有存取權杖";
 "collector_credential.api_key_not_configured" = "尚未設定 %@ API 金鑰";
 "collector_credential.detail" = "%@";

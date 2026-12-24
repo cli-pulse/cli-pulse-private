@@ -704,6 +704,8 @@ public enum L10n {
         public static func sharedLoginTakenHint(_ provider: String) -> String {
             tr("collector_status.shared_login_taken_hint", provider)
         }
+        /// 1.67: for Codex, whose account entry has no API key that is used.
+        public static var sharedLoginTakenCodexHint: String { tr("collector_status.shared_login_taken_codex_hint") }
         /// v1.55: Strict privacy mode stopped the read this provider needs.
         public static var strictPrivacyMode: String { tr("collector_status.strict_privacy_mode") }
         public static func strictPrivacyModeCookieHint(_ provider: String) -> String {
@@ -723,6 +725,17 @@ public enum L10n {
         public static var keychainApprovalNeeded: String { tr("collector_status.keychain_approval_needed") }
         /// Names Claude Code, Connect Claude Code and Always Allow: Claude is the only producer.
         public static var keychainApprovalNeededHint: String { tr("collector_status.keychain_approval_needed_hint") }
+        /// 1.67: the tool's sign-in has expired and only the tool renews it
+        /// (`CollectorNotReadyReason.loginExpired`).
+        public static func waitingFor(_ provider: String) -> String {
+            tr("collector_status.waiting_for", provider)
+        }
+        /// Names Codex: it is the only producer of the reason.
+        public static var waitingForCodexHint: String { tr("collector_status.waiting_for_codex_hint") }
+        /// Takes a relative time ("3d ago"), already in the app's language.
+        public static func lastRead(_ time: String) -> String {
+            tr("collector_status.last_read", time)
+        }
         public static var notSetUp: String { tr("collector_status.not_set_up") }
         public static var notSetUpHint: String { tr("collector_status.not_set_up_hint") }
         public static var noData: String { tr("collector_status.no_data") }
@@ -3468,7 +3481,6 @@ public enum L10n {
             case .noEndpointSetEnv(let a0): return tr("collector_credential.no_endpoint_set_env", english: english, a0)
             case .setEnvPair(let a0, let a1): return tr("collector_credential.set_env_pair", english: english, a0, a1)
             case .noFileFound(let a0): return tr("collector_credential.no_file_found", english: english, a0)
-            case .noRefreshToken: return tr("collector_credential.no_refresh_token", english: english)
             case .noGCPProject(let a0): return tr("collector_credential.no_gcp_project", english: english, a0)
             case .gcloudADCNotFound(let a0): return tr("collector_credential.gcloud_adc_not_found", english: english, a0)
             case .adcNoRefreshToken: return tr("collector_credential.adc_no_refresh_token", english: english)
@@ -3508,7 +3520,6 @@ public enum L10n {
             case .tokenExpiredNoRefreshToken: return tr("collector_credential.token_expired_no_refresh_token", english: english)
             case .tokenExpiredSilenced(let a0): return tr("collector_credential.token_expired_silenced", english: english, a0)
             case .tokenRefreshFailedRun(let a0, let a1): return tr("collector_credential.token_refresh_failed_run", english: english, a0, a1)
-            case .accessTokenNilAfterRefresh(let a0): return tr("collector_credential.access_token_nil_after_refresh", english: english, a0)
             case .authFileMissingAccessToken(let a0): return tr("collector_credential.auth_file_missing_access_token", english: english, a0)
             case .apiKeyNotConfigured(let a0): return tr("collector_credential.api_key_not_configured", english: english, a0)
             case .serverMessage(let a0): return tr("collector_credential.detail", english: english, a0)

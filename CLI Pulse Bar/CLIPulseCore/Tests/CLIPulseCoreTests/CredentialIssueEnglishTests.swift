@@ -32,7 +32,6 @@ final class CredentialIssueEnglishTests: XCTestCase {
             (.noEndpointSetEnv("ARG0"), "no endpoint (set ARG0)"),
             (.setEnvPair("ARG0", "ARG1"), "set ARG0 + ARG1"),
             (.noFileFound("ARG0"), "no ARG0 found"),
-            (.noRefreshToken, "no refresh token"),
             (.noGCPProject("ARG0"), "no GCP project — run `ARG0`"),
             (.gcloudADCNotFound("ARG0"), "gcloud ADC not found — run `ARG0`"),
             (.adcNoRefreshToken, "ADC has no refresh_token"),
@@ -72,7 +71,6 @@ final class CredentialIssueEnglishTests: XCTestCase {
             (.tokenExpiredNoRefreshToken, "token expired, no refresh_token available"),
             (.tokenExpiredSilenced("ARG0"), "token expired (silenced for ARG0min after first error)"),
             (.tokenRefreshFailedRun("ARG0", "ARG1"), "token refresh failed (ARG0) — run `ARG1` again"),
-            (.accessTokenNilAfterRefresh("ARG0"), "ARG0 access token became nil after refresh"),
             (.authFileMissingAccessToken("ARG0"), "ARG0 auth.json not found or has no access token"),
             (.apiKeyNotConfigured("ARG0"), "ARG0 API key not configured"),
             (.serverMessage("ARG0"), "ARG0"),
@@ -81,7 +79,7 @@ final class CredentialIssueEnglishTests: XCTestCase {
             (.zedKeychainReadFailed(42), "Zed: could not read Keychain (status 42)"),
             (.zedCredentialsExpired, "Zed: credentials invalid/expired — sign in to Zed again"),
         ]
-        XCTAssertEqual(cases.count, 59, "a case was added without an English pin")
+        XCTAssertEqual(cases.count, 57, "a case was added without an English pin")
         for (issue, english) in cases {
             XCTAssertEqual(CredentialProblem(nil, issue).englishText, english, "\(issue)")
         }

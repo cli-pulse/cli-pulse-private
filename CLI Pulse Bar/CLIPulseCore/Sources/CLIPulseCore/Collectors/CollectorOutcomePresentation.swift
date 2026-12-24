@@ -117,7 +117,10 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
             // connect this provider" was false and unactionable here.
             return .init(
                 label: L10n.collectorStatus.sharedLoginTaken,
-                nextStep: L10n.collectorStatus.sharedLoginTakenHint(providerName),
+                // An API key of its own would do nothing for a Codex entry.
+                nextStep: providerName == ProviderKind.codex.rawValue
+                    ? L10n.collectorStatus.sharedLoginTakenCodexHint
+                    : L10n.collectorStatus.sharedLoginTakenHint(providerName),
                 severity: .attention
             )
 
@@ -168,6 +171,18 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 label: L10n.collectorStatus.keychainApprovalNeeded,
                 nextStep: L10n.collectorStatus.keychainApprovalNeededHint,
                 severity: .attention
+            )
+
+        case .notReady(.loginExpired):
+            // 1.67. Nothing is wrong and nothing has to be set up: Codex renews
+            // its sign-in the next time it runs. "Not signed in" would send
+            // the user to sign in again for nothing. Only Codex reports this
+            // today, so the hint names it; a second producer needs its own
+            // text here.
+            return .init(
+                label: L10n.collectorStatus.waitingFor(providerName),
+                nextStep: L10n.collectorStatus.waitingForCodexHint,
+                severity: .normal
             )
 
         case .notReady(.notConnected), .notReady(.unknown):
@@ -264,6 +279,71 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 nextStep: L10n.collectorStatus.failedOtherHint,
                 severity: .problem
             )
+        }
+    }
+}
+
+/// 1.67: what an account's row says about its sign-in, on the Providers tab, on
+/// the Overview and in Settings. The card's line above is the provider's
+/// (`CollectorOutcomePresentation`), and the most useful of its accounts'.
+public enum ProviderAccountRowStatus: Sendable, Equatable {
+    case connected
+    /// Another Codex account here has this Mac's login.
+    case sharedLoginTaken
+    /// Codex has to renew its sign-in (`CollectorNotReadyReason.loginExpired`).
+    case waitingForCodex
+    case needsReconnect
+
+    /// - Parameters:
+    ///   - isConnected: the account has figures or a credential of its own.
+    ///   - loginIsTaken: `ProviderState.codexAccountsWithoutTheLogin` has it.
+    ///   - outcome: the provider's (`AppState.collectorOutcomes`).
+    public static func of(
+        _ kind: ProviderKind,
+        isConnected: Bool,
+        loginIsTaken: Bool,
+        outcome: CollectorOutcome?
+    ) -> ProviderAccountRowStatus {
+        if kind == .codex {
+            // Before `isConnected`: nothing uses a key saved in a Codex account.
+            if loginIsTaken { return .sharedLoginTaken }
+            if outcome == .notReady(.loginExpired) { return .waitingForCodex }
+            // The login works, and it is this account's: the one that had it was
+            // switched off a moment ago, and the next refresh brings the limits.
+            if outcome == .producedData { return .connected }
+        }
+        return isConnected ? .connected : .needsReconnect
+    }
+
+    /// What a row that also draws the account's limits (`usage`) says above
+    /// them, or in their place. `nil`: the limits say enough. They do not say
+    /// that Codex's sign-in waits: the server can still have the last ones.
+    public static func line(
+        _ kind: ProviderKind,
+        usage: ProviderAccountUsage?,
+        loginIsTaken: Bool,
+        outcome: CollectorOutcome?
+    ) -> ProviderAccountRowStatus? {
+        let status = of(kind, isConnected: usage != nil, loginIsTaken: loginIsTaken, outcome: outcome)
+        return usage != nil && status == .connected ? nil : status
+    }
+
+    public var label: String {
+        switch self {
+        case .connected: return L10n.providers.connected
+        case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTaken
+        case .waitingForCodex: return L10n.collectorStatus.waitingFor(ProviderKind.codex.rawValue)
+        case .needsReconnect: return L10n.providers.needsReconnect
+        }
+    }
+
+    /// What the label leaves out, where it needs saying: a second line, or the
+    /// tooltip where there is no room for one.
+    public var hint: String? {
+        switch self {
+        case .connected, .needsReconnect: return nil
+        case .sharedLoginTaken: return L10n.collectorStatus.sharedLoginTakenCodexHint
+        case .waitingForCodex: return L10n.collectorStatus.waitingForCodexHint
         }
     }
 }

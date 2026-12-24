@@ -135,6 +135,72 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
         await gate.open()
     }
 
+    /// 1.67: a refresh without its pass goes by what the last pass said. The
+    /// card of a Codex that waits for its sign-in stays, and the limits of its
+    /// last good read that have reset since raise no alert.
+    func testAWaitingCodexKeepsItsCardWithoutThePass() async throws {
+        let configs = [ProviderConfig(kind: .codex)]
+        let reset = sharedISO8601Formatter.string(from: Date().addingTimeInterval(-3600))
+        let summary = #"[{"provider":"Codex","quota":100,"remaining":2,"reset_time":"\#(reset)","#
+            + #""tiers":[{"name":"5h Window","quota":100,"remaining":2,"reset_time":"\#(reset)"}]}]"#
+
+        for (cloud, outcomes) in [(false, [:]), (false, [.codex: .notReady(.loginExpired)]),
+                                  (true, [:]), (true, [.codex: .notReady(.loginExpired)])]
+            as [(Bool, [ProviderKind: CollectorOutcome])] {
+            if cloud { RefreshUploadOutcomeTests.answerCloudReads(providerSummary: summary) }
+            let gate = RefreshOutcomeGate()
+            let harness = await RefreshUploadOutcomeTests.Harness(collectorGate: gate, collectorPassDeadline: 0.3)
+            var context = RefreshUploadOutcomeTests.context(isAuthenticated: true, isPaired: cloud, configs: configs)
+            context.collectorOutcomes = outcomes
+            await bounded("refresh") { await harness.refresh(context) }
+
+            let what = "cloud: \(cloud), \(outcomes)"
+            let payload = try XCTUnwrap(harness.payloads.last, what)
+            XCTAssertEqual(harness.outcomePublications, 0, "control: the pass came back")
+            if outcomes.isEmpty {
+                // Controls: nothing is known, so nothing is kept or left out.
+                XCTAssertEqual(payload.providers.map(\.remaining), cloud ? [2] : [], what)
+                XCTAssertEqual(payload.alerts.isEmpty, !cloud, what)
+            } else {
+                XCTAssertEqual(payload.providers.map(\.provider), ["Codex"], what)
+                XCTAssertEqual(payload.providers.map(\.quota), [nil], what)
+                XCTAssertTrue(payload.alerts.isEmpty, "\(what): an alert about a limit that has reset")
+            }
+            await gate.open()
+        }
+    }
+
+    /// 1.67: the account's own row, too, where the server sends one: it still
+    /// has the limits a paired Mac uploaded while the sign-in worked.
+    func testAWaitingCodexAccountLosesTheLimitsThatHaveReset() async throws {
+        let account = UUID()
+        func time(_ hours: Double) -> String {
+            sharedISO8601Formatter.string(from: Date().addingTimeInterval(hours * 3600))
+        }
+        let accounts = #"[{"provider":"Codex","accounts":[{"id":"\#(account)","provider":"Codex","#
+            + #""quota":100,"remaining":2,"reset_time":"\#(time(-1))","observed_at":"\#(time(-6))","tiers":["#
+            + #"{"name":"5h Window","quota":100,"remaining":2,"reset_time":"\#(time(-1))"},"#
+            + #"{"name":"Weekly","quota":100,"remaining":60,"reset_time":"\#(time(30))"}]}]}]"#
+        RefreshUploadOutcomeTests.answerCloudReads(accountSummary: accounts)
+
+        for waiting in [false, true] {
+            let gate = RefreshOutcomeGate()
+            let harness = await RefreshUploadOutcomeTests.Harness(
+                collectorGate: gate, collectorPassDeadline: 0.3, readsAccounts: true)
+            var context = RefreshUploadOutcomeTests.context(
+                isAuthenticated: true, isPaired: true, configs: [ProviderConfig(kind: .codex, accountID: account)])
+            context.collectorOutcomes = waiting ? [.codex: .notReady(.loginExpired)] : [:]
+            await bounded("refresh") { await harness.refresh(context) }
+
+            let row = try XCTUnwrap(harness.payloads.last?.providerAccounts.first, "waiting: \(waiting)")
+            XCTAssertEqual(row.id, account)
+            XCTAssertEqual(row.tiers.map(\.name), waiting ? ["Weekly"] : ["5h Window", "Weekly"])
+            // What "Most constrained" goes by.
+            XCTAssertEqual(ProviderState.remainingFraction(for: row), waiting ? 0.6 : 0.02)
+            await gate.open()
+        }
+    }
+
     func testAPassThatReturnsInTime_isUsed() async {
         let gate = RefreshOutcomeGate()
         let harness = await RefreshUploadOutcomeTests.Harness(

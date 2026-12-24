@@ -64,8 +64,6 @@ public enum CredentialIssue: Sendable, Equatable {
     case setEnvPair(String, String)
     /// en: no {file} found
     case noFileFound(String)
-    /// en: no refresh token
-    case noRefreshToken
     /// en: no GCP project — run `{command}`
     case noGCPProject(String)
     /// en: gcloud ADC not found — run `{command}`
@@ -144,8 +142,6 @@ public enum CredentialIssue: Sendable, Equatable {
     case tokenExpiredSilenced(String)
     /// en: token refresh failed ({code}) — run `{command}` again
     case tokenRefreshFailedRun(String, String)
-    /// en: {product} access token became nil after refresh
-    case accessTokenNilAfterRefresh(String)
     /// en: {product} auth.json not found or has no access token
     case authFileMissingAccessToken(String)
     /// en: {product} API key not configured

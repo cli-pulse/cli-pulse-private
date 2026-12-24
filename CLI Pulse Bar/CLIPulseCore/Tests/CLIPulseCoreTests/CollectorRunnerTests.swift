@@ -380,6 +380,38 @@ final class CollectorRunnerTests: XCTestCase {
         )
     }
 
+    /// 1.67: two accounts of a provider that has one login on this Mac. The
+    /// one that reads it is what the provider's card and this Mac's report are
+    /// about; the other only has no login of its own.
+    func testATakenLoginDoesNotHideTheWorkingAccount() {
+        let taken = CollectorRun(kind: .codex, outcome: .notReady(.sharedCredentialTaken))
+        for outcome in [CollectorOutcome.producedData, .ranButEmpty, .notReady(.loginExpired)] {
+            let other = CollectorRun(kind: .codex, outcome: outcome)
+            for runs in [[other, taken], [taken, other], [taken, other, taken]] {
+                XCTAssertEqual(CollectorRunner.providerOutcomeMap(runs)[.codex], outcome)
+            }
+        }
+    }
+
+    func testAFailedSiblingStillWins() {
+        let taken = CollectorRun(kind: .codex, outcome: .notReady(.sharedCredentialTaken))
+        let failed = CollectorRun(kind: .codex, outcome: .failed(.network))
+        let healthy = CollectorRun(kind: .codex, outcome: .producedData)
+        XCTAssertEqual(CollectorRunner.providerOutcomeMap([taken, failed, healthy])[.codex], .failed(.network))
+        XCTAssertEqual(CollectorRunner.providerOutcomeMap([healthy, failed, taken])[.codex], .failed(.network))
+    }
+
+    /// Nobody read the login: the reason is all there is to say. An account
+    /// that is switched off does not take its place.
+    func testOnlyTakenEntriesKeepTheirReason() {
+        let taken = CollectorRun(kind: .codex, outcome: .notReady(.sharedCredentialTaken))
+        let off = CollectorRun(kind: .codex, outcome: .disabled)
+        for runs in [[taken], [taken, taken], [taken, off], [off, taken]] {
+            XCTAssertEqual(
+                CollectorRunner.providerOutcomeMap(runs)[.codex], .notReady(.sharedCredentialTaken))
+        }
+    }
+
     // MARK: - telemetry throttle
 
     /// A refresh tick is 60–120s. Reporting unconditionally would be well over

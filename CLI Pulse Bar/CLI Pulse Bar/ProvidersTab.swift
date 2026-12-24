@@ -176,17 +176,23 @@ struct ProviderAccountQuotaSummaryView: View {
     let provider: ProviderKind
     let configs: [ProviderConfig]
     let usages: [ProviderAccountUsage]
+    /// `AppState.collectorOutcomes` for `provider`.
+    let outcome: CollectorOutcome?
     let showProviderCostNote: Bool
     let showsToggles: Bool
     let onToggle: (UUID, Bool) -> Void
 
+    @EnvironmentObject private var providerState: ProviderState
     @State private var isExpanded = false
     /// Read here rather than through `AppState`, so the rows redraw the
     /// moment the switch changes (see `PersonalInfoMask`).
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
 
     private var scopedUsages: [ProviderAccountUsage] {
+        // 1.67: up to 1.66 a Codex account without the login got the other
+        // one's limits, and the server may still have them.
         let accountIDs = Set(configs.map(\.accountID))
+            .subtracting(providerState.codexAccountsWithoutTheLogin)
         return usages.filter {
             $0.provider == provider
                 && accountIDs.contains($0.id)
@@ -330,7 +336,7 @@ struct ProviderAccountQuotaSummaryView: View {
                 }
             }
 
-            accountQuotaContent(usage)
+            accountQuotaContent(usage, accountID: config.accountID)
         }
         .padding(7)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -339,8 +345,26 @@ struct ProviderAccountQuotaSummaryView: View {
 
     @ViewBuilder
     private func accountQuotaContent(
-        _ usage: ProviderAccountUsage?
+        _ usage: ProviderAccountUsage?,
+        accountID: UUID
     ) -> some View {
+        let status = ProviderAccountRowStatus.line(
+            provider,
+            usage: usage,
+            loginIsTaken: providerState.codexAccountsWithoutTheLogin.contains(accountID),
+            outcome: outcome
+        )
+        if let status {
+            Text(status.label)
+                .font(.caption2)
+                .foregroundStyle(status == .needsReconnect ? .orange : .secondary)
+            if let hint = status.hint {
+                Text(hint)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         if let usage {
             let validTiers = CodexCreditsBalance.displayedTiers(
                 usage.tiers,
@@ -386,15 +410,11 @@ struct ProviderAccountQuotaSummaryView: View {
                     color: quotaColor(fraction),
                     detail: "\(remaining) / \(quota)"
                 )
-            } else {
+            } else if status == nil {
                 Text(L10n.providers.localizedStatusText(usage.statusText))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-        } else {
-            Text(L10n.providers.needsReconnect)
-                .font(.caption2)
-                .foregroundStyle(.orange)
         }
     }
 
@@ -486,6 +506,9 @@ struct CollectorOutcomeRow: View {
     /// 1.65 (A3): "Connect Claude Code" under the text, where that is the next
     /// step (`ClaudeOutcomeRow`). nil: no button.
     var onConnectClaude: (() -> Void)?
+    /// 1.67: when this Mac last read the limits, under the text, for an outcome
+    /// that waits for the tool (`CodexLimitsReading`). nil: not known, no line.
+    var lastRead: Date?
 
     var body: some View {
         let presentation = CollectorOutcomePresentation.of(outcome, providerName: providerName)
@@ -502,6 +525,11 @@ struct CollectorOutcomeRow: View {
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let lastRead {
+                    Text(L10n.collectorStatus.lastRead(RelativeTime.format(lastRead, now: Date())))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
                 }
                 if let onConnectClaude {
                     Button(L10n.providerConfig.connectClaudeCode) { onConnectClaude() }
@@ -1003,7 +1031,10 @@ struct EnhancedProviderCard: View {
             if kind == .claude {
                 ClaudeOutcomeRow(outcome: outcome)
             } else {
-                CollectorOutcomeRow(outcome: outcome, providerName: provider.provider)
+                CollectorOutcomeRow(
+                    outcome: outcome,
+                    providerName: provider.provider,
+                    lastRead: outcome == .notReady(.loginExpired) ? CodexLimitsReading.lastRead() : nil)
             }
         }
     }
@@ -1151,6 +1182,7 @@ struct EnhancedProviderCard: View {
                     provider: config.kind,
                     configs: accountConfigs,
                     usages: accountUsages,
+                    outcome: state.collectorOutcomes[config.kind],
                     showProviderCostNote: showCost,
                     showsToggles: true,
                     onToggle: onAccountToggle
