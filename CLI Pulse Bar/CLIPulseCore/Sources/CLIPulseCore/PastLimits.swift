@@ -142,7 +142,9 @@ extension ProviderAccountUsage {
 /// 1.67: the accounts whose Gemini row this Mac has emptied of Antigravity's
 /// limits (`DataRefreshManager.emptyAntigravityLimitsOnce`), by user ID: one
 /// Mac can be signed in to one account after another. Once is enough, and a
-/// second time could empty what another Mac has read since.
+/// second time could empty what another Mac has read since. An account this Mac
+/// has read them for itself is done too: its own reading takes the old one's
+/// place, and must not be emptied.
 enum AntigravityRowCleanup {
     static let key = "cli_pulse_antigravity_row_cleared"
 
@@ -150,10 +152,31 @@ enum AntigravityRowCleanup {
         (defaults.stringArray(forKey: key) ?? []).contains(userID)
     }
 
-    /// Only once the server has taken the empty row.
+    /// Once the server has taken the empty row, or at this Mac's first own
+    /// reading for the account.
     static func markDone(for userID: String, defaults: UserDefaults) {
         guard !isDone(for: userID, defaults: defaults) else { return }
         defaults.set((defaults.stringArray(forKey: key) ?? []) + [userID], forKey: key)
+    }
+}
+
+/// 1.67: a reading of Antigravity's limits goes to the account once. Every
+/// refresh shows it again (`CollectorResult.readAt`); sent again, it would put
+/// itself in the place of what another Mac has read since. It is sent until the
+/// server has taken it, for as long as it counts as recent. Should another Mac
+/// empty the account's old row in the same moment (`AntigravityRowCleanup`), it
+/// is back there only after the next click.
+enum AntigravityReadingUpload {
+    static let key = "cli_pulse_antigravity_limits_sent"
+    static let dueFor: TimeInterval = 10 * 60
+
+    static func isDue(_ readAt: Date, now: Date, defaults: UserDefaults) -> Bool {
+        let age = now.timeIntervalSince(readAt)
+        return age >= 0 && age < dueFor && defaults.object(forKey: key) as? Double != readAt.timeIntervalSince1970
+    }
+
+    static func markSent(_ readAt: Date, defaults: UserDefaults) {
+        defaults.set(readAt.timeIntervalSince1970, forKey: key)
     }
 }
 

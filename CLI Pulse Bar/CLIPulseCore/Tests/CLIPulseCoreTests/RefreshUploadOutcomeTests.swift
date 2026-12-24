@@ -736,6 +736,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
         pass: AccountCollectorPass = .empty,
         emptyAntigravityLimits: @escaping @Sendable (APIAuthorizationLease) async -> APIClient.AntigravityRowAnswer
             = { _ in .noneThere },
+        syncLegacyQuotas: (@Sendable ([CollectorResult], APIAuthorizationLease) async -> Bool)? = nil,
         isSandboxed: Bool = false
     ) -> Self {
         Self(
@@ -755,7 +756,8 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 return CostUsageScanResult(entries: costEntries)
             },
             logProvidersWithoutAccess: { unreadableLogs },
-            syncLegacyQuotas: { _, _ in
+            syncLegacyQuotas: { results, lease in
+                if let syncLegacyQuotas { return await syncLegacyQuotas(results, lease) }
                 await quotas.whileOut()
                 return quotas.legacy
             },

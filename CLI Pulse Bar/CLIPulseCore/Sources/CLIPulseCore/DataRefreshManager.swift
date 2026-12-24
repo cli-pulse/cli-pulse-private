@@ -240,7 +240,7 @@ internal final class DataRefreshManager {
         /// The collector the main app runs for `config`: the registry's, except
         /// Codex, whose main-app collector also reads the account's limit reset
         /// credits for the card (`CodexCollector.mainApp`), and Gemini, whose
-        /// passes Antigravity's limits on to Antigravity HUD
+        /// one knows what the user last had read of Antigravity's limits
         /// (`GeminiCollector.mainApp`). The helper login item resolves through
         /// the registry and does neither.
         static func mainAppCollector(for config: ProviderConfig) -> (any ProviderCollector)? {
@@ -396,7 +396,8 @@ internal final class DataRefreshManager {
     private var scanFirstInFlight: (id: UInt64, read: Task<CostUsageScanResult, Never>)?
     /// The last number drawn for `scanFirstInFlight`.
     private var lastScanFirstID: UInt64 = 0
-    /// 1.67: where `AntigravityRowCleanup` keeps the accounts it is done for.
+    /// 1.67: where `AntigravityRowCleanup` keeps the accounts it is done for,
+    /// and `AntigravityReadingUpload` the reading that was sent.
     private let antigravityRowDefaults: UserDefaults
     /// 1.67: the accounts whose Gemini row held none of Antigravity's limits
     /// when it was asked for: not asked again until the next launch.
@@ -841,8 +842,9 @@ internal final class DataRefreshManager {
                     authenticatedUserID:
                         context.authenticatedUserID
                 )
+            let resultsToSend = withoutSentReading(cloudOwnedAccountResults)
             let cloudOwnedAccountIDs = Set(
-                cloudOwnedAccountResults.map(\.accountID)
+                resultsToSend.map(\.accountID)
             )
             let cloudOwnedLocalProviderAccounts =
                 localProviderAccounts.filter {
@@ -850,7 +852,7 @@ internal final class DataRefreshManager {
                 }
             let cloudOwnedLocalResults =
                 Self.providerCompatibilityResults(
-                    from: cloudOwnedAccountResults
+                    from: resultsToSend
                 )
             let mergedProviderAccounts = Self.mergeProviderAccounts(
                 cloud: cloudProviderAccounts,
@@ -1143,6 +1145,11 @@ internal final class DataRefreshManager {
                 let accounts = await localRuntime.syncAccountQuotas(
                     cloudOwnedLocalProviderAccounts,
                     authorizationLease
+                )
+                await noteOwnReading(
+                    in: cloudOwnedAccountResults,
+                    wasTaken: legacy || accounts,
+                    userID: context.authenticatedUserID
                 )
                 await emptyAntigravityLimitsOnce(
                     after: collectedPass,
@@ -1480,8 +1487,9 @@ internal final class DataRefreshManager {
                 providerConfigs: context.providerConfigs,
                 authenticatedUserID: context.authenticatedUserID
             )
+        let resultsToSend = withoutSentReading(cloudOwnedAccountResults)
         let cloudOwnedAccountIDs = Set(
-            cloudOwnedAccountResults.map(\.accountID)
+            resultsToSend.map(\.accountID)
         )
         let cloudOwnedProviderAccounts =
             providerAccounts.filter {
@@ -1489,7 +1497,7 @@ internal final class DataRefreshManager {
             }
         let cloudOwnedCollectorResults =
             Self.providerCompatibilityResults(
-                from: cloudOwnedAccountResults
+                from: resultsToSend
             )
         let scanResult = await localRuntime.scanLocal()
 
@@ -1716,6 +1724,11 @@ internal final class DataRefreshManager {
                         cloudOwnedProviderAccounts,
                         authorizationLease
                     )
+                    await self.noteOwnReading(
+                        in: cloudOwnedAccountResults,
+                        wasTaken: legacy || accounts,
+                        userID: context.authenticatedUserID
+                    )
                     await self.emptyAntigravityLimitsOnce(
                         after: collectedPass,
                         uploaded: cloudOwnedCollectorResults,
@@ -1757,6 +1770,28 @@ internal final class DataRefreshManager {
             consent: context.localScanConsent,
             needsFolderAccess: !unreadableLogs.isEmpty
         )
+    }
+
+    /// 1.67: what of `owned` goes to the account: all but a reading of
+    /// Antigravity's limits it has already, or one too old to send
+    /// (`AntigravityReadingUpload`).
+    private func withoutSentReading(_ owned: [AccountScopedCollectorResult]) -> [AccountScopedCollectorResult] {
+        owned.filter { scoped in
+            guard let readAt = scoped.result.readAt else { return true }
+            return AntigravityReadingUpload.isDue(readAt, now: Date(), defaults: antigravityRowDefaults)
+        }
+    }
+
+    /// 1.67: after the uploads of either route. This Mac's own reading of
+    /// Antigravity's limits, when there is one for this account, is not sent
+    /// again once the server has it, and its row is no longer one to empty.
+    ///
+    /// - Parameter wasTaken: the server took a quota of this refresh. One
+    ///   request holds them all.
+    private func noteOwnReading(in owned: [AccountScopedCollectorResult], wasTaken: Bool, userID: String) {
+        guard let readAt = owned.lazy.compactMap(\.result.readAt).first else { return }
+        AntigravityRowCleanup.markDone(for: userID, defaults: antigravityRowDefaults)
+        if wasTaken { AntigravityReadingUpload.markSent(readAt, defaults: antigravityRowDefaults) }
     }
 
     /// 1.67: empties the account's Gemini row, once, when it still holds the
@@ -1902,7 +1937,7 @@ internal final class DataRefreshManager {
                 result: result,
                 planDetectionStartedAt:
                     collectionStartedAt,
-                observedAt: now()
+                observedAt: result.readAt ?? now()
             )
             return AccountCollectorRun(
                 config: config,
