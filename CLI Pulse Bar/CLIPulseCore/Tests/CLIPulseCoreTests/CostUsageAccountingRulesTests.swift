@@ -193,8 +193,9 @@ final class CostUsageAccountingRulesTests: XCTestCase {
             try JSONSerialization.data(withJSONObject: payload).write(to: url)
         }
         // 4: the last version the Claude and Codex caches shared. 5: the
-        // Codex cache's own, which a Claude cache never carries.
-        for stale in [4, 5] {
+        // Codex cache's own, which a Claude cache never carries. 7 and 11: a
+        // response copied into another log counted in both.
+        for stale in [4, 5, 7, 11] {
             try write(stale)
             let loaded = CostUsageCacheIO.load(provider: "claude", cacheRoot: tempDir)
             XCTAssertEqual(loaded.lastScanUnixMs, 0, "version \(stale)")

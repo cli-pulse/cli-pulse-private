@@ -663,7 +663,7 @@ final class ClaudePricingTableTests: XCTestCase {
         }
         XCTAssertEqual(
             [UInt64(costUsageCachePricingVersion), hash],
-            [11, 6_867_782_266_710_739_792],
+            [13, 6_867_782_266_710_739_792],
             "Claude rates changed: bump costUsageCachePricingVersion, then pin the new version and hash"
         )
     }

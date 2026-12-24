@@ -86,7 +86,14 @@ import Foundation
 ///       (`ClaudePricingTable.fastMultipliers`), not the standard one. A cache
 ///       written under 7 holds costs at the old table.
 ///  12 — not used for Claude. It is the Codex cache's (1.67).
-let costUsageCachePricingVersion: Int = 11
+///  13 — 1.67: a Claude response found in several logs counts in one. Branching
+///       a conversation copies its lines into the new log, and a subagent's log
+///       can start with its parent's; each copy used to count again, in tokens,
+///       cost and messages. The first log that counts a response keeps it, the
+///       oldest file on a first read, and the others skip its lines
+///       (`CostUsageFileUsage.responses` and `copiesFrom`). A cache written
+///       under 11 counts every copy, and does not say which log owns what.
+let costUsageCachePricingVersion: Int = 13
 
 /// Cache-rules version for the Codex cache (`codex-v2.json`). Bump it when
 /// `CodexPricingTable` changes (a row added, removed or repriced, a dated rate,
@@ -156,6 +163,7 @@ let costUsageCachePricingVersion: Int = 11
 ///       (`CodexPricingTable.ultrafastMultiplier`), not the standard one; and a
 ///       model with no row borrows its own family's rate first (Terra from
 ///       Terra). A cache written under 10 holds costs at the old table.
+///  13 — not used for Codex. It is the Claude cache's (1.67).
 let costUsageCodexCacheRulesVersion: Int = 12
 
 enum CostUsageCacheRules {
@@ -237,6 +245,16 @@ struct CostUsageFileUsage: Codable {
     /// response once. Kept while the log is being written to; nil otherwise,
     /// and a Claude log without it is read again from the start when it grows.
     var claude: CostUsageClaudeLogState? = nil
+    /// Claude only (1.67): the responses this log is counted for
+    /// (`CostUsageClaudeResponses`). The log of a branched conversation starts
+    /// with a copy of the original's responses; this is how a scan knows which
+    /// log counts them. Kept while the log is in the window, unlike `claude`.
+    /// nil when the log is counted for none.
+    var responses: Data? = nil
+    /// Claude only (1.67): the logs that count the responses this one repeats.
+    /// When one of them is deleted or gives a response up, this log is read
+    /// again (`CostUsageScanner.readClaudeCopiesAgain`). nil for none.
+    var copiesFrom: [String]? = nil
     /// Codex only (1.58, P1-4): where the session ran, from its first line.
     /// nil until that line has been read for it: an entry written before 1.58
     /// is given it by one more read of the first line
@@ -324,6 +342,28 @@ struct CostUsageClaudeLogState: Codable, Equatable {
             }
         }
         return Data(bytes)
+    }
+}
+
+/// How `CostUsageFileUsage.responses` is stored: 8 bytes for each response, the
+/// `CostUsageClaudeLogState.stableHash` of its key, little-endian, sorted.
+enum CostUsageClaudeResponses {
+    static func pack(_ hashes: Set<UInt64>) -> Data? {
+        guard !hashes.isEmpty else { return nil }
+        var data = Data(capacity: hashes.count * 8)
+        for hash in hashes.sorted() {
+            withUnsafeBytes(of: hash.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    static func hashes(in data: Data?) -> [UInt64] {
+        guard let data, data.count % 8 == 0 else { return [] }
+        return data.withUnsafeBytes { bytes in
+            stride(from: 0, to: bytes.count, by: 8).map {
+                UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: $0, as: UInt64.self))
+            }
+        }
     }
 }
 
@@ -496,10 +536,9 @@ enum CostUsageCacheIO {
 
     /// v1.9.4: wipe all `cost-usage/*.json` caches. Called by the "Force
     /// Rescan" button after the user grants new bookmarks, because stale
-    /// subtractions from prior sandbox-blocked runs (where `scanClaudeRoot`
-    /// decided the root didn't exist and applied `sign: -1` to all file days)
-    /// can leave the disk cache reporting less than what the JSONLs actually
-    /// contain.
+    /// subtractions from prior sandbox-blocked runs (where a root looked
+    /// missing and `sign: -1` was applied to all its file days) can leave the
+    /// disk cache reporting less than what the JSONLs actually contain.
     static func wipeAll(cacheRoot: URL? = nil) {
         let root = (cacheRoot ?? defaultCacheRoot()).appendingPathComponent("cost-usage", isDirectory: true)
         guard FileManager.default.fileExists(atPath: root.path) else { return }

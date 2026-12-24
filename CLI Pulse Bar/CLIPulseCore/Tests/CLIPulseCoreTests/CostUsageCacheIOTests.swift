@@ -195,7 +195,7 @@ final class CostUsageCacheIOTests: XCTestCase {
         XCTAssertEqual(loaded.lastScanUnixMs, 42, "save→load roundtrip should not be invalidated by the stamping policy")
     }
 
-    func testCurrentPricingVersionIsEleven() {
+    func testCurrentPricingVersionIsThirteen() {
         // Pin the constant so future bumps land in this test as a
         // grep-able diff. When you change pricing, bump the constant
         // AND this expectation in the same commit so the diff makes
@@ -216,7 +216,9 @@ final class CostUsageCacheIOTests: XCTestCase {
         // 11 — 1.67, Anthropic's prices of 2026-12-23: rows for Fable 5.2, Opus
         // 5.6, Sonnet 5.6 and Haiku 5.5, Sonnet 5.5's cheaper cache hits, and
         // Fast mode. 8 to 10 are the Codex cache's.
-        XCTAssertEqual(costUsageCachePricingVersion, 11)
+        // 13 — 1.67, a response copied into another log counts once. A cache
+        // written under 11 counts every copy. 12 is the Codex cache's.
+        XCTAssertEqual(costUsageCachePricingVersion, 13)
     }
 
     // MARK: - rules version per provider (1.56)
@@ -270,6 +272,36 @@ final class CostUsageCacheIOTests: XCTestCase {
     func testClaudeCacheStampedWithTheCodexVersionIsRejected() {
         writeRawCache(provider: "claude", version: costUsageCodexCacheRulesVersion)
         XCTAssertTrue(CostUsageCacheIO.load(provider: "claude", cacheRoot: tempDir).days.isEmpty)
+    }
+
+    func testClaudeResponsesRoundTripAndAreNilInOlderEntries() throws {
+        // A hash uses all 64 bits, and the stored order does not depend on the
+        // order they were found in.
+        let hashes: Set<UInt64> = [0, 1, 0x0102_0304_0506_0708, .max]
+        let packed = try XCTUnwrap(CostUsageClaudeResponses.pack(hashes))
+        XCTAssertEqual(packed.count, 32)
+        XCTAssertEqual([UInt8](packed[8..<24]), [1, 0, 0, 0, 0, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1])
+
+        var cache = CostUsageCache()
+        cache.files["/a"] = CostUsageFileUsage(
+            mtimeUnixMs: 1, size: 1, days: [:], responses: packed, copiesFrom: ["/b"])
+        cache.files["/b"] = CostUsageFileUsage(mtimeUnixMs: 1, size: 1, days: [:])
+        CostUsageCacheIO.save(provider: "claude", cache: cache, cacheRoot: tempDir)
+        let loaded = CostUsageCacheIO.load(provider: "claude", cacheRoot: tempDir)
+        XCTAssertEqual(CostUsageClaudeResponses.hashes(in: loaded.files["/a"]?.responses), hashes.sorted())
+        XCTAssertEqual(loaded.files["/a"]?.copiesFrom, ["/b"])
+        XCTAssertNil(loaded.files["/b"]?.responses)
+        XCTAssertNil(loaded.files["/b"]?.copiesFrom)
+
+        // None is stored as nothing, and a value cut short holds none.
+        XCTAssertNil(CostUsageClaudeResponses.pack([]))
+        XCTAssertEqual(CostUsageClaudeResponses.hashes(in: nil), [])
+        XCTAssertEqual(CostUsageClaudeResponses.hashes(in: packed.dropLast()), [])
+        // An entry written before the fields existed decodes with nil.
+        let old = #"{"mtimeUnixMs":1,"size":1,"days":{}}"#
+        let decoded = try JSONDecoder().decode(CostUsageFileUsage.self, from: Data(old.utf8))
+        XCTAssertNil(decoded.responses)
+        XCTAssertNil(decoded.copiesFrom)
     }
 
     func testCodexFileStateRoundTripsAndIsNilInOlderEntries() throws {

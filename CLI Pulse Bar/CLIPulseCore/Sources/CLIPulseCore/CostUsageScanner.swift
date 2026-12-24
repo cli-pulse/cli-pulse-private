@@ -2101,6 +2101,12 @@ public enum CostUsageScanner {
         /// What the next incremental read of this log needs
         /// (`CostUsageFileUsage.claude`); nil when it was not asked for.
         let state: CostUsageClaudeLogState?
+        /// The responses whose usage this log counts.
+        var owned: Set<UInt64> = []
+        /// Those, and the ones it holds from days outside the window.
+        var met: Set<UInt64> = []
+        /// The logs that count the responses this one repeats.
+        var copiesFrom: Set<String> = []
     }
 
     /// How many of a log's newest responses keep their contribution between
@@ -2154,8 +2160,17 @@ public enum CostUsageScanner {
     /// open comes back with a different line, or the read fails part-way —
     /// and the log has to be read from the start instead. `recordState` asks
     /// for the state the next read will need.
+    ///
+    /// `owners` says which log counts a response already counted
+    /// (`CostUsageFileUsage.responses`). Branching a conversation copies its
+    /// responses into the new log, and a subagent's log can start with its
+    /// parent's; the copies keep their ids. The lines of a response another log
+    /// than `path` counts add nothing here, and neither do the messages before
+    /// them, which were copied with it.
     private static func parseClaudeFile(
         fileURL: URL,
+        path: String,
+        owners: [UInt64: String],
         range: DayRange,
         startOffset: Int64 = 0,
         state: CostUsageClaudeLogState? = nil,
@@ -2168,8 +2183,10 @@ public enum CostUsageScanner {
         // v1.9.4: packed slot 5 tracks message-event count. For per-model
         // token buckets it only counts the line that actually contributed
         // token deltas (deduped). For the synthetic `claudeMsgBucketModel`
-        // bucket it counts every raw event (user + assistant, including
-        // streaming chunks) — this matches what Claude Code's UI displays.
+        // bucket it counts every raw event of the log's own (user + assistant,
+        // including streaming chunks), not those copied from another log with
+        // their response (`heldMessages`) — this matches what Claude Code's UI
+        // displays.
         func add(dayKey: String, model: String, input: Int, cacheRead: Int, cacheCreate: Int, output: Int, costNanos: Int, msgDelta: Int = 0) {
             guard DayRange.isInRange(dayKey: dayKey, since: range.scanSinceKey, until: range.scanUntilKey) else { return }
             let normModel: String
@@ -2263,6 +2280,19 @@ public enum CostUsageScanner {
         }
         // Every response the log has counted, open or not.
         var counted = state?.countedFingerprints() ?? [:]
+        var copiesFrom: Set<String> = []
+        // The messages since the last response, by day. They count with the
+        // response that follows them, or at the end of the log. A message
+        // copied after the last copied response has no such response to go
+        // with, so it counts here as well as in the original.
+        var heldMessages: [String: Int] = [:]
+        func countHeldMessages() {
+            for (dayKey, count) in heldMessages {
+                add(dayKey: dayKey, model: Self.claudeMsgBucketModel,
+                    input: 0, cacheRead: 0, cacheCreate: 0, output: 0, costNanos: 0, msgDelta: count)
+            }
+            heldMessages.removeAll(keepingCapacity: true)
+        }
         var mustReadFromStart = false
         var sequence = 0
 
@@ -2285,19 +2315,17 @@ public enum CostUsageScanner {
                       let instant = instantFromTimestamp(tsText) ?? instantFromParsedISO(tsText) else { return }
                 let dayKey = DayRange.dayKey(from: instant)
 
-                // Every user event contributes to the raw message count. No tokens.
+                // Every user event is a message, counted with the response
+                // that follows it (`countHeldMessages`). No tokens.
                 if type == "user" {
-                    add(dayKey: dayKey, model: Self.claudeMsgBucketModel,
-                        input: 0, cacheRead: 0, cacheCreate: 0, output: 0, costNanos: 0, msgDelta: 1)
+                    heldMessages[dayKey, default: 0] += 1
                     return
                 }
 
-                // type == "assistant". Count every raw event (incl. streaming
-                // chunks) once against the msg bucket — matches Claude UI 53K/wk
-                // target within ~3%. Tokens still use dedup to avoid double
+                // type == "assistant". Every raw event (incl. streaming chunks)
+                // is a message too. Tokens still use dedup to avoid double
                 // counting the same message's streaming pieces.
-                add(dayKey: dayKey, model: Self.claudeMsgBucketModel,
-                    input: 0, cacheRead: 0, cacheCreate: 0, output: 0, costNanos: 0, msgDelta: 1)
+                heldMessages[dayKey, default: 0] += 1
 
                 // Require `usage` field for token accounting.
                 guard line.bytes.asciiContains(#""usage""#),
@@ -2338,9 +2366,19 @@ public enum CostUsageScanner {
                     sessionId: CostUsageAccountingRules.claudeSessionId(line: obj, message: message)
                 ) else {
                     // No identity: the line counts by itself.
+                    countHeldMessages()
                     apply(priced(row, pricing), sign: 1)
                     return
                 }
+                let hash = CostUsageClaudeLogState.stableHash(key)
+                if let owner = owners[hash], owner != path {
+                    // Counted in another log: this line, and the messages
+                    // copied ahead of it, are repeats.
+                    copiesFrom.insert(owner)
+                    heldMessages.removeAll(keepingCapacity: true)
+                    return
+                }
+                countHeldMessages()
                 row.key = key
                 sequence += 1
                 if let existing = responses[key] {
@@ -2349,7 +2387,7 @@ public enum CostUsageScanner {
                     } else {
                         responses[key]?.touched = sequence
                     }
-                } else if let fingerprint = counted[CostUsageClaudeLogState.stableHash(key)] {
+                } else if let fingerprint = counted[hash] {
                     // An earlier read of this log counted this response, and it
                     // is no longer open.
                     let read = priced(row, pricing)
@@ -2376,15 +2414,27 @@ public enum CostUsageScanner {
             parsedBytes = startOffset
         }
         if mustReadFromStart { return nil }
+        countHeldMessages()
 
+        var owned: Set<UInt64> = []
+        var met: Set<UInt64> = []
         var newest: [(touched: Int, row: CostUsageClaudeOpenRow)] = []
         for (key, pending) in responses {
             let row = pending.priced ? pending.row : priced(pending.row, pending.line)
+            let hash = CostUsageClaudeLogState.stableHash(key)
             let before = alreadyCounted[key]
             if before != row {
                 if let before { apply(before, sign: -1) }
                 apply(row, sign: 1)
-                if recordState { counted[CostUsageClaudeLogState.stableHash(key)] = row.fingerprint }
+                if recordState { counted[hash] = row.fingerprint }
+            }
+            // An estimate is not billed, so another log can still count the
+            // response.
+            if !row.incomplete {
+                met.insert(hash)
+                if DayRange.isInRange(dayKey: row.day, since: range.scanSinceKey, until: range.scanUntilKey) {
+                    owned.insert(hash)
+                }
             }
             // The newest few, without sorting every response in the log.
             if recordState, newest.count < claudeOpenRowLimit || pending.touched > newest[newest.count - 1].touched {
@@ -2397,12 +2447,62 @@ public enum CostUsageScanner {
         let newState = recordState
             ? CostUsageClaudeLogState(openRows: newest.map { $0.row }, counted: CostUsageClaudeLogState.packCounted(counted))
             : nil
-        return ClaudeParseResult(days: days, parsedBytes: parsedBytes, state: newState)
+        return ClaudeParseResult(
+            days: days, parsedBytes: parsedBytes, state: newState, owned: owned, met: met, copiesFrom: copiesFrom)
     }
 
-    private static func processClaudeFile(url: URL, size: Int64, mtimeMs: Int64, cache: inout CostUsageCache, touched: inout Set<String>, range: DayRange, stateSinceMs: Int64) {
-        let path = url.path
-        touched.insert(path)
+    /// A Claude log in the scan's window, as `scanClaudeRoot` lists it.
+    private struct ClaudeLog {
+        let url: URL
+        let path: String
+        let size: Int64
+        let mtimeMs: Int64
+        /// When the file was made; `.distantPast` where the disk does not say.
+        let created: Date
+    }
+
+    /// Which log counts each response, by the hash in
+    /// `CostUsageFileUsage.responses`.
+    private static func claudeResponseOwners(_ cache: CostUsageCache) -> [UInt64: String] {
+        var owners: [UInt64: String] = [:]
+        for (path, usage) in cache.files {
+            for hash in CostUsageClaudeResponses.hashes(in: usage.responses) { owners[hash] = path }
+        }
+        return owners
+    }
+
+    /// The modification date of an entry whose log is to be read again: no log
+    /// in the window has it.
+    private static let claudeReadAgain: Int64 = -1
+
+    /// Has the logs that repeat a response of `paths` read again from the
+    /// start: those logs are gone, or gave the response up, so the first copy
+    /// read now counts it.
+    private static func readClaudeCopiesAgain(of paths: Set<String>, cache: inout CostUsageCache) {
+        guard !paths.isEmpty else { return }
+        for (path, usage) in cache.files where usage.copiesFrom?.contains(where: paths.contains) == true {
+            cache.files[path]?.mtimeUnixMs = claudeReadAgain
+            cache.files[path]?.claude = nil
+        }
+    }
+
+    /// Brings the cache entry of one log up to date. `owners` is who counts
+    /// each response (`claudeResponseOwners`), kept in step with the entries.
+    private static func processClaudeFile(_ log: ClaudeLog, cache: inout CostUsageCache, owners: inout [UInt64: String], range: DayRange, stateSinceMs: Int64) {
+        let (url, path, size, mtimeMs) = (log.url, log.path, log.size, log.mtimeMs)
+
+        /// Stores what a read found. `cached` is the entry an incremental read
+        /// adds to.
+        func keep(_ read: ClaudeParseResult, days: [String: [String: [Int]]], after cached: CostUsageFileUsage?) {
+            for hash in read.owned { owners[hash] = path }
+            let responses = read.owned.union(CostUsageClaudeResponses.hashes(in: cached?.responses))
+            let copiesFrom = read.copiesFrom.union(cached?.copiesFrom ?? [])
+            cache.files[path] = CostUsageFileUsage(
+                mtimeUnixMs: mtimeMs, size: size, days: days, parsedBytes: read.parsedBytes, claude: read.state,
+                responses: CostUsageClaudeResponses.pack(responses),
+                copiesFrom: copiesFrom.isEmpty ? nil : copiesFrom.sorted())
+        }
+
         // Only a log written to recently can still receive more lines of a
         // response it already holds.
         let keepsState = mtimeMs >= stateSinceMs
@@ -2422,45 +2522,38 @@ public enum CostUsageScanner {
         if let cached = cache.files[path] {
             let startOffset = cached.parsedBytes ?? cached.size
             if let state = cached.claude, size > cached.size, startOffset > 0, startOffset <= size,
-               let delta = parseClaudeFile(fileURL: url, range: range, startOffset: startOffset, state: state, recordState: keepsState) {
+               let delta = parseClaudeFile(fileURL: url, path: path, owners: owners, range: range, startOffset: startOffset, state: state, recordState: keepsState) {
                 if !delta.days.isEmpty { applyFileDays(cache: &cache, fileDays: delta.days, sign: 1) }
                 var mergedDays = cached.days
                 mergeFileDays(existing: &mergedDays, delta: delta.days)
-                cache.files[path] = CostUsageFileUsage(mtimeUnixMs: mtimeMs, size: size, days: mergedDays, parsedBytes: delta.parsedBytes, claude: delta.state)
+                keep(delta, days: mergedDays, after: cached)
                 return
             }
             applyFileDays(cache: &cache, fileDays: cached.days, sign: -1)
         }
 
         // Full parse. Without a `state` to check against it never returns nil.
-        let parsed = parseClaudeFile(fileURL: url, range: range, recordState: keepsState)
+        let parsed = parseClaudeFile(fileURL: url, path: path, owners: owners, range: range, recordState: keepsState)
             ?? ClaudeParseResult(days: [:], parsedBytes: 0, state: nil)
-        let usage = CostUsageFileUsage(mtimeUnixMs: mtimeMs, size: size, days: parsed.days, parsedBytes: parsed.parsedBytes, claude: parsed.state)
-        cache.files[path] = usage
-        applyFileDays(cache: &cache, fileDays: usage.days, sign: 1)
+        // A response the log was counted for and no longer holds (it was
+        // rewritten, or could not be read) is counted from a copy instead.
+        let givenUp = Set(CostUsageClaudeResponses.hashes(in: cache.files[path]?.responses)).subtracting(parsed.met)
+        for hash in givenUp { owners[hash] = nil }
+        keep(parsed, days: parsed.days, after: nil)
+        applyFileDays(cache: &cache, fileDays: parsed.days, sign: 1)
+        if !givenUp.isEmpty { readClaudeCopiesAgain(of: [path], cache: &cache) }
     }
 
-    private static func scanClaudeRoot(root: URL, cache: inout CostUsageCache, touched: inout Set<String>, range: DayRange, stateSinceMs: Int64) {
-        let rootPath = root.path
-        // Handle /var/ vs /private/var/ paths
-        let rootCandidates = rootPath.hasPrefix("/var/") ? ["/private" + rootPath, rootPath]
-            : rootPath.hasPrefix("/private/var/") ? [rootPath, String(rootPath.dropFirst("/private".count))]
-            : [rootPath]
-        guard rootCandidates.contains(where: { FileManager.default.fileExists(atPath: $0) }) else {
-            let prefixes = Set(rootCandidates).map { $0.hasSuffix("/") ? $0 : "\($0)/" }
-            for path in cache.files.keys where prefixes.contains(where: { path.hasPrefix($0) }) {
-                if let old = cache.files[path] { applyFileDays(cache: &cache, fileDays: old.days, sign: -1) }
-                cache.files.removeValue(forKey: path)
-            }
-            return
-        }
+    /// The logs under a Claude projects root that the window can use. None for
+    /// a root that is missing or cannot be read.
+    private static func scanClaudeRoot(root: URL, range: DayRange) -> [ClaudeLog] {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
 
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-
+        var logs: [ClaudeLog] = []
         for case let url as URL in enumerator {
             guard url.pathExtension.lowercased() == "jsonl",
-                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true else { continue }
             let size = Int64(values.fileSize ?? 0)
             if size <= 0 { continue }
@@ -2474,15 +2567,18 @@ public enum CostUsageScanner {
             // written to is parsed from its start, and its older lines are
             // dropped by `add` in `parseClaudeFile`, not kept.
             //
-            // Not touched ⇒ dropped from the cache below, with its days, which
-            // are all older than the window anyway.
+            // Not listed ⇒ dropped from the cache (`scanClaudeProvider`), with
+            // its days, which are all older than the window anyway.
             if let modified = values.contentModificationDate,
                modified < range.firstReportedInstant {
                 continue
             }
             let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
-            processClaudeFile(url: url, size: size, mtimeMs: Int64(mtime * 1000), cache: &cache, touched: &touched, range: range, stateSinceMs: stateSinceMs)
+            logs.append(ClaudeLog(
+                url: url, path: url.path, size: size, mtimeMs: Int64(mtime * 1000),
+                created: values.creationDate ?? .distantPast))
         }
+        return logs
     }
 
     private static func scanClaudeProvider(range: DayRange, now: Date, options: Options) -> CostUsageCache {
@@ -2492,15 +2588,36 @@ public enum CostUsageScanner {
         let shouldRefresh = options.forceRescan || refreshMs == 0 || cache.lastScanUnixMs == 0 || nowMs - cache.lastScanUnixMs > refreshMs
 
         let roots = defaultClaudeProjectsRoots(options: options)
-        var touched: Set<String> = []
 
         if shouldRefresh {
             if options.forceRescan { cache = CostUsageCache() }
             let stateSinceMs = nowMs - Int64(claudeLogStateIdleSeconds * 1000)
-            for root in roots { scanClaudeRoot(root: root, cache: &cache, touched: &touched, range: range, stateSinceMs: stateSinceMs) }
-            for key in cache.files.keys where !touched.contains(key) {
-                if let old = cache.files[key] { applyFileDays(cache: &cache, fileDays: old.days, sign: -1) }
+            // Oldest first: a response found in several logs belongs to the
+            // first that counts it, and the original was made before its copy.
+            let logs = roots.flatMap { scanClaudeRoot(root: $0, range: range) }
+                .sorted { ($0.created, $0.path) < ($1.created, $1.path) }
+            // A log that is gone, or left the window, is dropped before any is
+            // read.
+            let listed = Set(logs.map(\.path))
+            var gone: Set<String> = []
+            for key in cache.files.keys where !listed.contains(key) {
+                if let old = cache.files[key] {
+                    applyFileDays(cache: &cache, fileDays: old.days, sign: -1)
+                    // One that only left the window counts on no reported day,
+                    // and what was copied from it is from the same days.
+                    if old.days.keys.contains(where: { $0 >= range.sinceKey }) { gone.insert(key) }
+                }
                 cache.files.removeValue(forKey: key)
+            }
+            readClaudeCopiesAgain(of: gone, cache: &cache)
+            var owners = claudeResponseOwners(cache)
+            for log in logs {
+                processClaudeFile(log, cache: &cache, owners: &owners, range: range, stateSinceMs: stateSinceMs)
+            }
+            // A log read above can have given up a response that one before it
+            // repeats.
+            for log in logs where cache.files[log.path]?.mtimeUnixMs == claudeReadAgain {
+                processClaudeFile(log, cache: &cache, owners: &owners, range: range, stateSinceMs: stateSinceMs)
             }
             pruneDays(cache: &cache, sinceKey: range.scanSinceKey, untilKey: range.scanUntilKey)
             // 1.58: the folder each project directory was made from, found
