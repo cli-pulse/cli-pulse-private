@@ -266,36 +266,8 @@ public enum AlertGenerator {
         let now = sharedISO8601Formatter.string(from: date)
         let sortedThresholds = thresholds.sorted(by: >) // highest first
 
-        // Claude launch-window quotas (Daily Routines) intentionally skip
-        // notifications — the brief explicitly excludes them. "Designs" stays
-        // in the set although 1.59 no longer produces it: these
-        // providers can come from the cloud, where an app up to 1.58 or
-        // Companion 1.33 still uploads a "Designs" tier read from
-        // `iguana_necktie`, now a cloud-credits object.
-        // Suppression is provider-scoped: a non-Claude provider that happens
-        // to ship a tier named "Designs" still alerts.
-        let claudeNonAlertingTiers: Set<String> = ["Designs", "Daily Routines"]
-
         for provider in providers {
-            // If provider ships per-tier data, evaluate each tier; otherwise
-            // fall back to the overall quota/remaining pair.
-            let tiersToCheck: [(name: String, quota: Int, remaining: Int, reset: String?)]
-            if !provider.tiers.isEmpty {
-                tiersToCheck = provider.tiers.compactMap { t in
-                    guard t.quota > 0 else { return nil }
-                    if provider.provider == ProviderKind.claude.rawValue,
-                       claudeNonAlertingTiers.contains(t.name) {
-                        return nil
-                    }
-                    return (t.name, t.quota, t.remaining, t.reset_time)
-                }
-            } else if let q = provider.quota, q > 0, let r = provider.remaining {
-                tiersToCheck = [("Overall", q, r, provider.reset_time)]
-            } else {
-                tiersToCheck = []
-            }
-
-            for tier in tiersToCheck {
+            for tier in quotaWindows(of: provider) {
                 // `QuotaPercent` is the rule the provider cards and the Watch
                 // read the same window with. It gives the numbers this alert
                 // always printed, so stored titles and messages do not change.
@@ -326,6 +298,38 @@ public enum AlertGenerator {
         }
 
         return alerts
+    }
+
+    typealias QuotaWindow = (name: String, quota: Int, remaining: Int, reset: String?)
+
+    /// The windows of `provider` that `evaluateQuotaAlerts` looks at.
+    static func quotaWindows(of provider: ProviderUsage) -> [QuotaWindow] {
+        // Claude launch-window quotas (Daily Routines) intentionally skip
+        // notifications — the brief explicitly excludes them. "Designs" stays
+        // in the set although 1.59 no longer produces it: these
+        // providers can come from the cloud, where an app up to 1.58 or
+        // Companion 1.33 still uploads a "Designs" tier read from
+        // `iguana_necktie`, now a cloud-credits object.
+        // Suppression is provider-scoped: a non-Claude provider that happens
+        // to ship a tier named "Designs" still alerts.
+        let claudeNonAlertingTiers: Set<String> = ["Designs", "Daily Routines"]
+
+        // If provider ships per-tier data, evaluate each tier; otherwise
+        // fall back to the overall quota/remaining pair.
+        if !provider.tiers.isEmpty {
+            return provider.tiers.compactMap { t in
+                guard t.quota > 0 else { return nil }
+                if provider.provider == ProviderKind.claude.rawValue,
+                   claudeNonAlertingTiers.contains(t.name) {
+                    return nil
+                }
+                return (t.name, t.quota, t.remaining, t.reset_time)
+            }
+        } else if let q = provider.quota, q > 0, let r = provider.remaining {
+            return [("Overall", q, r, provider.reset_time)]
+        } else {
+            return []
+        }
     }
 
     /// 1.67: the ids of `evaluateQuotaAlerts` for every threshold a window is

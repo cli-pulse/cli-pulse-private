@@ -4800,6 +4800,7 @@ extension AppState {
         // is not shown over a newer scan, nor to another session.
         let startedAtScan: UInt64? = scanGeneration
         let session = sessionGeneration
+        let consent = localScanConsent
         let setNeedsFolderAccess: (Bool) async -> Void = { @MainActor [weak self] needed in
             self?.setScannerFolderAccessNeeded(needed)
         }
@@ -4829,6 +4830,11 @@ extension AppState {
                 guard let self else { return }
                 self.applyRefreshPayload(payload, startedAtScanGeneration: startedAtScan)
                 #if os(macOS)
+                // 1.67: from the raw figures, as the alerts, for the rows on
+                // screen. Not after a sign-out or "Not now" meanwhile.
+                if self.sessionGeneration == session, self.localScanConsent == consent {
+                    self.updateQuotaResetNotices(ProviderRoster.shown(payload.providers))
+                }
                 // 1.65: figures from the logs are a first value too. The rows
                 // are the ones just put on screen; the scan is this refresh's.
                 // Not after "Not now" or in Demo, also when this refresh began

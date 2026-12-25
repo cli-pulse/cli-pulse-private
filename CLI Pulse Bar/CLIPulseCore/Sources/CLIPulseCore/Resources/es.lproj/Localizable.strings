@@ -151,7 +151,7 @@
 "settings.desktop_notifications" = "Notificaciones de escritorio";
 "settings.desktop_notifications_hint" = "Alertar cuando la cuota sea baja o haya errores";
 "settings.session_quota_notifications" = "Notificaciones de cuota de sesión";
-"settings.session_quota_hint" = "Notificar cuando se agote la cuota de 5 horas";
+"settings.session_quota_hint" = "Notificar cuando una cuota supere tus umbrales y cuando un límite que superó el umbral más alto ya debería haberse reiniciado";
 "settings.session_waiting_notifications" = "Una sesión te necesita";
 "settings.session_waiting_hint" = "Notificar cuando una sesión de Claude Code en un terminal pida aprobación, haga una pregunta o se detenga por un error, y cuando una sesión de Claude iniciada por CLI Pulse pida aprobación";
 "settings.session_finished_notifications" = "Una sesión terminó su turno";
@@ -1863,6 +1863,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "alert_kind.quota_message" = "Se ha usado el %2$@%% de la cuota «%1$@» (queda un %3$@%%).";
 "alert_kind.quota_message_reset" = "Se ha usado el %2$@%% de la cuota «%1$@» (queda un %3$@%%; se reinicia: %4$@).";
 "alert_kind.quota_title" = "%1$@: cuota «%2$@» al %3$@%%";
+"quota_reset.title" = "El límite de %@ ya debería haberse reiniciado";
+"quota_reset.body" = "«%@» había superado tu umbral más alto y ya le tocaba reiniciarse.";
 "alert_kind.session_cpu_message_process" = "La CPU del proceso de %2$@ es del %1$@%%.";
 "alert_kind.session_cpu_message_process_in_project" = "La CPU del proceso de %2$@ en %3$@ es del %1$@%%.";
 "alert_kind.session_cpu_message_process_in_hidden_project" = "La CPU del proceso de %2$@ en un proyecto oculto es del %1$@%%.";

@@ -194,6 +194,9 @@ public final class AppState: ObservableObject {
                 // Nor a verdict go with a later report. The helper's copy
                 // stays: it is paused, and sends nothing.
                 noteScanVerdict(nil)
+                // 1.67: what was read here counts no more. On a synced Mac the
+                // next refresh plans from the account's figures.
+                quotaResetNotices.withdrawAll()
             }
             // 1.65 (A3): after a yes the folder is asked for at once, not when
             // the first refresh gets there. Here, so that every way to answer
@@ -1057,9 +1060,13 @@ public final class AppState: ObservableObject {
     }
 
     @AppStorage("cli_pulse_show_cost") public var showCost = true
-    @AppStorage("cli_pulse_notifications") public var notificationsEnabled = true
+    @AppStorage("cli_pulse_notifications") public var notificationsEnabled = true {
+        didSet { updateQuotaResetNotices() }
+    }
     @AppStorage("cli_pulse_check_provider_status") public var checkProviderStatus = true
-    @AppStorage("cli_pulse_session_quota_notifications") public var sessionQuotaNotifications = true
+    @AppStorage("cli_pulse_session_quota_notifications") public var sessionQuotaNotifications = true {
+        didSet { updateQuotaResetNotices() }
+    }
     /// 1.67: a banner when a session waits for the user (an approval, a
     /// question, an error), and when it finished its turn. Off until turned on.
     @AppStorage("cli_pulse_session_waiting_notifications") public var sessionWaitingNotifications = false
@@ -2557,6 +2564,8 @@ public final class AppState: ObservableObject {
             updateCodexAccountsWithoutTheLogin()
             #endif
         }
+        // 1.67: a provider that was turned off loses its notices.
+        updateQuotaResetNotices()
         return ProviderConfigMetadataStore(
             defaults: providerConfigDefaults,
             helperDefaults: allowsHelperMirror
@@ -2573,7 +2582,23 @@ public final class AppState: ObservableObject {
         guard accounts != providerState.codexAccountsWithoutTheLogin else { return }
         providerState.codexAccountsWithoutTheLogin = accounts
     }
+
+    /// 1.67. A test gives its own.
+    var quotaResetNotices = QuotaResetNotices(notices: LiveMacNotices())
     #endif
+
+    /// 1.67: the Mac's notices for limits that should be back, from the rows of
+    /// a refresh. Without rows it withdraws those of a switch or a provider that
+    /// is off, and plans none.
+    func updateQuotaResetNotices(_ rows: [ProviderUsage] = []) {
+        #if os(macOS)
+        guard runtimeEnvironment.capabilities.allowsLiveCollection else { return }
+        quotaResetNotices.update(
+            rows,
+            enabled: notificationsEnabled && sessionQuotaNotifications ? enabledProviderNames : [],
+            critical: AlertThresholdsStore.load().critical)
+        #endif
+    }
 
     public func buildProviderDetails() {
         providerDetails = Self.computedProviderDetails(

@@ -78,7 +78,7 @@ struct SessionBannerPolicy {
 
     /// - Parameters:
     ///   - sessions: every session that waits now.
-    ///   - delivered: ids whose banner macOS still has from before this value.
+    ///   - delivered: ids whose banner may still be up from before this value.
     ///     Only the first read looks at it.
     ///   - onScreen: ids of the sessions the user is looking at.
     mutating func read(
