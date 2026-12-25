@@ -41,7 +41,7 @@ public enum MenuBarReadout: Equatable, Sendable {
         }
         switch mode {
         case .percent:
-            if let top = mostUsedProvider, top.usagePercent > 0 {
+            if let top = mostUsedProvider, top.hasQuotaReading {
                 // The quota alert's rule, so "8%" here is its "(8% remaining)".
                 return .percentLeft(
                     provider: top.provider,
@@ -63,7 +63,7 @@ public enum MenuBarReadout: Equatable, Sendable {
                     glyph: glyph,
                     summary: L10n.usagePace.summaryLeftOnly(detail.leftLabel))
             }
-            if top.usagePercent > 0 {
+            if top.hasQuotaReading {
                 // The quota alert's rule, so "93%" here is its "at 93%".
                 return .percentUsed(
                     provider: top.provider,
@@ -117,5 +117,23 @@ public enum MenuBarReadout: Equatable, Sendable {
             parts.append(L10n.common.offline)
         }
         return L10n.a11y.clauses(parts)
+    }
+}
+
+extension ProviderUsage {
+    /// Whether there is a share of a limit to show, 0% used included: the most
+    /// used provider stands there right after its reset. A full quota counts
+    /// only with a full window behind it, or a reset time on a row without
+    /// tiers. Otherwise nobody measured it: the collectors write 100 of 100 for
+    /// a Codex account with no window (a credits balance is none), and old
+    /// helpers did for a tool with a status alone (`isPlaceholderQuota`). Beside
+    /// tiers the reset time says nothing: a refresh keeps the account's older
+    /// one for a reading that came without.
+    var hasQuotaReading: Bool {
+        guard let quota, quota > 0, remaining != nil else { return false }
+        if usagePercent > 0 { return true }
+        if tiers.isEmpty { return reset_time != nil }
+        guard let window = tiers.first(where: { $0.quota > 0 && $0.role != .credits }) else { return false }
+        return window.remaining >= window.quota
     }
 }

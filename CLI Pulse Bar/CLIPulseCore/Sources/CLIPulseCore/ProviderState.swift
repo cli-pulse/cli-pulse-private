@@ -13,7 +13,7 @@ import Combine
 /// implicit `self`.
 ///
 /// The MenuBarLabel view must also observe this state — `menuBarIcon` reads
-/// `mostUsedProvider` which in turn reads `providers` and
+/// `mostUsedProvider` which in turn reads `providers`, `costSummary` and
 /// `enabledProviderNames` (computed from `providerConfigs`). Without the
 /// observer, the menu-bar icon wouldn't refresh when a provider's usage
 /// changes.

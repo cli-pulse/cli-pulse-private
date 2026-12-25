@@ -2297,3 +2297,9 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "antigravity_hud.problem_expired" = "Nadie hizo clic en “Allow” a tiempo en Antigravity HUD. Inténtalo de nuevo.";
 "antigravity_hud.problem_failed" = "Antigravity HUD no respondió como se esperaba. Inténtalo de nuevo o actualízalo.";
 "antigravity_hud.problem_keychain" = "macOS no dejó que CLI Pulse guardara este cambio en tu llavero, así que puede que no dure al salir de CLI Pulse.";
+
+/* Provider card: another order (1.67) */
+"provider_card.move_up" = "Subir";
+"provider_card.move_down" = "Bajar";
+"provider_card.move_to_top" = "Mover al principio";
+"provider_card.reorder_help" = "Arrastra para reordenar";
