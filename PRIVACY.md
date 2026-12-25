@@ -25,7 +25,7 @@ This document is the single source of truth for what we collect. If you find
 anything in the apps, their App Store or Google Play listings, or the GitHub
 README that contradicts this file, **the file wins** — please open an issue.
 
-It describes CLI Pulse 1.66.
+It describes CLI Pulse 1.67.
 
 ---
 
