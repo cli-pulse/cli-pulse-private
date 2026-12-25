@@ -157,7 +157,9 @@ public enum ClaudeResultBuilder {
     public static func build(from snapshot: ClaudeSnapshot) -> CollectorResult {
         var tiers: [TierDTO] = []
         if let u = snapshot.sessionUsed {
-            tiers.append(TierDTO(name: "5h Window", quota: 100, remaining: max(0, 100 - u), reset_time: snapshot.sessionReset))
+            // With its length: the bar's pace marker takes a row without one for a week.
+            tiers.append(TierDTO(name: "5h Window", quota: 100, remaining: max(0, 100 - u), reset_time: snapshot.sessionReset,
+                                 windowMinutes: 5 * 60))
         }
         if let u = snapshot.weeklyUsed {
             tiers.append(TierDTO(name: "Weekly", quota: 100, remaining: max(0, 100 - u), reset_time: snapshot.weeklyReset))

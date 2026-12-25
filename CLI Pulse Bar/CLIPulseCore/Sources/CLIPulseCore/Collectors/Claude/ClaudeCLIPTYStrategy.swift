@@ -112,8 +112,8 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
                 weeklyUsed: parsed.weeklyPercentLeft.map { 100 - $0 },
                 opusUsed: parsed.opusPercentLeft.map { 100 - $0 },
                 sonnetUsed: parsed.sonnetPercentLeft.map { 100 - $0 },
-                sessionReset: parsed.primaryResetDescription.flatMap { Self.resetTimestamp($0) },
-                weeklyReset: parsed.secondaryResetDescription.flatMap { Self.resetTimestamp($0) },
+                sessionReset: parsed.primaryResetDescription.flatMap { Self.resetTimestamp($0, window: 5 * 3600) },
+                weeklyReset: parsed.secondaryResetDescription.flatMap { Self.resetTimestamp($0, window: 7 * 24 * 3600) },
                 rateLimitTier: tier,
                 sourceLabel: sourceLabel
             )
@@ -496,7 +496,13 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
     /// line itself used to be the snapshot's reset. No countdown could read it,
     /// and the server, whose column is a timestamp, refused it together with
     /// every other provider's quota in the same upload.
-    static func resetTimestamp(_ line: String, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+    ///
+    /// `window` is the limit's length: no reset is further away. Claude Code can
+    /// first draw figures it stored up to an hour ago, so "Resets 9pm" is still
+    /// on the screen after 9pm, and would be tomorrow's.
+    static func resetTimestamp(
+        _ line: String, window: TimeInterval, now: Date = Date(), timeZone: TimeZone = .current
+    ) -> String? {
         // The screen is drawn with cursor moves, so its spaces can be missing.
         let text = line.filter { !$0.isWhitespace }
         let pattern = #"resets?(?:at)?(?:([a-z]{3})[a-z]*(\d{1,2})(?:,(\d{4}))?(?:,|at))?(\d{1,2})(?::(\d{2}))?([ap])m(?:\(([^)]+)\))?"#
@@ -518,10 +524,8 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = group(7).flatMap(TimeZone.init(identifier:)) ?? timeZone
-        // From a few minutes back, so that a reset that has just passed is
-        // found as such and not a day or a year later. None is over a week away.
-        guard let date = calendar.nextDate(after: now.addingTimeInterval(-600), matching: parts, matchingPolicy: .nextTime),
-              date > now, date <= now.addingTimeInterval(8 * 24 * 3600) else { return nil }
+        guard let date = calendar.nextDate(after: now, matching: parts, matchingPolicy: .nextTime),
+              date <= now.addingTimeInterval(window + 600) else { return nil }
         return sharedISO8601Formatter.string(from: date)
     }
 
