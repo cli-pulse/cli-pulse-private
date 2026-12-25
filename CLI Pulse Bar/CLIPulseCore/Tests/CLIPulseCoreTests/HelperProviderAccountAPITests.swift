@@ -575,6 +575,20 @@ final class HelperProviderAccountAPITests: XCTestCase {
         )
     }
 
+    /// `helper_sync` casts it to a timestamp and fails as a whole otherwise.
+    func testLegacyHelperProjectionOmitsAResetThatIsNoTimestamp() {
+        func row(reset: String) -> [String: Any]? {
+            HelperAPIClient.legacyProviderTiers(from: [
+                "Claude": HelperIPC.CollectorUsagePayload(
+                    quota: 100, remaining: 40, todayUsage: 0, weekUsage: 0,
+                    statusText: "", planType: nil, resetTime: reset, tiers: []),
+            ])["Claude"] as? [String: Any]
+        }
+        XCTAssertEqual(row(reset: "2026-12-29T12:00:00Z")?["reset_time"] as? String, "2026-12-29T12:00:00Z")
+        XCTAssertEqual(row(reset: "Resets Dec 29 at 9pm (Asia/Tokyo)")?["remaining"] as? Int, 40)
+        XCTAssertNil(row(reset: "Resets Dec 29 at 9pm (Asia/Tokyo)")?["reset_time"])
+    }
+
     func testLegacyHelperProjectionUsesOnlyPairedUsersAccounts()
         throws
     {

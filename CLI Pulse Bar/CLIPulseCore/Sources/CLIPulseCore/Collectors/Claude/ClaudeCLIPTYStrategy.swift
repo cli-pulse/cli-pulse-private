@@ -112,8 +112,8 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
                 weeklyUsed: parsed.weeklyPercentLeft.map { 100 - $0 },
                 opusUsed: parsed.opusPercentLeft.map { 100 - $0 },
                 sonnetUsed: parsed.sonnetPercentLeft.map { 100 - $0 },
-                sessionReset: parsed.primaryResetDescription,
-                weeklyReset: parsed.secondaryResetDescription,
+                sessionReset: parsed.primaryResetDescription.flatMap { Self.resetTimestamp($0, window: 5 * 3600) },
+                weeklyReset: parsed.secondaryResetDescription.flatMap { Self.resetTimestamp($0, window: 7 * 24 * 3600) },
                 rateLimitTier: tier,
                 sourceLabel: sourceLabel
             )
@@ -487,6 +487,46 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
             return Int(clamped.rounded())
         }
         return Int((100 - clamped).rounded())
+    }
+
+    /// The moment a reset line of `/usage` names, as ISO 8601; nil when it names none.
+    ///
+    /// Claude Code writes "Resets 9pm (Asia/Tokyo)" or, a day or more ahead,
+    /// "Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7" (2.1.357). 1.67: the
+    /// line itself used to be the snapshot's reset. No countdown could read it,
+    /// and the server, whose column is a timestamp, refused it together with
+    /// every other provider's quota in the same upload.
+    ///
+    /// `window` is the limit's length: no reset is further away. Claude Code can
+    /// first draw figures it stored up to an hour ago, so "Resets 9pm" is still
+    /// on the screen after 9pm, and would be tomorrow's.
+    static func resetTimestamp(
+        _ line: String, window: TimeInterval, now: Date = Date(), timeZone: TimeZone = .current
+    ) -> String? {
+        // The screen is drawn with cursor moves, so its spaces can be missing.
+        let text = line.filter { !$0.isWhitespace }
+        let pattern = #"resets?(?:at)?(?:([a-z]{3})[a-z]*(\d{1,2})(?:,(\d{4}))?(?:,|at))?(\d{1,2})(?::(\d{2}))?([ap])m(?:\(([^)]+)\))?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        func group(_ index: Int) -> String? {
+            Range(match.range(at: index), in: text).map { String(text[$0]) }
+        }
+        guard let hour = group(4).flatMap(Int.init), (1...12).contains(hour),
+              let minute = Int(group(5) ?? "0"), minute < 60 else { return nil }
+        var parts = DateComponents(minute: minute, second: 0)
+        parts.hour = hour % 12 + (group(6)?.lowercased() == "p" ? 12 : 0)
+        if let name = group(1)?.lowercased() {
+            let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+            guard let month = months.firstIndex(of: name) else { return nil }
+            parts.month = month + 1
+            parts.day = group(2).flatMap(Int.init)
+            parts.year = group(3).flatMap(Int.init)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = group(7).flatMap(TimeZone.init(identifier:)) ?? timeZone
+        guard let date = calendar.nextDate(after: now, matching: parts, matchingPolicy: .nextTime),
+              date <= now.addingTimeInterval(window + 600) else { return nil }
+        return sharedISO8601Formatter.string(from: date)
     }
 
     /// Parse the raw CLI /usage text output into a structured snapshot.

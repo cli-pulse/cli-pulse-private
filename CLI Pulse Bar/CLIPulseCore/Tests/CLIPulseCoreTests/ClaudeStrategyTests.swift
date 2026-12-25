@@ -147,6 +147,57 @@ final class ClaudeStrategyTests: XCTestCase {
         )
     }
 
+    /// The reset lines of Claude Code's `/usage`, which name no year and
+    /// sometimes no day.
+    func testAResetLineOfTheUsageScreenBecomesATimestamp() throws {
+        let formatter = ISO8601DateFormatter()
+        let now = try XCTUnwrap(formatter.date(from: "2026-12-25T03:45:00Z")) // 12:45 in Tokyo
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let session: TimeInterval = 5 * 3600, week: TimeInterval = 7 * 24 * 3600
+        let cases: [(line: String, window: TimeInterval, reset: String?)] = [
+            ("Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7", week, "2026-12-29T12:00:00Z"),
+            ("Resets Dec 29, 9pm (Asia/Tokyo)", week, "2026-12-29T12:00:00Z"),
+            ("ResetsDec29at9pm(Asia/Tokyo)", week, "2026-12-29T12:00:00Z"),
+            ("Resets Jan 1 at 8:59am (Asia/Tokyo)", week, "2026-12-31T23:59:00Z"),
+            ("Resets Jan 1, 2027 at 9am (Asia/Tokyo)", week, "2027-01-01T00:00:00Z"),
+            ("Resets 1am (America/New_York)", session, "2026-12-25T06:00:00Z"),
+            ("Resets 12am (Asia/Tokyo)", week, "2026-12-25T15:00:00Z"),
+            ("42% used · Resets 2:30pm (Asia/Tokyo)", session, "2026-12-25T05:30:00Z"),
+            ("Resets 5:45pm (Asia/Tokyo)", session, "2026-12-25T08:45:00Z"),
+            // Without a zone it knows, the Mac's own (04:45 in Berlin).
+            ("Resets 9am", session, "2026-12-25T08:00:00Z"),
+            ("Resets 9am (Nowhere/Land)", session, "2026-12-25T08:00:00Z"),
+            // It has passed: not tomorrow's, nor next year's.
+            ("Resets 12:44pm (Asia/Tokyo)", session, nil),
+            ("Resets 12pm (Asia/Tokyo)", session, nil),
+            ("Resets Dec 25 at 12:44pm (Asia/Tokyo)", week, nil),
+            // Further away than the limit is long.
+            ("Resets 6:30pm (Asia/Tokyo)", session, nil),
+            ("Resets Mar 3 at 9pm (Asia/Tokyo)", week, nil),
+            ("Resets Dec 29 at 13pm (Asia/Tokyo)", week, nil),
+            ("Resets Foo 29 at 9pm (Asia/Tokyo)", week, nil),
+            ("Resets Monday 12:00 AM", week, nil),
+            ("Resets in 2 hours", session, nil),
+            ("run /limit-reset at a limit to use it", session, nil),
+        ]
+        for (line, window, reset) in cases {
+            XCTAssertEqual(
+                ClaudeCLIPTYStrategy.resetTimestamp(line, window: window, now: now, timeZone: berlin), reset, line)
+        }
+    }
+
+    /// The bar's marker for an even pace: half of the five hours are left, so
+    /// half of the limit is. Without the row's length it stood at 1.5%.
+    func testTheSessionRowCarriesItsLengthForThePaceMarker() throws {
+        let now = Date()
+        let reset = ISO8601DateFormatter().string(from: now.addingTimeInterval(2.5 * 3600))
+        let usage = ClaudeResultBuilder.build(
+            from: ClaudeSnapshot(sessionUsed: 50, weeklyUsed: 10, sessionReset: reset, sourceLabel: "test")).usage
+        let row = try XCTUnwrap(usage.tiers.first { $0.name == "5h Window" })
+        XCTAssertEqual(row.windowMinutes, 300)
+        XCTAssertEqual(try XCTUnwrap(QuotaBarMarkers.expectedPaceFraction(tier: row, now: now)), 0.5, accuracy: 0.01)
+    }
+
     // MARK: - ClaudeCredentials
 
     func testParseCredentialsSnakeCase() {
