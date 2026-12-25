@@ -824,6 +824,11 @@ public enum L10n {
         public static var sectionPlanAndSource: String { tr("provider_card.section_plan_and_source") }
         public static var sectionUsageTotals: String { tr("provider_card.section_usage_totals") }
         public static var sectionDailyChart: String { tr("provider_card.section_daily_chart") }
+        /// 1.67: putting the cards in another order.
+        public static var moveUp: String { tr("provider_card.move_up") }
+        public static var moveDown: String { tr("provider_card.move_down") }
+        public static var moveToTop: String { tr("provider_card.move_to_top") }
+        public static var reorderHelp: String { tr("provider_card.reorder_help") }
     }
 
     public enum providers {

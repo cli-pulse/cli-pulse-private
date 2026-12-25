@@ -2326,3 +2326,9 @@
 "antigravity_hud.problem_expired" = "時間内に Antigravity HUD で「Allow」がクリックされませんでした。もう一度お試しください。";
 "antigravity_hud.problem_failed" = "Antigravity HUD から想定外の応答がありました。もう一度試すか、アップデートしてください。";
 "antigravity_hud.problem_keychain" = "macOS が CLI Pulse によるキーチェーンへの保存を許可しなかったため、CLI Pulse を終了すると元に戻ることがあります。";
+
+/* Provider card: another order (1.67) */
+"provider_card.move_up" = "上に移動";
+"provider_card.move_down" = "下に移動";
+"provider_card.move_to_top" = "一番上に移動";
+"provider_card.reorder_help" = "ドラッグで並べ替え";

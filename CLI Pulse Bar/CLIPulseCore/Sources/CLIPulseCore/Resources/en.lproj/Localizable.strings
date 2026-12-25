@@ -2325,3 +2325,9 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "antigravity_hud.problem_expired" = "Nobody clicked Allow in Antigravity HUD in time. Try again.";
 "antigravity_hud.problem_failed" = "Antigravity HUD didn't answer as expected. Try again, or update it.";
 "antigravity_hud.problem_keychain" = "macOS didn't let CLI Pulse save this change in your keychain, so it may not last after you quit CLI Pulse.";
+
+/* Provider card: another order (1.67) */
+"provider_card.move_up" = "Move Up";
+"provider_card.move_down" = "Move Down";
+"provider_card.move_to_top" = "Move to Top";
+"provider_card.reorder_help" = "Drag to reorder";

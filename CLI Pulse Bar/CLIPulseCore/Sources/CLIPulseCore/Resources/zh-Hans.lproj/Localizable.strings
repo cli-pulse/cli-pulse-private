@@ -2313,3 +2313,9 @@
 "antigravity_hud.problem_expired" = "没有及时在 Antigravity HUD 中点“允许”（Allow）。请重试。";
 "antigravity_hud.problem_failed" = "Antigravity HUD 的回应不符合预期。请重试，或更新它。";
 "antigravity_hud.problem_keychain" = "macOS 没有让 CLI Pulse 把更改保存到钥匙串，退出 CLI Pulse 后可能会失效。";
+
+/* Provider card: another order (1.67) */
+"provider_card.move_up" = "上移";
+"provider_card.move_down" = "下移";
+"provider_card.move_to_top" = "移到顶部";
+"provider_card.reorder_help" = "拖动可重新排序";

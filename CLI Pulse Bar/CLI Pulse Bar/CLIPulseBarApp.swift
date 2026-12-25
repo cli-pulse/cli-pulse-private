@@ -531,8 +531,8 @@ struct CLIPulseBarApp: App {
 /// `menuBarLabel` changes. Those computed properties read:
 /// - `isAuthenticated` / `isPaired` — now on AuthState
 /// - `alerts.filter { !$0.is_resolved }.count` — now on AlertState
-/// - `mostUsedProvider` (reads `providers` + `enabledProviderNames` which
-///   reads `providerConfigs`) — now on ProviderState
+/// - `mostUsedProvider` (reads `providers`, `costSummary` and
+///   `enabledProviderNames`, which reads `providerConfigs`) — now on ProviderState
 /// - `serverOnline` and `menuBarDisplayMode` — still on AppState
 ///
 /// The backing `@Published` storage lives on the child ObservableObjects, not

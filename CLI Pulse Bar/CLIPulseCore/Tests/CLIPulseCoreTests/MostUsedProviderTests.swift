@@ -1,0 +1,105 @@
+// Whose quota the menu bar shows: the provider used most, not the one closest
+// to its limit.
+import XCTest
+@testable import CLIPulseCore
+
+final class MostUsedProviderTests: XCTestCase {
+    private func row(
+        _ kind: ProviderKind, left: Int?, quota: Int? = 100, week: Double = 0, reset: String? = nil,
+        tiers: [TierDTO] = []
+    ) -> ProviderUsage {
+        ProviderUsage(
+            provider: kind.rawValue,
+            today_usage: 0, week_usage: 0,
+            estimated_cost_today: 0, estimated_cost_week: week,
+            cost_status_today: "ok", cost_status_week: "ok",
+            quota: quota, remaining: left, reset_time: reset, tiers: tiers,
+            status_text: "", trend: [], recent_sessions: [], recent_errors: [])
+    }
+
+    private func mostUsed(
+        _ rows: [ProviderUsage], _ costs: [(provider: String, cost: Double)] = [], needsQuota: Bool = true
+    ) -> String? {
+        AppState.mostUsed(among: rows, thirtyDayCosts: costs, needsQuota: needsQuota)?.provider
+    }
+
+    private func percent(_ row: ProviderUsage) -> String {
+        MenuBarReadout.resolve(
+            isSignedIn: true, unresolvedAlertCount: 0, mode: .percent, mostUsedProvider: row).visibleText
+    }
+
+    /// The reported case: Codex near its limit, but Claude used far more.
+    func testTheHighestCostWinsOverTheHighestShareUsed() {
+        let rows = [row(.codex, left: 8, week: 10), row(.claude, left: 60, week: 80)]
+        XCTAssertEqual(mostUsed(rows, [("Codex", 40), ("Claude", 300)]), "Claude")
+        XCTAssertEqual(mostUsed(rows.reversed(), [("Claude", 300), ("Codex", 40)]), "Claude")
+        // Without costs, or with equal ones, the share used decides, as before 1.67.
+        XCTAssertEqual(mostUsed(rows), "Codex")
+        XCTAssertEqual(mostUsed(rows, [("Codex", 40), ("Claude", 40)]), "Codex")
+        XCTAssertNil(mostUsed([]))
+    }
+
+    /// A tool nobody used this week does not keep the menu bar for its old cost,
+    /// also when the one used now has no cost estimate.
+    func testAToolLeftAWeekAgoGoes() {
+        let left = row(.claude, left: 100, reset: "2026-12-25T00:00:00Z")
+        XCTAssertEqual(mostUsed([left, row(.gemini, left: 10)], [("Claude", 5)]), "Gemini")
+        XCTAssertEqual(mostUsed([left, row(.codex, left: 90, week: 1)], [("Claude", 500), ("Codex", 1)]), "Codex")
+        // Nobody used anything: the one used most before.
+        let codex = row(.codex, left: 100, reset: "2026-12-25T00:00:00Z")
+        XCTAssertEqual(mostUsed([codex, left], [("Claude", 5), ("Codex", 1)]), "Claude")
+    }
+
+    /// Right after its reset the most used provider is at 0% used, which used to
+    /// blank the menu bar.
+    func testAFullLimitIsShown() {
+        let window = TierDTO(name: "5h Window", quota: 100, remaining: 100, reset_time: nil, role: .primary)
+        let claude = row(.claude, left: 100, week: 80, tiers: [window])
+        XCTAssertEqual(mostUsed([row(.codex, left: 8, week: 1), claude], [("Claude", 300), ("Codex", 40)]), "Claude")
+        XCTAssertEqual(percent(claude), "100%")
+        XCTAssertEqual(percent(row(.claude, left: 100, reset: "2026-12-25T00:00:00Z")), "100%")
+    }
+
+    /// A 100 of 100 that nobody measured is no "100%".
+    func testAFullLimitWithoutAReadingBehindItIsNotShown() {
+        let credits = TierDTO(name: "Credits", quota: 0, remaining: 12, reset_time: nil, role: .credits)
+        let sonnetOnly = TierDTO(name: "Sonnet only", quota: 100, remaining: 30, reset_time: nil)
+        let costs: [(provider: String, cost: Double)] = [("Codex", 300), ("Claude", 200)]
+        let gemini = row(.gemini, left: 40)
+        for unread in [row(.codex, left: 100, week: 80),
+                       row(.codex, left: 100, week: 80, tiers: [credits]),
+                       row(.claude, left: 100, week: 80, tiers: [sonnetOnly]),
+                       row(.claude, left: nil, quota: nil, week: 80)] {
+            XCTAssertEqual(mostUsed([unread, gemini], costs), "Gemini")
+            XCTAssertEqual(percent(unread), "")
+            // "Most Used" shows a name, which needs no limit.
+            XCTAssertEqual(mostUsed([unread, gemini], costs, needsQuota: false), unread.provider)
+        }
+    }
+
+    #if os(macOS)
+    /// Through the app's own state: a provider that is off is not asked, and
+    /// each display mode gets its answer.
+    @MainActor
+    func testTheMenuBarFollowsTheAppsOwnCosts() throws {
+        try isolateSharedCredentialOwner()
+        let state = AppState(
+            runtimeEnvironment: HelperRegisteringTestRuntime.runtime,
+            defaults: UploadOutcomeTests.freshDefaults(), performLaunchSetup: false)
+        state.providers = [row(.codex, left: 8, week: 10), row(.claude, left: 60, week: 80),
+                           row(.gemini, left: nil, quota: nil, week: 90)]
+        state.costSummary = CostSummary(thirtyDayByProvider: [("Codex", 40), ("Claude", 300), ("Gemini", 500)])
+        let savedMode = state.menuBarDisplayMode
+        defer { state.menuBarDisplayMode = savedMode }
+        for (mode, want) in [(MenuBarDisplayMode.percent, "Claude"), (.pace, "Claude"), (.mostUsed, "Gemini")] {
+            state.menuBarDisplayMode = mode
+            XCTAssertEqual(state.mostUsedProvider?.provider, want, "\(mode)")
+        }
+        state.menuBarDisplayMode = .percent
+        for index in state.providerConfigs.indices where state.providerConfigs[index].kind == .claude {
+            state.providerConfigs[index].isEnabled = false
+        }
+        XCTAssertEqual(state.mostUsedProvider?.provider, "Codex")
+    }
+    #endif
+}

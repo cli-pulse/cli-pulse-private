@@ -7,6 +7,8 @@ struct ProvidersTab: View {
     @EnvironmentObject var providerState: ProviderState
     @State private var showDisabled = false
     @State private var searchText = ""
+    /// 1.67: `@State`, not `@StateObject`: a pointer move is not to redraw the page.
+    @State private var cardDrag = ProviderCardDrag()
 
     private var sortedDetails: [ProviderDetail] {
         providerState.providerDetails.filter { showDisabled || $0.config.isEnabled }
@@ -18,6 +20,14 @@ struct ProvidersTab: View {
         sortedDetails.filter {
             ProviderSearchFilter.matches(providerName: $0.provider.provider, query: searchText)
         }
+    }
+
+    /// 1.67: the cards that can be put in another order, top to bottom. None
+    /// while the search hides some: the card above on screen would not be the
+    /// one above in the list.
+    private var movableKinds: [ProviderKind] {
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return isSearching || sortedDetails.count < 2 ? [] : sortedDetails.map(\.config.kind)
     }
 
     var body: some View {
@@ -111,6 +121,7 @@ struct ProvidersTab: View {
                         subtitle: ""
                     )
                 } else {
+                    let movableKinds = movableKinds
                     ForEach(filteredDetails) { detail in
                         let configs = providerState.configs(
                             for: detail.config.kind
@@ -130,12 +141,21 @@ struct ProvidersTab: View {
                                     accountID,
                                     isEnabled: isEnabled
                                 )
-                            }
+                            },
+                            movableKinds: movableKinds,
+                            drag: cardDrag
                         )
+                        .providerCardDragItem(detail.config.kind, drag: cardDrag)
                     }
                 }
             }
             .padding(12)
+            // 10: the stack's spacing.
+            .providerCardDragList(cardDrag, spacing: 10) { kind, place in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    _ = state.moveProviderCard(kind, to: place)
+                }
+            }
         }
     }
 
@@ -593,6 +613,10 @@ struct EnhancedProviderCard: View {
     let accountConfigs: [ProviderConfig]
     let accountUsages: [ProviderAccountUsage]
     let onAccountToggle: (UUID, Bool) -> Void
+    /// 1.67: the cards this one can be moved among. Empty, it has no handle and
+    /// no Move items: during a search, and outside the Providers page.
+    var movableKinds: [ProviderKind] = []
+    var drag: ProviderCardDrag?
 
     @EnvironmentObject var state: AppState
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
@@ -1066,6 +1090,9 @@ struct EnhancedProviderCard: View {
         VStack(alignment: .leading, spacing: 8) {
             // Header row
             HStack(spacing: 8) {
+                if let drag, !movableKinds.isEmpty {
+                    ProviderCardDragHandle(kind: config.kind, drag: drag)
+                }
                 providerIcon
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -1402,6 +1429,15 @@ struct EnhancedProviderCard: View {
         // v1.57 P1-1b: right-click a card to choose what it shows. The same
         // choice is in Settings › Providers.
         .contextMenu {
+            if !movableKinds.isEmpty {
+                Section {
+                    moveItem(L10n.providerCard.moveUp, to: .up(config.kind, in: movableKinds))
+                    moveItem(L10n.providerCard.moveDown, to: .down(config.kind, in: movableKinds))
+                    moveItem(
+                        L10n.providerCard.moveToTop,
+                        to: movableKinds.first == config.kind ? nil : .top)
+                }
+            }
             // The toggles at the menu's first level, under its name.
             Section(L10n.providerCard.sectionsMenu) {
                 ProviderCardSectionsMenuItems(kind: config.kind)
@@ -1411,6 +1447,17 @@ struct EnhancedProviderCard: View {
         // `.contain` so nested UsageBars keep their own drill-in accessibility.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilitySummary)
+    }
+
+    /// 1.67: the way to move a card without dragging it. Off without a place.
+    private func moveItem(_ title: String, to place: ProviderCardPlace?) -> some View {
+        Button(title) {
+            guard let place else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                _ = state.moveProviderCard(config.kind, to: place)
+            }
+        }
+        .disabled(place == nil)
     }
 
     /// v1.57: Codex's limit reset credits (#666), a section of the card's

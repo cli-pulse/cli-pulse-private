@@ -1842,10 +1842,35 @@ public final class AppState: ObservableObject {
         return "waveform.path.ecg"
     }
 
+    /// The provider the menu bar is about: the one used most, not the one
+    /// closest to its limit (`mostUsed(among:thirtyDayCosts:needsQuota:)`).
+    /// Percent and Pace show a share of a limit, so there it is the most used
+    /// one that has a reading; Most Used shows a name and needs none.
     public var mostUsedProvider: ProviderUsage? {
-        providers
-            .filter { enabledProviderNames.contains($0.provider) }
-            .max(by: { $0.usagePercent < $1.usagePercent })
+        let enabled = enabledProviderNames
+        return Self.mostUsed(
+            among: providers.filter { enabled.contains($0.provider) },
+            thirtyDayCosts: costSummary.thirtyDayByProvider,
+            needsQuota: menuBarDisplayMode == .percent || menuBarDisplayMode == .pace)
+    }
+
+    /// The highest estimated cost of the last 30 days, among the providers
+    /// used in the last 7: a tool the user has left goes after a week. With
+    /// equal costs or none, the highest share used, as before 1.67; then the
+    /// 30-day cost of one not used this week; then the first row.
+    nonisolated static func mostUsed(
+        among rows: [ProviderUsage],
+        thirtyDayCosts: [(provider: String, cost: Double)],
+        needsQuota: Bool
+    ) -> ProviderUsage? {
+        let costs = Dictionary(thirtyDayCosts.map { ($0.provider, $0.cost) }, uniquingKeysWith: max)
+        func rank(_ row: ProviderUsage) -> (Double, Double, Double) {
+            let cost = costs[row.provider] ?? 0
+            return (row.estimated_cost_week > 0 ? cost : 0, row.usagePercent, cost)
+        }
+        return rows
+            .filter { !needsQuota || $0.hasQuotaReading }
+            .max { rank($0) < rank($1) }
     }
 
     public var enabledProviderNames: Set<String> {
