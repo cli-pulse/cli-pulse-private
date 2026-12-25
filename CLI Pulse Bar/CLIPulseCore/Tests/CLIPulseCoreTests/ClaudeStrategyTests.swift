@@ -147,6 +147,41 @@ final class ClaudeStrategyTests: XCTestCase {
         )
     }
 
+    /// The reset lines of Claude Code's `/usage`, which name no year and
+    /// sometimes no day.
+    func testAResetLineOfTheUsageScreenBecomesATimestamp() throws {
+        let formatter = ISO8601DateFormatter()
+        let now = try XCTUnwrap(formatter.date(from: "2026-12-25T03:45:00Z")) // 12:45 in Tokyo
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let cases: [(line: String, reset: String?)] = [
+            ("Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7", "2026-12-29T12:00:00Z"),
+            ("Resets Dec 29, 9pm (Asia/Tokyo)", "2026-12-29T12:00:00Z"),
+            ("ResetsDec29at9pm(Asia/Tokyo)", "2026-12-29T12:00:00Z"),
+            ("Resets Jan 1 at 8:59am (Asia/Tokyo)", "2026-12-31T23:59:00Z"),
+            ("Resets Jan 1, 2027 at 9am (America/New_York)", "2027-01-01T14:00:00Z"),
+            ("42% used · Resets 2:30pm (Asia/Tokyo)", "2026-12-25T05:30:00Z"),
+            // Earlier in the day than now: tomorrow.
+            ("Resets 12am (Asia/Tokyo)", "2026-12-25T15:00:00Z"),
+            ("Resets 12pm (Asia/Tokyo)", "2026-12-26T03:00:00Z"),
+            // Without a zone it knows, the Mac's own.
+            ("Resets 6pm", "2026-12-25T17:00:00Z"),
+            ("Resets 6pm (Nowhere/Land)", "2026-12-25T17:00:00Z"),
+            // It has just passed: not tomorrow's, nor next year's.
+            ("Resets 12:44pm (Asia/Tokyo)", nil),
+            ("Resets Dec 25 at 12:44pm (Asia/Tokyo)", nil),
+            // Further away than a limit can be.
+            ("Resets Mar 3 at 9pm (Asia/Tokyo)", nil),
+            ("Resets Dec 29 at 13pm (Asia/Tokyo)", nil),
+            ("Resets Foo 29 at 9pm (Asia/Tokyo)", nil),
+            ("Resets Monday 12:00 AM", nil),
+            ("Resets in 2 hours", nil),
+            ("run /limit-reset at a limit to use it", nil),
+        ]
+        for (line, reset) in cases {
+            XCTAssertEqual(ClaudeCLIPTYStrategy.resetTimestamp(line, now: now, timeZone: berlin), reset, line)
+        }
+    }
+
     // MARK: - ClaudeCredentials
 
     func testParseCredentialsSnakeCase() {

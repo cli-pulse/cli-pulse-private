@@ -1046,6 +1046,47 @@ final class ProviderAccountAPITests: XCTestCase {
         )
     }
 
+    /// The column is a timestamp, and the server refuses the whole batch for
+    /// one value it cannot read (Claude's, from its `/usage` screen).
+    func testAResetThatIsNoTimestampIsSentAsNone() async throws {
+        func usage(_ provider: ProviderKind, reset: String) -> CollectorResult {
+            CollectorResult(
+                usage: ProviderUsage(
+                    provider: provider.rawValue,
+                    today_usage: 0, week_usage: 0,
+                    estimated_cost_today: 0, estimated_cost_week: 0,
+                    cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                    quota: 100, remaining: 60, reset_time: reset,
+                    status_text: "", trend: [], recent_sessions: [], recent_errors: []
+                ),
+                dataKind: .quota)
+        }
+        let api = makeAPI(flags: .init(readV2: false, writeV2: false))
+        _ = await api.beginExternalAuthorizationTransition(generation: 1)
+        _ = await api.installExternalAuthenticatedSession(
+            accessToken: "clipulse-access-token",
+            refreshToken: "clipulse-refresh-token",
+            userID: "99999999-9999-4999-8999-999999999999",
+            transitionGeneration: 1
+        )
+        let lease = try await requireAuthorizationLease(for: api)
+        ProviderAccountAPIStubProtocol.handler = { _ in .json("[]") }
+
+        await api.syncProviderQuotas(
+            [
+                usage(.claude, reset: "Resets Dec 29 at 9pm (Asia/Tokyo)"),
+                usage(.codex, reset: "2026-12-29T12:00:00.123456+00:00"),
+            ],
+            authorizationLease: lease
+        )
+
+        let body = try XCTUnwrap(ProviderAccountAPIStubProtocol.recordedRequests().first?.httpBody)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["provider"] as? String }, ["Claude", "Codex"])
+        XCTAssertTrue(rows.first?["reset_time"] is NSNull)
+        XCTAssertEqual(rows.last?["reset_time"] as? String, "2026-12-29T12:00:00.123456+00:00")
+    }
+
     /// 1.65 (A4): whether a quota arrived, which the account's badge reads. A
     /// row nobody measured does not count, here as on the iPhone.
     func testTheLegacyQuotaWriteSaysWhetherAQuotaArrived() async throws {

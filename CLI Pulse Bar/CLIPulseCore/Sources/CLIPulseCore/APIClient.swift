@@ -4075,7 +4075,9 @@ public actor APIClient {
                     ProviderAccountCloudPrivacy.reviewedPlanType(
                         u.plan_type
                     ) as Any? ?? NSNull(),
-                "reset_time": u.reset_time as Any? ?? NSNull(),
+                // A timestamp column: one value it cannot read and the server
+                // refuses the whole batch, every provider's row.
+                "reset_time": ProviderAccountCloudPrivacy.reviewedTimestamp(u.reset_time) as Any? ?? NSNull(),
                 "tiers": tiersArr,
                 "updated_at": sharedISO8601Formatter.string(from: Date()),
             ]

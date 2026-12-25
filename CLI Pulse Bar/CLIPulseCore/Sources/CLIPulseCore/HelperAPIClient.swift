@@ -285,7 +285,9 @@ public actor HelperAPIClient {
             {
                 tierData["plan_type"] = planType
             }
-            if let resetTime = payload.resetTime {
+            // The server casts it to a timestamp, and fails the whole sync on
+            // one it cannot read.
+            if let resetTime = ProviderAccountCloudPrivacy.reviewedTimestamp(payload.resetTime) {
                 tierData["reset_time"] = resetTime
             }
             tierData["tiers"] = (payload.tiers ?? []).map {
