@@ -113,10 +113,19 @@ final class ProviderCardOrderTests: XCTestCase {
         state.saveProviderConfigMetadata()
         let owner = ProviderSharedCredentialOwner.owner(kind: .claude)
         XCTAssertEqual(owner, state.providerConfigs[1].accountID, "control")
+        state.providers = [ProviderKind.codex, .claude, .gemini].map {
+            ProviderUsage(
+                provider: $0.rawValue, today_usage: 0, week_usage: 0,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                quota: 100, remaining: 50, tiers: [], status_text: "", trend: [],
+                recent_sessions: [], recent_errors: [])
+        }
         let touched = secrets.calls
 
         XCTAssertTrue(state.moveProviderCard(.claude, to: .top))
 
+        XCTAssertEqual(state.providerDetails.map(\.config.kind), [.claude, .codex, .gemini], "the cards on screen")
         let want: [ProviderKind] = [.claude, .claude, .codex, .gemini]
         XCTAssertEqual(state.providerConfigs.map(\.kind), want)
         for data in [defaults.data(forKey: ProviderAccountMigration.configsKey),

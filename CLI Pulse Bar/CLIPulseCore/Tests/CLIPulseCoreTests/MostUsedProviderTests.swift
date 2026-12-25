@@ -5,14 +5,14 @@ import XCTest
 
 final class MostUsedProviderTests: XCTestCase {
     private func row(
-        _ kind: ProviderKind, left: Int?, quota: Int? = 100, week: Double = 0, reset: String? = nil,
-        tiers: [TierDTO] = []
+        _ kind: ProviderKind, left: Int?, quota: Int? = 100, week: Double = 0, status: String = "Estimated",
+        reset: String? = nil, tiers: [TierDTO] = []
     ) -> ProviderUsage {
         ProviderUsage(
             provider: kind.rawValue,
             today_usage: 0, week_usage: 0,
             estimated_cost_today: 0, estimated_cost_week: week,
-            cost_status_today: "ok", cost_status_week: "ok",
+            cost_status_today: status, cost_status_week: status,
             quota: quota, remaining: left, reset_time: reset, tiers: tiers,
             status_text: "", trend: [], recent_sessions: [], recent_errors: [])
     }
@@ -23,9 +23,9 @@ final class MostUsedProviderTests: XCTestCase {
         AppState.mostUsed(among: rows, thirtyDayCosts: costs, needsQuota: needsQuota)?.provider
     }
 
-    private func percent(_ row: ProviderUsage) -> String {
+    private func shown(_ row: ProviderUsage, _ mode: MenuBarDisplayMode = .percent) -> String {
         MenuBarReadout.resolve(
-            isSignedIn: true, unresolvedAlertCount: 0, mode: .percent, mostUsedProvider: row).visibleText
+            isSignedIn: true, unresolvedAlertCount: 0, mode: mode, mostUsedProvider: row).visibleText
     }
 
     /// The reported case: Codex near its limit, but Claude used far more.
@@ -37,6 +37,17 @@ final class MostUsedProviderTests: XCTestCase {
         XCTAssertEqual(mostUsed(rows), "Codex")
         XCTAssertEqual(mostUsed(rows, [("Codex", 40), ("Claude", 40)]), "Codex")
         XCTAssertNil(mostUsed([]))
+    }
+
+    /// OpenRouter's "week" is all it was ever paid, and the summary's 30 days are
+    /// that times 4.3: no measure of what is used most.
+    func testATotalNamedByTheVendorIsNoRecentCost() {
+        let total = row(.openRouter, left: 10, week: 90, status: "Exact")
+        let rows = [total, row(.claude, left: 60, week: 80), row(.codex, left: 8, week: 10)]
+        let costs: [(provider: String, cost: Double)] = [("OpenRouter", 387), ("Claude", 300), ("Codex", 40)]
+        XCTAssertTrue(costs.contains { $0.provider == total.provider }, "control")
+        XCTAssertEqual(mostUsed(rows, costs), "Claude")
+        XCTAssertEqual(mostUsed(rows, costs, needsQuota: false), "Claude")
     }
 
     /// A tool nobody used this week does not keep the menu bar for its old cost,
@@ -51,27 +62,33 @@ final class MostUsedProviderTests: XCTestCase {
     }
 
     /// Right after its reset the most used provider is at 0% used, which used to
-    /// blank the menu bar.
+    /// give the menu bar to another one, or blank it when all were at 0%.
     func testAFullLimitIsShown() {
         let window = TierDTO(name: "5h Window", quota: 100, remaining: 100, reset_time: nil, role: .primary)
         let claude = row(.claude, left: 100, week: 80, tiers: [window])
         XCTAssertEqual(mostUsed([row(.codex, left: 8, week: 1), claude], [("Claude", 300), ("Codex", 40)]), "Claude")
-        XCTAssertEqual(percent(claude), "100%")
-        XCTAssertEqual(percent(row(.claude, left: 100, reset: "2026-12-25T00:00:00Z")), "100%")
+        XCTAssertEqual(shown(claude), "100%")
+        XCTAssertEqual(shown(row(.claude, left: 100, reset: "2026-12-25T00:00:00Z")), "100%")
+        XCTAssertEqual(shown(claude, .pace), "0%", "Pace shows the share used until there is a pace")
     }
 
     /// A 100 of 100 that nobody measured is no "100%".
     func testAFullLimitWithoutAReadingBehindItIsNotShown() {
         let credits = TierDTO(name: "Credits", quota: 0, remaining: 12, reset_time: nil, role: .credits)
         let sonnetOnly = TierDTO(name: "Sonnet only", quota: 100, remaining: 30, reset_time: nil)
+        // What a refresh kept of the account's row for a reply without windows.
+        let older = TierDTO(name: "5h Window", quota: 100, remaining: 8, reset_time: nil, role: .primary)
+        let kept = "2026-12-25T00:00:00Z"
         let costs: [(provider: String, cost: Double)] = [("Codex", 300), ("Claude", 200)]
         let gemini = row(.gemini, left: 40)
         for unread in [row(.codex, left: 100, week: 80),
                        row(.codex, left: 100, week: 80, tiers: [credits]),
+                       row(.codex, left: 100, week: 80, reset: kept, tiers: [credits]),
+                       row(.codex, left: 100, week: 80, reset: kept, tiers: [older]),
                        row(.claude, left: 100, week: 80, tiers: [sonnetOnly]),
                        row(.claude, left: nil, quota: nil, week: 80)] {
             XCTAssertEqual(mostUsed([unread, gemini], costs), "Gemini")
-            XCTAssertEqual(percent(unread), "")
+            XCTAssertEqual(shown(unread), "")
             // "Most Used" shows a name, which needs no limit.
             XCTAssertEqual(mostUsed([unread, gemini], costs, needsQuota: false), unread.provider)
         }

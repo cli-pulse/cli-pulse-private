@@ -141,8 +141,8 @@ public final class ProviderCardDrag: ObservableObject {
 public struct ProviderCardDragHandle: View {
     let kind: ProviderKind
     let drag: ProviderCardDrag
-    /// SwiftUI sets it back when the gesture ends or is cancelled. A card that
-    /// goes away takes this with it, unheard: `tick` lets go of it then.
+    /// SwiftUI sets it back when the gesture ends or is cancelled. A handle that
+    /// goes away takes this with it, unheard: `onDisappear` lets go then.
     @GestureState private var isDragging = false
 
     public init(kind: ProviderKind, drag: ProviderCardDrag) {
@@ -165,6 +165,8 @@ public struct ProviderCardDragHandle: View {
             )
             // After `onEnded`, where there is nothing left to cancel.
             .onChange(of: isDragging) { if !$0 { drag.cancel() } }
+            // The card can stay: a search or a last other card leaving takes only the handle.
+            .onDisappear { if drag.held?.kind == kind { drag.cancel() } }
             // VoiceOver has "Move Up" and "Move Down" in the card's menu.
             .accessibilityHidden(true)
     }
