@@ -836,7 +836,7 @@ struct iOSOverviewTab: View {
                     label: provider.provider,
                     value: fraction,
                     color: PulseTheme.providerColor(provider.provider),
-                    detail: "\(CostFormatter.formatUsage(provider.usage)) \u{00B7} \(CostFormatter.format(provider.estimated_cost))"
+                    detail: OverviewFormatters.providerUsageDetail(provider)
                 )
             }
 

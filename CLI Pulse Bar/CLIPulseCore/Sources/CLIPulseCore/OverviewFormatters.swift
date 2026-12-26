@@ -156,6 +156,15 @@ public enum OverviewFormatters {
         return 0
     }
 
+    /// 1.68: what a Provider Usage row says beside its bar, "320K · $7.40".
+    /// A cost without tokens has the provider card's "—" for them: they are
+    /// not counted yet (the account's daily rows are still to come, or hold
+    /// cached tokens only), and "0" would say they were.
+    public static func providerUsageDetail(_ provider: ProviderBreakdown) -> String {
+        let tokens = provider.usage > 0 ? CostFormatter.formatUsage(provider.usage) : "—"
+        return "\(tokens) · \(CostFormatter.format(provider.estimated_cost))"
+    }
+
     /// Convert an ISO-8601 timestamp to a short hour label in `locale`:
     /// "3 PM", "15時", "오후 3시", "下午3时". The hour is the device's local one.
     ///

@@ -4382,12 +4382,15 @@ extension AppState {
                 }
                 : dash.provider_breakdown
             // 1.68: the card's tokens, which the tile above adds up. The
-            // account's own count holds Claude's cache. Also for rows already
-            // built: this runs again when the account's daily rows arrive.
+            // account's own count holds Claude's cache, so a row whose card has
+            // no tokens yet has none either (`providerUsageDetail` draws "—").
+            // Also for rows already built: this runs again when the account's
+            // daily rows arrive. With nothing counted the tile is the
+            // account's, and so are the rows.
             let rebuiltBreakdown = rows.map { row in
-                guard let tokens = costSummary.todayTokensByProvider[row.provider] else { return row }
+                guard summaryTodayTokens > 0 else { return row }
                 var row = row
-                row.usage = tokens
+                row.usage = costSummary.todayTokensByProvider[row.provider] ?? 0
                 return row
             }
             let breakdownChanged = rebuiltBreakdown.count != dash.provider_breakdown.count

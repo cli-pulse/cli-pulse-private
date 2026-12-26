@@ -436,6 +436,55 @@ final class VendorTotalsTests: XCTestCase {
         try check(6_000, "with the account's daily rows")
     }
 
+    /// Claude used on another Mac only: until the account's daily rows are
+    /// here its card has no tokens for today, and the tile holds none of it.
+    /// Nor does its row, instead of the account's count with the cache in it.
+    func testARowHasNoTokensTheTileDoesNotHold() async throws {
+        let account = #"""
+            [{"provider":"Claude","today_usage":62000,"total_usage":62000,"estimated_cost_today":1.8,
+              "estimated_cost":1.8,"estimated_cost_30_day":1.8},
+             {"provider":"Codex","today_usage":1000,"total_usage":1000,"estimated_cost_today":0.2,
+              "estimated_cost":0.2,"estimated_cost_30_day":0.2}]
+            """#
+        let payload = try await refresh(
+            signedIn: true, results: [Self.claude()],
+            log: [Self.entry("Codex", input: 900, output: 100, cost: 0.2)], account: account)
+        let state = screen(payload, signedIn: true)
+
+        func check(_ claude: Int?, _ when: String) throws {
+            let dashboard = try XCTUnwrap(state.dashboard)
+            let row = try XCTUnwrap(dashboard.provider_breakdown.first { $0.provider == "Claude" })
+            let card = ProviderCardUsageBuilder.build(
+                provider: "Claude", usage: state.providers.first { $0.provider == "Claude" },
+                scanEntries: state.costUsageScanResult?.entries ?? [], cloudRows: state.dailyUsage, readsCloud: true)
+            XCTAssertEqual(card.today.ioTokens, claude, when)
+            XCTAssertEqual(row.usage, claude ?? 0, when)
+            // Not "0", which nobody counted: the card's dash, and its cost.
+            XCTAssertEqual(
+                OverviewFormatters.providerUsageDetail(row),
+                (claude.map(CostFormatter.formatUsage) ?? "—") + " · " + CostFormatter.format(1.8), when)
+            XCTAssertEqual(dashboard.total_usage_today, 1_000 + (claude ?? 0), when)
+            XCTAssertEqual(dashboard.provider_breakdown.reduce(0) { $0 + $1.usage }, dashboard.total_usage_today, when)
+        }
+        func day(input: Int, output: Int) -> [DailyUsage] {
+            [DailyUsage(date: DateRange.ymd(Date()), provider: "Claude", model: "claude-sonnet-4-5",
+                        inputTokens: input, cachedTokens: 56_000, outputTokens: output, cost: 1.8)]
+        }
+        try check(nil, "the daily rows are not here yet")
+        state.adoptFetchedDailyUsage(nil)
+        try check(nil, "the daily rows could not be read")
+        state.adoptFetchedDailyUsage(day(input: 0, output: 0))
+        try check(nil, "only cached tokens")
+        state.adoptFetchedDailyUsage(day(input: 5_000, output: 1_000))
+        try check(6_000, "with the account's daily rows")
+
+        // Nothing counted on this Mac: the tile is the account's, and the rows.
+        let uncounted = try await refresh(signedIn: true, results: [Self.claude()], account: account)
+        let dashboard = try XCTUnwrap(screen(uncounted, signedIn: true).dashboard)
+        XCTAssertEqual(dashboard.provider_breakdown.map(\.usage), [62_000, 1_000])
+        XCTAssertEqual(dashboard.total_usage_today, uncounted.dashboard.total_usage_today)
+    }
+
     // MARK: - Cards for a status alone
 
     /// The source each card of a signed-in Mac names.
