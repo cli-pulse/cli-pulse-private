@@ -269,6 +269,8 @@ public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable 
                 case 403: return .forbidden
                 default: return .http
                 }
+            case .errorCode:
+                return .http
             case .parseFailed, .noData:
                 // `.noData` was thrown as `.parseFailed` until it got its own
                 // case; it keeps the bucket so the device diagnostic the helper

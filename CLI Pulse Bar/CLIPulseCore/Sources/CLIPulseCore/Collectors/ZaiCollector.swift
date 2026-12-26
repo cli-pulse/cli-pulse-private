@@ -71,10 +71,11 @@ public struct ZaiCollector: ProviderCollector, Sendable {
     }
 
     static func parseResponse(_ data: Data) throws -> ZaiUsage {
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let inner = json["data"] as? [String: Any],
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let inner = json?["data"] as? [String: Any],
               let limitsArr = inner["limits"] as? [[String: Any]] else {
-            throw CollectorError.parseFailed("z.ai: unexpected response structure")
+            throw refusal(code: json?["code"])
+                ?? CollectorError.parseFailed("z.ai: unexpected response structure")
         }
 
         let planName = inner["planName"] as? String
@@ -99,6 +100,18 @@ public struct ZaiCollector: ProviderCollector, Sendable {
         }
 
         return ZaiUsage(limits: limits, planName: planName)
+    }
+
+    /// 1.68: z.ai can answer HTTP 200 and still refuse, with a code of its own
+    /// where the limits would be. 1000 to 1005 are its sign-in errors; 401 is
+    /// the HTTP status repeated in the answer. The message beside the code is
+    /// neither shown nor logged: it may repeat part of the request.
+    private static func refusal(code: Any?) -> CollectorError? {
+        guard let code = number(code).map({ Int($0) }), code != 0, code != 200 else { return nil }
+        if code == 401 || (1000...1005).contains(code) {
+            return .notSignedIn(CredentialProblem(nil, .credentialsRejectedBy("z.ai")))
+        }
+        return .errorCode(code, provider: "z.ai")
     }
 
     /// A JSON number, or a string that holds one. Anything too large to be a real

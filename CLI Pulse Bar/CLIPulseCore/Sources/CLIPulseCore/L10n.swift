@@ -3348,6 +3348,10 @@ public enum L10n {
         public static func httpStatus(_ provider: String, _ status: Int, english: Bool = false) -> String {
             tr("collector_error.http_status", english: english, provider, status)
         }
+        /// `CollectorError.errorCode`. Positional for the same reason.
+        public static func errorCode(_ provider: String, _ code: Int, english: Bool = false) -> String {
+            tr("collector_error.error_code", english: english, provider, code)
+        }
         public static func parseFailed(_ detail: String, english: Bool = false) -> String {
             tr("collector_error.parse_failed", english: english, detail)
         }

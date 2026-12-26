@@ -176,6 +176,9 @@ public enum CollectorError: LocalizedError, Sendable {
     case missingCredentials(CredentialProblem)
     case invalidURL(String)
     case httpError(status: Int, provider: String)
+    /// The provider answered with an error code of its own, which is no HTTP
+    /// status and must not be shown as one.
+    case errorCode(Int, provider: String)
     case parseFailed(String)
     /// The credential resolved but the upstream rejected it as unauthenticated
     /// (HTTP 401/403) — e.g. an expired browser session cookie. Distinct from
@@ -215,6 +218,7 @@ public enum CollectorError: LocalizedError, Sendable {
         case .missingCredentials(let problem): return problem.localizedText
         case .invalidURL(let url): return L10n.collectorError.invalidURL(url)
         case .httpError(let status, let provider): return L10n.collectorError.httpStatus(provider, status)
+        case .errorCode(let code, let provider): return L10n.collectorError.errorCode(provider, code)
         case .parseFailed(let msg): return L10n.collectorError.parseFailed(msg)
         case .notSignedIn(let problem): return problem.localizedText
         case .silentBackoff(let problem): return problem.localizedText
@@ -232,6 +236,7 @@ public enum CollectorError: LocalizedError, Sendable {
             return problem.englishText
         case .invalidURL(let url): return L10n.collectorError.invalidURL(url, english: true)
         case .httpError(let status, let provider): return L10n.collectorError.httpStatus(provider, status, english: true)
+        case .errorCode(let code, let provider): return L10n.collectorError.errorCode(provider, code, english: true)
         case .parseFailed(let msg): return L10n.collectorError.parseFailed(msg, english: true)
         case .noData(let provider, let reason): return Self.noDataText(provider, reason, english: true)
         case .retired(let reason): return Self.retiredText(reason, english: true)

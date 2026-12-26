@@ -1880,6 +1880,7 @@
    stopped losing `errorDescription` bodies to `case … let x` bindings */
 "collector_error.invalid_url" = "URL が無効です: %@";
 "collector_error.http_status" = "%1$@ が HTTP %2$d を返しました";
+"collector_error.error_code" = "%1$@ がエラー %2$d を返しました";
 "collector_error.parse_failed" = "解析に失敗しました: %@";
 "provider_config.error_gemini_token_refresh_failed" = "トークンの更新に失敗しました（HTTP %d）";
 "provider_config.error_gemini_no_refresh_token" = "利用可能なリフレッシュトークンがありません";
