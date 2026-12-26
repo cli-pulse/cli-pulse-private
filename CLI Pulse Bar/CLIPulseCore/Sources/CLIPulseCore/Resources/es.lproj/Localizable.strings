@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "Las sesiones de terminal solo se siguen mientras el cuaderno de sesiones está activado (Ajustes › Privacidad).";
 "settings.notifications_denied" = "macOS no permite las notificaciones de CLI Pulse.";
 "settings.open_notification_settings" = "Abrir Ajustes del Sistema";
+"settings.notifications_not_asked" = "CLI Pulse todavía no puede avisarte, por ejemplo cuando queda poca cuota: macOS aún no te ha pedido permiso.";
+"settings.allow_notifications" = "Permitir notificaciones…";
 "settings.alert_notifications" = "Notificaciones de alertas";
 "settings.session_quota_alerts" = "Alertas de cuota de sesión";
 "settings.check_provider_status" = "Verificar estado del proveedor";

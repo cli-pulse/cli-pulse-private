@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "只有会话记事本打开时，才会跟踪终端里的会话（「设置 › 隐私」）。";
 "settings.notifications_denied" = "macOS 未允许 CLI Pulse 发送通知。";
 "settings.open_notification_settings" = "打开系统设置";
+"settings.notifications_not_asked" = "CLI Pulse 还不能通知你（例如配额快用完时）：macOS 还没有征求你的许可。";
+"settings.allow_notifications" = "允许通知…";
 "settings.alert_notifications" = "告警通知";
 "settings.session_quota_alerts" = "会话配额告警";
 "settings.check_provider_status" = "检查服务商状态";

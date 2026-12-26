@@ -221,8 +221,8 @@ struct NotificationSettingsRows: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var privacy = PrivacySettings.shared
     @State private var alertThresholds: AlertThresholds = AlertThresholdsStore.load()
-    /// What macOS says (`MacNotificationPermission`); nil until it was asked.
-    @State private var isAllowed: Bool?
+    /// What macOS says; nil until it was looked up.
+    @State private var answer: MacNotificationPermission.Answer?
     @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
@@ -242,22 +242,23 @@ struct NotificationSettingsRows: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
-            if state.notificationsEnabled && isAllowed == false {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(L10n.settings.notificationsDenied)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.settings.openNotificationSettings) {
+            if state.notificationsEnabled && answer == .denied {
+                MissingPermissionLine(
+                    text: L10n.settings.notificationsDenied, color: .orange,
+                    button: L10n.settings.openNotificationSettings,
+                    action: {
                         if let url = AppPermissionMigrationChecker.systemSettingsURL(for: "Notifications") {
                             // Off-main: NSWorkspace.open does a blocking
                             // LaunchServices XPC round-trip.
                             Task.detached { NSWorkspace.shared.open(url) }
                         }
-                    }
-                    .buttonStyle(.link)
-                    .font(.system(size: 10))
-                }
+                    })
+            }
+            if state.offersToAsk(answer) {
+                MissingPermissionLine(
+                    text: L10n.settings.notificationsNotAsked, color: .orange,
+                    button: L10n.settings.allowNotifications,
+                    action: { Task { answer = await MacNotificationPermission.ask() } })
             }
 
             Toggle(isOn: asking($state.sessionQuotaNotifications)) {
@@ -278,7 +279,7 @@ struct NotificationSettingsRows: View {
         }
         // Again when the popover comes back to the front, which keeps its
         // content: the user may have been in System Settings.
-        .task(id: controlActiveState) { isAllowed = await MacNotificationPermission.current() }
+        .task(id: controlActiveState) { answer = await state.notificationAnswer() }
     }
 
     /// A switch that has macOS ask the user when it is turned on. Not while
@@ -290,7 +291,7 @@ struct NotificationSettingsRows: View {
             set: {
                 isOn.wrappedValue = $0
                 guard $0, state.notificationsEnabled else { return }
-                Task { isAllowed = await MacNotificationPermission.ask() }
+                Task { answer = await MacNotificationPermission.ask() }
             })
     }
 

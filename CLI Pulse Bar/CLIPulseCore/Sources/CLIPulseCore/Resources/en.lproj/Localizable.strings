@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "Sessions in a terminal are followed only while the session notebook is on (Settings › Privacy).";
 "settings.notifications_denied" = "macOS doesn't allow notifications from CLI Pulse.";
 "settings.open_notification_settings" = "Open System Settings";
+"settings.notifications_not_asked" = "CLI Pulse can't notify you yet, for example when a limit runs low: macOS hasn't asked for your permission.";
+"settings.allow_notifications" = "Allow Notifications…";
 "settings.alert_notifications" = "Alert notifications";
 "settings.session_quota_alerts" = "Session quota alerts";
 "settings.check_provider_status" = "Check provider status";

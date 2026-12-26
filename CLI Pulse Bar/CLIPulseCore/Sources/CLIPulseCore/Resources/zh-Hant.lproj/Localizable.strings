@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "只有工作階段記事本開啟時，才會追蹤終端機裡的工作階段（「設定 › 隱私」）。";
 "settings.notifications_denied" = "macOS 未允許 CLI Pulse 傳送通知。";
 "settings.open_notification_settings" = "打開系統設定";
+"settings.notifications_not_asked" = "CLI Pulse 還無法通知你（例如配額快用完時）：macOS 還沒有徵求你的許可。";
+"settings.allow_notifications" = "允許通知…";
 "settings.alert_notifications" = "警示通知";
 "settings.session_quota_alerts" = "工作階段配額警示";
 "settings.check_provider_status" = "檢查服務商狀態";

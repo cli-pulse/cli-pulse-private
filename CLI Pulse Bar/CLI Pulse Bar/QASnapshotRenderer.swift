@@ -1449,8 +1449,9 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " progress or notes, no filter field, and no editing); a notes file a newer version wrote (read-only)"
                     + " with \"Waiting for you\" on and nothing waiting; the workbench at its window's"
                     + " width (436 points; the window's Keep on Top toolbar is not drawn offscreen);"
-                    + " its rows in Settings › Privacy, switched on while this Mac may not be read; and the line"
-                    + " that asks for the .claude folder (1.68, App Store build)."
+                    + " its rows in Settings › Privacy, switched on while this Mac may not be read; the line"
+                    + " that asks for the .claude folder (1.68, App Store build); and the lines about"
+                    + " notifications: never asked, on Overview and in Settings, and denied."
             )
 
         case .hidePersonalInfo(let which):
@@ -3480,6 +3481,21 @@ private struct QASessionNotebookStates: View {
                 MissingPermissionLine(
                     text: L10n.sessions.claudeFolderNeeded, button: L10n.sessions.claudeFolderChoose,
                     action: {}, onNotNow: {})
+            }
+            // 1.68: notifications macOS never asked about, on Overview and in
+            // Settings, and denied ones.
+            strip(356) {
+                VStack(alignment: .leading, spacing: 14) {
+                    MissingPermissionLine(
+                        text: L10n.settings.notificationsNotAsked, button: L10n.settings.allowNotifications,
+                        action: {}, onNotNow: {})
+                    MissingPermissionLine(
+                        text: L10n.settings.notificationsNotAsked, color: .orange,
+                        button: L10n.settings.allowNotifications, action: {})
+                    MissingPermissionLine(
+                        text: L10n.settings.notificationsDenied, color: .orange,
+                        button: L10n.settings.openNotificationSettings, action: {})
+                }
             }
         }
         .padding(12)
