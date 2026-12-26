@@ -1,23 +1,30 @@
 name: Swift CI
 
-# Cost-control v1: feature-branch pushes and draft PRs run a cheap
-# smoke gate (CLIPulseCore tests + the macOS app build only). The
-# full 6-scheme matrix (the five app schemes plus CLIPulse QA) runs
-# only for pushes to main, non-draft PRs, the draft→ready transition,
-# and manual dispatch.
+# The account gets 5 macOS machines at a time, for all pull requests together,
+# and a job that waits too long for one is dropped. So a commit is built once,
+# and only as far as it needs:
 #
-# macOS runners cost 10x. Reducing 7 jobs (core tests + 6 builds) → 2
-# on the common case saves ~71% of that macOS-minute burn per
-# feature-branch iteration.
+#   push to main,          core tests, the app builds (CLI Pulse Bar, CLI Pulse
+#   "Run workflow",        iOS, CLIPulse QA), HelperSwift with SensorProbe, the
+#   ready pull request     signed app, the App Store archive: 7 macOS jobs
+#   draft pull request     core tests, CLI Pulse Bar, HelperSwift with
+#                          SensorProbe: 3
+#   pull request that      core tests, which assert sentences of PRIVACY.md: 1
+#   changes only text      (scripts/ci_scope.py says what counts as text)
+#
+# A push to any other branch starts nothing here: open a draft pull request, or
+# use "Run workflow".
 
 on:
   push:
+    branches: [main]
     paths:
       - 'CLI Pulse Bar/**'
       - '!CLI Pulse Bar/docs/**'
       - '!CLI Pulse Bar/screenshots/**'
       - '!CLI Pulse Bar/scripts/**'
       - '!CLI Pulse Bar/codexbar/**'
+      - '!CLI Pulse Bar/appstore/**'
       - '!CLI Pulse Bar/**/*.md'
       - 'HelperSwift/**'
       - 'SensorProbe/**'
@@ -29,6 +36,7 @@ on:
       - 'scripts/check_helper_version_sync.sh'
       - 'scripts/ci_check_qa_scheme.py'
       - 'scripts/test_ci_check_qa_scheme.py'
+      - 'scripts/ci_scope.py'
       - 'scripts/check_helper_method_parity.sh'
       - '.github/workflows/swift-ci.yml'
       # CLIPulseCore tests assert sentences of PRIVACY.md (KeychainReportPrivacyTests,
@@ -44,6 +52,7 @@ on:
       - '!CLI Pulse Bar/screenshots/**'
       - '!CLI Pulse Bar/scripts/**'
       - '!CLI Pulse Bar/codexbar/**'
+      - '!CLI Pulse Bar/appstore/**'
       - '!CLI Pulse Bar/**/*.md'
       - 'HelperSwift/**'
       - 'SensorProbe/**'
@@ -55,6 +64,7 @@ on:
       - 'scripts/check_helper_version_sync.sh'
       - 'scripts/ci_check_qa_scheme.py'
       - 'scripts/test_ci_check_qa_scheme.py'
+      - 'scripts/ci_scope.py'
       - 'scripts/check_helper_method_parity.sh'
       - '.github/workflows/swift-ci.yml'
       # CLIPulseCore tests assert sentences of PRIVACY.md (KeychainReportPrivacyTests,
@@ -65,10 +75,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Push and pull_request events get distinct group keys (refs/heads/X
-  # vs refs/pull/N/merge) so a same-commit push smoke cannot cancel a
-  # PR full matrix and vice versa. Within one event stream, newer runs
-  # cancel older ones for the same ref.
+  # main, each pull request (refs/pull/N/merge) and each branch run by hand
+  # have a key of their own; within one, a newer run cancels the older one.
+  # "Run workflow" on main shares main's key: it cancels the last push's run.
   group: swift-ci-${{ github.ref }}
   cancel-in-progress: true
 
@@ -76,45 +85,69 @@ jobs:
   decide:
     name: Decide matrix (smoke vs full)
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
       run_full: ${{ steps.set.outputs.run_full }}
+      run_apps: ${{ steps.set.outputs.run_apps }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          # A pull request's HEAD is GitHub's test merge, and HEAD^1 is its base.
+          fetch-depth: 2
+
+      - id: scope
+        # Pull requests only. Each run compares the whole pull request, so it may
+        # cancel an older one. On main, a text-only push would cancel the full run
+        # of the push before it and then skip what that run still had to do.
+        # The answer holds for the base the pull request had then, and a new base
+        # starts no run: after changing it by hand, close and reopen the pull request.
+        if: github.event_name == 'pull_request'
+        run: git diff --no-renames --name-only -z HEAD^1 HEAD | python3 scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+
       - id: set
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
+          APPS: ${{ steps.scope.outputs.apps }}
         run: |
+          RUN_APPS=true
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             FULL=true
             REASON="manual workflow_dispatch"
           elif [[ "$EVENT_NAME" == "push" && "$REF" == "refs/heads/main" ]]; then
             FULL=true
             REASON="push to main"
+          elif [[ "$EVENT_NAME" == "pull_request" && "$APPS" == "false" ]]; then
+            FULL=false
+            RUN_APPS=false
+            REASON="pull_request with only text — core tests only"
           elif [[ "$EVENT_NAME" == "pull_request" && "$PR_DRAFT" != "true" ]]; then
             FULL=true
             REASON="pull_request not draft"
           else
             FULL=false
-            REASON="feature push or draft PR — smoke only"
+            REASON="draft PR — smoke only"
           fi
 
           if [[ "$FULL" == "true" ]]; then
             # CLIPulse QA builds its own `Debug QA` configuration: the offscreen
             # renderer (QASnapshotRenderer.swift) compiles only there, so no other
-            # build in this workflow would notice it stop compiling.
-            MATRIX='{"include":[{"scheme":"CLI Pulse Bar","destination":"platform=macOS","configuration":"Debug"},{"scheme":"CLI Pulse iOS","destination":"generic/platform=iOS Simulator","configuration":"Debug"},{"scheme":"CLI Pulse Watch","destination":"generic/platform=watchOS Simulator","configuration":"Debug"},{"scheme":"CLI Pulse Widgets","destination":"platform=macOS","configuration":"Debug"},{"scheme":"CLIPulseHelper","destination":"platform=macOS","configuration":"Debug"},{"scheme":"CLIPulse QA","destination":"platform=macOS","configuration":"Debug QA"}]}'
+            # build in this workflow would notice it stop compiling. The Watch app and
+            # the widgets are built inside CLI Pulse iOS, and the login item
+            # (CLIPulseHelper) inside CLI Pulse Bar; build-apps checks that they are.
+            MATRIX='{"include":[{"scheme":"CLI Pulse Bar","destination":"platform=macOS","configuration":"Debug"},{"scheme":"CLI Pulse iOS","destination":"generic/platform=iOS Simulator","configuration":"Debug"},{"scheme":"CLIPulse QA","destination":"platform=macOS","configuration":"Debug QA"}]}'
           else
             MATRIX='{"include":[{"scheme":"CLI Pulse Bar","destination":"platform=macOS","configuration":"Debug"}]}'
           fi
 
           {
             echo "run_full=$FULL"
+            echo "run_apps=$RUN_APPS"
             echo "matrix=$MATRIX"
           } >> "$GITHUB_OUTPUT"
-          echo "Decision: $REASON (run_full=$FULL)"
+          echo "Decision: $REASON (run_full=$FULL, run_apps=$RUN_APPS)"
           echo "Matrix: $MATRIX"
 
   check-versions:
@@ -220,9 +253,9 @@ jobs:
     # Sentry-cocoa 9.10+ declares swift-tools-version: 6.0 in its Package.swift,
     # which Xcode 15 (macos-14) can't parse → SPM resolve fails before compile.
     runs-on: macos-15
-    # 2026-11-13: the suite takes 15.5-17.3 min on a normal runner (setup included); a slow
-    # runner hit the old 20-min limit mid-suite on main (d2eb6d73) before any test had failed.
-    timeout-minutes: 30
+    # 2026-12-25: 24-27 min, five runs of the bundle (plain, three calendars, DEVID_BUILD);
+    # a timeout is a real failure and is not rerun.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
@@ -290,6 +323,8 @@ jobs:
   build-apps:
     name: Build ${{ matrix.scheme }}
     needs: decide
+    # Only an explicit "false" skips this: a missing output must build, not pass unbuilt.
+    if: needs.decide.outputs.run_apps != 'false'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -311,20 +346,50 @@ jobs:
             -scheme "${{ matrix.scheme }}" \
             -destination "${{ matrix.destination }}" \
             -configuration "${{ matrix.configuration }}" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
             -quiet \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM=""
 
+      # The widgets, the Watch app and the login item have no build job of their
+      # own. One that is no longer part of its app would go uncompiled, and with
+      # -quiet the log would not show it.
+      - name: Check that the bundled targets were built into the app
+        run: |
+          P="$RUNNER_TEMP/dd/Build/Products"
+          case "${{ matrix.scheme }}" in
+            "CLI Pulse iOS")
+              A="$P/Debug-iphonesimulator/CLI Pulse.app"
+              set -- "$A/PlugIns/CLI Pulse Widgets.appex/CLI Pulse Widgets" \
+                "$A/Watch/CLI Pulse Watch.app/CLI Pulse Watch"
+              ;;
+            "CLI Pulse Bar")
+              A="$P/Debug/CLI Pulse Bar.app"
+              set -- "$A/Contents/Library/LoginItems/CLIPulseHelper.app/Contents/MacOS/CLIPulseHelper"
+              ;;
+            *) exit 0 ;;
+          esac
+          for f in "$@"; do
+            if ! file "$f" | grep -q "Mach-O"; then
+              echo "::error::not built into the app: ${f#"$P"/}"
+              exit 1
+            fi
+            echo "built: ${f#"$P"/}"
+          done
+
   test-helper-swift:
     # Phase 4D: Swift port of cli_pulse_helper. The HelperSwift/
     # Package contains its own test suite (UDS framing + auth +
     # session manager + hook adapter + descent + settings
-    # installer + streaming). Runs on every push that touches
-    # the package or this workflow.
+    # installer + streaming). The job also runs the tests of
+    # SensorProbe, the package it links (last step).
+    # Skipped only for a pull request that changes nothing but text.
     name: HelperSwift Package tests
     needs: decide
+    # As in build-apps: a missing output must run this, not skip it.
+    if: needs.decide.outputs.run_apps != 'false'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -403,23 +468,15 @@ jobs:
           print(f"signed helper launched; {len(d)} top-level keys, sensors={type(d["sensors"]).__name__}")
           '
 
-  test-sensorprobe:
-    # System Monitor S3: native Apple-Silicon sensor reader (clipulse-sensors).
-    # Pure decoder/aggregation tests (SMC FourCC + value decode, IOReport
-    # energy→W, temp classification). The private IOReport/IOHID symbols resolve
-    # at runtime via -undefined dynamic_lookup; the live sensor numbers are
-    # device-verified on real Apple Silicon, not in CI.
-    name: SensorProbe Package tests
-    needs: decide
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: Show Xcode
-        run: xcodebuild -version
-
+      # System Monitor S3: native Apple-Silicon sensor reader (clipulse-sensors).
+      # Pure decoder/aggregation tests (SMC FourCC + value decode, IOReport
+      # energy→W, temp classification). The private IOReport/IOHID symbols resolve
+      # at runtime via -undefined dynamic_lookup; the live sensor numbers are
+      # device-verified on real Apple Silicon, not in CI. Here rather than in a job
+      # of its own because it needs a minute, and a job takes a machine; it also
+      # runs when a step above failed, so that one failure does not hide another.
       - name: Swift build (release) + test (SensorProbe)
+        if: ${{ !cancelled() }}
         working-directory: SensorProbe
         run: |
           swift build -c release

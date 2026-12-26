@@ -9,8 +9,8 @@ every red main Swift CI from 11-10 to 12-01, and every affected PR needed a
 rerun by hand.
 
 .github/workflows/ci-rerun-not-acquired.yml runs this on `workflow_run`
-(completed) of Swift CI and Lint (warning-only), with the default branch's
-code, never the PR's. It reruns the failed jobs only when ALL of these hold:
+(completed) of the WATCHED workflows, with the default branch's code, never the
+PR's. It reruns the failed jobs only when ALL of these hold:
 
   - the run belongs to this repository (no forks), is a push to the default
     branch or a pull request that is still open with the run's commit as its
@@ -21,9 +21,10 @@ code, never the PR's. It reruns the failed jobs only when ALL of these hold:
     with no runner, no steps, and the not-acquired annotation on its check run.
 
 One real failure, timeout, or job whose evidence cannot be read, and nothing
-is rerun. Then, for a pull request, the failed CI Gate run on the same commit
-is rerun too: the gate goes red the moment Swift CI concludes `failure`, and a
-rerun of the gate waits for the new attempt.
+is rerun. Then, for a pull request and a workflow the gate waits for (GATED),
+the failed CI Gate run on the same commit is rerun too: the gate goes red the
+moment such a workflow concludes `failure`, and a rerun of the gate waits for
+the new attempt.
 
 The decisions are pure functions; scripts/test_ci_rerun_not_acquired.py tests
 them offline. Stdlib only.
@@ -41,11 +42,12 @@ API = "https://api.github.com"
 WATCHED = {
     ".github/workflows/swift-ci.yml": "Swift CI",
     ".github/workflows/lint-ci.yml": "Lint (warning-only)",
+    ".github/workflows/helper-ci.yml": "Helper CI",
 }
 GATE_PATH = ".github/workflows/ci-gate.yml"
-# CI Gate waits for Swift CI but not for Lint (ci-gate.yml's GATES), so only a
-# Swift CI rerun has a gate to repair.
-GATED = {".github/workflows/swift-ci.yml"}
+# CI Gate waits for Swift CI and Helper CI but not for Lint (ci-gate.yml's
+# GATES), so a Lint rerun has no gate to repair.
+GATED = {".github/workflows/swift-ci.yml", ".github/workflows/helper-ci.yml"}
 NOT_ACQUIRED = "was not acquired by Runner"
 # Rerun attempts 1 and 2 only: at most three attempts in all.
 MAX_ATTEMPT = 2
@@ -187,10 +189,10 @@ def repair_gate(api, repo: str, head_sha: str, sleep=time.sleep, polls: int = 6,
     """Reruns this commit's newest CI Gate run if it failed, watching it for up to
     polls x interval seconds. Returns the id rerun, or None.
 
-    A gate that already saw Swift CI fail may still be in progress when first listed, and
-    turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
-    nothing would rerun it after Swift CI's rerun passes. A gate that stays in progress is
-    waiting for the new attempt, which is what it should do; the bound ends the watch. A
+    A gate that already saw the workflow fail may still be in progress when first listed,
+    and turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
+    nothing would rerun it after the workflow's rerun passes. A gate that stays in progress
+    is waiting for the new attempt, which is what it should do; the bound ends the watch. A
     refused rerun (403/409: rerun by hand meanwhile, say) is reported, not raised.
     """
     for poll in range(polls):

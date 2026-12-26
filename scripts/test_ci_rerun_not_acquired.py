@@ -8,7 +8,13 @@ repository (fields trimmed):
     "Build CLI Pulse Watch" was never given a runner;
   - run 44148176697 (Swift CI, push to main 698bd7b2, 2026-11-17), attempt 1:
     two jobs never got a runner AND "HelperSwift Package tests" really failed.
-    The second must not be rerun automatically: a real failure has to be seen.
+    The second must not be rerun automatically: a real failure has to be seen;
+  - run 51732108945 (Helper CI, push to main 2a5c01e1, 2026-12-25), attempt 1:
+    its one macOS job was never given a runner, and nothing reran it.
+
+It also reads the workflow files: the pull request workflows with a macOS job
+are the watched ones, and the lists in the script, ci-rerun-not-acquired.yml and
+ci-gate.yml agree.
 
 What these cannot show is GitHub's side: that `workflow_run` fires, and that
 the job's token may read annotations and rerun. That is checked live, on the
@@ -20,6 +26,8 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
+import re
 import sys
 import urllib.error
 from pathlib import Path
@@ -62,6 +70,19 @@ MIXED = [
     {"id": 134268972974, "name": "Build CLI Pulse Bar", "conclusion": "cancelled", "runner_id": 0,
      "runner_name": "", "steps": []},
 ]
+# Run 51732108945 attempt 1.
+RUN_HELPER = {
+    **RUN_MAIN, "id": 51732108945, "name": "Helper CI", "path": ".github/workflows/helper-ci.yml",
+    "head_sha": "2a5c01e1d733581116c16d974f2441483911109d",
+}
+HELPER_JOBS = [
+    {"id": 159923328391, "name": "Companion reads the app's copy through cfprefsd (macOS)", "conclusion": "cancelled",
+     "runner_id": 0, "runner_name": "", "steps": []},
+    {"id": 159923328473, "name": "Helper parity (version sync + method parity)", "conclusion": "success",
+     "runner_id": 1000049748, "runner_name": "GitHub Actions 1000049748", "steps": [{}] * 6},
+    {"id": 159923328594, "name": "test", "conclusion": "success", "runner_id": 1000049749,
+     "runner_name": "GitHub Actions 1000049749", "steps": [{}] * 9},
+]
 
 failures: list[str] = []
 
@@ -92,6 +113,7 @@ check("push to another branch", m.decide_run(run(head_branch="feature"), REPO, "
 check("unwatched workflow", m.decide_run(run(path=".github/workflows/android-ci.yml"), REPO, "main", 1), False)
 check("watched path with a ref suffix",
       m.decide_run(run(path=".github/workflows/lint-ci.yml@refs/heads/main"), REPO, "main", 1), True)
+check("Helper CI on main", m.decide_run(RUN_HELPER, REPO, "main", 1), True)
 check("pull request goes on to the PR check",
       m.decide_run(run(event="pull_request", head_branch="fix/x"), REPO, "main", 1), True)
 check("other events", m.decide_run(run(event="workflow_dispatch"), REPO, "main", 1), False)
@@ -113,6 +135,8 @@ check("one not-acquired job among successes",
       m.decide_jobs([OK_JOB, SKIPPED_JOB, NOT_ACQUIRED_JOB], {NA: ANNOTATIONS}), True)
 check("the real mixed run 44148176697 is left alone",
       m.decide_jobs(MIXED, {j["id"]: ANNOTATIONS for j in MIXED}), False, "HelperSwift")
+check("the real Helper CI run 51732108945 is rerun",
+      m.decide_jobs(HELPER_JOBS, {159923328391: ANNOTATIONS}), True)
 check("annotations unreadable", m.decide_jobs([NOT_ACQUIRED_JOB], {NA: None}), False, "could not be read")
 check("annotations missing from the map", m.decide_jobs([NOT_ACQUIRED_JOB], {}), False)
 check("cancelled before a runner but no not-acquired annotation (e.g. a concurrency cancel)",
@@ -154,8 +178,39 @@ for name, gate, want in [
 ]:
     if m.gate_needs_rerun(gate) != want:
         failures.append(f"gate_needs_rerun {name}: want {want}")
-if ".github/workflows/lint-ci.yml" in m.GATED or ".github/workflows/swift-ci.yml" not in m.GATED:
-    failures.append("only a Swift CI rerun has a gate to repair (ci-gate.yml does not wait for Lint)")
+if m.GATED != {".github/workflows/swift-ci.yml", ".github/workflows/helper-ci.yml"}:
+    failures.append("a rerun of Swift CI or Helper CI has a gate to repair (ci-gate.yml does not wait for Lint)")
+
+# ── the workflow files ──────────────────────────────────────────────────────
+WORKFLOWS = {f".github/workflows/{p.name}": p.read_text(encoding="utf-8")
+             for p in (HERE.parent / ".github/workflows").glob("*.y*ml")}
+
+
+def found(pattern: str, text: str) -> str:
+    hit = re.search(pattern, text, re.M)
+    return hit.group(1) if hit else ""
+
+
+listed = json.loads(found(r"^    workflows: (\[.*\])$", WORKFLOWS[".github/workflows/ci-rerun-not-acquired.yml"]) or "[]")
+if sorted(listed) != sorted(m.WATCHED.values()):
+    failures.append(f"ci-rerun-not-acquired.yml starts on {listed}, the script watches {list(m.WATCHED.values())}")
+for path, name in m.WATCHED.items():
+    if found(r"^name: (.+)$", WORKFLOWS.get(path, "")) != name:
+        failures.append(f"{path} is not named {name!r}: `workflow_run` and CI Gate match by name")
+gates = re.findall(r'"([^"]+)"', found(r"^ +GATES=\((.*)\)$", WORKFLOWS[m.GATE_PATH]))
+if m.GATED != {path for path, name in m.WATCHED.items() if name in gates}:
+    failures.append(f"GATED is {sorted(m.GATED)}, but CI Gate waits for {gates}")
+
+# A macOS job may never get a machine, so every pull request workflow with one is
+# watched. And it runs on pushes to main only: on another branch it would take the
+# same machines twice for one commit, and nothing reads that second run.
+macos = {path for path, text in WORKFLOWS.items()
+         if re.search(r"^ +runs-on:.*macos", text, re.M) and re.search(r"^  pull_request:", text, re.M)}
+if macos != set(m.WATCHED):
+    failures.append(f"pull request workflows with a macOS job: {sorted(macos)}; watched: {sorted(m.WATCHED)}")
+for path in sorted(macos):
+    if not re.search(r"^  push:\n    branches: \[main\]$", WORKFLOWS[path], re.M):
+        failures.append(f"{path}: `push:` must start with `branches: [main]`")
 
 # ── request_rerun: a POST is not retried blindly ─────────────────────────────
 def http_error(code: int) -> urllib.error.HTTPError:

@@ -5,13 +5,18 @@ name: Lint (warning-only)
 
 on:
   push:
+    branches: [main]
     paths:
-      - 'CLI Pulse Bar/**'
+      # SwiftLint takes a macOS machine: only what it reads, not every screenshot
+      # and store text.
+      - 'CLI Pulse Bar/**/*.swift'
+      - 'CLI Pulse Bar/.swiftlint.yml'
       - 'android/**'
       - '.github/workflows/lint-ci.yml'
   pull_request:
     paths:
-      - 'CLI Pulse Bar/**'
+      - 'CLI Pulse Bar/**/*.swift'
+      - 'CLI Pulse Bar/.swiftlint.yml'
       - 'android/**'
       - '.github/workflows/lint-ci.yml'
   # v1.26 C2: lets us manually retrigger after a GitHub Actions repo-
