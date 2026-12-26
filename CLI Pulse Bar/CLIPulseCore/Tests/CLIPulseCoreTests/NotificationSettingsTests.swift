@@ -576,20 +576,27 @@ final class NotificationSettingsTests: XCTestCase {
     /// Two limits of one name are one alert, also in a new period.
     @MainActor
     func testTwoWindowsOfOneNameWarnOnceInTheNextPeriod() async {
-        let mac = LocalMac()
-        let start = mac.now
-        func refresh(_ used: Int, at: Double, reset: Double) async -> [String] {
-            mac.now = start.addingTimeInterval(at * 3600)
-            let time = sharedISO8601Formatter.string(from: start.addingTimeInterval(reset * 3600))
-            // Without a name of its own a window is "Weekly".
-            return await mac.refresh(
-                ["Claude": used, "Claude/Weekly": used], resets: ["Claude": time, "Claude/Weekly": time])
+        for account in ["", Self.account] {
+            for relaunched in [false, true] {
+                setUpAgain()
+                let mac = LocalMac(account: account)
+                let start = mac.now
+                func refresh(_ used: Int, at: Double, reset: Double) async -> [String] {
+                    if relaunched { mac.restart() }
+                    mac.now = start.addingTimeInterval(at * 3600)
+                    let time = sharedISO8601Formatter.string(from: start.addingTimeInterval(reset * 3600))
+                    // Without a name of its own a window is "Weekly".
+                    return await mac.refresh(
+                        ["Claude": used, "Claude/Weekly": used], resets: ["Claude": time, "Claude/Weekly": time])
+                }
+                let place = "account \(!account.isEmpty), relaunched \(relaunched)"
+                _ = await refresh(50, at: 0, reset: 2)
+                var shown = await refresh(85, at: 0, reset: 2)
+                XCTAssertEqual(shown, ["quota-Claude-Weekly-80"], place)
+                shown = await refresh(85, at: 4, reset: 5)
+                XCTAssertEqual(shown, ["quota-Claude-Weekly-80"], place)
+            }
         }
-        _ = await refresh(50, at: 0, reset: 2)
-        var shown = await refresh(85, at: 0, reset: 2)
-        XCTAssertEqual(shown, ["quota-Claude-Weekly-80"])
-        shown = await refresh(85, at: 4, reset: 5)
-        XCTAssertEqual(shown, ["quota-Claude-Weekly-80"])
     }
 
     @MainActor
@@ -604,12 +611,13 @@ final class NotificationSettingsTests: XCTestCase {
                 ], "\(minutes) min, after \(at) h")
             }
         }
-        // A limit that is full again five hours after now, whenever that is.
+        // A limit that is full again five hours after now, whenever that is. Not
+        // read for longer than that, it cannot be told from a new period.
         let start = [Reading(used: 50, reset: 5, banners: []), Reading(used: 85, reset: 5, banners: [80])]
         await check(start + (1...20).map { step in
             let at = Double(step * 70) / 60
             return Reading(at: at, used: 85, reset: at + 5, banners: [])
-        }, "rolling")
+        } + [Reading(at: 30, used: 85, reset: 35, banners: [80])], "rolling")
     }
 
     /// Then nothing tells one period from the next but usage below the threshold.
@@ -644,15 +652,19 @@ final class NotificationSettingsTests: XCTestCase {
     func testAFirstReadingIsOnlyListed() async {
         let old = "cli_pulse_local_quota_windows_v1"
         for account in ["", Self.account] {
-            setUpAgain()
-            UserDefaults.standard.set(["quota-Claude-Weekly-"], forKey: old)
-            let mac = LocalMac(account: account)
-            var shown = await mac.refresh(["Claude": 85])
-            XCTAssertEqual(shown, [], "account \(!account.isEmpty)")
-            XCTAssertEqual(mac.listed, ["quota-Claude-Weekly-80"])
-            XCTAssertNil(UserDefaults.standard.object(forKey: old))
-            shown = await mac.refresh(["Claude": 96])
-            XCTAssertEqual(shown, ["quota-Claude-Weekly-95"], "control: what comes next is announced")
+            for relaunched in [false, true] {
+                setUpAgain()
+                UserDefaults.standard.set(["quota-Claude-Weekly-"], forKey: old)
+                let mac = LocalMac(account: account)
+                let place = "account \(!account.isEmpty), relaunched \(relaunched)"
+                var shown = await mac.refresh(["Claude": 85])
+                XCTAssertEqual(shown, [], place)
+                XCTAssertEqual(mac.listed, ["quota-Claude-Weekly-80"], place)
+                XCTAssertNil(UserDefaults.standard.object(forKey: old), place)
+                if relaunched { mac.restart() }
+                shown = await mac.refresh(["Claude": 96])
+                XCTAssertEqual(shown, ["quota-Claude-Weekly-95"], "control: what comes next is announced, \(place)")
+            }
         }
     }
 
