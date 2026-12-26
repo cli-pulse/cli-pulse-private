@@ -756,8 +756,8 @@ public final class WatchAppState: ObservableObject {
             }
             dashboard = fetchedDashboard
             // Same display projection the iPhone and Mac apply
-            // (`QuotaBindingCap`): an exhausted weekly Codex window reads
-            // through to the 5-hour bar and the ring.
+            // (`QuotaBindingCap`): an exhausted weekly window of Codex or
+            // Claude reads through to the 5-hour bar and the ring.
             // Retired providers' rows are left out, as on the iPhone and
             // the Mac (`ProviderRoster.shown`).
             providers = QuotaBindingCap.projectedForDisplay(

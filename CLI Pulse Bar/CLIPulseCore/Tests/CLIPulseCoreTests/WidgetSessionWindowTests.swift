@@ -7,12 +7,24 @@ import XCTest
 @MainActor
 final class WidgetSessionWindowTests: XCTestCase {
 
-    private func payload(_ providers: [ProviderUsage]) -> PublishedWidgetData {
+    private func payload(_ providers: [ProviderUsage], refreshed: Bool = false) -> PublishedWidgetData {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
             defaults: UserDefaults(suiteName: "WidgetSessionWindowTests.\(UUID().uuidString)")!,
             performLaunchSetup: false)
-        state.providers = providers
+        if refreshed {
+            state.applyRefreshPayload(DataRefreshManager.RefreshPayload(
+                dashboard: DashboardSummary(
+                    total_usage_today: 0, total_estimated_cost_today: 0, cost_status: "Estimated", total_requests_today: 0,
+                    active_sessions: 0, online_devices: 0, unresolved_alerts: 0, provider_breakdown: [], top_projects: [],
+                    trend: [], recent_activity: [], risk_signals: [],
+                    alert_summary: AlertSummaryDTO(critical: 0, warning: 0, info: 0)),
+                providers: providers, providerAccounts: [], sessions: [], devices: [], alerts: [],
+                locallySupplementedProviders: [], tierLimitWarning: nil, lastRefresh: Date(), isLocalMode: true,
+                costUsageScanResult: nil))
+        } else {
+            state.providers = providers
+        }
         return state.widgetPayload(converter: CurrencyConverter(
             defaults: UserDefaults(suiteName: "fx-\(UUID().uuidString)")!))
     }
@@ -31,6 +43,17 @@ final class WidgetSessionWindowTests: XCTestCase {
         let claude = try XCTUnwrap(payload([usage]).providers.first)
         XCTAssertEqual(claude.hasSessionWindow, true)
         XCTAssertEqual(try XCTUnwrap(claude.sessionPercent), 0.1, accuracy: 1e-9)
+    }
+
+    /// With the week used up both of the widget's figures say so (`QuotaBindingCap`).
+    func testAUsedUpWeekOfClaudeReachesTheWidget() throws {
+        func reset(_ hours: Double) -> String { sharedISO8601Formatter.string(from: Date().addingTimeInterval(hours * 3600)) }
+        let usage = ClaudeResultBuilder.build(from: ClaudeSnapshot(
+            sessionUsed: 40, weeklyUsed: 100, sessionReset: reset(2), weeklyReset: reset(72), sourceLabel: "oauth")).usage
+        let claude = try XCTUnwrap(payload([usage], refreshed: true).providers.first)
+        XCTAssertEqual(claude.percent, 1)
+        XCTAssertEqual(claude.sessionPercent, 1)
+        XCTAssertEqual(claude.hasSessionWindow, true)
     }
 
     private func usage(_ name: String, _ tiers: [TierDTO]) -> ProviderUsage {

@@ -4262,8 +4262,9 @@ extension AppState {
             : nil
         #endif
         dashboard = payload.dashboard
-        // The UI's copy: an exhausted weekly Codex window reads through to its
-        // 5-hour window and to the provider's headline (`QuotaBindingCap`).
+        // The UI's copy: an exhausted weekly window of Codex or Claude reads
+        // through to the 5-hour window and to the provider's headline
+        // (`QuotaBindingCap`).
         // Everything upstream of here — uploads, quota alerts — used the raw
         // values, and keeps using them.
         let displayNow = Date()
