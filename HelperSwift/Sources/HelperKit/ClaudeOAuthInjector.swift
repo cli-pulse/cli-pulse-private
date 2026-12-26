@@ -63,16 +63,13 @@ public enum ClaudeOAuthInjector {
             return token
         }
 
-        // Expired/empty → need the refresh token to mint a new one.
-        guard let rt = creds.refreshToken, !rt.isEmpty else {
-            return nonEmpty(creds.accessToken)
-        }
-        guard let refreshed = refresh(refreshToken: rt, http: http) else {
-            // Refresh failed: hand back the (possibly stale) stored token as a
-            // last resort. If it's truly dead claude 401s and falls back to its
-            // own auth — same as the pre-injection behaviour.
-            return nonEmpty(creds.accessToken)
-        }
+        // Expired, about to, or empty → need the refresh token to mint a new
+        // one. Without a new one, hand over nothing, never the stored token: claude puts an
+        // injected token before its own sign-in and cannot renew it, so an
+        // expired one gets the session refused even when claude's own sign-in
+        // is good.
+        guard let rt = creds.refreshToken, !rt.isEmpty else { return nil }
+        guard let refreshed = refresh(refreshToken: rt, http: http) else { return nil }
 
         // The refresh token ROTATES server-side; persist the new one or the old
         // one is dead. If persist fails, log loudly — the next expired-token
