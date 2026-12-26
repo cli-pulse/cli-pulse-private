@@ -94,6 +94,22 @@ final class MostUsedProviderTests: XCTestCase {
         }
     }
 
+    /// The headline of an Alibaba plan without a 5-hour limit is its month, which
+    /// comes after the week in the list. The first row was asked, so a month
+    /// just begun, in a week already used, showed nothing.
+    func testAFullLimitIsAskedOfTheRowItIsTakenFrom() {
+        func tier(_ name: String, _ left: Int, of quota: Int) -> TierDTO {
+            TierDTO(name: name, quota: quota, remaining: left, reset_time: nil)
+        }
+        let month = row(.alibaba, left: 1000, quota: 1000,
+                        tiers: [tier("Weekly", 300, of: 500), tier("Monthly", 1000, of: 1000)])
+        XCTAssertEqual(shown(month), "100%")
+        // And not of any full row: this month's own row says otherwise.
+        let unread = row(.alibaba, left: 1000, quota: 1000,
+                         tiers: [tier("5h Window", 200, of: 200), tier("Monthly", 400, of: 1000)])
+        XCTAssertEqual(shown(unread), "")
+    }
+
     #if os(macOS)
     /// Through the app's own state: a provider that is off is not asked, and
     /// each display mode gets its answer, with that provider's icon.
