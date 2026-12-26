@@ -94,6 +94,10 @@ struct WidgetProviderData: Codable, Identifiable {
     /// its row all the same, for Siri; `WidgetStorage.load` leaves it out.
     /// Written by `PublishedWidgetProviderData`.
     var isSwitchedOff: Bool? = nil
+    /// 1.68: true when nothing counts a cost for the provider, so `costToday`
+    /// is a 0 nobody counted (`formattedCost`). Written by
+    /// `PublishedWidgetProviderData`.
+    var hasNoCost: Bool? = nil
 
     var id: String { name }
 
@@ -147,8 +151,11 @@ struct WidgetProviderData: Codable, Identifiable {
     var formattedUsage: String { TokenFormatter.format(usage) }
 
     /// Through the app's formatter, so a cost reads the same here as in the app:
-    /// separators, "<$0.01", and the display currency the payload carried.
-    var formattedCost: String { CostFormatter.format(costToday) }
+    /// separators, "<$0.01", and the display currency the payload carried. A
+    /// dash where the app's cards have one.
+    var formattedCost: String {
+        hasNoCost == true ? ProviderUsageDays.unknownCostText : CostFormatter.format(costToday)
+    }
 }
 
 // MARK: - App Group Storage
