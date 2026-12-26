@@ -63,8 +63,8 @@ public enum ClaudeOAuthInjector {
             return token
         }
 
-        // Expired/empty → need the refresh token to mint a new one. Without a
-        // new one, hand over nothing, never the stored token: claude puts an
+        // Expired, about to, or empty → need the refresh token to mint a new
+        // one. Without a new one, hand over nothing, never the stored token: claude puts an
         // injected token before its own sign-in and cannot renew it, so an
         // expired one gets the session refused even when claude's own sign-in
         // is good.

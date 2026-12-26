@@ -114,6 +114,18 @@ final class ClaudeOAuthInjectorTests: XCTestCase {
         XCTAssertEqual(http.callCount, 2, "console then api fallback")
     }
 
+    func test_tokenAboutToExpire_refreshFails_handsOverNothing() throws {
+        let url = try writeCreds([
+            "accessToken": "stale-access",
+            "refreshToken": "rt-old",
+            "expiresAt": ms(Date().addingTimeInterval(60)),
+        ])
+        let http = MockHTTP()
+        http.response = (401, Data("{}".utf8))
+        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http),
+                     "it would end within the session's first minutes, and claude cannot renew it")
+    }
+
     func test_expiredToken_withoutRefreshToken_handsOverNothing() throws {
         let url = try writeCreds([
             "accessToken": "stale-access",
