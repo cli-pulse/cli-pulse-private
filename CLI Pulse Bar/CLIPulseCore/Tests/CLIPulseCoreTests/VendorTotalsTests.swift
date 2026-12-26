@@ -438,6 +438,15 @@ final class VendorTotalsTests: XCTestCase {
 
     // MARK: - Cards for a status alone
 
+    /// The source each card of a signed-in Mac names.
+    private func sources(_ payload: DataRefreshManager.RefreshPayload) throws -> [String: SourceType] {
+        let configs = try payload.providers.map { ProviderConfig(kind: try XCTUnwrap(ProviderKind(rawValue: $0.provider))) }
+        let cards = AppState.computedProviderDetails(
+            providers: payload.providers, configs: configs, isLocalMode: false,
+            locallySupplementedProviders: payload.locallySupplementedProviders)
+        return Dictionary(uniqueKeysWithValues: cards.map { ($0.provider.provider, $0.sourceType) })
+    }
+
     /// Signed in and paired, a tool that only reports a status had no card.
     func testAStatusAloneIsACardWhereTheAccountHasNoRow() async throws {
         let none = try await refresh(signedIn: true, results: [Self.ollama, Self.mistral])
@@ -445,12 +454,15 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(none.providers.map(\.status_text), ["€1.2345 this month · 1,234 tokens", "1 running, 2 installed"])
         XCTAssertEqual(none.locallySupplementedProviders, ["Mistral", "Ollama"])
         XCTAssertEqual(none.dashboard.total_usage_today, 0)
+        // Nothing on the card is the account's: not "Cloud + this Mac".
+        XCTAssertEqual(try sources(none), ["Mistral": .local, "Ollama": .local])
 
         // What an older helper sent for it is no data.
         let placeholder = try await refresh(
             signedIn: true, results: [Self.ollama], account: #"[{"provider":"Ollama","quota":100,"remaining":100}]"#)
         XCTAssertEqual(placeholder.providers.map(\.status_text), ["1 running, 2 installed"])
         XCTAssertNil(placeholder.providers.first?.quota)
+        XCTAssertEqual(try sources(placeholder), ["Ollama": .local])
 
         // A row with something in it is the account's.
         let real = try await refresh(
@@ -459,11 +471,14 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(real.providers.map(\.remaining), [40])
         XCTAssertEqual(real.providers.map(\.status_text), ["Operational"])
         XCTAssertEqual(real.locallySupplementedProviders, [])
+        XCTAssertEqual(try sources(real), ["Ollama": .api])
 
         // Nothing of it is sent as a quota. Control: a balance is.
         XCTAssertEqual(try quotasSent(), [])
-        _ = try await refresh(signedIn: true, results: [Self.ollama, Self.openRouter])
-        XCTAssertEqual(try quotasSent(), ["OpenRouter"])
+        let balances = try await refresh(
+            signedIn: true, results: [Self.ollama, Self.openRouter, PoeCollector.buildResult(1_000)])
+        XCTAssertEqual(try quotasSent(), ["OpenRouter", "Poe"])
+        XCTAssertEqual(try sources(balances), ["Ollama": .local, "OpenRouter": .merged, "Poe": .merged])
     }
 
     /// What was measured first stands: a status is not put over it, and a

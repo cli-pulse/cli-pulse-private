@@ -2730,7 +2730,11 @@ public final class AppState: ObservableObject {
             } else if isLocalMode {
                 effectiveSource = .local
             } else if locallySupplementedProviders.contains(usage.provider) {
-                effectiveSource = .merged
+                // 1.68: a status alone is never uploaded, so nothing on its
+                // card is the account's (`mergeCloudWithLocal`).
+                let isStatusAlone = usage.metadata?.supports_quota == false
+                    && usage.quota == nil && usage.remaining == nil && usage.tiers.isEmpty
+                effectiveSource = isStatusAlone ? .local : .merged
             } else {
                 effectiveSource = .api
             }

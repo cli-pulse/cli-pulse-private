@@ -1497,7 +1497,7 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
         let gemini = withoutQuota(
             .gemini, metadata: ProviderMetadata(display_name: ProviderKind.gemini.rawValue, category: "cloud"))
         let mistral = ProviderDetail(
-            provider: QARenderSnapshot.monthlyTotalSample(), config: ProviderConfig(kind: .mistral), sourceType: .merged)
+            provider: QARenderSnapshot.monthlyTotalSample(), config: ProviderConfig(kind: .mistral), sourceType: .local)
         let savedOutcomes = state.collectorOutcomes
         state.collectorOutcomes[.kiro] = .unsupported
         state.collectorOutcomes[.gemini] = .notReady(.antigravityNotShown)

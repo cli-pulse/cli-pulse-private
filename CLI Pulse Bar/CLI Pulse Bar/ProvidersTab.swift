@@ -1245,8 +1245,8 @@ struct EnhancedProviderCard: View {
                 //   234 msgs     1,840 msgs    7.1K msgs     ▁▃▅▂▇▆▃▁ (chart)
                 //   320K I/O     2.4M I/O      9.1M I/O
                 //   $7.40        $46.20        $201.10
-                // Claude leads with messages; Codex and other quota providers
-                // with I/O tokens. Hover a figure for what it includes.
+                // Claude leads with messages; Codex and the others with I/O
+                // tokens. Hover a figure for what it includes.
                 usageSection(
                     usage, chart: chart, chartVisible: chartVisible,
                     totalsVisible: visibility.isVisible(.usageTotals, for: kind))

@@ -298,8 +298,10 @@ public struct ProviderCardUsage: Sendable, Equatable {
     /// balance, what runs. The usage figures are counted by day and leave it
     /// out. Only on a row this Mac's collector wrote, of a provider without
     /// limits or with a total of its own; not where the text is a placeholder,
-    /// repeats the bar ("40% used") or is in the orange warning already. An
-    /// amount goes with the costs when they are switched off.
+    /// repeats the bar ("40% used") or is in the orange warning already. What
+    /// a provider bills (`supports_exact_cost`) goes with the costs when they
+    /// are switched off; the line of one that only has a balance, and LLM
+    /// Proxy's estimate, stay.
     public static func showsOwnText(
         _ provider: ProviderUsage, tierCount: Int, collectorOutcome: CollectorOutcome?, showsCost: Bool
     ) -> Bool {
