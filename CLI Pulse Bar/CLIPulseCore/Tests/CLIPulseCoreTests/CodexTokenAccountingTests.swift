@@ -590,7 +590,7 @@ final class CodexTokenAccountingTests: XCTestCase {
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let ts = iso.string(from: now.addingTimeInterval(-30))
         func line(_ id: String, parent: String?, input: Int) -> String {
-            let parentField = parent.map { #","parent_thread_id":"\#($0)""# } ?? ""
+            let parentField = parent.map { #","source":"subagent","parent_thread_id":"\#($0)""# } ?? ""
             let usage = #"{"input_tokens":\#(input),"cached_input_tokens":0,"output_tokens":1}"#
             return #"{"timestamp":"\#(ts)","type":"session_meta","ordinal":0,"payload":{"id":"\#(id)","session_id":"p","timestamp":"\#(ts)"\#(parentField)}}"#
                 + "\n" + #"{"timestamp":"\#(ts)","type":"event_msg","ordinal":1,"payload":{"type":"token_count","info":{"total_token_usage":\#(usage),"last_token_usage":\#(usage)}}}"# + "\n"
@@ -607,6 +607,7 @@ final class CodexTokenAccountingTests: XCTestCase {
         options.refreshMinIntervalSeconds = 0
         let candidates = CostUsageScanner.scan(options: options).activeSessionCandidates.filter { $0.provider == "Codex" }
         XCTAssertEqual(Set(candidates.compactMap(\.sessionId)), ["p", "c"])
+        XCTAssertEqual(candidates.filter(\.isSubagent).map(\.sessionId), ["c"])
         let sessions = CostUsageScanner.synthesizeSessions(candidates: candidates, now: now, deviceName: "Mac")
         XCTAssertEqual(sessions.count, 2)
         XCTAssertEqual(Set(sessions.map(\.total_usage)), [2_001, 301])

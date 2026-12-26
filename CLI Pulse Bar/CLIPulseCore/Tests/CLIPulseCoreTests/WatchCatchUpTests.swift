@@ -19,7 +19,7 @@ final class WatchCatchUpTests: XCTestCase {
         SessionRecord(id: id, name: "claude", provider: "Claude", project: "p", device_name: "Mac",
                       started_at: iso(-3_600), last_active_at: iso(lastActive), status: status,
                       total_usage: 0, estimated_cost: 0, cost_status: "Estimated", requests: 0,
-                      error_count: 0, collection_confidence: "high")
+                      error_count: 0, collection_confidence: id.hasPrefix("jsonl-") ? "medium" : "high")
     }
 
     // MARK: - Live page

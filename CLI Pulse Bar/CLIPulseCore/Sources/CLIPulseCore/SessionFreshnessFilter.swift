@@ -155,10 +155,14 @@ public enum SessionFreshnessFilter {
     /// `scanResult?.activeSessionCandidates ?? []` swallowed
     /// candidates whenever `entries.isEmpty` was true — has a unit
     /// test seam.
+    ///
+    /// `pairedName` is the name this Mac's helper was paired under, which its
+    /// rows in the account carry; it need not be `deviceName`.
     public static func resolveCloudSessions(
         cloudSessions: [SessionRecord],
         candidates: [CostUsageScanResult.ActiveSessionCandidate],
         deviceName: String,
+        pairedName: String? = nil,
         now: Date
     ) -> CloudSessionResolution {
         let cloudFresh = filterCurrent(cloudSessions, now: now)
@@ -168,25 +172,80 @@ public enum SessionFreshnessFilter {
         // doesn't exist and the local-fresh list is always empty — the
         // cloud route still works exactly as before iter23.
         #if os(macOS)
-        let localSynthRaw = CostUsageScanner.synthesizeSessions(
-            candidates: candidates,
-            now: now,
-            deviceName: deviceName
-        )
-        let localFresh = filterCurrent(localSynthRaw, now: now)
+        func logRows(ofSubagents: Bool) -> [SessionRecord] {
+            filterCurrent(CostUsageScanner.synthesizeSessions(
+                candidates: candidates.filter { $0.isSubagent == ofSubagents },
+                now: now,
+                deviceName: deviceName
+            ), now: now)
+        }
+        let mainLogs = logRows(ofSubagents: false)
+        let subagentLogs = logRows(ofSubagents: true)
         #else
-        let localFresh: [SessionRecord] = []
+        let mainLogs: [SessionRecord] = []
+        let subagentLogs: [SessionRecord] = []
         #endif
-        let merged = mergeCloudAndLocalSessions(
+        let rows = oneRowForEachSession(
             cloudFresh: cloudFresh,
-            localFresh: localFresh
+            mainLogs: mainLogs,
+            subagentLogs: subagentLogs,
+            thisMac: Set([deviceName, pairedName].compactMap { $0 })
+        )
+        let merged = mergeCloudAndLocalSessions(
+            cloudFresh: rows.cloud,
+            localFresh: rows.local
         )
         return CloudSessionResolution(
             merged: merged,
             cloudRaw: cloudSessions.count,
             cloudFresh: cloudFresh.count,
             candidatesRaw: candidates.count,
-            localSynth: localFresh.count
+            localSynth: mainLogs.count + subagentLogs.count
+        )
+    }
+
+    /// 1.68: a session of this Mac that is in use has two rows, its process's
+    /// (from the account) and its log's. They become one: the log's figures,
+    /// and the scan's proof that it runs.
+    ///
+    /// A process has no session id to go by. A log is that of a process of the
+    /// same tool, already running when the log was last written: in the same
+    /// project, else one with no project to show; of several, the last started.
+    ///
+    /// A subagent's log stands for no process. It is part of a session, so it
+    /// has a row of its own only when this Mac runs none in its project.
+    static func oneRowForEachSession(
+        cloudFresh: [SessionRecord],
+        mainLogs: [SessionRecord],
+        subagentLogs: [SessionRecord],
+        thisMac: Set<String>
+    ) -> (cloud: [SessionRecord], local: [SessionRecord]) {
+        var open = cloudFresh.filter { $0.isProcessScanRow && thisMac.contains($0.device_name) }
+        func place(_ row: SessionRecord) -> String { "\(row.provider)|\(row.project)" }
+        var running = Set(open.map(place))
+        var taken: Set<String> = []
+
+        let mains = mainLogs.map { log -> SessionRecord in
+            let written = log.lastActiveDate ?? .distantPast
+            let possible = open.filter { $0.provider == log.provider && ($0.startedDate ?? .distantFuture) <= written }
+            let sameProject = possible.filter { $0.project == log.project }
+            guard let scan = (sameProject.isEmpty ? possible.filter { $0.displayProject == nil } : sameProject)
+                .max(by: { ($0.startedDate ?? .distantPast, $0.id) < ($1.startedDate ?? .distantPast, $1.id) })
+            else { return log }
+            open.removeAll { $0.id == scan.id && $0.device_name == scan.device_name }
+            taken.insert("\(scan.device_name)|\(scan.id)")
+            running.insert(place(log))
+            return SessionRecord(
+                id: log.id, name: log.name, provider: log.provider, project: log.project,
+                device_name: scan.device_name, started_at: scan.started_at, last_active_at: scan.last_active_at,
+                status: scan.status, total_usage: log.total_usage, estimated_cost: log.estimated_cost,
+                cost_status: log.cost_status, requests: log.requests, error_count: log.error_count,
+                collection_confidence: CollectionConfidence.high.rawValue
+            )
+        }
+        return (
+            cloud: cloudFresh.filter { !taken.contains("\($0.device_name)|\($0.id)") },
+            local: mains + subagentLogs.filter { !running.contains(place($0)) }
         )
     }
 
@@ -197,7 +256,8 @@ public enum SessionFreshnessFilter {
     /// `.cloud` branch (which previously ignored local synthesis
     /// entirely).
     ///
-    /// De-dupe rule: keep at most one session per
+    /// De-dupe rule: keep every process-scan row (one for each session, as the
+    /// iPhone lists them), and else at most one session per
     /// `(provider, sessionId)` — falling back to `(provider, project,
     /// device_name)` when the local synthesizer didn't recover a
     /// session id. **Local wins** on collision because the
@@ -218,6 +278,9 @@ public enum SessionFreshnessFilter {
         // `provider|project|device` when sessionId is missing — that's
         // unique enough for a single device's same-project rows.
         func key(_ s: SessionRecord) -> String {
+            // Until 1.67 by project like the rows below, so four sessions in
+            // one folder were one row here and four on the iPhone.
+            if s.isProcessScanRow { return "\(s.device_name)|\(s.id)" }
             // SessionRecord doesn't expose a separate `sessionId`
             // field; the synthesized row encodes it as
             // `jsonl-<provider>-<sid>` in `id`. Use `id` directly so
@@ -237,14 +300,22 @@ public enum SessionFreshnessFilter {
         for l in localFresh {
             merged[key(l)] = l
         }
-        // Stable order: most-recently-active first. Use the robust
-        // shared parser so helper-uploaded fractional-second
-        // timestamps (Python `datetime.isoformat()`) sort correctly
-        // alongside locally-synthesized no-fractional timestamps.
-        return merged.values.sorted { lhs, rhs in
-            let l = sharedISO8601Parse(lhs.last_active_at) ?? .distantPast
-            let r = sharedISO8601Parse(rhs.last_active_at) ?? .distantPast
-            return l > r
+        return merged.values.sorted(by: isListedBefore)
+    }
+
+    /// Most-recently-active first. Use the robust
+    /// shared parser so helper-uploaded fractional-second
+    /// timestamps (Python `datetime.isoformat()`) sort correctly
+    /// alongside locally-synthesized no-fractional timestamps.
+    ///
+    /// One scan gives all its rows the same time, so the last started comes
+    /// first among them, then the id: without that the rows changed places at
+    /// every refresh.
+    static func isListedBefore(_ lhs: SessionRecord, _ rhs: SessionRecord) -> Bool {
+        func order(_ s: SessionRecord) -> (Date, Date, String) {
+            (sharedISO8601Parse(s.last_active_at) ?? .distantPast,
+             sharedISO8601Parse(s.started_at) ?? .distantPast, s.id)
         }
+        return order(lhs) > order(rhs)
     }
 }

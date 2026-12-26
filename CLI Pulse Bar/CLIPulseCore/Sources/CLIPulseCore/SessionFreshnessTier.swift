@@ -22,7 +22,8 @@ import Foundation
 ///     saw the process, rewritten every producer cycle, so a stale scan row
 ///     is genuinely stale (producer offline or the process just died).
 ///   * `jsonl-…` ids come from `CostUsageScanner.synthesizeSessions`
-///     reading provider JSONL mtimes — no live-process check.
+///     reading provider JSONL mtimes — no live-process check, unless the
+///     scan found the session's process too (`isConfirmedLogRow`, 1.68).
 ///   * Rows with neither prefix fall through to the JSONL age tiers. No
 ///     producer uploads one today: every session in the cloud is a scan row.
 ///
@@ -117,7 +118,8 @@ public enum SessionFreshnessTierClassifier {
         // Process-confirmed sessions: `local-<pid>-<start>` (LocalScanner) and
         // `proc-<pid>` (the Companion CLI, the desktop app). Testing one
         // prefix left the other "Recent activity" and out of "N running".
-        if session.isProcessScanRow {
+        // So is a log's row whose process the scan found (1.68).
+        if session.isProcessScanRow || session.isConfirmedLogRow {
             return age <= processFreshnessWindow ? .activeProcess : .hidden
         }
 
@@ -145,13 +147,7 @@ public enum SessionFreshnessTierClassifier {
             case .hidden: break
             }
         }
-        // Use the robust shared parser — same fractional-second
-        // tolerance fix as in SessionFreshnessFilter.merge sort.
-        let order: (SessionRecord, SessionRecord) -> Bool = { lhs, rhs in
-            let l = sharedISO8601Parse(lhs.last_active_at) ?? .distantPast
-            let r = sharedISO8601Parse(rhs.last_active_at) ?? .distantPast
-            return l > r
-        }
+        let order = SessionFreshnessFilter.isListedBefore
         return (active.sorted(by: order), recent.sorted(by: order))
     }
 }

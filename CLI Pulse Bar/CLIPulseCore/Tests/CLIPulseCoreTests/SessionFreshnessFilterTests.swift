@@ -321,4 +321,145 @@ final class SessionFreshnessFilterTests: XCTestCase {
         XCTAssertEqual(merged.count, 1)
         XCTAssertEqual(merged.first?.provider, "Codex")
     }
+
+    // MARK: - One row for each session (1.68)
+
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let host = "macbook.local"
+    private let paired = "Tester's MacBook"
+
+    /// A row LocalScanner uploaded in its last scan, 30 s ago, of a process
+    /// `started` seconds old.
+    private func scanRow(
+        _ pid: Int, provider: String = "Claude", project: String = "shop", device: String? = nil, started: TimeInterval = 7_200
+    ) -> SessionRecord {
+        SessionRecord(
+            id: "local-\(pid)-\(1_800_000_000 - Int(started))", name: provider.lowercased(), provider: provider, project: project,
+            device_name: device ?? paired, started_at: isoFormatter.string(from: now.addingTimeInterval(-started)),
+            last_active_at: isoFormatter.string(from: now.addingTimeInterval(-30)), status: "Running",
+            total_usage: 10_800, estimated_cost: 0, cost_status: "Estimated", requests: 160, error_count: 0,
+            collection_confidence: "high")
+    }
+
+    private func log(
+        _ id: String, provider: String = "Claude", project: String = "shop", written: TimeInterval = 10,
+        tokens: Int = 4_200, subagent: Bool = false
+    ) -> CostUsageScanResult.ActiveSessionCandidate {
+        .init(provider: provider, filePath: "/logs/\(id).jsonl", projectName: project, projectRoot: nil, sessionId: id,
+              lastModified: now.addingTimeInterval(-written), totalTokens: tokens, totalCost: 0.5, messageCount: 7,
+              isSubagent: subagent)
+    }
+
+    private func list(_ cloud: [SessionRecord], _ logs: [CostUsageScanResult.ActiveSessionCandidate]) -> [SessionRecord] {
+        SessionFreshnessFilter.resolveCloudSessions(
+            cloudSessions: cloud, candidates: logs, deviceName: host, pairedName: paired, now: now).merged
+    }
+
+    private func ids(_ cloud: [SessionRecord], _ logs: [CostUsageScanResult.ActiveSessionCandidate]) -> [String] {
+        list(cloud, logs).map(\.id).sorted()
+    }
+
+    private func isRunning(_ session: SessionRecord) -> Bool {
+        SessionFreshnessTierClassifier.classify(session, now: now) == .activeProcess
+    }
+
+    /// Four sessions in one folder were one row on the Mac and four on the
+    /// iPhone.
+    func test_sessionsInOneFolder_eachHaveARow() {
+        XCTAssertEqual(ids([scanRow(1), scanRow(2)], []), [scanRow(1).id, scanRow(2).id])
+        XCTAssertEqual(ids([scanRow(1), scanRow(1, device: "Other Mac")], []).count, 2, "two Macs, one pid and start")
+    }
+
+    func test_aSessionsProcessAndItsLog_areOneRunningRow() throws {
+        let scan = scanRow(1)
+        let row = try XCTUnwrap(list([scan], [log("a")]).first)
+        XCTAssertEqual(ids([scan], [log("a")]), ["jsonl-claude-a"])
+        XCTAssertEqual(row.total_usage, 4_200, "the log's tokens, not the scan's runtime")
+        XCTAssertEqual(row.estimated_cost, 0.5)
+        XCTAssertEqual(row.requests, 7)
+        XCTAssertEqual(row.project, "shop")
+        XCTAssertEqual(row.device_name, paired)
+        XCTAssertEqual(row.started_at, scan.started_at)
+        XCTAssertEqual(row.last_active_at, scan.last_active_at, "with the log's time a quiet session would turn Recent")
+        XCTAssertTrue(isRunning(row))
+        XCTAssertFalse(row.hasProcessHeuristicMetrics)
+        // Control: a log without a process is no proof that one runs.
+        XCTAssertEqual(list([], [log("a")]).map(isRunning), [false])
+    }
+
+    func test_thisMacIsKnownByBothItsNames_andAnotherMacIsNotTouched() {
+        XCTAssertEqual(ids([scanRow(1, device: host)], [log("a")]), ["jsonl-claude-a"])
+        XCTAssertEqual(ids([scanRow(1, device: "Other Mac")], [log("a")]), ["jsonl-claude-a", scanRow(1).id])
+        XCTAssertEqual(SessionFreshnessFilter.resolveCloudSessions(
+            cloudSessions: [scanRow(1)], candidates: [log("a")], deviceName: host, now: now).merged.count, 2,
+                       "control: without the paired name the row is another Mac's")
+    }
+
+    func test_theRefreshPassesThePairedName() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/CLIPulseCore/DataRefreshManager.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        for line in ["let pairedDeviceName = HelperConfig.recordedDevice(runtimeEnvironment: runtimeEnvironment)?.name",
+                     "pairedDeviceName: pairedDeviceName", "pairedName: context.pairedDeviceName,"] {
+            XCTAssertTrue(source.contains(line), "\(line): a paired Mac lists each session in use twice")
+        }
+    }
+
+    func test_aLogOfAnotherProjectOrTool_leavesTheScanRow() {
+        XCTAssertEqual(ids([scanRow(1)], [log("a", project: "blog")]).count, 2)
+        XCTAssertEqual(ids([scanRow(1)], [log("a", provider: "Codex")]).count, 2)
+        // A process with no project to show is the next best.
+        XCTAssertEqual(ids([scanRow(1, project: "unknown")], [log("a")]), ["jsonl-claude-a"])
+        XCTAssertEqual(ids([scanRow(1, project: "unknown", started: 60), scanRow(2)], [log("a")]),
+                       ["jsonl-claude-a", scanRow(1, started: 60).id], "the same project comes first")
+    }
+
+    func test_twoBusySessions_areTwoRunningRows() {
+        let rows = list([scanRow(1), scanRow(2)], [log("a"), log("b", written: 20)])
+        XCTAssertEqual(rows.map(\.id).sorted(), ["jsonl-claude-a", "jsonl-claude-b"])
+        XCTAssertEqual(rows.map(isRunning), [true, true])
+    }
+
+    /// The last started takes the log written last. The other one, idle, keeps
+    /// its row.
+    func test_ofSeveralProcesses_theLastStartedTakesTheLog() {
+        XCTAssertEqual(ids([scanRow(1), scanRow(2, started: 600)], [log("a")]), ["jsonl-claude-a", scanRow(1).id])
+        XCTAssertEqual(ids([scanRow(2, started: 600), scanRow(1)], [log("a")]), ["jsonl-claude-a", scanRow(1).id])
+        XCTAssertEqual(ids([scanRow(1), scanRow(2)], [log("a")]), ["jsonl-claude-a", scanRow(1).id])
+    }
+
+    /// `/exit`, then `claude` again in the same folder.
+    func test_aLogOlderThanTheProcess_isAnotherSessions() {
+        XCTAssertEqual(ids([scanRow(1, started: 60)], [log("ended", written: 120)]).count, 2)
+        XCTAssertEqual(ids([scanRow(1, started: 60)], [log("ended", written: 50)]), ["jsonl-claude-ended"], "control")
+    }
+
+    /// One session is idle and one gives work to two subagents, whose logs are
+    /// written last: they take no process's row and add none.
+    func test_aSubagentIsPartOfItsSession() {
+        let logs = [log("s1", written: 1, subagent: true), log("s2", written: 2, subagent: true), log("b")]
+        let rows = list([scanRow(1), scanRow(2, started: 600)], logs)
+        XCTAssertEqual(rows.map(\.id).sorted(), ["jsonl-claude-b", scanRow(1).id])
+        XCTAssertEqual(rows.map(isRunning), [true, true])
+        XCTAssertEqual(ids([scanRow(1)], [log("s1", subagent: true)]), [scanRow(1).id])
+        // A session with no project to show has its log's.
+        XCTAssertEqual(ids([scanRow(1, project: "unknown")], logs), ["jsonl-claude-b"])
+        // Where no process is seen, as in the App Store edition, and in
+        // another folder, it has its row as before.
+        XCTAssertEqual(ids([], logs).count, 3)
+        XCTAssertEqual(ids([scanRow(1)], [log("s1", project: "blog", subagent: true)]).count, 2)
+        XCTAssertEqual(SessionFreshnessFilter.resolveCloudSessions(
+            cloudSessions: [], candidates: logs, deviceName: host, now: now).localSynth, 3)
+    }
+
+    /// All rows of one scan have the same time. They came out of a dictionary
+    /// in another order at every refresh.
+    func test_rowsOfOneScan_keepTheirOrder() {
+        let rows = (1...12).map { scanRow($0, started: TimeInterval(3_600 + $0 % 4 * 60)) }
+        let expected = rows.sorted { ($0.started_at, $0.id) > ($1.started_at, $1.id) }.map(\.id)
+        for _ in 0..<5 {
+            XCTAssertEqual(list(rows.shuffled(), []).map(\.id), expected)
+            XCTAssertEqual(SessionFreshnessTierClassifier.partition(rows.shuffled(), now: now).active.map(\.id), expected)
+        }
+    }
 }

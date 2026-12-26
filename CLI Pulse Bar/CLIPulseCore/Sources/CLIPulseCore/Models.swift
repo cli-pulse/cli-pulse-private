@@ -723,6 +723,13 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
         Self.isProcessScanID(id)
     }
 
+    /// 1.68: whether this is a log's row that the process scan of the same Mac
+    /// confirmed (`SessionFreshnessFilter.oneRowForEachSession`). Nothing else
+    /// gives a log's row this confidence, and no producer uploads one.
+    var isConfirmedLogRow: Bool {
+        id.hasPrefix("jsonl-") && confidence == .high
+    }
+
     /// The project `LocalScanner.guessProject` writes when a command line
     /// names none. Stored as written; `displayName` does not show it.
     static let scanRowUnknownProject = "unknown"

@@ -70,6 +70,9 @@ internal final class DataRefreshManager {
         /// and without it a card kept for its reason (`keepsTheCard`) would go
         /// for that refresh.
         var collectorOutcomes: [ProviderKind: CollectorOutcome] = [:]
+        /// 1.68: the name this Mac's helper was paired under, which its rows in
+        /// the account carry. Nil when it is not paired, and not on a Mac.
+        var pairedDeviceName: String? = nil
     }
 
     struct RefreshPayload {
@@ -1141,6 +1144,7 @@ internal final class DataRefreshManager {
                 cloudSessions: sessionData,
                 candidates: costScanData.activeSessionCandidates,
                 deviceName: deviceName,
+                pairedName: context.pairedDeviceName,
                 now: now
             )
             let mergedSessions = resolution.merged
@@ -4856,7 +4860,12 @@ extension AppState {
     }
 
     func refreshContext() -> DataRefreshManager.Context {
-        DataRefreshManager.Context(
+        #if os(macOS)
+        let pairedDeviceName = HelperConfig.recordedDevice(runtimeEnvironment: runtimeEnvironment)?.name
+        #else
+        let pairedDeviceName: String? = nil
+        #endif
+        return DataRefreshManager.Context(
             isAuthenticated: isAuthenticated,
             isDemoMode: isDemoMode,
             isPaired: isPaired,
@@ -4879,7 +4888,8 @@ extension AppState {
             isLocalMode: isLocalMode,
             localScanConsent: localScanConsent,
             localScanConsentV2: localScanConsentV2,
-            collectorOutcomes: collectorOutcomes
+            collectorOutcomes: collectorOutcomes,
+            pairedDeviceName: pairedDeviceName
         )
     }
 
