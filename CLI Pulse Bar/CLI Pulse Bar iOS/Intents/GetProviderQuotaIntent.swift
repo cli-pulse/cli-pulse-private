@@ -65,14 +65,8 @@ struct GetProviderQuotaIntent: AppIntent {
             return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
         }
 
-        let spoken: String
-        if let remaining = cached.remaining, let quota = cached.quota, quota > 0 {
-            // The quota alert's rule, so Siri says the "8%" the app shows.
-            let percent = QuotaPercent.usedAndLeft(quota: quota, remaining: remaining)?.left ?? 0
-            spoken = L10n.intents.providerQuotaLeft(target, TokenFormatter.format(remaining), percent)
-        } else {
-            spoken = L10n.intents.providerUsageNoQuota(target, TokenFormatter.format(cached.usage))
-        }
+        let spoken = L10n.intents.providerQuota(
+            target, quota: cached.quota, percentUsed: cached.percent, used: TokenFormatter.format(cached.usage))
 
         return .result(value: spoken, dialog: IntentDialog(stringLiteral: spoken))
     }

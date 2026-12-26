@@ -1942,8 +1942,8 @@
 "intents.open_alerts" = "未解決のアラート %d 件";
 "intents.open_alerts_one" = "未解決のアラート %d 件";
 "intents.provider_not_configured" = "%@ は CLI Pulse で設定されていません。";
-"intents.provider_quota_left" = "%1$@: 残り %2$@、全体の %3$d%% です。";
-"intents.provider_usage_no_quota" = "%1$@: 今日 %2$@ 使用、クォータは未設定です。";
+"intents.provider_quota_left" = "%1$@: 残り %2$d%% です。";
+"intents.provider_usage_no_quota" = "%1$@: 今日 %2$@ 使用、クォータのデータはありません。";
 "intents.sentence_end" = "。";
 "intents.status_today" = "今日: %1$@ トークン、コスト %2$@";
 

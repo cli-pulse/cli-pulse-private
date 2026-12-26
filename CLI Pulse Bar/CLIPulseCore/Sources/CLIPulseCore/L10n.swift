@@ -3521,8 +3521,20 @@ public enum L10n {
         public static func providerNotConfigured(_ provider: String) -> String {
             tr("intents.provider_not_configured", provider)
         }
-        public static func providerQuotaLeft(_ provider: String, _ left: String, _ percent: Int) -> String {
-            tr("intents.provider_quota_left", provider, left, percent)
+        /// The whole spoken answer of "Get Provider Quota": the share that is
+        /// left, as the cards show it, or without a measured quota what was used
+        /// today. Up to 1.67 the intent subtracted today's tokens from a quota
+        /// that is mostly a percentage, and Siri said "0 left".
+        ///
+        /// It lives here for the same reason as `statusSummary`.
+        public static func providerQuota(
+            _ provider: String, quota: Int?, percentUsed: Double?, used: String
+        ) -> String {
+            guard (quota ?? 0) > 0, let percentUsed else { return providerUsageNoQuota(provider, used) }
+            return providerQuotaLeft(provider, QuotaPercent.usedAndLeft(usedFraction: percentUsed).left)
+        }
+        public static func providerQuotaLeft(_ provider: String, _ percent: Int) -> String {
+            tr("intents.provider_quota_left", provider, percent)
         }
         public static func providerUsageNoQuota(_ provider: String, _ used: String) -> String {
             tr("intents.provider_usage_no_quota", provider, used)

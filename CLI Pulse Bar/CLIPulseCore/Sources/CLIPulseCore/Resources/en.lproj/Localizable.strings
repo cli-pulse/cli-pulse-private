@@ -1941,8 +1941,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "intents.open_alerts" = "%d open alerts";
 "intents.open_alerts_one" = "%d open alert";
 "intents.provider_not_configured" = "%@ is not configured in CLI Pulse.";
-"intents.provider_quota_left" = "%1$@: %2$@ left, %3$d%% remaining.";
-"intents.provider_usage_no_quota" = "%1$@: %2$@ used today, no quota set.";
+"intents.provider_quota_left" = "%1$@: %2$d%% remaining.";
+"intents.provider_usage_no_quota" = "%1$@: %2$@ used today, no quota data.";
 "intents.sentence_end" = ".";
 "intents.status_today" = "Today: %1$@ tokens, %2$@ spent";
 

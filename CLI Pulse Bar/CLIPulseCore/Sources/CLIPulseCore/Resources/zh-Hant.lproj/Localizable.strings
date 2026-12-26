@@ -1929,8 +1929,8 @@
 "intents.open_alerts" = "%d 則未解決警示";
 "intents.open_alerts_one" = "%d 則未解決警示";
 "intents.provider_not_configured" = "%@ 尚未在 CLI Pulse 中設定。";
-"intents.provider_quota_left" = "%1$@：還剩 %2$@，佔總配額的 %3$d%%。";
-"intents.provider_usage_no_quota" = "%1$@：今日已用 %2$@，未設定配額。";
+"intents.provider_quota_left" = "%1$@：還剩 %2$d%%。";
+"intents.provider_usage_no_quota" = "%1$@：今日已用 %2$@，沒有配額資料。";
 "intents.sentence_end" = "。";
 "intents.status_today" = "今日：%1$@ tokens，花費 %2$@";
 

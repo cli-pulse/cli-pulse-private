@@ -40,10 +40,10 @@ final class IntentSpeechTests: XCTestCase {
         }
     }
 
-    func testEnglishProviderLinesAreUnchanged() {
+    func testEnglishProviderLines() {
         withLocale("en") {
-            XCTAssertEqual(L10n.intents.providerQuotaLeft("Claude", "450K", 38), "Claude: 450K left, 38% remaining.")
-            XCTAssertEqual(L10n.intents.providerUsageNoQuota("Codex", "1.1M"), "Codex: 1.1M used today, no quota set.")
+            XCTAssertEqual(L10n.intents.providerQuotaLeft("Claude", 38), "Claude: 38% remaining.")
+            XCTAssertEqual(L10n.intents.providerUsageNoQuota("Codex", "1.1M"), "Codex: 1.1M used today, no quota data.")
             // The brand is joined with U+00A0 at lookup (L10n.keepingBrandUnbroken).
             XCTAssertEqual(L10n.intents.providerNotConfigured("Gemini"), "Gemini is not configured in CLI\u{00A0}Pulse.")
         }
@@ -78,6 +78,71 @@ final class IntentSpeechTests: XCTestCase {
                            + L10n.intents.noOpenAlerts + end,
                            "with no sessions the session clause must be omitted, and no alerts must say so")
         }
+    }
+
+    // MARK: - Get Provider Quota
+
+    /// The share that is left for a quota with a reading. For no quota, a quota
+    /// of 0, and a payload from before the share was sent: what was used.
+    func testAProviderAnswerIsTheShareLeftOrWhatWasUsed() {
+        let lines = [
+            ("en", "Claude: 47% remaining.", "Claude: 24.8K used today, no quota data."),
+            ("zh-Hans", "Claude：还剩 47%。", "Claude：今日已用 24.8K，没有配额数据。"),
+            ("zh-Hant", "Claude：還剩 47%。", "Claude：今日已用 24.8K，沒有配額資料。"),
+            ("ja", "Claude: 残り 47% です。", "Claude: 今日 24.8K 使用、クォータのデータはありません。"),
+            ("ko", "Claude: 47% 남았습니다.", "Claude: 오늘 24.8K 사용, 할당량 데이터가 없습니다."),
+            ("es", "Claude: queda un 47%.", "Claude: 24.8K usados hoy, sin datos de cuota."),
+        ]
+        for (locale, share, usage) in lines {
+            withLocale(locale) {
+                func answer(_ quota: Int?, _ percentUsed: Double?) -> String {
+                    L10n.intents.providerQuota("Claude", quota: quota, percentUsed: percentUsed, used: "24.8K")
+                }
+                XCTAssertEqual(answer(100, 0.53), share, locale)
+                XCTAssertEqual(answer(nil, 0), usage, locale)
+                XCTAssertEqual(answer(0, 0), usage, locale)
+                XCTAssertEqual(answer(100, nil), usage, locale)
+            }
+        }
+    }
+
+    /// Demo's providers through the payload the app publishes, read under
+    /// Siri's keys (`CachedProvider`, in the iOS app target): the figures the
+    /// cards show. 1.67 said "Claude: 0 left, 0% remaining." for the same row.
+    @MainActor
+    func testSiriSaysTheShareTheCardsShow() throws {
+        struct SiriSide: Decodable {
+            struct Provider: Decodable { var name: String; var usage: Int; var quota: Int?; var percent: Double? }
+            var providers: [Provider]
+        }
+        let suite = "IntentSpeechTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(
+            runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
+            defaults: defaults, performLaunchSetup: false)
+        state.applyDemoData(DemoDataProvider.generate())
+        state.updateCostSummary()
+        let payload = try JSONEncoder().encode(state.widgetPayload())
+        let cached = try JSONDecoder().decode(SiriSide.self, from: payload).providers
+
+        withLocale("en") {
+            let spoken = cached.map {
+                L10n.intents.providerQuota(
+                    $0.name, quota: $0.quota, percentUsed: $0.percent, used: TokenFormatter.format($0.usage))
+            }
+            XCTAssertEqual(spoken, ["Codex: 8% remaining.", "Gemini: 29% remaining.", "Claude: 47% remaining."])
+        }
+        // Control: the subtraction 1.67 made is wrong for this very row.
+        let claude = try XCTUnwrap(cached.last)
+        XCTAssertEqual(max(0, try XCTUnwrap(claude.quota) - claude.usage), 0)
+    }
+
+    func testSiriReadsThePublishedShare() throws {
+        let source = try String(contentsOf: Self.appRoot.appendingPathComponent(
+            "CLI Pulse Bar iOS/Intents/CLIPulseIntentCache.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("        var percent: Double? = nil\n"), "Siri no longer reads the share")
+        XCTAssertFalse(source.contains("quota - usage"), "Siri subtracts tokens from a quota")
     }
 
     // MARK: - The intents speak what these tests cover
@@ -131,9 +196,9 @@ final class IntentSpeechTests: XCTestCase {
                        "GetStatusIntent must speak L10n.intents.statusSummary, which the tests above cover")
 
         let quota = try String(contentsOf: intents.appendingPathComponent("GetProviderQuotaIntent.swift"), encoding: .utf8)
-        XCTAssertEqual(Self.performProblems(in: quota, mustCall: ["L10n.intents.providerQuotaLeft(",
-                                                                    "L10n.intents.providerUsageNoQuota("]), [],
-                       "GetProviderQuotaIntent must speak only L10n.intents copy")
+        XCTAssertEqual(Self.performProblems(in: quota, mustCall: ["L10n.intents.providerQuota(",
+                                                                    "percentUsed: cached.percent"]), [],
+                       "GetProviderQuotaIntent must speak L10n.intents.providerQuota, of the share the app sent")
     }
 
     /// Negative control for the check above: the regressions it exists for must
