@@ -659,11 +659,17 @@ struct WatchProviderAccountsDetailView: View {
                 if showCost {
                     WatchMetricRow(
                         label: L10n.dashboard.costToday,
-                        value: CostFormatter.format(
-                            provider.estimated_cost_today
-                        ),
+                        value:
+                            provider.hasCostSource
+                                ? CostFormatter.format(
+                                    provider.estimated_cost_today
+                                )
+                                : "—",
                         icon: "dollarsign.circle",
-                        valueColor: .green
+                        valueColor:
+                            provider.hasCostSource
+                                ? .green
+                                : .secondary
                     )
                 }
             }
@@ -990,9 +996,10 @@ struct WatchProviderDetailView: View {
                 if showCost {
                     WatchMetricRow(
                         label: L10n.dashboard.costToday,
-                        value: CostFormatter.format(provider.estimated_cost_today),
+                        // 1.68: "—" when nothing counts a cost for it.
+                        value: provider.hasCostSource ? CostFormatter.format(provider.estimated_cost_today) : "—",
                         icon: "dollarsign.circle",
-                        valueColor: .green
+                        valueColor: provider.hasCostSource ? .green : .secondary
                     )
                 }
                 if let quota = displayedQuota {
@@ -1029,9 +1036,9 @@ struct WatchProviderDetailView: View {
                     // here labelled a weekly number as today's.
                     WatchMetricRow(
                         label: L10n.detail.cost,
-                        value: CostFormatter.format(provider.estimated_cost_week),
+                        value: provider.hasCostSource ? CostFormatter.format(provider.estimated_cost_week) : "—",
                         icon: "dollarsign.circle",
-                        valueColor: .green
+                        valueColor: provider.hasCostSource ? .green : .secondary
                     )
                 }
             }

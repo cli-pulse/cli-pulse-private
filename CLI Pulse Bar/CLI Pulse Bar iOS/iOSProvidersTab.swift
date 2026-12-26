@@ -573,7 +573,7 @@ struct iOSEnhancedProviderCard: View {
                     Text(figure.cost.map { CostFormatter.format($0) } ?? ProviderUsageDays.unknownCostText)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(figure.cost == nil ? Color.secondary : Color.green)
-                    if let costStatus {
+                    if let costStatus, figure.cost != nil {
                         CostStatusBadge(status: costStatus)
                     }
                 }
