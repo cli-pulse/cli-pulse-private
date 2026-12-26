@@ -1903,6 +1903,7 @@ public actor APIClient {
         let name: String?
         let provider: String?
         let project: String?
+        let device_id: String?
         let devices: SessionDevicePayload?
         let started_at: String?
         let last_active_at: String?
@@ -2614,8 +2615,8 @@ public actor APIClient {
         let rows: [SessionRecordPayload] = try await restGet(
             "/rest/v1/sessions?user_id=eq.\(safeUserId)&select=*,devices(name)&order=last_active_at.desc&limit=50"
         )
-        return rows.map { row in
-            return SessionRecord(
+        return Self.withoutCompanionDoubles(rows.map { row in
+            (device: row.device_id ?? "", record: SessionRecord(
                 id: row.id ?? "",
                 name: row.name ?? "",
                 provider: row.provider ?? "",
@@ -2630,8 +2631,39 @@ public actor APIClient {
                 requests: row.requests ?? 0,
                 error_count: row.error_count ?? 0,
                 collection_confidence: row.collection_confidence
-            )
+            ))
+        }, now: Date())
+    }
+
+    /// 1.68: `rows` without a Companion's, on a Mac whose app also uploads its
+    /// sessions. The two are paired apart, so they are two devices and each has
+    /// a row for the same process. They are one Mac when both still write, and
+    /// a row of each has one pid, one tool and one start (within 3 s). The
+    /// app's rows stay: it lists every session, the Companion one for each tool
+    /// and project.
+    ///
+    /// By `device`, the row's `device_id`, not its name: every Companion paired
+    /// without a name is called "CLI Pulse Helper".
+    static func withoutCompanionDoubles(
+        _ rows: [(device: String, record: SessionRecord)], now: Date
+    ) -> [SessionRecord] {
+        let live = rows.filter { row in
+            guard !row.device.isEmpty, let seen = row.record.lastActiveDate else { return false }
+            return now.timeIntervalSince(seen) <= SessionFreshnessTierClassifier.processFreshnessWindow
         }
+        let doubled = Set(live.filter { theirs in
+            guard let process = theirs.record.scanProcess, process.byCompanion,
+                  let start = theirs.record.startedDate else { return false }
+            return live.contains { ours in
+                guard let own = ours.record.scanProcess, !own.byCompanion,
+                      let ownStart = ours.record.startedDate else { return false }
+                return ours.device != theirs.device && own.pid == process.pid
+                    && ours.record.provider == theirs.record.provider
+                    && abs(ownStart.timeIntervalSince(start)) <= 3
+            }
+        }.map(\.device))
+        return rows.filter { !($0.record.scanProcess?.byCompanion == true && doubled.contains($0.device)) }
+            .map(\.record)
     }
 
     // MARK: - Devices

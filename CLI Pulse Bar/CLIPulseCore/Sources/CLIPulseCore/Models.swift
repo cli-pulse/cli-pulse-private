@@ -723,6 +723,15 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
         Self.isProcessScanID(id)
     }
 
+    /// The process a scan row is about, and whether the Companion CLI or the
+    /// desktop app wrote it, not LocalScanner.
+    var scanProcess: (pid: Int, byCompanion: Bool)? {
+        guard isProcessScanRow else { return nil }
+        let parts = id.split(separator: "-")   // local-<pid>-<start>, proc-<pid>
+        guard parts.count > 1, let pid = Int(parts[1]) else { return nil }
+        return (pid, "\(parts[0])-" == Self.companionScanIDPrefix)
+    }
+
     /// 1.68: whether this is a log's row that the process scan of the same Mac
     /// confirmed (`SessionFreshnessFilter.oneRowForEachSession`). Nothing else
     /// gives a log's row this confidence, and no producer uploads one.
