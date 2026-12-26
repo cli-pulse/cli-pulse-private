@@ -1577,6 +1577,7 @@ extension AppState {
         // them only while signed in, but a different account signing in
         // would otherwise see these until its own fetch lands.
         dailyUsage = []
+        costForecast = nil
         tierLimitWarning = nil
         lastRefresh = nil
         // 1.65: the widgets' and Siri's copy is this account's, or Demo's.

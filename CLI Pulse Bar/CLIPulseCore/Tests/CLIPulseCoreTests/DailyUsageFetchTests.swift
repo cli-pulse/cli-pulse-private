@@ -182,6 +182,35 @@ final class DailyUsageFetchTests: XCTestCase {
                            "\(name): the reads")
         }
     }
+
+    /// The rows of an account that was signed out of must not stand in the next
+    /// one's figures, or in Demo's.
+    @MainActor
+    func test_daily_rows_that_outlive_their_session_are_dropped() async throws {
+        // A message count, which the pet's ledger on this Mac does not take.
+        let row = #"[{"metric_date":"2026-10-14","provider":"Claude","model":"\#(ScanEntry.messageBucketModel)","#
+            + #""input_tokens":1,"cached_tokens":0,"output_tokens":0,"cost":0}]"#
+        let cases: [(name: String, switches: (@MainActor (AppState) -> Void)?)] = [
+            ("control: nobody", nil),
+            ("a sign-out", { $0.applySignedOutState() }),
+            ("Demo", { $0.enterDemoMode() }),
+        ]
+        for (name, switches) in cases {
+            DailyUsageStubProtocol.reset()
+            let (state, clean) = state(api: await api(signedIn: true))
+            defer { clean() }
+            state.costForecast = try XCTUnwrap(CostForecastEngine.forecast(from: []))
+            DailyUsageStubProtocol.handler = { _ in
+                DispatchQueue.main.sync { MainActor.assumeIsolated { switches?(state) } }
+                return (200, Data(row.utf8))
+            }
+            await state.refreshCostForecast()
+            XCTAssertEqual(try dailyUsageReads().count, 1, name)
+            XCTAssertEqual(state.dailyUsage.contains { $0.date == "2026-10-14" }, switches == nil, "\(name): the rows")
+            XCTAssertEqual(state.dailyUsage.isEmpty, name == "a sign-out", name)
+            XCTAssertEqual(state.costForecast == nil, name == "a sign-out", "\(name): the forecast")
+        }
+    }
 }
 
 private final class DailyUsageStubProtocol: URLProtocol {

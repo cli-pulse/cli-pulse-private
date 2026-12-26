@@ -613,8 +613,8 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(try drawnRows(state, "without"), ["Claude 62K · $1.80 | Estimated 100%"])
         XCTAssertEqual(state.dashboard?.total_usage_today, 62_000)
 
-        // Nor do they come back: daily rows that were still being read arrive
-        // after Demo was entered, or after the sign-out.
+        // Nor does the earlier dashboard come back when an answer without rows
+        // arrives after Demo was entered, or after the sign-out.
         let demo = DemoDataProvider.generate()
         state.applyDemoData(demo)
         XCTAssertEqual(state.dashboard?.active_sessions, demo.dashboard.active_sessions)

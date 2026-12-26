@@ -4482,8 +4482,12 @@ extension AppState {
         return fetched
     }
 
-    private func refreshCostForecast() async {
+    /// Internal so a test can run the read the refresh runs.
+    func refreshCostForecast() async {
+        // As in `refreshYieldScore`: dropped when the session is another one.
+        let generation = sessionGeneration
         let fetched = await api.fetchDailyUsageRows(days: Self.dailyUsageFetchDays)
+        guard sessionGeneration == generation else { return }
         let usage = adoptFetchedDailyUsage(fetched)
         // v1.42 Pulse Cat M0: fill the pet ledger's cloud-only families
         // (Gemini etc. have no local JSONL) — medium confidence, never
