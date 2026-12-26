@@ -95,10 +95,51 @@ final class NotificationSettingsTests: XCTestCase {
         XCTAssertTrue(overview.contains("if offersNotifications { notificationsLine }"))
         let offers = try member("private var offersNotifications: Bool {", of: overview)
         for part in ["state.offersToAsk(notificationAnswer)", "!notificationsDismissed",
-                     "providerState.providers.contains { !$0.isPlaceholderQuota && ($0.quota != nil || !$0.tiers.isEmpty) }",
+                     "providerState.providers.contains(where: AlertGenerator.hasLimitToWarnAbout)",
                      "state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty",
                      "!state.showLaunchAtLoginNotice"] {
             XCTAssertTrue(offers.contains(part), part)
+        }
+    }
+
+    /// Overview offers it for a limit that can bring an alert, not for the full
+    /// quota that stands where nobody measured one.
+    func testOnlyAMeasuredLimitIsOneToWarnAbout() throws {
+        func codex(_ rest: String) throws -> ProviderUsage {
+            let usage = try CodexCollector.parseUsage(Data(#"{"plan_type": "plus", \#(rest)}"#.utf8))
+            return CodexCollector().buildResult(usage: usage, accountHadCredits: false).usage
+        }
+        func row(
+            _ name: String, quota: Int?, left: Int?, reset: String? = nil, cost: Double = 0, tiers: [TierDTO] = []
+        ) -> ProviderUsage {
+            ProviderUsage(
+                provider: name, today_usage: 0, week_usage: 0, estimated_cost_today: cost, estimated_cost_week: cost,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: quota, remaining: left,
+                reset_time: reset, tiers: tiers, status_text: "Operational", trend: [], recent_sessions: [],
+                recent_errors: [])
+        }
+        let reset = "2026-12-28T00:00:00Z"
+        let credits = #""credits": {"has_credits": true, "unlimited": false, "balance": "12.5"}"#
+        let window = #""rate_limit": {"primary_window": {"used_percent": 0, "limit_window_seconds": 604800}}"#
+        XCTAssertEqual(try codex(credits).tiers.map(\.name), ["Credits"])
+
+        let cases: [(String, ProviderUsage, Bool)] = [
+            ("no quota", row("Codex", quota: nil, left: nil), false),
+            ("a status alone", row("Cursor", quota: 100, left: 100), false),
+            ("Codex without a window", try codex(#""rate_limit": null"#), false),
+            ("the same with a cost from the logs", row("Codex", quota: 100, left: 100, cost: 1.5), false),
+            ("the same with credits", try codex(credits), false),
+            ("Codex with a full week", try codex(window), true),
+            ("a week and credits", try codex(window + ", " + credits), true),
+            ("a used quota without windows", row("Cursor", quota: 500, left: 400), true),
+            ("a full one that resets", row("Cursor", quota: 500, left: 500, reset: reset), true),
+            ("a headline nobody read, beside a week", row("Claude", quota: 100, left: 100, tiers: [
+                TierDTO(name: "Weekly", quota: 100, remaining: 30, reset_time: reset)]), true),
+            ("a window that never brings an alert", row("Claude", quota: 100, left: 60, tiers: [
+                TierDTO(name: "Daily Routines", quota: 15, remaining: 9, reset_time: reset)]), false),
+        ]
+        for (name, provider, isOne) in cases {
+            XCTAssertEqual(AlertGenerator.hasLimitToWarnAbout(provider), isOne, name)
         }
     }
 

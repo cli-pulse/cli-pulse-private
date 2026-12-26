@@ -172,12 +172,11 @@ struct OverviewTab: View {
 
     // MARK: - Notifications
 
-    /// 1.68: only once there is a limit to warn about (not a full quota that
-    /// nobody measured), and while neither "Finish setup" nor the
-    /// launch-at-login notice is there.
+    /// 1.68: only once there is a limit to warn about, and while neither
+    /// "Finish setup" nor the launch-at-login notice is there.
     private var offersNotifications: Bool {
         state.offersToAsk(notificationAnswer) && !notificationsDismissed
-            && providerState.providers.contains { !$0.isPlaceholderQuota && ($0.quota != nil || !$0.tiers.isEmpty) }
+            && providerState.providers.contains(where: AlertGenerator.hasLimitToWarnAbout)
             && state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty
             && !state.showLaunchAtLoginNotice
     }
