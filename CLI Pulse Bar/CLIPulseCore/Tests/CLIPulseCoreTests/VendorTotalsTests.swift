@@ -302,9 +302,9 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertTrue(showsLine(Self.ollama.usage, showsCost: false))
     }
 
-    /// The orange warning and VoiceOver say the same text, so an amount goes
-    /// from them as well.
-    func testTheWarningKeepsAnAmountToItselfWithoutTheCosts() throws {
+    /// The orange warning, VoiceOver and the row of each of several accounts
+    /// say the same text, so an amount goes from them as well.
+    func testTheWarningKeepsAnAmountToItselfWithoutTheCosts() async throws {
         // Cards without a bar, whose warning is an amount.
         let billed = [
             Self.cursorWithoutLimits, Self.perplexity(granted: 0, used: 0, balance: 0),
@@ -322,6 +322,14 @@ final class VendorTotalsTests: XCTestCase {
         for usage in [Self.claude().usage, Self.ollama.usage, row("5h 40% left", metadata: nil)] {
             XCTAssertTrue(ProviderCardUsage.maySayText(of: usage, showsCost: false), usage.provider)
         }
+        // The account's reading has the amount; the provider's row, the
+        // collector's metadata, also where the account already has a row.
+        let payload = try await refresh(signedIn: true, results: [Self.cursorWithoutLimits], account: #"""
+            [{"provider":"Cursor","today_usage":0,"total_usage":0,"remaining":0}]
+            """#)
+        XCTAssertEqual(payload.providerAccounts.map(\.statusText), ["0% used · On-Demand: $12.34"])
+        let cursor = try XCTUnwrap(payload.providers.first { $0.provider == "Cursor" })
+        XCTAssertFalse(ProviderCardUsage.maySayText(of: cursor, showsCost: false))
 
         let card = try String(
             contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -336,6 +344,19 @@ final class VendorTotalsTests: XCTestCase {
                     if ProviderCardUsage.maySayText(of: provider, showsCost: showCost) {
                         parts.append(L10n.providers.localizedStatusText(provider.status_text))
                     }
+            """))
+        XCTAssertTrue(card.contains("""
+                                outcome: state.collectorOutcomes[config.kind],
+                                showProviderCostNote: showCost,
+            """))
+        XCTAssertTrue(card.contains("""
+                            let row = providerState.providers.first { $0.provider == provider.rawValue }
+                            let saysText = row.map {
+                                ProviderCardUsage.maySayText(of: $0, showsCost: showProviderCostNote)
+                            } ?? true
+                            Text(saysText
+                                ? L10n.providers.localizedStatusText(usage.statusText)
+                                : L10n.providers.quotaDataUnavailable)
             """))
     }
 
@@ -446,8 +467,9 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(unknown.providers.first?.estimated_cost_week, 0)
     }
 
-    /// The Overview's rows add up to the figure above them. The account counts
-    /// Claude's cache, the cards and the tile do not.
+    /// The dashboard's rows add up to the figure above them. The account counts
+    /// Claude's cache, the cards and the tile do not. (The Overview leaves out
+    /// the row of a tool that is switched off; the tile holds its tokens.)
     func testTheOverviewsRowsAddUpToUsageToday() async throws {
         let payload = try await refresh(
             signedIn: true, results: [Self.claude(), Self.openRouter],

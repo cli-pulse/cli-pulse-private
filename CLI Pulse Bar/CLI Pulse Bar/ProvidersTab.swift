@@ -431,7 +431,14 @@ struct ProviderAccountQuotaSummaryView: View {
                     detail: "\(remaining) / \(quota)"
                 )
             } else if status == nil {
-                Text(L10n.providers.localizedStatusText(usage.statusText))
+                // 1.68: with costs off, not what the service bills, as on the card.
+                let row = providerState.providers.first { $0.provider == provider.rawValue }
+                let saysText = row.map {
+                    ProviderCardUsage.maySayText(of: $0, showsCost: showProviderCostNote)
+                } ?? true
+                Text(saysText
+                    ? L10n.providers.localizedStatusText(usage.statusText)
+                    : L10n.providers.quotaDataUnavailable)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

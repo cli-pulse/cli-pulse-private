@@ -294,9 +294,10 @@ public struct ProviderCardUsage: Sendable, Equatable {
     }
 
     /// 1.68: whether the card may say the text a provider reports: in its line,
-    /// in the orange warning and to VoiceOver. What a provider bills
-    /// (`supports_exact_cost`) goes with the costs when they are switched off;
-    /// the text of one that only has a balance, and LLM Proxy's estimate, stay.
+    /// in the orange warning, in its accounts' rows and to VoiceOver. What a
+    /// provider bills (`supports_exact_cost`) goes with the costs when they are
+    /// switched off; the text of one that only has a balance, and LLM Proxy's
+    /// estimate, stay.
     public static func maySayText(of provider: ProviderUsage, showsCost: Bool) -> Bool {
         showsCost || provider.metadata?.supports_exact_cost != true
     }
