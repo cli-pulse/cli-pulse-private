@@ -730,8 +730,8 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
         id.hasPrefix("jsonl-") && confidence == .high
     }
 
-    /// The project `LocalScanner.guessProject` writes when a command line
-    /// names none. Stored as written; `displayName` does not show it.
+    /// The project `LocalScanner.project(ofFolder:)` writes when the folder a
+    /// session runs in names none. Stored as written; `displayName` does not show it.
     static let scanRowUnknownProject = "unknown"
 
     /// The project the Companion CLI (`_guess_project`, helper/system_collector.py)

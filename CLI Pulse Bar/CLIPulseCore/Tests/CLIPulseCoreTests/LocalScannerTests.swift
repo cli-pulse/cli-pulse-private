@@ -457,68 +457,59 @@ final class LocalScannerTests: XCTestCase {
         )
     }
 
-    /// Node-launched broker scripts often live in a version directory
-    /// (e.g. `…/codex/1.0.1/scripts/app-server-broker.mjs`). The label must
-    /// not be the version dir, the `scripts` dir, or the `.mjs` filename.
-    func testGuessProjectRejectsVersionDirAndScriptLeaf() {
-        let cmd = "node /Users/jason/.claude/plugins/cache/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs --port 9000"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "1.0.1")
-        XCTAssertNotEqual(label, "scripts")
-        XCTAssertNotEqual(label, "app-server-broker.mjs")
-        // `codex` is the first acceptable basename when walking up past
-        // version + reserved-name dirs. (`openai-codex` would also pass, but
-        // the leaf-walk only goes two hops; this asserts what the algorithm
-        // currently produces, not the only label that would be acceptable.)
-        XCTAssertNotEqual(label, "unknown", "should find SOME human-friendly label, got 'unknown'")
+    /// The session `scan()` gives of a process that runs in `folder`.
+    private func session(runningIn folder: URL) throws -> SessionRecord {
+        var found: SessionRecord?
+        try withOneClaudeProcess(in: folder) { _ in found = scanner.scan().sessions.first }
+        return try XCTUnwrap(found)
     }
 
-    /// `broker.pid` is a runtime sidecar — the project label must reject it
-    /// outright via the suffix list (`.pid`).
-    func testGuessProjectRejectsPidSidecar() {
-        let cmd = "/usr/local/bin/codex /Users/jason/.codex/broker.pid"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "broker.pid")
-        XCTAssertNotEqual(label, ".codex", "hidden dotdir must not be the label either")
+    /// A session's project is the folder it runs in, and its hash that of the
+    /// repository around it.
+    func testASessionsProjectIsTheFolderItRunsIn() throws {
+        let repository = FileManager.default.temporaryDirectory.appendingPathComponent("shop-\(UUID().uuidString)")
+        let app = repository.appendingPathComponent("web app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+
+        let plain = try session(runningIn: app)
+        XCTAssertEqual(plain.project, "web app")
+        XCTAssertNil(plain.project_hash)
+
+        try FileManager.default.createDirectory(at: repository.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let hash = UserSecret.projectHash(secret: Data(repeating: 7, count: 32), absolutePath: repository.path)
+        for (folder, name) in [(repository, repository.lastPathComponent), (app, "web app")] {
+            let session = try session(runningIn: folder)
+            XCTAssertEqual(session.project, name)
+            XCTAssertEqual(session.project_hash, hash)
+        }
     }
 
-    /// When `guessProjectRoot` finds a repo marker, the call site uses that
-    /// directory's basename as the project label. This is a behavioural test
-    /// using a tmp directory containing `.git`.
-    func testRepoMarkerBasenameIsPreferred() throws {
-        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("clipulse-test-repo-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmpRoot) }
-
-        let gitMarker = tmpRoot.appendingPathComponent(".git")
-        try FileManager.default.createDirectory(at: gitMarker, withIntermediateDirectories: true)
-
-        // Plant a node script under the tmp repo and verify guessProjectRoot
-        // walks up to it.
-        let scriptDir = tmpRoot.appendingPathComponent("packages/cli")
-        try FileManager.default.createDirectory(at: scriptDir, withIntermediateDirectories: true)
-        let scriptPath = scriptDir.appendingPathComponent("entry.js").path
-
-        let cmd = "node \(scriptPath)"
-        let root = scanner.guessProjectRoot(cmd)
-        XCTAssertEqual(root, tmpRoot.path, "guessProjectRoot must return the dir containing .git")
-        XCTAssertEqual(
-            (root.map { ($0 as NSString).lastPathComponent }) ?? "",
-            tmpRoot.lastPathComponent,
-            "basename of the repo root is the preferred project label"
-        )
+    /// The home folder's name is the user's account name: it is not sent as a
+    /// project.
+    func testASessionInTheHomeFolderHasNoProject() throws {
+        for folder in [NSHomeDirectory(), "/"] {
+            let session = try session(runningIn: URL(fileURLWithPath: folder))
+            XCTAssertEqual(session.project, SessionRecord.scanRowUnknownProject, folder)
+            XCTAssertNil(session.project_hash)
+        }
+        XCTAssertEqual(LocalScanner.project(ofFolder: "/Users/tester/", home: "/Users/tester"), "unknown")
+        XCTAssertEqual(LocalScanner.project(ofFolder: "/Users/tester/shop", home: "/Users/tester"), "shop")
     }
 
-    /// `/Applications/Claude.app/Contents/MacOS/Claude` is an app bundle
-    /// dead-end — Claude/MacOS/Contents are reserved infra names and must
-    /// not become the project label. Falls through to `unknown`.
-    func testGuessProjectRejectsAppBundleLeaf() {
-        let cmd = "/Applications/Claude.app/Contents/MacOS/Claude"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "Claude")
-        XCTAssertNotEqual(label, "MacOS")
-        XCTAssertNotEqual(label, "Contents")
-        XCTAssertEqual(label, "unknown", "Claude.app is a dead-end for project labelling")
+    /// The nearest marker names the root; the home folder's own (a
+    /// repository of dotfiles) and those above it do not.
+    func testTheProjectRootIsTheNearestMarkerBelowTheHomeFolder() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("clipulse-test-home-\(UUID().uuidString)")
+        let cli = home.appendingPathComponent("shop/packages/cli")
+        try FileManager.default.createDirectory(at: cli, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        XCTAssertNil(scanner.guessProjectRoot(cli.path, home: home.path))
+        XCTAssertEqual(scanner.guessProjectRoot(cli.path, home: "/Users/tester"), home.path, "control: another home")
+        try Data().write(to: home.appendingPathComponent("shop/package.json"))
+        XCTAssertEqual(scanner.guessProjectRoot(cli.path, home: home.path), home.appendingPathComponent("shop").path)
     }
 
     // MARK: - proc_listallpids classification (sandbox-denied / no-visible-pids)

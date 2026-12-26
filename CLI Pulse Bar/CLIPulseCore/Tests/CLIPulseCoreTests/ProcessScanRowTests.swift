@@ -106,7 +106,7 @@ final class ProcessScanRowTests: XCTestCase {
             XCTAssertEqual(row("jsonl-claude-abc").displayName, "claude", "a log row keeps its name")
         }
         #if os(macOS)
-        XCTAssertEqual(LocalScanner.shared.guessProject("claude"), SessionRecord.scanRowUnknownProject,
+        XCTAssertEqual(LocalScanner.project(ofFolder: nil), SessionRecord.scanRowUnknownProject,
                        "LocalScanner writes another placeholder for no project")
         #endif
     }

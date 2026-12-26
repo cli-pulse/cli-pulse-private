@@ -345,8 +345,10 @@ Starting the scan turns on:
   rows in the table. Turning it off, “Not now” and signing out delete what it
   read; your notes stay until you delete them.
 * **The programs running on your Mac.** To find AI CLI sessions that are running
-  now, CLI Pulse reads the command line of each running program and looks for a
-  project marker (such as `.git`) in the folders it names. What it keeps from
+  now, CLI Pulse reads the command line of each program you run and, from 1.68,
+  the folder an AI CLI runs in, and looks for a project marker (such as `.git`)
+  in that folder and those above it (until 1.67, in the folders the command line
+  names). What it keeps from
   that, and what syncs while you are signed in, is the *AI CLI sessions running
   on your Mac* row in the table.
 * **Calls to the providers you use**, made with the OAuth tokens their own CLIs
