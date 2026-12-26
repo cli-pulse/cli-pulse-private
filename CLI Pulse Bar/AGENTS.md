@@ -2,22 +2,13 @@
 
 This directory contains the active app codebase.
 
-Before making changes here, read:
+Before making changes here, read `AGENTS.md`, `README.md` and `BRANCHING.md` at
+the root of the repository. The repository is public, despite its name: no
+secrets and no internal documents, in code, commit messages or pull requests.
 
-- `/Users/jason/Documents/cli pulse/AGENTS.md`
-- `/Users/jason/Documents/cli pulse/README.md`
-- `/Users/jason/Documents/cli pulse/REPO_VISIBILITY_STRATEGY.md`
-- `/Users/jason/Documents/cli pulse/RELEASE_WORKFLOW.md`
-
-Important:
-
-- `origin` is the private source repo
-- `public` is the public distribution repo
-- do not push app source to `public` by default
-- public `main` is distribution-only and must stay that way
-- release/tag work for the public repo must point to distribution-only commits
-- validate shared code with:
+Validate shared code with this, from the root of the repository, and see "Remote
+Control" in `AGENTS.md` for the second pass that `DEVID_BUILD` code needs:
 
 ```bash
-swift test --package-path "/Users/jason/Documents/cli pulse/CLI Pulse Bar/CLIPulseCore"
+swift test --package-path "CLI Pulse Bar/CLIPulseCore"
 ```

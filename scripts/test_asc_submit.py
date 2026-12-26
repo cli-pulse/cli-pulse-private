@@ -46,6 +46,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import re
 import shutil
 import sys
 import tempfile
@@ -448,6 +449,10 @@ try:
         ("a macOS text naming 遠端控制", "macos",
          planted("devid-hant", "macos-zh-Hant.txt", lambda s: s + "\n• 新增：遠端控制。\n"),
          "names '遠端控制'"),
+        ("a macOS text naming the button for Antigravity's limits", "macos",
+         planted("devid-agy", "macos-en-US.txt",
+                 lambda s: s + "\n• New: Read Antigravity's limits with one click.\n"),
+         "names 'Read Antigravity'"),
         ("Android in the Japanese text", "ios",
          planted("android", "ja.txt", lambda s: s + "\n・Android 版も同様です。\n"),
          "names 'Android'"),
@@ -477,6 +482,16 @@ try:
     f = FakeASC()
     code, out = submit(f, "ios", d)
     check("the direct-download-only check applies to macOS texts only", code == 0, out)
+
+    # The app's own words for two of these features, in every language it has.
+    for lang in dict.fromkeys(listing.LOCALE_SOURCES.values()):
+        lproj = "en" if lang == "en-US" else lang
+        strings = (REPO / "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/Resources"
+                   / f"{lproj}.lproj/Localizable.strings").read_text(encoding="utf-8")
+        for key in ("antigravity_limits.read", "alert_kind.session_cpu_title_unnamed"):
+            text = re.search(rf'^"{re.escape(key)}" = "(.*)";$', strings, re.MULTILINE).group(1)
+            check(f"{key} in {lproj} names a direct-download-only feature",
+                  listing.devid_only_terms_in(text) != [], text)
 
     # 12. a refused or dropped write stops before the build and the submission
     f = FakeASC()

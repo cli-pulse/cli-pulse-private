@@ -73,5 +73,20 @@ expect 0 "$OK" "a note older than 1.64.0 passes"
 fixture; printf '# Store\n## Shipping\n' > "$CASE/docs/store.md"
 expect 0 "$OK" "the same heading outside docs/release-notes passes"
 
+# Guides
+for said in 'Start from private `main`.' '`origin` = private source repo' 'the private main branch' \
+    'Integration branch in the **private** repo' 'Commit it in the private
+source repo.' '`origin` is private.' 'the private `cli-pulse-private` repo'; do
+    fixture; printf '# Guide\n%s\n' "$said" > "$CASE/BRANCHING.md"
+    expect 1 "BRANCHING.md — says: " "\"$said\" in a guide fails"
+done
+for guide in AGENTS.md CLAUDE.md MERGE_AND_PUBLISH_RULES.md TASK_START_PROMPT.md 'CLI Pulse Bar/AGENTS.md'; do
+    fixture; mkdir -p "$CASE/CLI Pulse Bar"; printf '从 private main 新开分支\n' > "$CASE/$guide"
+    expect 1 "$guide — says: " "$guide is checked"
+done
+fixture; printf '%s\n' '`cli-pulse-private` (`origin`) is PUBLIC. Start from `main`.' \
+    'cli-pulse/cli-pulse-private main' 'no secret or private key' > "$CASE/AGENTS.md"
+expect 0 "$OK" "the repository's name passes"
+
 echo "check_no_internal_docs: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

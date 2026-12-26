@@ -21,6 +21,9 @@
 # Genuinely public documentation — README, AGENTS, CLAUDE, BRANCHING, PRIVACY,
 # TERMS, LICENSE, the docs/ site — is unaffected.
 #
+# Two more things fail: release steps in a release note (LAYER 3), and a guide
+# that calls this repository private (LAYER 4).
+#
 # Usage: scripts/check_no_internal_docs.sh
 
 set -euo pipefail
@@ -106,6 +109,20 @@ predates_note_rule() {
     [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\. ]] || return 1
     (( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} < 1064 ))
 }
+
+# LAYER 4 — a guide that calls this repository, or its main branch, private.
+#
+# Whoever reads that takes the repository for a safe place for internal material.
+# Its NAME, cli-pulse-private, passes: there a hyphen comes before "private".
+GUIDES=(
+    'AGENTS.md'
+    'BRANCHING.md'
+    'CLAUDE.md'
+    'MERGE_AND_PUBLISH_RULES.md'
+    'TASK_START_PROMPT.md'
+    'CLI Pulse Bar/AGENTS.md'
+)
+CALLED_PRIVATE='(^|[^-[:alnum:]])private[ *`]+(main|source|repo|cli-pulse-private)|(origin|main|cli-pulse-private)[ *`]+is[ *`]+private'
 
 # Paths that match a rule above but are deliberately public. Each needs a
 # comment saying why — an unexplained entry is how a gate rots into a no-op.
@@ -207,6 +224,25 @@ if [[ -n "$offenders" ]]; then
   If a file genuinely belongs in public — a design note written for users,
   say — rename it so it does not read as an internal document, or add its
   exact path to the allowlist in this script with a comment explaining why.
+MSG
+    exit 1
+fi
+
+untrue=""
+for f in "${GUIDES[@]}"; do
+    [[ -f "$f" ]] || continue
+    # One line, so that a phrase that wraps in the file is still found.
+    said="$(tr -s '[:space:]' ' ' < "$f" | { grep -aoiE "$CALLED_PRIVATE" || true; } | sort -u)"
+    [[ -n "$said" ]] && untrue="${untrue}${f} — says: ${said//$'\n'/; }"$'\n'
+done
+
+if [[ -n "$untrue" ]]; then
+    printf '✗ a guide calls this PUBLIC repository, or its main branch, private:\n\n' >&2
+    printf '%s' "$untrue" | sed 's/^/    /' >&2
+    cat >&2 <<'MSG'
+
+  Write `main`, `origin` or "this repository" without the word. The repository
+  that is not public is cli-pulse-internal: write its name.
 MSG
     exit 1
 fi
