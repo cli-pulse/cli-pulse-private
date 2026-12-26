@@ -79,7 +79,11 @@ zoneinfo.reset_tzpath(to=[*zoneinfo.TZPATH, "/usr/share/zoneinfo"])
 # 1.33.0 → 1.34.0: the approval hook the .pkg installs starts the compiled
 # helper itself. It was `python3 <compiled helper>`, which cannot run. The app
 # offers the install from this version on (`ApprovalHookBanner`).
-HELPER_VERSION = "1.34.0"
+# 1.34.0 → 1.35.0: high-risk commands are asked about (#883); an expired Claude
+# login is not sent for the quota (#885), and one read from the Keychain is
+# never renewed; reset times from `/usage`; Claude's two plan limits carry
+# their length.
+HELPER_VERSION = "1.35.0"
 
 logger = logging.getLogger("cli_pulse.collector")
 
