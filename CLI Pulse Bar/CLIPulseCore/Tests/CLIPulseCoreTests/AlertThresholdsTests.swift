@@ -4,15 +4,17 @@ import XCTest
 final class AlertThresholdsTests: XCTestCase {
 
     private var defaults: UserDefaults!
+    private var suite = ""
 
     override func setUp() {
         super.setUp()
         // Isolated suite so tests don't pollute the user's real defaults.
-        defaults = UserDefaults(suiteName: TestFiles.suite("AlertThresholdsTests"))!
+        suite = TestFiles.suite("AlertThresholdsTests")
+        defaults = UserDefaults(suiteName: suite)!
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: defaults.dictionaryRepresentation().keys.first ?? "")
+        defaults.removePersistentDomain(forName: suite)
         defaults = nil
         super.tearDown()
     }
