@@ -61,7 +61,8 @@ final class CollectorOutcomePresentationTests: XCTestCase {
     func testAdviceNamesTheProvider() {
         for outcome in [CollectorOutcome.notReady(.notInstalled),
                         .notReady(.missingCredentials),
-                        .failed(.auth)] {
+                        .failed(.auth),
+                        .failed(.forbidden)] {
             let step = CollectorOutcomePresentation.of(outcome, providerName: "Codex").nextStep
             XCTAssertEqual(
                 step?.contains("Codex"), true,
@@ -104,6 +105,7 @@ final class CollectorOutcomePresentationTests: XCTestCase {
         XCTAssertEqual(presentation(.notReady(.missingCredentials)).severity, .attention)
         XCTAssertEqual(presentation(.ranButEmpty).severity, .attention)
         XCTAssertEqual(presentation(.failed(.auth)).severity, .attention)
+        XCTAssertEqual(presentation(.failed(.forbidden)).severity, .attention)
         XCTAssertEqual(presentation(.failed(.network)).severity, .problem)
         XCTAssertEqual(presentation(.failed(.parse)).severity, .problem)
         // Not installed is not a fault — the user simply doesn't use this tool.
@@ -155,6 +157,17 @@ final class CollectorOutcomePresentationTests: XCTestCase {
         let step = presentation(.failed(.auth)).nextStep ?? ""
         XCTAssertFalse(step.lowercased().contains("session"),
                        "we don't know it was a session, got: \(step)")
+    }
+
+    /// A 403 does not say why. Telling the user that the saved credential was
+    /// rejected sends them to replace a key that may be fine.
+    func testARefusedRequestDoesNotBlameTheCredential() {
+        let shown = presentation(.failed(.forbidden))
+        XCTAssertNotEqual(shown.label, presentation(.failed(.auth)).label)
+        let step = shown.nextStep ?? ""
+        XCTAssertTrue(step.contains("403"), step)
+        XCTAssertTrue(presentation(.failed(.auth)).nextStep?.contains("saved credential") == true, "control")
+        XCTAssertFalse(step.contains("saved credential"), step)
     }
 
     /// `.other` includes `invalidURL`, where no request was ever sent. Claiming

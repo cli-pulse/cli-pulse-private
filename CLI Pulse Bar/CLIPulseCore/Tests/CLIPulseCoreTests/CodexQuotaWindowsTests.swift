@@ -411,18 +411,17 @@ final class CodexQuotaWindowsTests: XCTestCase {
 
     // MARK: - Pace marker length
 
-    /// `windowMinutes = 300` puts the pace marker on the 5-hour bar for 5
-    /// hours. Without it the engine assumed a week and put the marker at
-    /// ~98.5% for a window half gone.
+    /// `windowMinutes = 300` goes with the 5-hour row, also where an older
+    /// writer gave none.
     func testLegacyRowsGetTheSessionLengthForThePaceMarker() {
         let halfGone = TierDTO(name: "5h Window", quota: 100, remaining: 80,
                                reset_time: stamp(150 * 60), windowMinutes: nil, role: nil)
-        let raw = QuotaBarMarkers.expectedPaceFraction(tier: halfGone, now: now)
-        XCTAssertEqual(raw ?? 0, 0.985, accuracy: 0.01, "the bug this fixes")
+        XCTAssertNil(halfGone.windowMinutes, "control")
 
         let shown = QuotaBindingCap.projectedForDisplay(
             codexUsage(tiers: [halfGone], remaining: 80), now: now
         )
+        XCTAssertEqual(shown.tiers[0].windowMinutes, 300)
         XCTAssertEqual(
             QuotaBarMarkers.expectedPaceFraction(tier: shown.tiers[0], now: now) ?? 0,
             0.5, accuracy: 0.01

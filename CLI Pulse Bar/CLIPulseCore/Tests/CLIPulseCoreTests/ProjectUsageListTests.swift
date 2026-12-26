@@ -360,6 +360,23 @@ final class ProjectUsageListTests: XCTestCase {
         // A Codex worktree is its checkout folder, whatever subfolder ran.
         XCTAssertEqual(root("/Users/sample/.codex/worktrees/a1b2/demo-app/ios/App"),
                        "/Users/sample/.codex/worktrees/a1b2/demo-app")
+        // A Claude Code worktree is the checkout it is in, whatever subfolder
+        // ran, also when it was made in another worktree.
+        for worktree in ["fix-login", "fix-login/ios/App", "fix-login/.claude/worktrees/deeper"] {
+            XCTAssertEqual(root("/Users/sample/Projects/demo-app/.claude/worktrees/\(worktree)"),
+                           "/Users/sample/Projects/demo-app", worktree)
+        }
+        // The checkout may itself be a copy, which is then cut as before.
+        XCTAssertEqual(root("/tmp/clone-1/.claude/worktrees/fix-login"), "/private/tmp/clone-1")
+        XCTAssertEqual(root("/Users/sample/.codex/worktrees/a1b2/demo-app/.claude/worktrees/fix-login"),
+                       "/Users/sample/.codex/worktrees/a1b2/demo-app")
+        // Not a worktree: the folder that holds them, another folder's name,
+        // and nothing in front that could be a checkout.
+        for other in ["/Users/sample/Projects/demo-app/.claude/worktrees",
+                      "/Users/sample/Projects/demo-app/.claude/worktrees-old/x",
+                      "/.claude/worktrees/x"] {
+            XCTAssertEqual(root(other), other)
+        }
         XCTAssertNil(root(nil))
         XCTAssertNil(root("  "))
         XCTAssertNil(root("relative/path"), "a relative path names no folder")

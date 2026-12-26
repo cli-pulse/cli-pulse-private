@@ -99,13 +99,55 @@ final class QuotaBarMarkersTests: XCTestCase {
     }
 
     /// Proves `windowMinutes` reaching the UI tier actually changes the marker:
-    /// same reset, 300min ⇒ 0.5 but nil ⇒ engine weekly default ⇒ ~0.985.
+    /// same reset, 300min ⇒ 0.5, but a row whose length nobody knows ⇒ none.
+    /// It used to be taken for a week (~0.985).
     func test_expectedPace_usageTier_windowMinutesDrivesResult() {
         let now = Date()
         let resetIn = iso.string(from: now.addingTimeInterval(150 * 60))
         let session = UsageTier(name: "5h", usage: 0, quota: 100, remaining: 100, resetTime: resetIn, windowMinutes: 300)
-        let defaulted = UsageTier(name: "x", usage: 0, quota: 100, remaining: 100, resetTime: resetIn, windowMinutes: nil)
+        let unknown = UsageTier(name: "x", usage: 0, quota: 100, remaining: 100, resetTime: resetIn, windowMinutes: nil)
         XCTAssertEqual(QuotaBarMarkers.expectedPaceFraction(tier: session, now: now)!, 0.5, accuracy: 0.01)
-        XCTAssertEqual(QuotaBarMarkers.expectedPaceFraction(tier: defaulted, now: now)!, 0.985, accuracy: 0.01)
+        XCTAssertNil(QuotaBarMarkers.expectedPaceFraction(tier: unknown, now: now))
+    }
+
+    // MARK: a row without a length: the name says it, or there is no mark
+
+    func test_expectedPace_lengthFromTheName() throws {
+        let now = Date()
+        let lengths: [(minutes: Int, names: [String])] = [
+            (300, ["5h Window", "5h Rate Limit", "5-hour", "Session", "Rolling",
+                   "Gemini (5h)", "Claude & GPT (5h)"]),
+            (240, ["4-hour"]),
+            (1440, ["Daily"]),
+            (10080, ["Weekly", "Daily Routines", "Opus (Weekly)", "Gemini (Weekly)",
+                     "Sonnet only", "Fable only"]),
+        ]
+        for (minutes, names) in lengths {
+            for name in names {
+                let halfGone = tier(name, quota: 100, remaining: 80, windowMinutes: nil,
+                                    resetInMinutes: Double(minutes) / 2, from: now)
+                XCTAssertEqual(try XCTUnwrap(QuotaBarMarkers.expectedPaceFraction(tier: halfGone, now: now), name),
+                               0.5, accuracy: 0.01, name)
+            }
+        }
+    }
+
+    /// Three days before the reset, where a week's mark would show.
+    func test_expectedPace_noMarkWhereTheNameDoesNotSayTheLength() {
+        let now = Date()
+        for name in ["Monthly", "Plan", "Billing Cycle", "On-Demand", "Pro", "Flash", "Flash Lite",
+                     "Refresh", "Credits", "Default", "Designs", "Weekly Something New"] {
+            let row = tier(name, quota: 100, remaining: 80, windowMinutes: nil,
+                           resetInMinutes: 3 * 1440, from: now)
+            XCTAssertNil(QuotaBarMarkers.expectedPaceFraction(tier: row, now: now), name)
+        }
+    }
+
+    func test_expectedPace_aLengthSentWithTheRowBeatsTheName() throws {
+        let now = Date()
+        let row = tier("Daily", quota: 100, remaining: 80, windowMinutes: 10080,
+                       resetInMinutes: 5040, from: now)
+        XCTAssertEqual(try XCTUnwrap(QuotaBarMarkers.expectedPaceFraction(tier: row, now: now)),
+                       0.5, accuracy: 0.01)
     }
 }

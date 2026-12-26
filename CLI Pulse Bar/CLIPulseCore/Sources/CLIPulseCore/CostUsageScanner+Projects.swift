@@ -106,8 +106,8 @@ extension CostUsageScanner {
     /// temporary that has the worktree's folder name. A Codex worktree that
     /// matches neither is grouped with the other worktrees of that name;
     /// anything else temporary keeps a row of its own. Every folder that is
-    /// not temporary (another git worktree, a subfolder of a checkout) is a
-    /// project of its own.
+    /// not temporary (a git worktree made by hand, a subfolder of a checkout)
+    /// is a project of its own; a Claude Code worktree is already its checkout.
     static func codexProjectEntries(
         cache: CostUsageCache, range: DayRange, home: String
     ) -> [CostUsageScanResult.ProjectEntry] {

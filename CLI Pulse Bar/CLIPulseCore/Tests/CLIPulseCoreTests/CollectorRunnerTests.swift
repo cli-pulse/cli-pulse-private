@@ -232,8 +232,10 @@ final class CollectorRunnerTests: XCTestCase {
             "401 is 'sign in again', not a generic upstream error"
         )
         XCTAssertEqual(
-            CollectorFailureCategory.categorize(CollectorError.httpError(status: 403, provider: "x")), .auth
+            CollectorFailureCategory.categorize(CollectorError.httpError(status: 403, provider: "x")), .forbidden,
+            "a permission, a country or a network can refuse too: not only 'sign in again'"
         )
+        XCTAssertEqual(CollectorOutcome.failed(.forbidden).telemetryToken, "failed_forbidden")
         XCTAssertEqual(
             CollectorFailureCategory.categorize(CollectorError.httpError(status: 500, provider: "x")), .http,
             "a 500 is not the user's credential problem"

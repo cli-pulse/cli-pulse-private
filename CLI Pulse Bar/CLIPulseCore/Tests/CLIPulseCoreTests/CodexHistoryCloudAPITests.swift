@@ -175,18 +175,38 @@ final class CodexHistoryCloudAPITests: XCTestCase {
         XCTAssertNil(uploads.last?["p_device_id"], "the unpaired stand-in is sent as no device id")
     }
 
-    /// A paired Mac whose helper secret cannot be read right now (the login
-    /// keychain locks with the screen) is not taken for an unpaired one: no
-    /// cloud side is built, so nothing is read from the stand-in's rows as
-    /// this Mac's, nothing is written there, and nothing is recorded.
-    func test_an_undetermined_device_builds_no_cloud_side_and_sends_nothing() async throws {
-        RebuildStubProtocol.handler = { _ in (200, Data("[]".utf8)) }
+    /// A paired Mac whose helper secret cannot be read (the login keychain
+    /// locks with the screen, or the secret is gone) reads and writes under the
+    /// device id its pairing record names, as the daily upload does. Never
+    /// under the unpaired stand-in: those rows are other Macs' too.
+    func test_an_undetermined_device_uses_the_recorded_device() async throws {
+        let standIn = APIClient.unpairedDailyUsageDeviceId
+        RebuildStubProtocol.handler = { request in
+            if request.url?.path == "/rest/v1/rpc/get_daily_usage_by_device" {
+                return (200, Data("""
+                [{"metric_date":"2026-06-01","device_id":"dev-1","provider":"Codex","model":"gpt-5"},
+                 {"metric_date":"2026-06-02","device_id":"\(standIn)","provider":"Codex","model":"o3"},
+                 {"metric_date":"2026-06-03","device_id":"dev-2","provider":"Codex","model":"gpt-5"}]
+                """.utf8))
+            }
+            return (200, Data("{}".utf8))
+        }
         let (api, lease) = try await signedInAPI()
 
         let built = await api.codexHistoryCloud(authorizationLease: lease, device: { _ in .undetermined("dev-1") })
+        let cloud = try XCTUnwrap(built, "the rebuild's cloud part waits for a secret it does not need")
 
-        XCTAssertNil(built, "an unreadable pairing was treated as decided")
-        XCTAssertEqual(RebuildStubProtocol.recordedRequests().count, 0)
+        XCTAssertFalse(cloud.isUnpairedStandIn)
+        let rows = await cloud.thisMacsCodexRows(367)
+        XCTAssertEqual(rows, [CodexHistoryCloud.Row(date: "2026-06-01", model: "gpt-5")])
+        let taken = await cloud.acceptsUploads()
+        XCTAssertTrue(taken)
+        let landed = await cloud.upload([Self.row("2026-06-01")])
+        XCTAssertTrue(landed)
+        let uploads = try RebuildStubProtocol.recordedRequests()
+            .filter { $0.url?.path == "/rest/v1/rpc/upsert_daily_usage" }
+            .map(Self.body)
+        XCTAssertEqual(uploads.map { $0["p_device_id"] as? String }, ["dev-1", "dev-1"])
     }
 
     /// The three answers, from the helper config as the keychain and the app

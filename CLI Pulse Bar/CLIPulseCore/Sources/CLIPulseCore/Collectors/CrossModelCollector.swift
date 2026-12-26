@@ -140,7 +140,7 @@ public struct CrossModelCollector: ProviderCollector, Sendable {
         let (data, response) = try await CredentialedURLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw CollectorError.notSignedIn(CredentialProblem("CrossModel", .apiKeyRejected))
         }
         guard status == 200 else {

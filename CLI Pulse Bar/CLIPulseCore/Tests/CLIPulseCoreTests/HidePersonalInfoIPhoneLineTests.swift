@@ -228,7 +228,7 @@ final class HidePersonalInfoIPhoneLineTests: XCTestCase {
             "token 数、费用预估、模型名称和日期，以及每次会话的文件路径、项目文件夹和会话 ID；"
                 + "Codex 会话还有其仓库地址的单向哈希（从不保留地址本身）。"
                 + "「会话」列表靠这些来命名你的会话，「项目」靠它们按项目文件夹汇总用量"
-                + "（Codex 的 worktree 或临时 clone 计入它所来自的那份仓库副本），"
+                + "（Claude Code 或 Codex 的 worktree，以及临时 clone，都计入各自所来自的那份仓库副本），"
                 + "「用量历史」中的「会话」列表靠它们按会话汇总最近 30 天。"
                 + "它还会查看正在运行的程序，以发现 AI CLI 会话；"
                 + "登录且开启后台同步时，每个会话的程序名和项目文件夹名会同步到你的账户。"
@@ -252,11 +252,16 @@ final class HidePersonalInfoIPhoneLineTests: XCTestCase {
                 let marked = Self.marked(name, language)
                 XCTAssertTrue(detail.contains(marked), "\(language): \"\(marked)\" is not marked in: \(detail)")
             }
+            // 1.68: whose worktrees count for their checkout, in its bracket.
+            XCTAssertNotNil(
+                detail.range(of: "[(（][^()（）]*Claude Code[^()（）]*Codex[^()（）]*[)）]", options: .regularExpression),
+                "\(language): Claude Code's worktrees are not named in: \(detail)")
         }
         let policy = try String(contentsOf: Self.repoRoot.appendingPathComponent("PRIVACY.md"), encoding: .utf8)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         for claim in ["a one-way hash of its repository's address",
                       "how Projects (the usage panel and the Overview's Top Projects card) adds up usage by folder",
+                      "counts a Claude Code worktree (from 1.68), a Codex worktree or a clone in `/private/tmp` for the checkout",
                       "the usage panel's Sessions list adds up the last 30 days by session"] {
             XCTAssertTrue(policy.contains(claim), "PRIVACY.md no longer says \"\(claim)\": recheck the consent")
         }

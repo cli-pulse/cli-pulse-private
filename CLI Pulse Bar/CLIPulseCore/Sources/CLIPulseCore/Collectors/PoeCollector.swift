@@ -1,10 +1,11 @@
 // Derived from steipete/CodexBar
 // Sources/CodexBarCore/Providers/Poe/{PoeUsageFetcher,PoeUsageSnapshot,
 // PoeSettingsReader}.swift (https://github.com/steipete/CodexBar). The
-// `current_point_balance` parse, the flexible numeric coercion, the 401/403
-// unauthorized gate, and the "Balance: N points" compact label are ported;
-// the fetch is reimplemented on CLI Pulse's api-key collector idiom
-// (Venice/Moonshot precedent) and mapped to `.credits`.
+// `current_point_balance` parse, the flexible numeric coercion, the 401
+// unauthorized gate (a refused request, 403, is the shared rule's), and the
+// "Balance: N points" compact label are ported; the fetch is reimplemented on
+// CLI Pulse's api-key collector idiom (Venice/Moonshot precedent) and mapped
+// to `.credits`.
 //
 // v1.40.0 — add the (absent) Poe provider: the developer-API points balance
 // (api.poe.com, Bearer api-key). Balance-only port: upstream's optional
@@ -99,7 +100,7 @@ public struct PoeCollector: ProviderCollector, Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await CredentialedURLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw CollectorError.notSignedIn(CredentialProblem("Poe", .apiKeyRejected))
         }
         guard status == 200 else {

@@ -24,19 +24,25 @@ public struct ClaudeSourceResolver: Sendable {
     private let strategies: [any ClaudeSourceStrategy]
     /// The last-known-good snapshot, read when every strategy failed.
     private let cachedSnapshot: @Sendable () -> ClaudeSnapshot?
+    /// Keeps a strategy's figures as that last-known-good snapshot.
+    private let saveSnapshot: @Sendable (ClaudeSnapshot) -> Void
 
     public init(strategies: [any ClaudeSourceStrategy]? = nil) {
         self.init(strategies: strategies, cachedSnapshot: { Self.readCachedSnapshot() })
     }
 
     /// Tests pass their own cache, so a snapshot this Mac's helper wrote in
-    /// the last 24 hours never decides what a failing chain throws.
+    /// the last 24 hours never decides what a failing chain throws. One whose
+    /// strategies succeed passes its own `saveSnapshot` too: the default
+    /// writes this Mac's real file.
     init(
         strategies: [any ClaudeSourceStrategy]?,
-        cachedSnapshot: @escaping @Sendable () -> ClaudeSnapshot?
+        cachedSnapshot: @escaping @Sendable () -> ClaudeSnapshot?,
+        saveSnapshot: @escaping @Sendable (ClaudeSnapshot) -> Void = { ClaudeSourceResolver.cacheSnapshot($0) }
     ) {
         self.strategies = strategies ?? Self.defaultStrategies
         self.cachedSnapshot = cachedSnapshot
+        self.saveSnapshot = saveSnapshot
     }
 
     /// Resolve Claude usage using the configured strategy chain.
@@ -152,8 +158,13 @@ public struct ClaudeSourceResolver: Sendable {
                 let snapshot = try await strategy.fetch(config: config)
                 Self.log("[\(strategy.sourceLabel)] success")
                 // Cache successful result to snapshot file so subsequent
-                // 429/401 failures can fall back to the cached data.
-                Self.cacheSnapshot(snapshot)
+                // 429/401 failures can fall back to the cached data. Not what
+                // was read from that file: saving stamps it with the current
+                // time, so with a refresh every few minutes the same figures
+                // stayed new for ever and the failure was never shown.
+                if snapshot.sourceLabel != ClaudeWebStrategy.helperSnapshotLabel {
+                    saveSnapshot(snapshot)
+                }
                 return snapshot
             } catch {
                 let shouldFallback: Bool

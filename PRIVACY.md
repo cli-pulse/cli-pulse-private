@@ -332,12 +332,12 @@ Starting the scan turns on:
   for a Codex conversation a one-way hash of its repository's address (the
   address itself is never kept: it can hold a token). Those are how the Sessions
   list can name your conversations, how Projects (the usage panel and the
-  Overview's Top Projects card) adds up usage by folder and counts a Codex
-  worktree or a clone in `/private/tmp` for the checkout it came from, and how
-  the usage panel's Sessions list adds up the last 30 days by session, a
-  session's subagents included, named by its project folder. They stay on your
-  Mac; of what the logs give, only the daily numbers in the table sync, and only
-  when you are signed in.
+  Overview's Top Projects card) adds up usage by folder and counts a Claude Code
+  worktree (from 1.68), a Codex worktree or a clone in `/private/tmp` for the
+  checkout it came from, and how the usage panel's Sessions list adds up the
+  last 30 days by session, a session's subagents included, named by its project
+  folder. They stay on your Mac; of what the logs give, only the daily numbers
+  in the table sync, and only when you are signed in.
 * **From 1.66, parts of your conversations, only if you turn on the Session
   Notebook.** Starting the scan does not turn it on. Its invitation on the
   Sessions tab lists what it reads before you turn it on, and so do the

@@ -93,6 +93,7 @@ final class CollectorErrorLocalizationTests: XCTestCase {
             let cases: [(CollectorError, String)] = [
                 (.invalidURL("https://x"), "Invalid URL: https://x"),
                 (.httpError(status: 503, provider: "Groq"), "Groq returned HTTP 503"),
+                (.errorCode(1113, provider: "z.ai"), "z.ai returned error 1113"),
                 (.parseFailed("bad JSON"), "Parse failed: bad JSON"),
             ]
             for (error, english) in cases {

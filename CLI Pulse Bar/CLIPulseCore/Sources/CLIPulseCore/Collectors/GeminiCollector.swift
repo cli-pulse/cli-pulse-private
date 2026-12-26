@@ -298,8 +298,8 @@ public struct GeminiCollector: ProviderCollector, Sendable {
             // recording a failure — a probe rescue is not a failure.
             if let probed = await probeFallbackResult(config: config) { return probed }
             // 1.67: only a no to the login is an expired login; any other failure
-            // is thrown as what it is (the card files a 403 under a rejected
-            // credential, as for every provider). The next refresh asks once
+            // is thrown as what it is (after a 403 the card says that the request
+            // was refused, as for every provider). The next refresh asks once
             // more, so there is no backoff either.
             if let failure = resolved.renewalErrors.lazy.compactMap(Self.otherRenewalFailure).first {
                 throw failure

@@ -105,7 +105,7 @@ public struct ElevenLabsCollector: ProviderCollector, Sendable {
         switch status {
         case 200...299:
             return data
-        case 401, 403:
+        case 401:
             throw CollectorError.missingCredentials(CredentialProblem("ElevenLabs", .apiKeyRejectedStatus(String(describing: status))))
         default:
             throw CollectorError.httpError(status: status, provider: "ElevenLabs")

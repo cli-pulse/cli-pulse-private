@@ -192,8 +192,8 @@ public enum QuotaBindingCap {
             quota: session.quota,
             remaining: max(0, session.quota - usedUnits),
             reset_time: resetTime,
-            // With its length, also where the writer gave none: the bar takes
-            // a row without one for a week and would draw a week's pace mark.
+            // With its length, also where the writer gave none, so that nobody
+            // who reads the row has to work it out from the name.
             windowMinutes: session.windowMinutes,
             role: shown[sessionIndex].role
         )

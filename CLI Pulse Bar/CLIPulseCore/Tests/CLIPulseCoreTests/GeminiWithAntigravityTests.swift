@@ -208,7 +208,7 @@ final class GeminiWithAntigravityTests: XCTestCase {
         }
         XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(503)), .http)
         XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(429)), .http)
-        XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(403)), .auth)
+        XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(403)), .forbidden)
         XCTAssertEqual(category(GeminiOAuthError.tokenRefreshFailed(404)), .http)
         XCTAssertEqual(category(GeminiOAuthError.invalidTokenResponse), .parse)
         XCTAssertEqual(category(GeminiOAuthError.credentialPersistenceFailed), .other)

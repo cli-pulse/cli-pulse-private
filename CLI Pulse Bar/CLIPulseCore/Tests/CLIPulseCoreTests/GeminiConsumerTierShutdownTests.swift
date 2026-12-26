@@ -249,10 +249,10 @@ final class GeminiConsumerTierShutdownTests: XCTestCase {
         let error = CollectorError.retired(.geminiCLIPersonalAccounts)
         XCTAssertEqual(CollectorFailureCategory.categorize(error), .retired)
         XCTAssertEqual(CollectorOutcome.failed(.retired).telemetryToken, "failed_retired")
-        // What the same response was filed as before.
+        // What the same response is filed as when nothing says it is the shutdown.
         XCTAssertEqual(
             CollectorFailureCategory.categorize(CollectorError.httpError(status: 403, provider: "Gemini")),
-            .auth)
+            .forbidden)
     }
 
     func test_rowPointsToAntigravity_inChinese() {

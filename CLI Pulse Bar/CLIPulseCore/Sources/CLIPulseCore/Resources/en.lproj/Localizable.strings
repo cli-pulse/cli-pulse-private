@@ -1239,6 +1239,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "collector_status.no_browser_session_hint" = "Sign in to %@ in your browser, then click Refresh (⌘R). Or set its Cookie source to Manual and paste your cookie.";
 "collector_status.auth_failed" = "Authentication failed";
 "collector_status.auth_failed_hint" = "Reconnect %@ — its saved credential was rejected.";
+"collector_status.forbidden" = "Request refused";
+"collector_status.forbidden_hint" = "%@ refused the request (HTTP 403). Your account, its permissions or your network may not allow it, or the key or sign-in may no longer be valid.";
 "collector_status.failed_other_hint" = "This one is on us — the check couldn't be completed. An update will fix it.";
 "collector_status.retired_personal_accounts" = "Ended for personal accounts";
 
@@ -1259,7 +1261,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "local_scan_consent.files_detail" = "~/.codex/sessions/, ~/.codex/archived_sessions/, ~/.claude/projects/, and ~/.config/claude/projects/. Each refresh reads the last 30 days. Only if you allow it, CLI Pulse also reads up to a year of older logs to fill in your usage history: once, and the Codex logs again whenever a CLI Pulse update changes how it counts Codex usage, or when the account you're signed in to has older Codex figures from this Mac to correct. It parses them for usage records and caches the results on this Mac.";
 "local_scan_consent.files_folder_next" = "After you start, CLI Pulse asks you to choose your home folder. macOS keeps App Store apps out of these folders until you do.";
 "local_scan_consent.derived_title" = "What it calculates, and which programs are running";
-"local_scan_consent.derived_detail" = "Token counts, cost estimates, model names, and dates — plus each conversation's file path, project folder, and session ID, and for a Codex conversation a one-way hash of its repository's address (the address itself is never kept). That is how the Sessions list can name your conversations, how Projects adds up usage by project folder (a Codex worktree or temporary clone counts toward the checkout it came from), and how the Sessions list in Usage history adds up the last 30 days by session. It also checks which programs are running, to spot AI CLI sessions; while you are signed in and background sync is on, each one's program name and project folder name sync to your account. The Session Notebook, off until you turn it on on the Sessions tab or in Settings › Privacy, also reads parts of your conversations; both places say which before you turn it on.";
+"local_scan_consent.derived_detail" = "Token counts, cost estimates, model names, and dates — plus each conversation's file path, project folder, and session ID, and for a Codex conversation a one-way hash of its repository's address (the address itself is never kept). That is how the Sessions list can name your conversations, how Projects adds up usage by project folder (a Claude Code or Codex worktree, or a temporary clone, counts toward the checkout it came from), and how the Sessions list in Usage history adds up the last 30 days by session. It also checks which programs are running, to spot AI CLI sessions; while you are signed in and background sync is on, each one's program name and project folder name sync to your account. The Session Notebook, off until you turn it on on the Sessions tab or in Settings › Privacy, also reads parts of your conversations; both places say which before you turn it on.";
 "local_scan_consent.network_title" = "Provider websites, using credentials already on this Mac";
 "local_scan_consent.network_detail" = "For live quota, CLI Pulse calls the providers you use with the tokens their own CLIs stored here.";
 "local_scan_consent.keychain_title" = "Your keychain, for Claude Code's token and a few others";
@@ -1876,6 +1878,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
    stopped losing `errorDescription` bodies to `case … let x` bindings */
 "collector_error.invalid_url" = "Invalid URL: %@";
 "collector_error.http_status" = "%1$@ returned HTTP %2$d";
+"collector_error.error_code" = "%1$@ returned error %2$d";
 "collector_error.parse_failed" = "Parse failed: %@";
 "provider_config.error_gemini_token_refresh_failed" = "Token refresh failed (HTTP %d)";
 "provider_config.error_gemini_no_refresh_token" = "No refresh token available";

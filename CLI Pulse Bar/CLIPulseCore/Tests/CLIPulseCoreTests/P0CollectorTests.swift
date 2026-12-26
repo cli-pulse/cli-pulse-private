@@ -162,6 +162,50 @@ final class ZaiCollectorTests: XCTestCase {
         XCTAssertThrowsError(try ZaiCollector.parseResponse("{}".data(using: .utf8)!))
     }
 
+    // MARK: an answer with an error code of z.ai's own (HTTP 200)
+
+    private func failure(_ json: String, file: StaticString = #filePath, line: UInt = #line) -> Error? {
+        var thrown: Error?
+        XCTAssertThrowsError(try ZaiCollector.parseResponse(Data(json.utf8)), file: file, line: line) { thrown = $0 }
+        return thrown
+    }
+
+    func testASignInErrorCodeIsARejectedCredential() throws {
+        for code in ["1000", "1001", #""1001""#, "1005", "401"] {
+            let error = try XCTUnwrap(failure(#"{"code":\#(code),"msg":"invented text","success":false}"#))
+            XCTAssertEqual(CollectorFailureCategory.categorize(error), .auth, code)
+            XCTAssertEqual(CollectorError.logText(for: error), "credentials rejected by z.ai", code)
+        }
+    }
+
+    /// The code is shown as a code, not as an HTTP status and without digit
+    /// grouping. The message beside it is the provider's: neither shown nor logged.
+    func testAnotherErrorCodeIsNamedAndItsMessageIsNot() throws {
+        for json in [#"{"code":1113,"msg":"invented text","success":false}"#,
+                     #"{"code":"1113","msg":"invented text","data":null}"#] {
+            let error = try XCTUnwrap(failure(json) as? CollectorError)
+            XCTAssertEqual(CollectorFailureCategory.categorize(error), .http)
+            XCTAssertEqual(error.logText, "z.ai returned error 1113")
+            XCTAssertTrue(error.localizedDescription.contains("1113"), error.localizedDescription)
+            XCTAssertFalse(error.localizedDescription.contains("HTTP"), error.localizedDescription)
+            XCTAssertFalse((error.localizedDescription + error.logText).contains("invented"))
+        }
+    }
+
+    /// Without a code that says otherwise the shape is what is wrong, and that
+    /// is CLI Pulse's to fix.
+    func testAnAnswerWithoutAnErrorCodeStaysAParseFailure() throws {
+        for json in ["{}", #"{"code":200}"#, #"{"code":0,"data":{}}"#, #"{"code":null}"#, #"{"code":"x"}"#, "[]"] {
+            let error = try XCTUnwrap(failure(json))
+            XCTAssertEqual(CollectorFailureCategory.categorize(error), .parse, json)
+        }
+    }
+
+    func testAnAnswerWithLimitsIsReadWhateverItsCode() throws {
+        let u = try usage(#"{"code":1001,"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":12}]}}"#)
+        XCTAssertEqual(u.remaining, 88)
+    }
+
     func testAvailability() {
         let c = ZaiCollector()
         XCTAssertFalse(c.isAvailable(config: ProviderConfig(kind: .zai)))

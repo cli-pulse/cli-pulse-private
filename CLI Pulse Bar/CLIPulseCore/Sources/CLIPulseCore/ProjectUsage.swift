@@ -21,9 +21,10 @@ import Foundation
 //     session's project.
 //   * A log that names no folder is "Unknown".
 //
-// Two kinds of folder are temporary copies of a project rather than projects
-// (`ProjectPathNormalizer`): Codex's own worktrees under `~/.codex/worktrees`,
-// and anything under `/private/tmp`. Nothing is asked of git: a sandboxed app
+// Three kinds of folder are temporary copies of a project rather than projects
+// (`ProjectPathNormalizer`): Claude Code's worktrees, `.claude/worktrees` in
+// the checkout they belong to; Codex's own under `~/.codex/worktrees`; and
+// anything under `/private/tmp`. Nothing is asked of git: a sandboxed app
 // may not run it, and may not look inside the folders either. Every other
 // worktree is a folder of its own and gets a line of its own.
 //
@@ -113,9 +114,11 @@ public enum ProjectPathNormalizer {
 
     /// `cwd` as a project folder: `~` expanded, `.` and `..` resolved by
     /// spelling, trailing slashes dropped, `/tmp` spelled `/private/tmp` (the
-    /// same folder on macOS), and a Codex worktree cut to its checkout folder
-    /// (`~/.codex/worktrees/<id>/<repo>`, whatever subfolder the session ran
-    /// in). nil for nothing, or for a path that is not absolute.
+    /// same folder on macOS), a Claude Code worktree
+    /// (`<checkout>/.claude/worktrees/<name>`) cut to the checkout around it,
+    /// and a Codex worktree cut to its checkout folder
+    /// (`~/.codex/worktrees/<id>/<repo>`), whatever subfolder the session ran
+    /// in. nil for nothing, or for a path that is not absolute.
     public static func root(_ cwd: String?, home: String) -> String? {
         guard var path = cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
         if path == "~" {
@@ -127,6 +130,11 @@ public enum ProjectPathNormalizer {
         path = lexicallyStandardized(path)
         if path == "/tmp" || path.hasPrefix("/tmp/") {
             path = "/private" + path
+        }
+        // The first one, for a worktree made in a worktree. Before Codex's
+        // rule and `isTemporary`: the checkout may itself be such a copy.
+        if let marker = path.range(of: "/.claude/worktrees/"), marker.lowerBound > path.startIndex {
+            path = String(path[..<marker.lowerBound])
         }
         let prefix = codexWorktreesPrefix(home: home)
         if path.hasPrefix(prefix + "/") {
@@ -140,7 +148,8 @@ public enum ProjectPathNormalizer {
 
     /// Whether `root` is one of the temporary places a project is copied to
     /// for a while: Codex's worktrees and `/private/tmp`, the two CodexBar
-    /// also treats as temporary. Only these are ever folded into another line.
+    /// also treats as temporary. Only these are ever folded into another line;
+    /// a Claude Code worktree is its checkout already (`root`).
     public static func isTemporary(_ root: String, home: String) -> Bool {
         let prefix = codexWorktreesPrefix(home: home)
         return root == prefix || root.hasPrefix(prefix + "/")

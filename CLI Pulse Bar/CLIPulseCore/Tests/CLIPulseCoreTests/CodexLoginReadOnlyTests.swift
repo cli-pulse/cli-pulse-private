@@ -129,7 +129,7 @@ final class CodexLoginReadOnlyTests: XCTestCase {
             XCTAssertEqual(Self.outcome(error), .notReady(.loginExpired), token)
         }
         // Nothing but a refusal of the sign-in: these are not Codex's to renew.
-        for (status, category) in [(403, CollectorFailureCategory.auth), (429, .http), (500, .http)] {
+        for (status, category) in [(403, CollectorFailureCategory.forbidden), (429, .http), (500, .http)] {
             _ = try signedIn(token: Self.jwt(hoursLeft: 24))
             let error = try await failure(status: status)
             XCTAssertEqual(Self.outcome(error), .failed(category), "HTTP \(status)")

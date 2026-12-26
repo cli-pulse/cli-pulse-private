@@ -121,7 +121,7 @@ public struct GroqCollector: ProviderCollector, Sendable {
 
         let (data, response) = try await CredentialedURLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw CollectorError.missingCredentials(CredentialProblem("Groq", .unauthorized))
         }
         guard (200..<300).contains(status) else {
