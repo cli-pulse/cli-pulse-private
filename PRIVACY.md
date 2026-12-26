@@ -490,7 +490,8 @@ uploaded), and the Settings toggle turns it off.
   `~/.claude/.credentials.json`. From 1.68 it only reads that file: it hands the
   sign-in to the session while it has more than an hour left, and otherwise the
   session uses Claude Code's own sign-in. Up to 1.67 it also renewed a sign-in
-  that had expired and rewrote the file. For the Companion CLI, see its section.
+  that had expired or was about to, and rewrote the file. For the Companion CLI,
+  see its section.
   And the app contacts services other than the AI providers' own APIs: our
   server (for anonymous
   install statistics, and for your account if you are signed in), Sentry for
