@@ -76,7 +76,8 @@ expect 0 "$OK" "the same heading outside docs/release-notes passes"
 # Guides
 for said in 'Start from private `main`.' '`origin` = private source repo' 'the private main branch' \
     'Integration branch in the **private** repo' 'Commit it in the private
-source repo.' '`origin` is private.' 'the private `cli-pulse-private` repo'; do
+source repo.' '`origin` is private.' 'the private `cli-pulse-private` repo' \
+    'This repository is private.' 'the source repo is **private**'; do
     fixture; printf '# Guide\n%s\n' "$said" > "$CASE/BRANCHING.md"
     expect 1 "BRANCHING.md — says: " "\"$said\" in a guide fails"
 done

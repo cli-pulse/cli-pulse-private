@@ -140,5 +140,5 @@ for v in "${violations[@]}"; do
 done
 echo "" >&2
 echo "Refusing to treat this tree as a public-distribution tree." >&2
-echo "If this is the private source workspace, push to 'origin' instead, not 'public'." >&2
+echo "If this is the source workspace, push to 'origin' instead, not 'public'." >&2
 exit 1

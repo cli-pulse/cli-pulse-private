@@ -88,8 +88,8 @@ Full data-by-data breakdown: [PRIVACY.md](PRIVACY.md).
   - Active SQL schema, migrations, and RPC definitions used by the app and
     helper when talking to Supabase.
 - `docs/`
-  - Published static site assets, including `privacy.html`, `terms.html`, and
-    `index.html`, which are linked from the shipping app.
+  - Release notes, QA notes and runbooks. The website is in
+    `cli-pulse/cli-pulse`.
 
 ## Current Development Commands
 
@@ -106,7 +106,7 @@ open "CLI Pulse Bar/CLI Pulse Bar.xcodeproj"
 Run helper tests:
 
 ```bash
-python3 -m pytest -q helper/test_system_collector.py
+(cd helper && python3 -m pytest -q)
 ```
 
 Inspect local collection output:

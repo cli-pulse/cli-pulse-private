@@ -19,7 +19,7 @@
 #   - anything you would not want a competitor or a stranger to read
 #
 # Genuinely public documentation — README, AGENTS, CLAUDE, BRANCHING, PRIVACY,
-# TERMS, LICENSE, the docs/ site — is unaffected.
+# TERMS, LICENSE, docs/ — is unaffected by the first two layers.
 #
 # Two more things fail: release steps in a release note (LAYER 3), and a guide
 # that calls this repository private (LAYER 4).
@@ -122,7 +122,7 @@ GUIDES=(
     'TASK_START_PROMPT.md'
     'CLI Pulse Bar/AGENTS.md'
 )
-CALLED_PRIVATE='(^|[^-[:alnum:]])private[ *`]+(main|source|repo|cli-pulse-private)|(origin|main|cli-pulse-private)[ *`]+is[ *`]+private'
+CALLED_PRIVATE='(^|[^-[:alnum:]])private[ *`]+(main|source|repo|cli-pulse-private)|(origin|main|repo|repository|cli-pulse-private)[ *`]+is[ *`]+private'
 
 # Paths that match a rule above but are deliberately public. Each needs a
 # comment saying why — an unexplained entry is how a gate rots into a no-op.

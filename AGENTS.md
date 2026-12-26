@@ -85,7 +85,7 @@ Supabase CI and Python Lint also run on a push, when their files changed.
 | --- | --- |
 | draft pull request | the core tests, CLI Pulse Bar, HelperSwift with SensorProbe |
 | ready pull request, push to `main`, "Run workflow" | these, and CLI Pulse iOS (with the Watch app and the widgets), CLIPulse QA, the signed app, the App Store archive |
-| pull request that changes only text | the core tests, which check sentences of `PRIVACY.md` |
+| pull request that changes only text, `PRIVACY.md` among it | the core tests, which check sentences of `PRIVACY.md` (without `PRIVACY.md`: no Swift CI at all) |
 
 - Swift CI starts only when one of its paths changed; the list is in
   `.github/workflows/swift-ci.yml`. `scripts/ci_scope.py` says what counts as
@@ -95,8 +95,8 @@ Supabase CI and Python Lint also run on a push, when their files changed.
 - `gate` (CI Gate) runs on every pull request and waits for Repo Hygiene, Swift
   CI, Android CI, Helper CI, Supabase CI and Python Lint. SwiftLint is not in it.
 - macOS machines are few, and all pull requests share them: keep a pull request
-  a draft until it is ready. A job that never got a machine is run again by
-  itself (`ci-rerun-not-acquired.yml`).
+  a draft until it is ready. A run whose only failures are jobs that never got a
+  machine is run again by itself, at most twice (`ci-rerun-not-acquired.yml`).
 - After changing a pull request's base by hand, close and reopen it: a new base
   starts no run.
 - **Xcode.** CI uses the default Xcode of the `macos-15` image; the step "Show
@@ -422,6 +422,9 @@ App Store listing or in the macOS What's New, override or not:
   Antigravity HUD;
 - the CPU alert for a session: the App Store build's sandbox usually hides other
   programs, so there is nothing to measure;
+- reading a provider's sign-in from your browsers (cookie source "Automatic"),
+  and the Zed provider;
+- starting Claude Code to read its usage or to renew its sign-in;
 - the in-app updater, and the built-in Swift helper that starts sessions.
 
 `DEVID_ONLY_TERMS_*` in `scripts/appstore_listing.py` holds the obvious wording
