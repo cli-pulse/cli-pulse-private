@@ -138,8 +138,8 @@ actor SessionDigestIndex {
     private(set) var lastScanStats = SessionDigestScanStats()
     private var files: [String: SessionDigestFile] = [:]
     private var codexNames: SessionDigestScan.CodexNames?
-    /// The process that ran each Claude session last (by its log's key), as
-    /// far as this run of CLI Pulse saw one. In memory only.
+    /// What this run of CLI Pulse saw of each Claude session's process (by its
+    /// log's key). In memory only.
     private var processes: [String: SessionDigestScan.SeenProcess] = [:]
     /// Folders whose grant was taken back (`canonicalKey`): nothing under
     /// them is read.
@@ -442,7 +442,7 @@ enum SessionDigestScan {
         var settings: SessionDigestIndex.Settings
         var files: [String: SessionDigestFile]
         var codexNames: CodexNames?
-        /// The process each Claude session was last seen in, by its log's key.
+        /// What the last scan knew of each Claude session's process, by its log's key.
         var processes: [String: SeenProcess] = [:]
         var forgotten: Set<String> = []
         /// With `changed`: only those paths are looked at.
@@ -940,7 +940,8 @@ enum SessionDigestScan {
         if let before, before.lastEvent == lastEvent {
             // Still in its terminal, whoever else opened the session.
             if before.process.isTerminal, !before.askerIsGone, !left(before.process) { return before }
-            // It left. A terminal that runs the session now ended no turn yet.
+            // It left, or was no terminal. A terminal that runs the session now
+            // ended no turn yet.
             return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal)
         }
         if running.isEmpty {
