@@ -234,7 +234,8 @@ public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable 
     /// We got a response and could not read it — usually an upstream format
     /// change. This one is ours to fix, not the user's.
     case parse
-    /// Upstream answered with a non-success status that isn't auth-related.
+    /// Upstream answered with an error: a status other than 401 and 403, or an
+    /// error code of its own in a successful answer (`CollectorError.errorCode`).
     case http
     /// Sandbox / file-permission denial. On MAS this is the missing
     /// security-scoped bookmark; the fix is one tap, so it must not be buried
