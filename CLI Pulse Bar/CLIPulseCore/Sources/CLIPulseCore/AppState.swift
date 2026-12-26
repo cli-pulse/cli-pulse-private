@@ -1818,7 +1818,7 @@ public final class AppState: ObservableObject {
     // MARK: - Menu Bar
 
     /// What the menu bar item shows, resolved once so the view can render the
-    /// same readout as text and as its VoiceOver label (see `MenuBarReadout`).
+    /// same readout as icon, text and VoiceOver label (see `MenuBarReadout`).
     public var menuBarReadout: MenuBarReadout {
         MenuBarReadout.resolve(
             isSignedIn: isAuthenticated && isPaired,
@@ -1829,17 +1829,6 @@ public final class AppState: ObservableObject {
 
     public var menuBarLabel: String {
         menuBarReadout.visibleText
-    }
-
-    public var menuBarIcon: String {
-        guard isAuthenticated, isPaired else { return "waveform.path.ecg" }
-        let unresolvedCount = alerts.filter { !$0.is_resolved }.count
-        if unresolvedCount > 0 { return "exclamationmark.triangle.fill" }
-        if !serverOnline { return "wifi.slash" }
-        if menuBarDisplayMode == .mostUsed, let top = mostUsedProvider, let kind = top.providerKind {
-            return kind.iconName
-        }
-        return "waveform.path.ecg"
     }
 
     /// The provider the menu bar is about: the one used most, not the one

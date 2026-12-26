@@ -316,12 +316,13 @@ final class CodexQuotaWindowsTests: XCTestCase {
         XCTAssertNil(CodexQuotaWindows.primarySlot(resetTime: stamp(20 * day), now: now))
     }
 
+    /// Codex and Claude only (`ClaudeBindingCapTests`).
     func testOtherProvidersAreNotProjected() {
-        let claude = codexUsage(
+        let zai = codexUsage(
             tiers: [sessionTier(), weeklyTier(remaining: 0)],
-            provider: ProviderKind.claude.rawValue
+            provider: ProviderKind.zai.rawValue
         )
-        let shown = QuotaBindingCap.projectedForDisplay(claude, now: now)
+        let shown = QuotaBindingCap.projectedForDisplay(zai, now: now)
         XCTAssertEqual(shown.tiers.map(\.remaining), [60, 0])
         XCTAssertEqual(shown.remaining, 60)
     }

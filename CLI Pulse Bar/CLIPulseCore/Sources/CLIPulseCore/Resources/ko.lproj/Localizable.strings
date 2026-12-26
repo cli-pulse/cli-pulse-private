@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "비용 추적";
 "settings.display" = "표시";
 "settings.show_cost_estimates" = "비용 추정 표시";
-"settings.menu_bar_mode" = "메뉴 막대 모드";
 "settings.reorder_providers" = "공급자 순서 변경";
-"settings.reorder_hint" = "드래그하여 순서 변경, 탭하여 활성/비활성";
+"settings.reorder_hint" = "드래그하면 공급자 탭의 카드 순서가 바뀝니다. 행을 클릭하면 켜거나 끌 수 있습니다.";
+"settings.first_account_hint" = "한 공급자에 계정이 여러 개 있으면 켜져 있는 첫 번째 계정이 메뉴 막대에 표시됩니다.";
 "settings.manage_providers" = "공급자 관리";
 "settings.advanced" = "고급";
 "settings.hide_personal_info" = "개인정보 숨기기";
@@ -1053,13 +1053,12 @@
 "settings.remote_control_iphone_hint" = "이 iPhone에서 Mac에 팬 부스트, 저전력 모드 또는 잠자기 방지 요청";
 "settings.privacy_redacted_hint" = "Mac은 네 가지 요청만 받습니다: 팬 부스트, 팬 자동 모드 복귀, 저전력 모드 켜기 / 끄기, 잠자기 방지 켜기 / 끄기. 이 요청에는 대화 기록, 세션 로그, 터미널 출력이 담기지 않습니다.";
 "display.mode" = "표시 모드";
-"display.merge_menu_bar_icons" = "메뉴 막대 아이콘 합치기";
-"display.merge_menu_bar_hint" = "공급자 전환 기능이 있는 단일 아이콘";
+"display.merge_menu_bar_icons" = "창 하단에 공급자 아이콘 표시";
+"display.merge_menu_bar_hint" = "켜져 있는 처음 5개를 아래 목록 순서대로 표시";
 "display.window_background" = "창 배경";
 "display.window_background_clear" = "투명";
 "display.window_background_solid" = "불투명";
 "display.window_background_hint" = "가운데의 반투명 유리가 기본값입니다. 왼쪽으로 옮기면 창 뒤가 더 잘 비치고, 오른쪽으로 옮기면 불투명해집니다.";
-"display.reorder_hint" = "개요 탭에 표시할 공급자를 선택하세요. 드래그하여 순서를 변경할 수 있습니다.";
 "subscription.loading_plans" = "플랜 불러오는 중…";
 "subscription.unavailable" = "현재 구독 플랜을 이용할 수 없습니다.";
 "subscription.retry" = "다시 시도";
@@ -1519,7 +1518,6 @@
 "subscription.store_returned_no_plans" = "스토어에서 플랜을 반환하지 않음";
 "subscription.store_request_failed" = "스토어 요청 실패";
 "display.section_menu_bar" = "메뉴 막대";
-"display.section_overview_providers" = "개요에 표시할 공급자";
 "provider_config.test_oauth_ready" = "OAuth 인증이 준비되었습니다. 저장하면 적용됩니다";
 "provider_config.test_staged_for_removal" = "저장하면 이 연결이 제거됩니다";
 "provider_config.test_no_collector" = "사용 가능한 수집기가 없습니다. 자격 증명이나 데이터 소스 모드를 확인하세요.";

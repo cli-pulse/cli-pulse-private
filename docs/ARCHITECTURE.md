@@ -62,15 +62,15 @@ When a future slice adds a new child ObservableObject: add it to every scene roo
 
 ## 3. Cross-contract views — MenuBarLabel and friends
 
-**The problem.** A SwiftUI scene `label:` closure (e.g. `MenuBarExtra { } label: { ... }`) observes only the *direct* object it holds via `@StateObject` / `@ObservedObject`. If that closure reads a computed property on AppState that in turn reads extracted-child state (e.g. `appState.menuBarIcon` → reads `authState.isPaired` + `alertState.alerts` + `providerState.providers`), the child publishers fire, AppState's does not, and the label never re-renders.
+**The problem.** A SwiftUI scene `label:` closure (e.g. `MenuBarExtra { } label: { ... }`) observes only the *direct* object it holds via `@StateObject` / `@ObservedObject`. If that closure reads a computed property on AppState that in turn reads extracted-child state (e.g. `appState.menuBarReadout` → reads `authState.isPaired` + `alertState.alerts` + `providerState.providers`), the child publishers fire, AppState's does not, and the label never re-renders.
 
 **The rule.** Any view consumed from a scene `label:` / toolbar / compact closure that reads AppState-computed projections spanning child state must be extracted into a dedicated View that `@ObservedObject`s every publisher it depends on.
 
-**Canonical example.** `MenuBarLabel` in [CLIPulseBarApp.swift](CLI Pulse Bar/CLI Pulse Bar/CLIPulseBarApp.swift) observes **four publishers** (appState + authState + alertState + providerState) because `menuBarIcon` / `menuBarLabel` read fields from every domain. Four is not a code smell — it's the *correct* number for a one-element UI projection over the whole app. It would be a smell only if ordinary feature views needed the same fan-in.
+**Canonical example.** `MenuBarLabel` in [CLIPulseBarApp.swift](CLI Pulse Bar/CLI Pulse Bar/CLIPulseBarApp.swift) observes **four publishers** (appState + authState + alertState + providerState) because `menuBarReadout` and its icon read fields from every domain. Four is not a code smell — it's the *correct* number for a one-element UI projection over the whole app. It would be a smell only if ordinary feature views needed the same fan-in.
 
 **Second case.** `ProviderConfigWindowContent` in the same file observes `providerState.editingProviderKind` specifically because the `Window(id:)` scene body is likewise a `label:`-equivalent context. Without this the standalone "Provider Settings" window wouldn't switch content when the user picks a different provider from Settings.
 
-**Test for the pattern.** If a slice extracts a `@Published` field AND any AppState computed property reads that field AND that computed is consumed from a Scene closure → you need a `children: .combine`/`.ignore` + `@ObservedObject`-both view. Grep for `appState.menuBarIcon`, `appState.menuBarLabel`, `MenuBarExtra { } label:`, `Window(id:`.
+**Test for the pattern.** If a slice extracts a `@Published` field AND any AppState computed property reads that field AND that computed is consumed from a Scene closure → you need a `children: .combine`/`.ignore` + `@ObservedObject`-both view. Grep for `appState.menuBarReadout`, `MenuBarExtra { } label:`, `Window(id:`.
 
 ---
 

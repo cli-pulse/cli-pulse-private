@@ -412,11 +412,15 @@ final class QuotaResetNoticesTests: XCTestCase {
                 Self.tier("5h Window", 40, in: 2 * Self.hour, role: .primary, from: now),
                 Self.tier("Weekly", 100, in: 3 * Self.day, role: .secondary, from: now),
             ]),
+            Self.row("Claude", [
+                Self.tier("5h Window", 40, in: 2 * Self.hour, from: now), Self.tier("Weekly", 100, in: 3 * Self.day, from: now),
+            ]),
             Self.usedUp("Kilo"), Self.usedUp("Kimi K2"),
         ]))
-        XCTAssertEqual(state.providers.first?.tiers.first?.remaining, 0, "control: the card")
+        XCTAssertEqual(state.providers.prefix(2).map { $0.tiers.first?.remaining }, [0, 0], "control: the cards")
         let ids = await planned(state, center)
-        XCTAssertEqual(ids, ["Codex.Weekly"], "and none for a provider that is not turned on, or is retired")
+        XCTAssertEqual(ids, ["Claude.Weekly", "Codex.Weekly"],
+                       "and none for a provider that is not turned on, or is retired")
     }
 
     /// As the refreshes, which a QA build does not have.

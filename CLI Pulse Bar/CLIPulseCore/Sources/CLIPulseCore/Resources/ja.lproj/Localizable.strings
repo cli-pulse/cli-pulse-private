@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "コスト追跡";
 "settings.display" = "表示";
 "settings.show_cost_estimates" = "推定コストを表示";
-"settings.menu_bar_mode" = "メニューバーモード";
 "settings.reorder_providers" = "プロバイダーの並べ替え";
-"settings.reorder_hint" = "ドラッグで並べ替え、タップで有効/無効";
+"settings.reorder_hint" = "ドラッグで「プロバイダー」タブのカードの順番を変更できます。行をクリックするとオン/オフが切り替わります。";
+"settings.first_account_hint" = "同じプロバイダーに複数のアカウントがあるときは、オンになっている最初のものがメニューバーに表示されます。";
 "settings.manage_providers" = "プロバイダー管理";
 "settings.advanced" = "詳細";
 "settings.hide_personal_info" = "個人情報を非表示";
@@ -485,13 +485,12 @@
 
 /* ── 表示追加 (i18n sweep) ── */
 "display.mode" = "表示モード";
-"display.merge_menu_bar_icons" = "メニューバーアイコンを統合";
-"display.merge_menu_bar_hint" = "プロバイダー切替付きの単一アイコン";
+"display.merge_menu_bar_icons" = "ウィンドウ下部にプロバイダーのアイコンを表示";
+"display.merge_menu_bar_hint" = "オンになっている最初の5つを、下の一覧の順に表示";
 "display.window_background" = "ウィンドウの背景";
 "display.window_background_clear" = "透明";
 "display.window_background_solid" = "不透明";
 "display.window_background_hint" = "中央のすりガラスがデフォルトです。左にすると背後がよく透けて見え、右にすると不透明になります。";
-"display.reorder_hint" = "概要タブに表示するプロバイダーを選択。ドラッグで並べ替え。";
 
 /* ── サブスクリプション追加 (i18n sweep) ── */
 "subscription.loading_plans" = "プランを読み込み中…";
@@ -1606,7 +1605,6 @@
 "subscription.store_returned_no_plans" = "ストアからプランが返されませんでした";
 "subscription.store_request_failed" = "ストアへのリクエストに失敗しました";
 "display.section_menu_bar" = "メニューバー";
-"display.section_overview_providers" = "概要に表示するプロバイダー";
 "provider_config.test_oauth_ready" = "OAuth 認証の準備ができました。保存すると有効になります";
 "provider_config.test_staged_for_removal" = "この接続は保存時に削除されます";
 "provider_config.test_no_collector" = "利用できるコレクターがありません。認証情報またはデータソースを確認してください。";

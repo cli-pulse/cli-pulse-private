@@ -12,7 +12,7 @@ import Combine
 /// sign-out reset, `DemoDataProvider`) keep mutating through implicit `self`.
 ///
 /// The MenuBarExtra label in `CLIPulseBarApp.swift` reads
-/// `appState.menuBarIcon` / `menuBarLabel`, which compute from
+/// `appState.menuBarReadout`, which computes from
 /// `alerts.filter { !$0.is_resolved }.count`. The dedicated `MenuBarLabel`
 /// view observes this `AlertState` alongside `AppState` + `AuthState` so the
 /// badge updates when alerts change but AppState's non-alert fields don't.

@@ -89,7 +89,9 @@ public extension ProviderUsage {
     ///   plan without one, the week: `ClaudeResultBuilder` sets `reset_time` to
     ///   the headline's own reset, so a weekly tier with that reset means a
     ///   week. Rows with no tiers (older writers) keep 300; a reset that no
-    ///   weekly tier shares gets no pace.
+    ///   weekly tier shares gets no pace. While the cap holds
+    ///   (`QuotaBindingCap`) both carry the week's reset and 0 left, and the
+    ///   engine shows no pace.
     /// * Codex: the headline is the session lane's window, or the weekly
     ///   lane's when the account has no session window, and that window may
     ///   be 5 hours, a week, 30 days, or a length the API did not say
