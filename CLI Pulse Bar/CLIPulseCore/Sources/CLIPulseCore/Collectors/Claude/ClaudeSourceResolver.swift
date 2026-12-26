@@ -159,8 +159,8 @@ public struct ClaudeSourceResolver: Sendable {
                 Self.log("[\(strategy.sourceLabel)] success")
                 // Cache successful result to snapshot file so subsequent
                 // 429/401 failures can fall back to the cached data. Not what
-                // was read from that file: saving stamps it with the time of
-                // now, so with a refresh every few minutes the same figures
+                // was read from that file: saving stamps it with the current
+                // time, so with a refresh every few minutes the same figures
                 // stayed new for ever and the failure was never shown.
                 if snapshot.sourceLabel != ClaudeWebStrategy.helperSnapshotLabel {
                     saveSnapshot(snapshot)

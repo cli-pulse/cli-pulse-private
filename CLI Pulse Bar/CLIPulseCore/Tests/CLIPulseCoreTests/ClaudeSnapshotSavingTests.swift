@@ -13,7 +13,9 @@ import XCTest
 /// Every strategy is a stub, and the file is one in a temporary folder: these
 /// tests must never save through the resolver's default, which writes this
 /// Mac's real file. The entry uses no shared login, so no account file is read
-/// or written either.
+/// or written either. The resolver's DEBUG trace (`diagnosticSummary`) still
+/// looks at this Mac's own snapshot files, read only; no result here depends
+/// on them.
 final class ClaudeSnapshotSavingTests: XCTestCase {
 
     private var folder: URL!
