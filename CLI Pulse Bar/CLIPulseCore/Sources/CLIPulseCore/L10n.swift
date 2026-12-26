@@ -776,6 +776,12 @@ public enum L10n {
         public static func authFailedHint(_ provider: String) -> String {
             tr("collector_status.auth_failed_hint", provider)
         }
+        /// 1.68: HTTP 403 (`CollectorFailureCategory.forbidden`).
+        public static var forbidden: String { tr("collector_status.forbidden") }
+        /// Names the possible causes: the status does not say which.
+        public static func forbiddenHint(_ provider: String) -> String {
+            tr("collector_status.forbidden_hint", provider)
+        }
         public static var failedOtherHint: String { tr("collector_status.failed_other_hint") }
         public static var retiredForPersonalAccounts: String { tr("collector_status.retired_personal_accounts") }
         /// Same sentence as `collectorError.geminiCLIPersonalAccountsRetired`:
@@ -3341,6 +3347,10 @@ public enum L10n {
         /// several of the six locales.
         public static func httpStatus(_ provider: String, _ status: Int, english: Bool = false) -> String {
             tr("collector_error.http_status", english: english, provider, status)
+        }
+        /// `CollectorError.errorCode`. Positional for the same reason.
+        public static func errorCode(_ provider: String, _ code: Int, english: Bool = false) -> String {
+            tr("collector_error.error_code", english: english, provider, code)
         }
         public static func parseFailed(_ detail: String, english: Bool = false) -> String {
             tr("collector_error.parse_failed", english: english, detail)

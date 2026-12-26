@@ -221,15 +221,21 @@ public enum CollectorNotReadyReason: String, Sendable, Equatable, CaseIterable {
 /// (`CollectorError`) rather than invented. Anything unrecognised is `other` —
 /// a category that lies is worse than one that admits ignorance.
 public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable {
-    /// Credential was sent and the upstream rejected it (401/403), or the
-    /// collector reports it is signed out. The user must re-authenticate.
+    /// Credential was sent and the upstream rejected it (401; for Claude a 403
+    /// too), or the collector reports it is signed out. The user must
+    /// re-authenticate.
     case auth
+    /// 1.68, HTTP 403: refused. The account, a permission, the network or the
+    /// credential; the status does not say which. Split from `auth`, whose
+    /// only advice, reconnect, helps in the last case alone.
+    case forbidden
     /// Reachability: DNS, connection refused, timeout, offline.
     case network
     /// We got a response and could not read it — usually an upstream format
     /// change. This one is ours to fix, not the user's.
     case parse
-    /// Upstream answered with a non-success status that isn't auth-related.
+    /// Upstream answered with an error: a status other than 401 and 403, or an
+    /// error code of its own in a successful answer (`CollectorError.errorCode`).
     case http
     /// Sandbox / file-permission denial. On MAS this is the missing
     /// security-scoped bookmark; the fix is one tap, so it must not be buried
@@ -259,7 +265,13 @@ public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable 
                 // fix is still "give us a credential".
                 return .auth
             case .httpError(let status, _):
-                return (status == 401 || status == 403) ? .auth : .http
+                switch status {
+                case 401: return .auth
+                case 403: return .forbidden
+                default: return .http
+                }
+            case .errorCode:
+                return .http
             case .parseFailed, .noData:
                 // `.noData` was thrown as `.parseFailed` until it got its own
                 // case; it keeps the bucket so the device diagnostic the helper
@@ -277,7 +289,8 @@ public enum CollectorFailureCategory: String, Sendable, Equatable, CaseIterable 
         // 1.63.3: Claude's strategies throw `ClaudeStrategyError`, and every
         // one of those used to land in `.other` ("This one is on us"), a
         // refused Claude Code sign-in included. Only the cases whose meaning is not in
-        // doubt are mapped. `parseFailed` stays `.other`: it is also thrown for
+        // doubt are mapped. A 403 is one: Claude's own code takes it for a
+        // refused sign-in too. `parseFailed` stays `.other`: it is also thrown for
         // a throttled CLI probe, a failed `openpty` and a non-HTTP response,
         // where `.parse`'s "the provider changed its format" would be false.
         if let claudeError = error as? ClaudeStrategyError {
@@ -491,12 +504,14 @@ public enum CollectorRunner {
     ///
     /// Strict privacy mode first (v1.55). A collector that throws
     /// `StrictPrivacyModeSkipped` says so itself. One that threw a credential
-    /// error (`.auth`) after Strict privacy mode stopped a read in the same
-    /// run (`strictPrivacySkips`, from `StrictPrivacySkipLog`) failed for want
-    /// of what it was not allowed to read: "Authentication failed … its saved
-    /// credential was rejected" would be false, because nothing was sent. Any
-    /// other failure keeps its own category, so a network error in a run that
-    /// also skipped a cookie still reads as a network error.
+    /// error (`.auth`), or whose request was refused because it carried no
+    /// credential (`.forbidden`), after Strict privacy mode stopped a read in
+    /// the same run (`strictPrivacySkips`, from `StrictPrivacySkipLog`) failed
+    /// for want of what it was not allowed to read: "Authentication failed … its
+    /// saved credential was rejected" would be false, because no credential was
+    /// sent, and the text for a refused request would leave out the real reason.
+    /// Any other failure keeps its own category, so a network error in a run
+    /// that also skipped a cookie still reads as a network error.
     public static func failureOutcome(
         _ error: Error,
         strictPrivacySkips: [StrictPrivacySkip]
@@ -527,7 +542,7 @@ public enum CollectorRunner {
             guard notReady.reason == .noBrowserSession else { return nil }
             return strictPrivacySkips.first { $0 == .browserCookies }
         }
-        if CollectorFailureCategory.categorize(error) == .auth {
+        if [.auth, .forbidden].contains(CollectorFailureCategory.categorize(error)) {
             return strictPrivacySkips.first
         }
         return nil

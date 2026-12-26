@@ -163,7 +163,7 @@ public struct BedrockCollector: ProviderCollector, Sendable {
 
         let (data, response) = try await CredentialedURLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw CollectorError.missingCredentials(CredentialProblem("AWS Bedrock", .credentialsRejectedBy("Cost Explorer")))
         }
         guard status == 200 else { throw CollectorError.httpError(status: status, provider: "AWS Bedrock") }

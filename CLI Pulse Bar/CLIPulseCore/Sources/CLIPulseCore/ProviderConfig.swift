@@ -351,8 +351,9 @@ public struct UsageTier: Codable, Identifiable, Sendable {
     public let remaining: Int?
     public let resetTime: String?
     /// Window length in minutes (5h = 300, weekly = 10080). v1.30: carried so
-    /// the expected-pace bar marker uses the correct per-window duration
-    /// instead of the engine's weekly default. Optional + back-compat.
+    /// the expected-pace bar marker uses the correct per-window duration. nil:
+    /// the marker goes by the tier's name, or is not drawn. Optional +
+    /// back-compat.
     public let windowMinutes: Int?
     /// `.credits` marks Codex's credits balance (`CodexCreditsBalance`): drawn
     /// as "N credits left" with no bar, never as a share of a window. Set only

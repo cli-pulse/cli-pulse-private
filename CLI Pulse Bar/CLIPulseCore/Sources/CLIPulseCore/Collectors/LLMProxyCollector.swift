@@ -105,7 +105,7 @@ public struct LLMProxyCollector: ProviderCollector, Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await CredentialedURLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw CollectorError.missingCredentials(CredentialProblem("LLM Proxy", .unauthorized))
         }
         guard (200..<300).contains(status) else {
