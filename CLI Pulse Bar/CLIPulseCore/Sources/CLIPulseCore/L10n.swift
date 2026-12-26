@@ -923,7 +923,6 @@ public enum L10n {
         public static var claudeIOTokensHelp: String { tr("providers.claude_io_tokens_help") }
         public static var ioTokensHelp: String { tr("providers.io_tokens_help") }
         public static var noScanHelp: String { tr("providers.no_scan_help") }
-        public static var apiTokenCountHelp: String { tr("providers.api_token_count_help") }
         public static func percentUsed(_ a0: Int) -> String { tr("providers.percent_used", a0) }
         public static func resetsIn(_ a0: String) -> String { tr("providers.resets_in", a0) }
 
@@ -1067,6 +1066,7 @@ public enum L10n {
         public static func amountOf(_ a0: String, _ a1: String) -> String { tr("status_text.amount_of", a0, a1) }
         public static func inDeficit(_ a0: String) -> String { tr("status_text.in_deficit", a0) }
         public static func uncollected(_ a0: String) -> String { tr("status_text.uncollected", a0) }
+        public static func onDemand(_ a0: String) -> String { tr("status_text.on_demand", a0) }
         public static func today(_ a0: String) -> String { tr("status_text.today", a0) }
         public static func month(_ a0: String) -> String { tr("status_text.month", a0) }
         public static func deepSeekEmptyBalance(_ a0: String) -> String { tr("status_text.deepseek_empty_balance", a0) }

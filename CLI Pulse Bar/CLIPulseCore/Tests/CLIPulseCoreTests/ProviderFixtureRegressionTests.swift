@@ -77,7 +77,7 @@ final class ProviderFixtureRegressionTests: XCTestCase {
         assertDataKind(result, .credits)
         XCTAssertEqual(result.usage.plan_type, "Credits")
         assertTierNames(result.usage, ["Credits", "Key Limit"])
-        XCTAssertTrue(result.usage.status_text.contains("$37.50"))
+        XCTAssertEqual(result.usage.status_text, "$12.50/$50.00 used")
     }
 
     // Legacy fixture: snapshots without the new launch-window fields keep

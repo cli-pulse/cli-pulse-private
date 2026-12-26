@@ -96,7 +96,8 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
         XCTAssertEqual(supp, ["Claude"])
     }
 
-    func testMergeStatusOnlyLocalResultsIgnored() {
+    /// Until 1.67 it was dropped, so a paired Mac had no card for it.
+    func testMergeStatusOnlyLocalResultPromotesWithoutACloudRow() {
         let local = [
             CollectorResult(
                 usage: makeProvider("Ollama"),
@@ -104,8 +105,8 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
             )
         ]
         let (merged, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [], local: local)
-        XCTAssertTrue(merged.isEmpty, "statusOnly collector results must not promote to merged output")
-        XCTAssertTrue(supp.isEmpty)
+        XCTAssertEqual(merged.map(\.provider), ["Ollama"])
+        XCTAssertEqual(supp, ["Ollama"])
     }
 
     func testMergeCreditsKindAppliedSameAsQuota() {
@@ -188,10 +189,11 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
         let local = [
             CollectorResult(usage: makeProvider("A"), dataKind: .quota),
             CollectorResult(usage: makeProvider("B"), dataKind: .credits),
-            CollectorResult(usage: makeProvider("C"), dataKind: .statusOnly),  // skipped
+            CollectorResult(usage: makeProvider("C"), dataKind: .statusOnly),
+            CollectorResult(usage: makeProvider("D"), dataKind: .statusOnly),  // the account has a row
         ]
-        let (_, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [], local: local)
-        XCTAssertEqual(supp, ["A", "B"])
+        let (_, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [makeProvider("D", today: 5)], local: local)
+        XCTAssertEqual(supp, ["A", "B", "C"])
     }
 
     func testDedupedByProviderKeepsLastDuplicateProvider() {
@@ -210,28 +212,29 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
         XCTAssertEqual(deduped.first?.usage.remaining, 20)
     }
 
-    func testMergeLocalTodayUsageReplacesWhenGreaterThanZero() {
+    /// The account counts tokens by day; a collector's own value is another
+    /// window or a percentage.
+    func testMergeKeepsTheAccountsTokensBesideACollectorsFigure() {
         let cloud = [makeProvider("Cursor", today: 10, week: 50)]
         let local = [CollectorResult(
             usage: makeProvider("Cursor", today: 30, week: 0),
             dataKind: .quota
         )]
         let (merged, _) = DataRefreshManager.mergeCloudWithLocal(cloud: cloud, local: local)
-        XCTAssertEqual(merged.first?.today_usage, 30, "non-zero local today wins")
-        XCTAssertEqual(merged.first?.week_usage, 50, "zero local week falls back to cloud")
+        XCTAssertEqual(merged.first?.today_usage, 10)
+        XCTAssertEqual(merged.first?.week_usage, 50)
     }
 
-    /// Day-side counterpart of the week fallback test: a zero local `today_usage`
-    /// must fall back to cloud, same rule as week.
-    func testMergeLocalZeroTodayFallsBackToCloudTodayUsage() {
+    /// Week-side counterpart of the test above.
+    func testMergeKeepsTheAccountsWeekBesideACollectorsFigure() {
         let cloud = [makeProvider("Cursor", today: 10, week: 50)]
         let local = [CollectorResult(
             usage: makeProvider("Cursor", today: 0, week: 80),
             dataKind: .quota
         )]
         let (merged, _) = DataRefreshManager.mergeCloudWithLocal(cloud: cloud, local: local)
-        XCTAssertEqual(merged.first?.today_usage, 10, "zero local today falls back to cloud")
-        XCTAssertEqual(merged.first?.week_usage, 80)
+        XCTAssertEqual(merged.first?.today_usage, 10)
+        XCTAssertEqual(merged.first?.week_usage, 50)
     }
 
     /// An empty local tiers array must NOT wipe the cloud tiers. Local only
@@ -379,7 +382,9 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
                        "non-quota provider's today_usage must reflect input+output token totals")
     }
 
-    func testApplyCostScanQuotaProviderTokensNotOverwritten() {
+    /// A quota provider's row gets the log's tokens as well: the fields hold
+    /// nothing but tokens since 1.68.
+    func testApplyCostScanQuotaProviderUpdatesTokens() {
         let input = [makeProvider("Codex", today: 75, supportsQuota: true)]
         let scan = CostUsageScanResult(entries: [
             CostUsageScanResult.DailyEntry(
@@ -388,8 +393,12 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
             )
         ])
         let out = DataRefreshManager.applyCostScan(to: input, scan: scan, now: testNow)
-        XCTAssertEqual(out.first?.today_usage, 75,
-                       "quota-provider today_usage (% utilization) must survive scan application")
+        XCTAssertEqual(out.first?.today_usage, 15_000)
+
+        // The account's larger count, another Mac's in it, stays.
+        let account = [makeProvider("Codex", today: 40_000, supportsQuota: true)]
+        XCTAssertEqual(
+            DataRefreshManager.applyCostScan(to: account, scan: scan, now: testNow).first?.today_usage, 40_000)
     }
 
     func testApplyCostScanRollingWeekIncludesSevenDays() {

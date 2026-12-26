@@ -157,7 +157,7 @@ final class DemoMacProjectsTests: XCTestCase {
             func card(_ entries: [CostUsageScanResult.DailyEntry]) -> ProviderCardUsage {
                 ProviderCardUsageBuilder.build(
                     provider: provider, usage: usage, scanEntries: entries, cloudRows: state.dailyUsage,
-                    readsCloud: true, usesProviderTokenCounts: false)
+                    readsCloud: true)
             }
             let with = card(scan.entries)
             let without = card([])

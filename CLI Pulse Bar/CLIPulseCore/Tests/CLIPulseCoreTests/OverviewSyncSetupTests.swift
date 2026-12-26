@@ -254,7 +254,7 @@ final class OverviewSyncSetupTests: XCTestCase {
     /// a placeholder hides the card, and one real row does.
     func testAPlaceholderRowDoesNotHideTheCard() throws {
         let state = signedInState()
-        state.dashboard = try emptyAccountDashboard()
+        state.dashboardAsRead = try emptyAccountDashboard()
         state.providers = [providerRow()]
         XCTAssertEqual(state.macSetupStep, .noMac, "the made-up row itself counts as data")
 

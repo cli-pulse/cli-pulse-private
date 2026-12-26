@@ -83,6 +83,13 @@ public final class AppState: ObservableObject {
 
     // MARK: - Data
     @Published public var dashboard: DashboardSummary?
+    /// 1.68: `dashboard` as a refresh, a scan or Demo brought it. What is
+    /// counted for today goes over it more than once in a refresh
+    /// (`applyCostSummaryToDashboard`), each time from here, so that a figure
+    /// nothing counts any more does not stay.
+    var dashboardAsRead: DashboardSummary? {
+        didSet { dashboard = dashboardAsRead }
+    }
     @Published public var sessions: [SessionRecord] = []
     @Published public var devices: [DeviceRecord] = []
     /// 1.61 (B5): this Mac's host name, which names its own session rows, and
@@ -359,6 +366,8 @@ public final class AppState: ObservableObject {
         set { providerState.costSummary = newValue }
     }
     public var locallySupplementedProviders: Set<String> = []
+    /// 1.68: `RefreshPayload.statusOnlyProviders`.
+    var statusOnlyProviders: Set<String> = []
 
     // MARK: - Local alert suppression (v1.9.3)
     /// Alert IDs (locally generated, e.g. `quota-<provider>-<tier>-<threshold>`)
@@ -1850,10 +1859,6 @@ public final class AppState: ObservableObject {
     /// used in the last 7: a tool the user has left goes after a week. With
     /// equal costs or none, the highest share used, as before 1.67; then the
     /// 30-day cost of one not used this week; then the first row.
-    ///
-    /// Only costs counted by day rank. An "Exact" one is a total the vendor
-    /// names, of a billing cycle or of all time (OpenRouter), that the cost
-    /// summary then takes for a week.
     nonisolated static func mostUsed(
         among rows: [ProviderUsage],
         thirtyDayCosts: [(provider: String, cost: Double)],
@@ -1861,7 +1866,7 @@ public final class AppState: ObservableObject {
     ) -> ProviderUsage? {
         let costs = Dictionary(thirtyDayCosts.map { ($0.provider, $0.cost) }, uniquingKeysWith: max)
         func rank(_ row: ProviderUsage) -> (Double, Double, Double) {
-            let cost = row.cost_status_week == "Exact" ? 0 : costs[row.provider] ?? 0
+            let cost = costs[row.provider] ?? 0
             return (row.estimated_cost_week > 0 ? cost : 0, row.usagePercent, cost)
         }
         return rows
@@ -2324,7 +2329,8 @@ public final class AppState: ObservableObject {
     /// would wrongly prune paid users on cold launch (Codex review 2026-04-23).
     ///
     /// Ranking (highest-priority first):
-    ///   1. Enabled configs with usage data today or this week.
+    ///   1. Enabled configs with usage data today or this week, or with a
+    ///      limit in use (`ProviderUsage.limitUsed`).
     ///   2. Enabled configs with credentials set (API key / cookie).
     ///   3. First three by `ProviderKind.allCases` order (claude/codex/gemini).
     ///
@@ -2400,7 +2406,7 @@ public final class AppState: ObservableObject {
 
         func rank(_ kind: ProviderKind) -> Int {
             if let u = usageByKind[kind.rawValue],
-               u.today_usage > 0 || u.week_usage > 0 {
+               u.today_usage > 0 || u.week_usage > 0 || u.limitUsed > 0 {
                 return 0  // tier 1 — recent usage
             }
             if enabledConfigs.contains(where: { $0.kind == kind && $0.hasCredentials }) {
@@ -2412,17 +2418,24 @@ public final class AppState: ObservableObject {
             return 3  // no signal
         }
 
+        func used(_ kind: ProviderKind) -> (limit: Int, tokens: Int) {
+            guard let row = usageByKind[kind.rawValue] else { return (0, 0) }
+            return (QuotaPercent.usedAndLeft(usedFraction: row.limitUsed).used, row.today_usage + row.week_usage)
+        }
+
         // Sort enabled provider kinds by rank asc, then by usage
         // desc, then by `ProviderKind.allCases` index asc for a deterministic
-        // tiebreak.
+        // tiebreak. Usage is the used share of a limit, in whole percents, as
+        // Claude, Codex and Gemini report theirs; the tokens decide only
+        // between tools whose limits say the same, or that have none in use.
+        // The two are not one scale: 90,000 tokens are not more than 12 %.
         let kindIndex: [ProviderKind: Int] = Dictionary(
             uniqueKeysWithValues: ProviderKind.allCases.enumerated().map { ($0.element, $0.offset) }
         )
         let rankedKinds = Set(enabledConfigs.map(\.kind)).sorted { a, b in
             let ra = rank(a); let rb = rank(b)
             if ra != rb { return ra < rb }
-            let ua = usageByKind[a.rawValue].map { $0.today_usage + $0.week_usage } ?? 0
-            let ub = usageByKind[b.rawValue].map { $0.today_usage + $0.week_usage } ?? 0
+            let ua = used(a); let ub = used(b)
             if ua != ub { return ua > ub }
             return (kindIndex[a] ?? .max) < (kindIndex[b] ?? .max)
         }
@@ -2473,8 +2486,8 @@ public final class AppState: ObservableObject {
     }
 
     /// Set of provider kinds that count as "active" for the migration
-    /// banner — server-side usage in current period OR enabled config
-    /// with credentials. Both branches additionally require the
+    /// banner — usage in the current period, a limit in use, OR an enabled
+    /// config with credentials. Both branches additionally require the
     /// corresponding `ProviderConfig` to be `isEnabled = true`.
     ///
     /// Why the `isEnabled` requirement on the usage branch (asymmetric
@@ -2521,6 +2534,7 @@ public final class AppState: ObservableObject {
                 || usage.week_usage > 0
                 || usage.estimated_cost_today > 0
                 || usage.estimated_cost_week > 0
+                || usage.limitUsed > 0
             guard hasUsage else { continue }
             guard let kind = ProviderKind(rawValue: usage.provider) else { continue }
             // Defensive: tier-disabled providers' stale server rows must
@@ -2628,7 +2642,8 @@ public final class AppState: ObservableObject {
             providers: providers,
             configs: providerConfigs,
             isLocalMode: isLocalMode,
-            locallySupplementedProviders: locallySupplementedProviders
+            locallySupplementedProviders: locallySupplementedProviders,
+            statusOnlyProviders: statusOnlyProviders
         )
     }
 
@@ -2644,7 +2659,8 @@ public final class AppState: ObservableObject {
         providers: [ProviderUsage],
         configs: [ProviderConfig],
         isLocalMode: Bool,
-        locallySupplementedProviders: Set<String>
+        locallySupplementedProviders: Set<String>,
+        statusOnlyProviders: Set<String> = []
     ) -> [ProviderDetail] {
         let sortedConfigs = configs.sorted {
             if $0.sortOrder != $1.sortOrder {
@@ -2710,7 +2726,7 @@ public final class AppState: ObservableObject {
                 tiers = [
                     UsageTier(
                         name: "Default",
-                        usage: usage.today_usage,
+                        usage: quota - remaining,
                         quota: quota,
                         remaining: remaining,
                         resetTime: usage.reset_time
@@ -2726,7 +2742,9 @@ public final class AppState: ObservableObject {
             } else if isLocalMode {
                 effectiveSource = .local
             } else if locallySupplementedProviders.contains(usage.provider) {
-                effectiveSource = .merged
+                // 1.68: nothing on the card of a status alone, or of a reason
+                // for no figures, is the account's.
+                effectiveSource = statusOnlyProviders.contains(usage.provider) ? .local : .merged
             } else {
                 effectiveSource = .api
             }

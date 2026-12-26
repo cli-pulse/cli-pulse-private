@@ -101,23 +101,18 @@ internal enum DemoDataProvider {
         //
         // Each provider with a cost carries the 30-day figure the server sends
         // (`provider_summary`: the last 30 days of `daily_usage_metrics`, a
-        // window that holds the week's and today's). Without it the app fell
-        // back to week x 4.3, which production no longer takes, and the Cost
-        // Summary's rows ($23.82 and $8.51) came to a cent less than its
-        // 30-day total ($32.34). `testTheCostSummaryRowsAddUpToItsTotals`
-        // holds the rows to the total.
+        // window that holds the week's and today's). Without it the Cost
+        // Summary has no 30-day row for the provider.
+        // `testTheCostSummaryRowsAddUpToItsTotals` holds the rows to the total.
         //
         // v1.57: on the Mac, Codex, Gemini and Claude carry the metadata their
         // collectors attach (a cloud provider with quota windows and no exact
         // cost), as every real Mac's do: the local collectors run there and
         // their metadata survives the merge with the account's figures. The
-        // Mac card reads it: a quota provider's tokens are I/O ("85.9K I/O"),
-        // where one without it reads as an API's own count ("85.9K"). Demo
-        // had none, so the store screenshots and the card's height
-        // measurement showed a Codex row production never draws. The iPhone
-        // reads the account's figures, which carry no metadata, so Demo's
-        // stay without it there. `testDemoOnTheMacCarriesItsCollectorsMetadata`
-        // holds it to the collectors.
+        // Mac card's quota section reads it. The iPhone reads the account's
+        // figures, which carry no metadata, so Demo's stay without it there.
+        // `testDemoOnTheMacCarriesItsCollectorsMetadata` holds it to the
+        // collectors.
         let providers = [
             ProviderUsage(provider: "Codex", today_usage: 85900, week_usage: 462000,
                           estimated_cost_today: 1.03, estimated_cost_week: 5.54,
@@ -857,6 +852,7 @@ extension AppState {
         // Review uses) draws that chart, and the Mac's tests run the iPhone's
         // Demo too (`DemoProviderCardHistoryTests`).
         dailyUsage = DemoDataProvider.providerCardHistory(providers: demo.providers)
+        costForecast = nil
         #if os(macOS)
         // v1.58: and Demo's Mac scans its logs, as a real one does, so the
         // Overview's Top Projects and the usage panel's Projects have this
@@ -870,7 +866,7 @@ extension AppState {
     }
 
     func applyDemoData(_ demoData: DemoData) {
-        dashboard = demoData.dashboard
+        dashboardAsRead = demoData.dashboard
         providers = demoData.providers
         sessions = demoData.sessions
         devices = demoData.devices

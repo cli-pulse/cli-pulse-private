@@ -916,7 +916,7 @@ struct OverviewTab: View {
                     label: provider.provider,
                     value: fraction,
                     color: PulseTheme.providerColor(provider.provider),
-                    detail: "\(CostFormatter.formatUsage(provider.usage)) · \(CostFormatter.format(provider.estimated_cost))"
+                    detail: OverviewFormatters.providerUsageDetail(provider)
                 )
 
                 if let kind = ProviderKind(

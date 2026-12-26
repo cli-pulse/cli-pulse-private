@@ -294,8 +294,7 @@ final class LocalScannerTests: XCTestCase {
             XCTAssertEqual(row.cost_status_week, "Unavailable")
             XCTAssertEqual(row.status_text, CollectorStatusText.activeSessions(1))
             let card = ProviderCardUsageBuilder.build(
-                provider: row.provider, usage: row, scanEntries: [], cloudRows: [], readsCloud: false,
-                usesProviderTokenCounts: row.countsItsOwnTokens)
+                provider: row.provider, usage: row, scanEntries: [], cloudRows: [], readsCloud: false)
             XCTAssertFalse(card.hasAnyFigure, "the card shows a figure nothing counted: \(card.today)")
         }
     }

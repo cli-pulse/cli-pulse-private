@@ -184,7 +184,7 @@ final class CollectorRunnerTests: XCTestCase {
     /// payload in `status_text` and hardcodes the counters to zero/nil on its
     /// SUCCESS path — Groq returns "12.5 req/min · 4300 tok/min" with
     /// `today_usage: 0, quota: nil, tiers: []`, OpenRouter returns
-    /// "$12.34 / $50.00" the same way.
+    /// "$12.34/$50.00 used" the same way.
     ///
     /// Running those five numeric fields through the counter predicate called
     /// 26 healthy collectors empty, which put a permanent orange

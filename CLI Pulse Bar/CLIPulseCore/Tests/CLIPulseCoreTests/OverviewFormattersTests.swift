@@ -160,6 +160,20 @@ final class OverviewFormattersTests: XCTestCase {
         XCTAssertEqual(out.map(\.provider), ["Codex", "Amp", "Claude", "Gemini"])
     }
 
+    /// A cost without tokens: "—", as on the provider's card. Both Overviews
+    /// draw it.
+    func testUsageDetailHasADashWhereNothingWasCounted() throws {
+        let cost = CostFormatter.format(0.5)
+        XCTAssertEqual(OverviewFormatters.providerUsageDetail(row("Claude", usage: 420, cost: 0.5)), "420 · \(cost)")
+        XCTAssertEqual(OverviewFormatters.providerUsageDetail(row("Claude", usage: 0, cost: 0.5)), "— · \(cost)")
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        for view in ["CLI Pulse Bar/OverviewTab.swift", "CLI Pulse Bar iOS/iOSOverviewTab.swift"] {
+            let source = try String(contentsOf: app.appendingPathComponent(view), encoding: .utf8)
+            XCTAssertTrue(source.contains("detail: OverviewFormatters.providerUsageDetail(provider)"), view)
+        }
+    }
+
     // MARK: - providerUsageBarFraction
 
     func testBarFractionScalesByCost() {

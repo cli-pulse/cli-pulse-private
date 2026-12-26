@@ -2334,9 +2334,8 @@ public actor APIClient {
             let name = provider.provider ?? ""
             // v1.9.4: attach a minimal metadata so cloud-only rows (provider
             // present on server but not locally collected) still render as
-            // quota providers. Previously nil-metadata made `isQuotaProvider`
-            // false in the UI, causing the card to fall back to raw
-            // `today_usage` (which for quota providers is a utilization %).
+            // quota providers: without it a card whose quota is missing does
+            // not say so (`ProviderCardUsage.warnsOfMissingQuota`).
             // `supports_quota: true` is a safe default because the server's
             // `provider_summary` RPC only emits providers that have a quota
             // or credit model.

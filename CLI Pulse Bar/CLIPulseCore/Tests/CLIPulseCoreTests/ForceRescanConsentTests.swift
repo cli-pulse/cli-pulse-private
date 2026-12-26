@@ -220,7 +220,7 @@ final class ForceRescanConsentTests: XCTestCase {
             status_text: "40% used", trend: [], recent_sessions: [], recent_errors: [],
             metadata: ProviderMetadata(display_name: "Codex", category: "cloud"))
         state.providers = [codex]
-        state.dashboard = DashboardSummary(
+        state.dashboardAsRead = DashboardSummary(
             total_usage_today: 40, total_estimated_cost_today: 0, cost_status: "Estimated",
             total_requests_today: 0, active_sessions: 2, online_devices: 1, unresolved_alerts: 0,
             provider_breakdown: [ProviderBreakdown(
@@ -236,12 +236,26 @@ final class ForceRescanConsentTests: XCTestCase {
         XCTAssertEqual(Set(state.providers.map(\.provider)), ["Claude", "Codex"])
         let shown = try XCTUnwrap(state.providers.first { $0.provider == "Codex" })
         XCTAssertEqual(shown.remaining, 60)
-        XCTAssertEqual(shown.today_usage, 40)
+        XCTAssertEqual(shown.today_usage, 1_200)
         XCTAssertEqual(shown.estimated_cost_today, 1.5, accuracy: 1e-9)
         let dashboard = try XCTUnwrap(state.dashboard)
-        XCTAssertEqual(dashboard.provider_breakdown.map(\.provider), ["Codex", "Claude"])
+        XCTAssertEqual(Set(dashboard.provider_breakdown.map(\.provider)), ["Codex", "Claude"])
         XCTAssertEqual(dashboard.active_sessions, 2)
         XCTAssertEqual(dashboard.risk_signals, [], "\"No AI tools detected\" beside Claude's figures")
+
+        // The Overview's rows are priced too: Codex's had tokens and "$0.00"
+        // under a tile with its cost. A rescan that finds nothing leaves what
+        // is on screen to the refresh that follows it.
+        for when in ["found", "found nothing after it"] {
+            let shown = try XCTUnwrap(state.dashboard, when)
+            XCTAssertEqual(shown.provider_breakdown.map(\.usage), [1_200, 1_200], when)
+            XCTAssertEqual(shown.provider_breakdown.map(\.estimated_cost), [1.5, 1.5], when)
+            XCTAssertEqual(shown.provider_breakdown.map(\.cost_status), ["Estimated", "Estimated"], when)
+            XCTAssertEqual(shown.total_usage_today, 2_400, when)
+            XCTAssertEqual(shown.total_estimated_cost_today, 3, accuracy: 1e-9, when)
+            await state.rescanLogs { CostUsageScanResult(entries: []) }
+        }
+        XCTAssertNil(state.costUsageScanResult, "control")
     }
 
     // MARK: - A refresh that began before the rescan

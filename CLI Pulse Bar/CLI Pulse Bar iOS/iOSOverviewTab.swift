@@ -813,9 +813,9 @@ struct iOSOverviewTab: View {
         }()
         // v1.10.7: rank by cost desc + drop 0-activity rows + scale bars by
         // cost. See `OverviewFormatters.rankedProviderBreakdown` for why —
-        // `usage` semantics vary by provider (quota %, billable tokens,
-        // cache-read counts) so bars scaled by usage gave Claude a full bar
-        // and crushed Codex to a sliver.
+        // what a token holds varies by provider (Claude's count has its cache
+        // reads in it) so bars scaled by usage gave Claude a full bar and
+        // crushed Codex to a sliver.
         let enabledProviders = OverviewFormatters.rankedProviderBreakdown(
             source, enabledNames: providerState.enabledProviderNames)
 
@@ -836,7 +836,7 @@ struct iOSOverviewTab: View {
                     label: provider.provider,
                     value: fraction,
                     color: PulseTheme.providerColor(provider.provider),
-                    detail: "\(CostFormatter.formatUsage(provider.usage)) \u{00B7} \(CostFormatter.format(provider.estimated_cost))"
+                    detail: OverviewFormatters.providerUsageDetail(provider)
                 )
             }
 

@@ -1037,7 +1037,7 @@
 "dashboard.subscriptions" = "구독";
 "dashboard.subscription_utilization" = "구독 사용률";
 "dashboard.total_monthly" = "월 총액";
-"dashboard.no_enabled_with_data" = "데이터가 있는 활성 공급자 없음";
+"dashboard.no_enabled_with_data" = "오늘 집계된 토큰이나 비용이 없습니다";
 "settings.show_cost_summary" = "비용 요약 표시";
 "settings.show_cost_summary_hint" = "오늘 및 30일 지출 추정치 표시";
 "settings.auto_poll_status" = "공급자 상태 페이지 자동 확인";
@@ -1566,7 +1566,6 @@
 "providers.claude_io_tokens_help" = "입력 + 출력 토큰. 캐시 읽기와 캐시 쓰기는 포함하지 않지만, 추정 비용에는 각각의 단가로 반영됩니다.";
 "providers.io_tokens_help" = "입력 + 출력 토큰. 입력에 캐시 입력이 포함되는지는 공급자의 집계 방식에 따라 다릅니다.";
 "providers.no_scan_help" = "이 기간의 로컬 스캔 데이터가 아직 없습니다.";
-"providers.api_token_count_help" = "공급자 API가 보고한 토큰 수입니다.";
 "common.disabled" = "비활성";
 "providers.percent_used" = "%d%% 사용됨";
 "providers.resets_in" = "%@ 리셋";
@@ -2125,6 +2124,7 @@
 "status_text.amount_of" = "%2$@ 중 %1$@";
 "status_text.in_deficit" = "부족액: %@";
 "status_text.uncollected" = "미청구: %@";
+"status_text.on_demand" = "종량제: %@";
 "status_text.today" = "오늘 %@";
 "status_text.month" = "이번 달 %@";
 "status_text.deepseek_empty_balance" = "%@ — platform.deepseek.com에서 충전하세요";

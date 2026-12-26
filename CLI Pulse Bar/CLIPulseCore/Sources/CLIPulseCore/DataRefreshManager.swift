@@ -80,6 +80,9 @@ internal final class DataRefreshManager {
         let devices: [DeviceRecord]
         let alerts: [AlertRecord]
         let locallySupplementedProviders: Set<String>
+        /// 1.68: those of them the account has no part in: a status alone is
+        /// never sent to it, nor is the reason a card has no figures.
+        var statusOnlyProviders: Set<String> = []
         let tierLimitWarning: String?
         let lastRefresh: Date
         let isLocalMode: Bool
@@ -1049,12 +1052,19 @@ internal final class DataRefreshManager {
             let supplementedProviders = supplementedByCollectors.union(
                 Set(shownProviders.map(\.provider)).subtracting(resolvedProviders.map(\.provider))
             )
+            // Also a card kept for the reason it has no figures. Not with a
+            // limit or a balance read in the same pass, nor with usage in this
+            // Mac's logs: those are sent.
+            let statusOnlyProviders = supplementedProviders
+                .subtracting(localResults.filter { $0.dataKind != .statusOnly }.map(\.usage.provider))
+                .subtracting(scanResult?.entries.map(\.provider) ?? [])
             // v1.9.3: bridge JSONL scan → per-provider cost/token fields.
             let costAdjustedProviders = Self.applyCostScan(to: shownProviders, scan: scanResult)
             #else
             let costAdjustedProviders = providerData
             let providerAccounts = cloudProviderAccounts
             let supplementedProviders: Set<String> = []
+            let statusOnlyProviders: Set<String> = []
             let scanResult: CostUsageScanResult? = nil
             #endif
 
@@ -1066,7 +1076,8 @@ internal final class DataRefreshManager {
             let warning = Self.tierLimitWarning(
                 activeProviderCount: Self.activeProviderCount(
                     providers: context.providers,
-                    providerConfigs: context.providerConfigs
+                    providerConfigs: context.providerConfigs,
+                    collectorOutcomes: context.collectorOutcomes
                 ),
                 maxProviders: context.maxProviders,
                 currentTierName: context.currentTierName,
@@ -1175,11 +1186,12 @@ internal final class DataRefreshManager {
             // non-nil is insufficient: it may now belong to a different user.
             // Revalidate the exact lease that authorized this refresh before
             // any notification, persisted alert-dedupe state, or UI payload is
-            // committed.
+            // committed. The lease first: a sign-out can come while its answer
+            // is awaited, and the two checks after it see that.
             guard
+                await api.isAuthorizationLeaseCurrent(authorizationLease),
                 !Task.isCancelled,
-                callbacks.isAuthenticated(),
-                await api.isAuthorizationLeaseCurrent(authorizationLease)
+                callbacks.isAuthenticated()
             else {
                 callbacks.setLoading(false)
                 return Task.isCancelled ? .cancelled : .authorizationChanged
@@ -1264,6 +1276,7 @@ internal final class DataRefreshManager {
                     devices: deviceData,
                     alerts: augmentedAlerts,
                     locallySupplementedProviders: supplementedProviders,
+                    statusOnlyProviders: statusOnlyProviders,
                     tierLimitWarning: warning,
                     lastRefresh: Date(),
                     isLocalMode: false,
@@ -1737,10 +1750,11 @@ internal final class DataRefreshManager {
             return .cancelled
         }
         if context.isAuthenticated {
+            // The lease first, as in `refreshCloud`.
             guard
-                callbacks.isAuthenticated(),
                 let authorizationLease,
-                await api.isAuthorizationLeaseCurrent(authorizationLease)
+                await api.isAuthorizationLeaseCurrent(authorizationLease),
+                callbacks.isAuthenticated()
             else {
                 callbacks.setLoading(false)
                 return .authorizationChanged
@@ -2280,6 +2294,11 @@ internal final class DataRefreshManager {
     /// Shared cloud/local bridge. Provider rows intentionally keep the
     /// main-app projection followed by helper rows so the existing in-order
     /// merge can preserve metadata and let the fresher helper quota win.
+    ///
+    /// 1.68: the one place both routes read collectors through, so it is where
+    /// a vendor's totals leave the rows (`CollectorResult.withoutVendorTotals`):
+    /// for every collector, and for an older helper still running after an
+    /// update. The account results have no such fields where they go.
     nonisolated static func combineCollectorSources(
         mainAccountResults: [AccountScopedCollectorResult],
         helperSnapshot: HelperCollectorSnapshot
@@ -2287,8 +2306,8 @@ internal final class DataRefreshManager {
         HelperCollectorSnapshot(
             accountResults: mainAccountResults + helperSnapshot.accountResults,
             providerResults:
-                providerCompatibilityResults(from: mainAccountResults)
-                + helperSnapshot.providerResults
+                (providerCompatibilityResults(from: mainAccountResults)
+                    + helperSnapshot.providerResults).map(\.withoutVendorTotals)
         )
     }
 
@@ -2572,9 +2591,17 @@ internal final class DataRefreshManager {
         var supplemented: Set<String> = []
 
         for result in local {
+            let name = result.usage.provider
+            // 1.68: a tool that only reports a status (Ollama, Groq, Mistral's
+            // month) is never uploaded, so the account has no row for it, or
+            // the "100 of 100" older helpers sent. It gets this Mac's, as in
+            // local mode; a row with anything in it stays.
+            if result.dataKind == .statusOnly, merged[name]?.isPlaceholderQuota ?? true {
+                merged[name] = result.usage
+                supplemented.insert(name)
+            }
             guard result.dataKind == .quota || result.dataKind == .credits else { continue }
 
-            let name = result.usage.provider
             if let existing = merged[name] {
                 // Collector data is fresher than cloud cache for quota providers,
                 // except Antigravity's limits (`readAt`): this Mac's last reading
@@ -2585,14 +2612,10 @@ internal final class DataRefreshManager {
                 let mergedRemaining = result.usage.remaining ?? existing.remaining
                 let mergedTiers = result.usage.tiers.isEmpty ? existing.tiers : result.usage.tiers
 
-                // Use local/helper usage data when available; fall back to cloud
-                let mergedTodayUsage = result.usage.today_usage > 0 ? result.usage.today_usage : existing.today_usage
-                let mergedWeekUsage = result.usage.week_usage > 0 ? result.usage.week_usage : existing.week_usage
-
                 merged[name] = ProviderUsage(
                     provider: existing.provider,
-                    today_usage: mergedTodayUsage,
-                    week_usage: mergedWeekUsage,
+                    today_usage: existing.today_usage,
+                    week_usage: existing.week_usage,
                     estimated_cost_today: existing.estimated_cost_today,
                     estimated_cost_week: existing.estimated_cost_week,
                     estimated_cost_30_day: existing.estimated_cost_30_day,
@@ -2668,11 +2691,11 @@ internal final class DataRefreshManager {
         for kind in keptKinds.intersection(enabledKinds) where merged[kind.rawValue] == nil {
             merged[kind.rawValue] = emptyRow(kind.rawValue)
         }
-        let sorted = merged.values.sorted {
+        // Sorted once the log's tokens are on the rows: a collector's has none.
+        return applyCostScan(to: Array(merged.values), scan: scan, now: now).sorted {
             if $0.today_usage != $1.today_usage { return $0.today_usage > $1.today_usage }
             return $0.provider < $1.provider
         }
-        return applyCostScan(to: sorted, scan: scan, now: now)
     }
 
     /// 1.65 (A3): `rows`, and one from this Mac's log scan for each enabled
@@ -2798,10 +2821,8 @@ internal final class DataRefreshManager {
     /// Behaviour:
     /// - For each provider in the scan, sum today's USD and week-to-date USD.
     /// - Replace `estimated_cost_today/week` and flip status to `"Estimated"`.
-    /// - Token counts are exposed via `today_usage`/`week_usage` ONLY for
-    ///   non-quota providers (where these fields are token counters); for quota
-    ///   providers (Claude, Codex, Cursor) those fields are utilization %, so
-    ///   we leave them alone.
+    /// - Token counts go to `today_usage`/`week_usage` the same way: the larger
+    ///   of the row's (the account's; a collector's row has none) and the scan's.
     nonisolated static func applyCostScan(to providers: [ProviderUsage], scan: CostUsageScanResult?) -> [ProviderUsage] {
         applyCostScan(to: providers, scan: scan, now: Date())
     }
@@ -2844,10 +2865,6 @@ internal final class DataRefreshManager {
         return providers.map { provider in
             guard let r = rollup[provider.provider] else { return provider }
 
-            let isQuotaProvider = provider.metadata?.supports_quota ?? true
-            let mergedTodayUsage = isQuotaProvider ? provider.today_usage : max(provider.today_usage, r.todayTokens)
-            let mergedWeekUsage = isQuotaProvider ? provider.week_usage : max(provider.week_usage, r.weekTokens)
-
             // Combine local-scan + cloud cost so multi-device usage isn't
             // hidden by a smaller local roll-up. `max` avoids double-counting
             // because both sources represent the same window's total spend
@@ -2859,8 +2876,8 @@ internal final class DataRefreshManager {
 
             return ProviderUsage(
                 provider: provider.provider,
-                today_usage: mergedTodayUsage,
-                week_usage: mergedWeekUsage,
+                today_usage: max(provider.today_usage, r.todayTokens),
+                week_usage: max(provider.week_usage, r.weekTokens),
                 estimated_cost_today: mergedCostToday,
                 estimated_cost_week: mergedCostWeek,
                 estimated_cost_30_day: provider.estimated_cost_30_day,
@@ -3063,7 +3080,10 @@ internal final class DataRefreshManager {
     /// "Active providers" for plan-limit gating purposes. Counts distinct
     /// `ProviderKind`s where any of:
     ///   (a) the server-reported `ProviderUsage` row shows non-zero usage
-    ///       this period (today_usage / week_usage / cost), OR
+    ///       this period (today_usage / week_usage / cost), or a limit in use
+    ///       that this Mac's own collector read (1.68: `collectorOutcomes`, of
+    ///       the refresh `providers` came from). Without that condition a row
+    ///       another Mac left in the account would start to count and warn, OR
     ///   (b) the local `ProviderConfig` is enabled AND has credentials
     ///       configured (apiKey or cookieSource).
     ///
@@ -3092,24 +3112,24 @@ internal final class DataRefreshManager {
     /// which is a different concern (Settings → Providers grid behaviour).
     nonisolated static func activeProviderCount(
         providers: [ProviderUsage],
-        providerConfigs: [ProviderConfig]
+        providerConfigs: [ProviderConfig],
+        collectorOutcomes: [ProviderKind: CollectorOutcome] = [:]
     ) -> Int {
         var active = Set<ProviderKind>()
 
         // (a) server-side rows with any usage signal in the current period.
         for usage in providers {
-            let hasUsage = usage.today_usage > 0
-                || usage.week_usage > 0
-                || usage.estimated_cost_today > 0
-                || usage.estimated_cost_week > 0
-            guard hasUsage else { continue }
             // Map raw provider string → canonical ProviderKind via Codable
             // raw-value lookup. Unknown strings drop out, and so do retired
             // providers' rows (an older build on another device can upload
             // them): a provider this build does not offer takes no plan slot.
-            if let kind = ProviderKind(rawValue: usage.provider), !kind.isRetired {
-                active.insert(kind)
-            }
+            guard let kind = ProviderKind(rawValue: usage.provider), !kind.isRetired else { continue }
+            let hasUsage = usage.today_usage > 0
+                || usage.week_usage > 0
+                || usage.estimated_cost_today > 0
+                || usage.estimated_cost_week > 0
+                || (usage.limitUsed > 0 && collectorOutcomes[kind] == .producedData)
+            if hasUsage { active.insert(kind) }
         }
 
         // (b) local configs the user actively configured credentials for —
@@ -3377,7 +3397,22 @@ extension AppState {
     /// them on.
     private func showScan(_ scan: CostUsageScanResult) {
         costUsageScanResult = scan.entries.isEmpty ? nil : scan
-        guard !scan.entries.isEmpty, refreshRoute != .noOp else { return }
+        guard refreshRoute != .noOp else { return }
+        guard !scan.entries.isEmpty else {
+            // The rows keep what the last scan found until the next refresh,
+            // and so does their sum on the tile.
+            if let dash = dashboardAsRead {
+                dashboardAsRead = Self.rebuilt(
+                    dash,
+                    usageToday: providers.reduce(0) { $0 + $1.today_usage },
+                    costToday: dash.total_estimated_cost_today,
+                    costStatus: dash.cost_status,
+                    breakdown: dash.provider_breakdown,
+                    risk_signals: dash.risk_signals
+                )
+            }
+            return
+        }
         let before = Set(providers.map(\.provider))
         providers = DataRefreshManager.applyCostScan(
             to: DataRefreshManager.withScanBackedRows(
@@ -3395,19 +3430,16 @@ extension AppState {
         } else {
             locallySupplementedProviders.formUnion(added.map(\.provider))
         }
-        let dash = dashboard ?? Self.emptyLocalDashboard
-        dashboard = Self.rebuilt(
+        let dash = dashboardAsRead ?? Self.emptyLocalDashboard
+        // `applyCostSummaryToDashboard` follows: it builds the breakdown from
+        // the rows, and takes today's totals from the Cost Summary.
+        dashboardAsRead = Self.rebuilt(
             dash,
-            usageToday: dash.total_usage_today,
+            // The rows', which keep an earlier scan's tokens for today.
+            usageToday: providers.reduce(0) { $0 + $1.today_usage },
             costToday: dash.total_estimated_cost_today,
             costStatus: dash.cost_status,
-            // Empty is left empty: `applyCostSummaryToDashboard` then builds it
-            // from every row, and takes today's totals from the Cost Summary.
-            breakdown: dash.provider_breakdown.isEmpty ? [] : dash.provider_breakdown + added.map {
-                ProviderBreakdown(provider: $0.provider, usage: $0.today_usage,
-                                  estimated_cost: $0.estimated_cost_today,
-                                  cost_status: $0.cost_status_today, remaining: $0.remaining)
-            },
+            breakdown: dash.provider_breakdown,
             // Asked again: "No AI tools detected" beside logs that were just
             // read is false.
             risk_signals: DashboardRiskSignals.local(
@@ -3861,18 +3893,9 @@ extension AppState {
             var thirtyDayByProv: [String: Double] = [:]
             let windowScanNames = Set(windowEntries.map(\.provider))
             for (name, card) in cards {
-                var cost = card.thirtyDays.cost ?? 0
-                // v1.10.6: prefer the real 30-day cost from the server (sourced
-                // from `daily_usage_metrics`) over the old week*4.3
-                // extrapolation. Fall back to week*4.3 only for older servers
-                // whose 30-day sum is missing, and only when nothing counted
-                // the 30 days either. The card shows "—" there instead
-                // (nothing counted that window); this bar's figure is labelled
-                // an estimate ("30-Day Est.").
-                if cost <= 0, let usage = usageByProvider[name],
-                   usage.estimated_cost_30_day <= 0, usage.estimated_cost_week > 0 {
-                    cost = usage.estimated_cost_week * 4.3
-                }
+                // Counted, or nothing, as on the card. 1.68: no longer 4.3 weeks
+                // where nothing counted the 30 days.
+                let cost = card.thirtyDays.cost ?? 0
                 if cost > 0 || windowScanNames.contains(name) {
                     thirtyDayByProv[name] = cost
                 }
@@ -3881,10 +3904,9 @@ extension AppState {
             let thirtyDayTotal = thirtyDayByProv.values.reduce(0, +)
             // Whether a 30-day figure holds more than this Mac counted: the By
             // Model rows below, this Mac's alone, then say whose they are.
-            // Usually because another device's synced usage is in it; also
-            // when the figure is the week x 4.3 estimate, or a provider this
-            // Mac does not scan. Either way By Model does not add up to it.
-            // Half a cent of slack for the sums' rounding.
+            // Usually because another device's synced usage is in it; also for
+            // a provider this Mac does not scan. Either way By Model does not
+            // add up to it. Half a cent of slack for the sums' rounding.
             var thisMacThirtyDay: [String: Double] = [:]
             for entry in windowEntries {
                 thisMacThirtyDay[entry.provider, default: 0] += entry.costUSD ?? 0
@@ -3894,8 +3916,7 @@ extension AppState {
             }
 
             // Token totals, provider by provider under the same rule: this
-            // Mac's scan and the account's rows (I/O), not a collector's own
-            // count.
+            // Mac's scan and the account's rows (I/O).
             let todayTokens = cards.values.reduce(0) { $0 + ($1.today.ioTokens ?? 0) }
             let thirtyDayTokens = cards.values.reduce(0) { $0 + ($1.thirtyDays.ioTokens ?? 0) }
 
@@ -3944,6 +3965,7 @@ extension AppState {
                 subscriptionByProvider: subscriptions,
                 grandTotal: subTotal + thirtyDayTotal,
                 todayTokens: todayTokens,
+                todayTokensByProvider: cards.compactMapValues { $0.today.ioTokens },
                 thirtyDayTokens: thirtyDayTokens,
                 utilization: utilization,
                 costByModel: costByModel,
@@ -3959,8 +3981,7 @@ extension AppState {
         }
 
         // Fallback: use API-provided estimates.
-        // v1.10.6: use the server's real 30-day cost from daily_usage_metrics
-        // when available; fall back to `week * 4.3` for older servers.
+        // v1.10.6: the 30 days are the server's, from daily_usage_metrics.
         // Rows only for providers with a cost, as the scan branch above keeps
         // them: a quota-only provider (Gemini, whose cost is "Unavailable")
         // drew a "$0.00" row, which read as "costs nothing".
@@ -3968,12 +3989,9 @@ extension AppState {
             .map { ($0.provider, $0.estimated_cost_today) }
             .filter { $0.1 > 0 }
         let todayTotal = todayByProvider.reduce(0) { $0 + $1.1 }
-        let thirtyDayByProvider = providers.map { provider -> (String, Double) in
-            if provider.estimated_cost_30_day > 0 {
-                return (provider.provider, provider.estimated_cost_30_day)
-            }
-            return (provider.provider, provider.estimated_cost_week * 4.3)
-        }.filter { $0.1 > 0 }
+        let thirtyDayByProvider = providers
+            .map { ($0.provider, $0.estimated_cost_30_day) }
+            .filter { $0.1 > 0 }
         let thirtyDayTotal = thirtyDayByProvider.reduce(0) { $0 + $1.1 }
 
         // v1.10.7: derive Subscription Utilization from the 30-day fallback
@@ -4025,9 +4043,8 @@ extension AppState {
         guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
             return
         }
-        // 1.65: nothing for a signed-out app. A read that was out at the
-        // sign-out (`refreshCostForecast`) ends here after `clearWidgetData`,
-        // and Siri would read its zeros out as today's figures.
+        // 1.65: nothing for a signed-out app: after `clearWidgetData`, Siri
+        // would read its zeros out as today's figures.
         guard isAuthenticated || isLocalMode else { return }
         let data = widgetPayload()
 
@@ -4320,7 +4337,7 @@ extension AppState {
             ? costUsageScanResult ?? CostUsageScanResult(entries: [])
             : nil
         #endif
-        dashboard = payload.dashboard
+        dashboardAsRead = payload.dashboard
         // The UI's copy: an exhausted weekly window of Codex or Claude reads
         // through to the 5-hour window and to the provider's headline
         // (`QuotaBindingCap`).
@@ -4341,6 +4358,7 @@ extension AppState {
         devices = payload.devices
         alerts = payload.alerts
         locallySupplementedProviders = payload.locallySupplementedProviders
+        statusOnlyProviders = payload.statusOnlyProviders
         tierLimitWarning = payload.tierLimitWarning
         lastRefresh = payload.lastRefresh
         isLocalMode = payload.isLocalMode
@@ -4355,9 +4373,12 @@ extension AppState {
         updateCostSummary()
         applyCostSummaryToDashboard()
         publishWidgetData()
+        // A sign-out can come before these start. The client may still have
+        // that account's token then, so nothing is read.
+        let generation = sessionGeneration
         readsAfterRefresh = [
-            Task { await refreshCostForecast() },
-            Task { await refreshYieldScore() },
+            Task { if sessionGeneration == generation { await refreshCostForecast() } },
+            Task { if sessionGeneration == generation { await refreshYieldScore() } },
         ]
     }
 
@@ -4368,39 +4389,43 @@ extension AppState {
     /// provider), so the top cards, the Cost Summary, the Providers tab's
     /// cost bar and each provider card show one Today.
     func applyCostSummaryToDashboard() {
-        if let dash = dashboard {
+        if let dash = dashboardAsRead {
             let summaryTodayCost = costSummary.todayTotal
             let summaryTodayTokens = costSummary.todayTokens
-            // v1.10.7: when the cloud dashboard ships an empty
-            // `provider_breakdown` (today's Supabase `dashboard_summary` RPC
-            // does not populate it), synthesise it from the per-provider
-            // `providers` array so iOS/cloud-only clients can render the
-            // Overview "Provider Usage" card. Runs independently of the
-            // local-today rebuild below; both paths share `rebuiltBreakdown`.
-            let rebuiltBreakdown: [ProviderBreakdown] = {
-                if !dash.provider_breakdown.isEmpty { return dash.provider_breakdown }
-                if providers.isEmpty { return dash.provider_breakdown }
-                return providers.map {
-                    ProviderBreakdown(
-                        provider: $0.provider,
-                        usage: $0.today_usage,
-                        estimated_cost: $0.estimated_cost_today,
-                        cost_status: $0.cost_status_today,
-                        remaining: $0.remaining
-                    )
-                }
-            }()
-            let breakdownChanged = rebuiltBreakdown.count != dash.provider_breakdown.count
-            if summaryTodayCost > 0 || summaryTodayTokens > 0 || breakdownChanged {
-                dashboard = Self.rebuilt(
-                    dash,
-                    usageToday: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
-                    costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
-                    costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
-                    breakdown: rebuiltBreakdown,
-                    risk_signals: dash.risk_signals
+            // v1.10.7: from the per-provider `providers` array, so that
+            // iOS/cloud-only clients can render the Overview "Provider Usage"
+            // card: the cloud dashboard ships an empty `provider_breakdown`
+            // (today's Supabase `dashboard_summary` RPC does not populate it).
+            //
+            // 1.68: with the card's tokens and cost, which the two tiles above
+            // add up. The account's own count holds Claude's cache, so a row
+            // whose card has no tokens yet has none either
+            // (`providerUsageDetail` draws "—"). Built anew each time: this
+            // runs again when the account's daily rows arrive or a scan comes
+            // late. A figure nothing has counted is the account's on the tile,
+            // and so it is in the rows.
+            let rows = providers.map { provider in
+                let cost = summaryTodayCost > 0
+                    ? costSummary.todayByProvider.first { $0.provider == provider.provider }?.cost ?? 0
+                    : provider.estimated_cost_today
+                return ProviderBreakdown(
+                    provider: provider.provider,
+                    usage: summaryTodayTokens > 0
+                        ? costSummary.todayTokensByProvider[provider.provider] ?? 0
+                        : provider.today_usage,
+                    estimated_cost: cost,
+                    cost_status: cost > provider.estimated_cost_today ? "Estimated" : provider.cost_status_today,
+                    remaining: provider.remaining
                 )
             }
+            dashboard = Self.rebuilt(
+                dash,
+                usageToday: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
+                costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
+                costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
+                breakdown: rows,
+                risk_signals: dash.risk_signals
+            )
         }
     }
 
@@ -4461,8 +4486,12 @@ extension AppState {
         return fetched
     }
 
-    private func refreshCostForecast() async {
+    /// Internal so a test can run the read the refresh runs.
+    func refreshCostForecast() async {
+        // As in `refreshYieldScore`: dropped when the session is another one.
+        let generation = sessionGeneration
         let fetched = await api.fetchDailyUsageRows(days: Self.dailyUsageFetchDays)
+        guard sessionGeneration == generation else { return }
         let usage = adoptFetchedDailyUsage(fetched)
         // v1.42 Pulse Cat M0: fill the pet ledger's cloud-only families
         // (Gemini etc. have no local JSONL) — medium confidence, never

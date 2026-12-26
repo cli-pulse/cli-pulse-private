@@ -422,6 +422,26 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         XCTAssertEqual(rejected.signOuts, 0, "a 401 after the retry is not a sign-out")
     }
 
+    // MARK: - 1.68: a sign-out during the last checks
+
+    /// A sign-out comes in where the refresh waits. Here one is queued behind
+    /// each "is somebody signed in?" in turn: nothing is applied after it.
+    func testNothingIsAppliedAfterASignOut() async {
+        Self.answerCloudReads()
+        for isPaired in [true, false] {
+            let undisturbed = await Harness(costEntries: Self.rows)
+            await undisturbed.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+            XCTAssertEqual(undisturbed.payloads.count, 1, "control: isPaired=\(isPaired)")
+            XCTAssertGreaterThan(undisturbed.questions, 1, "control: isPaired=\(isPaired)")
+            for question in 1...max(1, undisturbed.questions) {
+                let harness = await Harness(costEntries: Self.rows)
+                harness.signsOutAfterQuestion = question
+                await harness.refresh(Self.context(isAuthenticated: true, isPaired: isPaired))
+                XCTAssertEqual(harness.payloadsAfterSignOut, 0, "isPaired=\(isPaired), question \(question)")
+            }
+        }
+    }
+
     // MARK: - Fixtures
 
     private static let rows: [CostUsageScanResult.DailyEntry] = [
@@ -462,13 +482,15 @@ final class RefreshUploadOutcomeTests: XCTestCase {
     /// The five reads and the budget evaluation of the cloud route, all
     /// answered, except `failing`.
     static func answerCloudReads(
-        failing: String? = nil, status: Int = 500, providerSummary: String = "[]", accountSummary: String = "[]"
+        failing: String? = nil, status: Int = 500, dashboardSummary: String = "{}",
+        providerSummary: String = "[]", accountSummary: String = "[]"
     ) {
         UploadOutcomeStubProtocol.respond { request in
             let path = request.url?.path ?? ""
             if path == failing { return .status(status, #"{"message":"boom"}"#) }
             switch path {
-            case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
+            case "/auth/v1/health": return .status(200, "{}")
+            case "/rest/v1/rpc/dashboard_summary": return .status(200, dashboardSummary)
             case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
             case "/rest/v1/rpc/provider_summary": return .status(200, providerSummary)
             case "/rest/v1/rpc/provider_account_summary": return .status(200, accountSummary)
@@ -499,6 +521,12 @@ final class RefreshUploadOutcomeTests: XCTestCase {
         private(set) var publishedScans: [CostUsageScanResult] = []
         private(set) var payloads: [DataRefreshManager.RefreshPayload] = []
         var onScanPublished: () -> Void = {}
+        /// 1.68: the user signs out right after this "is somebody signed in?"
+        /// was answered, as soon as the main thread is free.
+        var signsOutAfterQuestion: Int?
+        private(set) var questions = 0
+        private(set) var payloadsAfterSignOut = 0
+        private var isSignedIn = true
         /// 1.65 (A4): what Settings reads of these refreshes.
         let statusStore: CloudUploadStatusStore
         private let box: LineBox
@@ -571,16 +599,27 @@ final class RefreshUploadOutcomeTests: XCTestCase {
             isLoading = false
         }
 
+        private func answersIfSignedIn() -> Bool {
+            questions += 1
+            if questions == signsOutAfterQuestion {
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.isSignedIn = false } }
+            }
+            return isSignedIn
+        }
+
         func callbacks() -> DataRefreshManager.Callbacks {
             DataRefreshManager.Callbacks(
-                isAuthenticated: { true },
+                isAuthenticated: { [weak self] in self?.answersIfSignedIn() ?? false },
                 setLoading: { [weak self] isLoading in
                     self?.loading.append(isLoading)
                     self?.isLoading = isLoading
                 },
                 setLastError: { _ in },
                 setServerOnline: { _ in },
-                applyPayload: { [weak self] in self?.payloads.append($0) },
+                applyPayload: { [weak self] in
+                    self?.payloads.append($0)
+                    if self?.isSignedIn == false { self?.payloadsAfterSignOut += 1 }
+                },
                 sendNotification: { _ in },
                 afterRefresh: {},
                 handleTokenExpired: { [weak self] _ in self?.signOuts += 1 },
@@ -734,6 +773,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
         scanGate: RefreshOutcomeGate? = nil,
         quotas: QuotaAnswers = QuotaAnswers(),
         pass: AccountCollectorPass = .empty,
+        helperSnapshot: HelperCollectorSnapshot = .empty,
         emptyAntigravityLimits: @escaping @Sendable (APIAuthorizationLease) async -> APIClient.AntigravityRowAnswer
             = { _ in .noneThere },
         syncLegacyQuotas: (@Sendable ([CollectorResult], APIAuthorizationLease) async -> Bool)? = nil,
@@ -747,7 +787,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 if let collectorGate { await collectorGate.wait() }
                 return pass
             },
-            readHelperSnapshot: { _ in .empty },
+            readHelperSnapshot: { _ in helperSnapshot },
             scanLocal: {
                 LocalScanResult(sessions: [], providers: [], totalUsage: 0, activeSessionCount: 0)
             },

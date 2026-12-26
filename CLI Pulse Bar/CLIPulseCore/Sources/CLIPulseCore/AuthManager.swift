@@ -1565,7 +1565,7 @@ extension AppState {
         userId = ""
         userName = ""
         userEmail = ""
-        dashboard = nil
+        dashboardAsRead = nil
         providers = []
         providerAccounts = []
         sessions = []
@@ -1577,11 +1577,13 @@ extension AppState {
         // them only while signed in, but a different account signing in
         // would otherwise see these until its own fetch lands.
         dailyUsage = []
+        costForecast = nil
         tierLimitWarning = nil
         lastRefresh = nil
         // 1.65: the widgets' and Siri's copy is this account's, or Demo's.
         clearWidgetData()
         locallySupplementedProviders = []
+        statusOnlyProviders = []
         // The usage-activity archive is account data too (v1.41 added it after
         // this list was written, and it was missed): without this, the next
         // account to sign in saw the previous one's heatmap until the cache aged.

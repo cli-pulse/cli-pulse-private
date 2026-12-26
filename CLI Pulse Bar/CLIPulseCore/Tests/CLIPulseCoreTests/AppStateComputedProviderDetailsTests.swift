@@ -154,7 +154,7 @@ final class AppStateComputedProviderDetailsTests: XCTestCase {
 
     func testDefaultTierSynthesizedForNonClaudeProviderWithQuota() {
         let usages = [makeUsage(
-            provider: ProviderKind.cursor.rawValue, today: 42,
+            provider: ProviderKind.cursor.rawValue, today: 1_200,
             quota: 100, remaining: 58, tiers: []
         )]
         let out = AppState.computedProviderDetails(
@@ -163,7 +163,7 @@ final class AppStateComputedProviderDetailsTests: XCTestCase {
         )
         XCTAssertEqual(out.first?.tiers.count, 1)
         XCTAssertEqual(out.first?.tiers.first?.name, "Default")
-        XCTAssertEqual(out.first?.tiers.first?.usage, 42)
+        XCTAssertEqual(out.first?.tiers.first?.usage, 42, "what is used of the limit, not today's tokens")
         XCTAssertEqual(out.first?.tiers.first?.quota, 100)
     }
 

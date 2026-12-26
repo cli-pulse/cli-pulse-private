@@ -26,6 +26,37 @@ public struct CollectorResult: Sendable {
         self.dataKind = dataKind
         self.readAt = readAt
     }
+
+    /// 1.68: this result without what its vendor counts over a window of its
+    /// own. No collector knows a day or a week: each writes the figure it has
+    /// (all-time spending, a month's, a percentage) into the fields for today
+    /// and the week, where it was added to the totals of the session logs. The
+    /// limits and the text, which say it in words, stay.
+    var withoutVendorTotals: CollectorResult {
+        CollectorResult(
+            usage: ProviderUsage(
+                provider: usage.provider,
+                today_usage: 0,
+                week_usage: 0,
+                estimated_cost_today: 0,
+                estimated_cost_week: 0,
+                cost_status_today: "Unavailable",
+                cost_status_week: "Unavailable",
+                quota: usage.quota,
+                remaining: usage.remaining,
+                plan_type: usage.plan_type,
+                reset_time: usage.reset_time,
+                tiers: usage.tiers,
+                status_text: usage.status_text,
+                trend: usage.trend,
+                recent_sessions: usage.recent_sessions,
+                recent_errors: usage.recent_errors,
+                metadata: usage.metadata
+            ),
+            dataKind: dataKind,
+            readAt: readAt
+        )
+    }
 }
 
 /// A collector result tied to the exact configured provider account that

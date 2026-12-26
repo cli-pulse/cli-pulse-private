@@ -1050,7 +1050,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "dashboard.subscriptions" = "Suscripciones";
 "dashboard.subscription_utilization" = "Utilización de suscripciones";
 "dashboard.total_monthly" = "Total mensual";
-"dashboard.no_enabled_with_data" = "No hay proveedores activados con datos";
+"dashboard.no_enabled_with_data" = "Hoy aún no se han contado tokens ni costos";
 "settings.show_cost_summary" = "Mostrar resumen de costos";
 "settings.show_cost_summary_hint" = "Mostrar estimaciones de gasto de hoy y de 30 días";
 "settings.auto_poll_status" = "Consultar automáticamente las páginas de estado de los proveedores";
@@ -1579,7 +1579,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "providers.claude_io_tokens_help" = "Tokens de entrada + salida. No se incluyen las lecturas ni las escrituras de caché, pero el costo estimado sí las tiene en cuenta, cada una con su propia tarifa.";
 "providers.io_tokens_help" = "Tokens de entrada + salida. Que la entrada incluya o no la entrada en caché depende de cómo la contabilice el proveedor.";
 "providers.no_scan_help" = "Aún no hay datos de escaneo local para este periodo.";
-"providers.api_token_count_help" = "Recuento de tokens informado por la API del proveedor.";
 "common.disabled" = "desactivado";
 "providers.percent_used" = "%d%% usado";
 "providers.resets_in" = "Se reinicia %@";
@@ -2138,6 +2137,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "status_text.amount_of" = "%1$@ de %2$@";
 "status_text.in_deficit" = "Déficit: %@";
 "status_text.uncollected" = "Pendiente de cobro: %@";
+"status_text.on_demand" = "Pago por uso: %@";
 "status_text.today" = "Hoy: %@";
 "status_text.month" = "Mes: %@";
 "status_text.deepseek_empty_balance" = "%@: añade créditos en platform.deepseek.com";

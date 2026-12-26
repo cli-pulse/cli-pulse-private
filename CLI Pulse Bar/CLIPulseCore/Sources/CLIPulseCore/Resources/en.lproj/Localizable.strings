@@ -606,7 +606,7 @@
 "dashboard.subscriptions" = "Subscriptions";
 "dashboard.subscription_utilization" = "Subscription Utilization";
 "dashboard.total_monthly" = "Total Monthly";
-"dashboard.no_enabled_with_data" = "No enabled providers with data";
+"dashboard.no_enabled_with_data" = "No tokens or cost counted today";
 
 /* ── Settings additions ── */
 "settings.show_cost_summary" = "Show cost summary";
@@ -1652,7 +1652,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "providers.claude_io_tokens_help" = "Input + output tokens. Cache reads and writes are not included; the cost estimate prices them at their own rates.";
 "providers.io_tokens_help" = "Input + output tokens. Whether input includes cached input depends on how the provider counts it.";
 "providers.no_scan_help" = "No local scan data for this window yet.";
-"providers.api_token_count_help" = "Token count reported by the provider's API.";
 "common.disabled" = "disabled";
 "providers.percent_used" = "%d%% used";
 "providers.resets_in" = "Resets %@";
@@ -2166,6 +2165,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "status_text.amount_of" = "%1$@ of %2$@";
 "status_text.in_deficit" = "%@ in deficit";
 "status_text.uncollected" = "%@ uncollected";
+"status_text.on_demand" = "On-Demand: %@";
 "status_text.today" = "Today %@";
 "status_text.month" = "Month %@";
 "status_text.deepseek_empty_balance" = "%@ — add credits at platform.deepseek.com";

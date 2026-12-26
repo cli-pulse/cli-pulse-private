@@ -83,7 +83,7 @@ final class LLMProxyCollectorTests: XCTestCase {
         XCTAssertEqual(u.estimated_cost_week, 2.0, accuracy: 0.001)
         XCTAssertEqual(u.cost_status_week, "Estimated")
         XCTAssertEqual(u.plan_type, "Self-hosted")
-        XCTAssertEqual(u.status_text, "40% left · 3/5 keys · 150 req · 70 tok")
+        XCTAssertEqual(u.status_text, "40% left · 3/5 keys · 150 req · 70 tok · ≈$2.00")
     }
 
     func test_buildResult_no_quota_no_cost() {
@@ -91,7 +91,7 @@ final class LLMProxyCollectorTests: XCTestCase {
             providerCount: 1, totalKeys: 2, activeKeys: 2, totalRequests: 0,
             totalTokens: 0, approxCostUSD: nil, minRemainingPercent: nil, nextResetAt: nil)).usage
         XCTAssertEqual(u.cost_status_week, "Unavailable")
-        XCTAssertEqual(u.status_text, "2/2 keys")    // no %-left prefix, no req/tok
+        XCTAssertEqual(u.status_text, "2/2 keys")    // no %-left prefix, no req/tok, no cost
     }
 
     // MARK: - quotaStatsURL (v1 dedup + trailing slash)

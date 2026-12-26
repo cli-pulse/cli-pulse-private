@@ -528,11 +528,10 @@ public struct ProviderMetadata: Codable, Sendable {
 
 /// Usage data for a single provider, used by both cloud sync and local collectors.
 ///
-/// **Semantic convention for `today_usage` / `week_usage`:**
-/// These fields store **percentages** (0–100) representing how much of the
-/// provider's quota window has been consumed. Collectors that produce
-/// absolute token/request counts should convert to percentages before
-/// constructing this struct. This ensures all providers are comparable in UI.
+/// **Semantic convention for `today_usage` / `week_usage` and the costs:**
+/// Tokens and US dollars counted by day (session logs, the account). A
+/// collector's own value is its vendor's window;
+/// `DataRefreshManager.combineCollectorSources` clears it.
 public struct ProviderUsage: Codable, Identifiable, Sendable {
     public let provider: String
     @SaturatingInt public var today_usage: Int
@@ -565,12 +564,19 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
         return min(1.0, Double(used) / Double(quota))
     }
 
-    /// Whether `today_usage` / `week_usage` are tokens the provider's own
-    /// collector counted, so that 0 is a count. A quota provider's are a
-    /// percentage. A row without metadata comes from the process scan
-    /// (`LocalScanner`), which counts nothing.
-    public var countsItsOwnTokens: Bool {
-        metadata.map { !$0.supports_quota } ?? false
+    /// The share of a limit that is used, 0...1: the largest of the headline's
+    /// and the windows'. 0 when none was read. A share, because the vendors
+    /// count their limits in percent, cents or characters.
+    ///
+    /// Two kinds of window measure no use: Zed's counts the days of the month,
+    /// and ElevenLabs' voice slots are full of voices that are only kept.
+    var limitUsed: Double {
+        func share(_ quota: Int, _ remaining: Int) -> Double {
+            quota > 0 ? min(1, max(0, Double(quota - remaining) / Double(quota))) : 0
+        }
+        let headline = quota.flatMap { q in remaining.map { share(q, $0) } } ?? 0
+        return tiers.filter { !["Billing Cycle", "Voice slots", "Professional voices"].contains($0.name) }
+            .map { share($0.quota, $0.remaining) }.reduce(headline, max)
     }
 
     public init(

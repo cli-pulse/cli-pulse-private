@@ -134,9 +134,9 @@ public enum OverviewFormatters {
     /// filtered+sorted list from `rankedProviderBreakdown`).
     ///
     /// Scaling by cost is more honest than scaling by `usage` because
-    /// `usage` semantics vary across providers (quota %, billable tokens,
-    /// server-aggregated cache reads — see v1.10.7 investigation). Cost is
-    /// the one cross-provider comparable metric.
+    /// what a token holds and costs varies across providers (the account's
+    /// count has Claude's cache reads in it — see v1.10.7 investigation). Cost
+    /// is the one cross-provider comparable metric.
     ///
     /// A provider with nonzero `usage` but zero `estimated_cost` (free tier,
     /// unreliable server cost) is given `minVisibleCostBarFraction` so it
@@ -154,6 +154,15 @@ public enum OverviewFormatters {
             return minVisibleCostBarFraction
         }
         return 0
+    }
+
+    /// 1.68: what a Provider Usage row says beside its bar, "320K · $7.40".
+    /// A cost without tokens has the provider card's "—" for them: they are
+    /// not counted yet (the account's daily rows are still to come, or hold
+    /// cached tokens only), and "0" would say they were.
+    public static func providerUsageDetail(_ provider: ProviderBreakdown) -> String {
+        let tokens = provider.usage > 0 ? CostFormatter.formatUsage(provider.usage) : "—"
+        return "\(tokens) · \(CostFormatter.format(provider.estimated_cost))"
     }
 
     /// Convert an ISO-8601 timestamp to a short hour label in `locale`:

@@ -60,6 +60,7 @@ final class CollectorStatusTextTests: XCTestCase {
         S.amountOf("$18.00", "$30.00"),
         S.inDeficit("$3.00"),
         S.uncollected("$1.00"),
+        S.onDemand("$12.34"),
         S.today("$1.00"),
         S.month("$3.00"),
         S.deepSeekEmptyBalance("¥0.00"),
@@ -209,10 +210,26 @@ final class CollectorStatusTextTests: XCTestCase {
                 periodEnd: nil, expired: false, used: 0, limit: 0).usage.status_text,
             AzureOpenAICollector.formatStatusText(deploymentName: "gpt-4o", model: "gpt-4o-2024-08-06"),
             DeepgramCollector.formatStatusText(.init(requests: 1, hours: 1.5)),
+            OpenRouterCollector().buildResult(
+                credits: .init(totalCredits: 50, totalUsage: 19), keyInfo: nil).usage.status_text,
+            KiloCollector().buildResult(.init(
+                creditsTotalMuUsd: 20_000_000, creditsRemainingMuUsd: 13_000_000, subscriptionUsageUsd: nil,
+                subscriptionBaseUsd: nil, subscriptionBonusUsd: nil, tier: nil, nextBillingAt: nil)).usage.status_text,
+            PerplexityCollector().buildResult(.init(
+                response: .init(
+                    balanceCents: 1_500, renewalDateTs: 1_800_000_000, currentPeriodPurchasedCents: 0,
+                    creditGrants: [.init(type: "recurring", amountCents: 2_000, expiresAtTs: nil)],
+                    totalUsageCents: 500),
+                now: Date(timeIntervalSince1970: 1_790_000_000))).usage.status_text,
+            CursorCollector().buildResult(.init(
+                membershipType: "pro", planUsedCents: 1_100, planLimitCents: 2_000, planRemainingCents: 900,
+                onDemandUsedCents: 1_234, onDemandLimitCents: 5_000, billingCycleEnd: nil,
+                totalPercentUsed: 55)).usage.status_text,
         ]
         // The template words these lines are made of; amounts, currency codes and
         // model ids are allowed to stay.
-        let templateWords = #"\b(left|keys|req|tok|this month|of|Balance|unavailable|Deployment|Model|requests?|audio hrs)\b"#
+        let templateWords =
+            #"\b(left|used|keys|req|tok|this month|of|[Bb]alance|On-Demand|unavailable|Deployment|Model|requests?|audio hrs)\b"#
         for line in lines {
             XCTAssertEqual(render(line, in: "en"), line)
             let shown = render(line, in: "zh-Hans")
