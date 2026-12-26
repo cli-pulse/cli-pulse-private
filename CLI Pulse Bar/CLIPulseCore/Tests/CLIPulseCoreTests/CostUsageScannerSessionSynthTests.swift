@@ -417,6 +417,37 @@ final class CostUsageScannerSessionSynthTests: XCTestCase {
                        "live process scan must win over JSONL synthesis when non-empty")
     }
 
+    /// 1.68: not signed in, a session in use has its log's figures too. A log
+    /// that no process was found for, and a subagent's, have no row of their own.
+    func testResolveLocalSessionsGivesASessionInUseItsLogsFigures() {
+        let now = Date()
+        let iso = ISO8601DateFormatter()
+        func scanRow(_ pid: Int, _ provider: String) -> SessionRecord {
+            SessionRecord(
+                id: "local-\(pid)-1800000000", name: provider.lowercased(), provider: provider, project: "shop",
+                device_name: "TestMac", started_at: iso.string(from: now.addingTimeInterval(-7_200)),
+                last_active_at: iso.string(from: now), status: "Running", total_usage: 10_800, estimated_cost: 0,
+                cost_status: "Unavailable", requests: 160, error_count: 0, collection_confidence: "high")
+        }
+        func log(_ id: String, _ provider: String, subagent: Bool = false) -> CostUsageScanResult.ActiveSessionCandidate {
+            .init(provider: provider, filePath: "/tmp/\(id).jsonl", projectName: "shop", projectRoot: nil, sessionId: id,
+                  lastModified: now.addingTimeInterval(subagent ? -1 : -5), totalTokens: 4_200, totalCost: 0.5,
+                  messageCount: 7, isSubagent: subagent)
+        }
+        let resolved = DataRefreshManager.resolveLocalSessions(
+            scannerSessions: [scanRow(1, "Claude"), scanRow(2, "Gemini")],
+            scanResult: CostUsageScanResult(entries: [], activeSessionCandidates: [
+                log("a", "Claude"), log("b", "Claude", subagent: true), log("c", "Codex")]),
+            deviceName: "TestMac", now: now)
+        XCTAssertEqual(resolved.map(\.id).sorted(), ["jsonl-claude-a", scanRow(2, "Gemini").id])
+        let claude = resolved.first { $0.provider == "Claude" }
+        XCTAssertEqual(claude?.total_usage, 4_200)
+        XCTAssertEqual(claude?.estimated_cost, 0.5)
+        XCTAssertEqual(claude?.requests, 7)
+        XCTAssertEqual(claude?.started_at, scanRow(1, "Claude").started_at)
+        XCTAssertEqual(claude?.isConfirmedLogRow, true)
+    }
+
     func testResolveLocalSessionsFallsBackToCandidatesWhenScannerEmpty() {
         let now = Date()
         let costScan = CostUsageScanResult(

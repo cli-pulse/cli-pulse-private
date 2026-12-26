@@ -2558,13 +2558,25 @@ internal final class DataRefreshManager {
     /// don't lie about activity. The result is always the concrete session list to
     /// display; callers should also use `.isEmpty` to gate the "No AI tools detected"
     /// risk signal.
+    ///
+    /// 1.68: a scan row whose log is known has the log's figures, as on a paired
+    /// Mac. A log that no process was found for has no row beside the scan's.
     nonisolated static func resolveLocalSessions(
         scannerSessions: [SessionRecord],
         scanResult: CostUsageScanResult,
         deviceName: String,
         now: Date
     ) -> [SessionRecord] {
-        if !scannerSessions.isEmpty { return scannerSessions }
+        if !scannerSessions.isEmpty {
+            let rows = SessionFreshnessFilter.oneRowForEachSession(
+                cloudFresh: scannerSessions,
+                mainLogs: CostUsageScanner.synthesizeSessions(
+                    candidates: scanResult.activeSessionCandidates.filter { !$0.isSubagent },
+                    now: now, deviceName: deviceName),
+                subagentLogs: [],
+                thisMac: Set(scannerSessions.map(\.device_name)))
+            return rows.cloud + rows.local.filter(\.isConfirmedLogRow)
+        }
         guard !scanResult.activeSessionCandidates.isEmpty else { return [] }
         return CostUsageScanner.synthesizeSessions(
             candidates: scanResult.activeSessionCandidates,

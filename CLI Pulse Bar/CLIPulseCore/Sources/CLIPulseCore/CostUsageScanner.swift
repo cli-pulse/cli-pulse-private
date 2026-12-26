@@ -3018,7 +3018,8 @@ public enum CostUsageScanner {
     /// Convert active-session candidates into `SessionRecord`s that the
     /// dashboard / Sessions tab can render. Used by `DataRefreshManager`
     /// when `LocalScanner.shared.scan()` returns no sessions because
-    /// `proc_listallpids` was denied by the App Store sandbox.
+    /// `proc_listallpids` was denied by the App Store sandbox, and for the
+    /// figures of the sessions it does return.
     ///
     /// Dedup rule: keep at most one candidate per `(provider, sessionId)`,
     /// or per `(provider, filePath)` when `sessionId` is nil. Within a

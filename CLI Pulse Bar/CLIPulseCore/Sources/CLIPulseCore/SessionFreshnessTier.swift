@@ -147,8 +147,7 @@ public enum SessionFreshnessTierClassifier {
             case .hidden: break
             }
         }
-        let order = SessionFreshnessFilter.isListedBefore
-        return (active.sorted(by: order), recent.sorted(by: order))
+        return (SessionFreshnessFilter.inListOrder(active), SessionFreshnessFilter.inListOrder(recent))
     }
 }
 

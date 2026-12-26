@@ -146,8 +146,8 @@ internal enum DemoDataProvider {
         // Session names are what each row's producer writes, not English
         // sentences: they are data, shown as-is in every language, and the
         // session-CPU alert below repeats one inside its title. The LoginItem
-        // helper's LocalScanner names a session by its executable
-        // (`programNames`: a file's name, never its path, so
+        // helper's LocalScanner names a session by its program
+        // (`programNames`: the name of a file, package or folder, never a path, so
         // "codex" and "claude"), and the desktop app's process scan, like the
         // Python helper's (`_pretty_name`), by its whole command line, up to
         // 48 characters: "gemini" for the Gemini CLI started as `gemini`.

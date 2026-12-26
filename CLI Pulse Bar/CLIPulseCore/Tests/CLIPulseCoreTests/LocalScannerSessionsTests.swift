@@ -239,6 +239,11 @@ final class LocalScannerSessionsTests: XCTestCase {
         }
         XCTAssertEqual(roots([row(98, "/opt/homebrew/bin/ollama", ["run", "launch"], terminal: true)]), [98],
                        "control: a chat with a model")
+        // A tool no pattern knows, here run with a model that has a known name.
+        XCTAssertEqual(roots([
+            row(99, "/opt/homebrew/bin/ollama", ["launch", "pi", "--model", "kimi-k2.5:cloud"], terminal: true),
+            row(100, under: 99, "/opt/homebrew/bin/node", ["/opt/homebrew/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js"], terminal: true),
+        ]), [99])
     }
 
     // MARK: - A session's CPU

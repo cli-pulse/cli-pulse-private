@@ -408,10 +408,22 @@ final class SessionFreshnessFilterTests: XCTestCase {
     func test_aLogOfAnotherProjectOrTool_leavesTheScanRow() {
         XCTAssertEqual(ids([scanRow(1)], [log("a", project: "blog")]).count, 2)
         XCTAssertEqual(ids([scanRow(1)], [log("a", provider: "Codex")]).count, 2)
+        XCTAssertEqual(ids([scanRow(1, project: "shop ")], [log("a", project: "shop ")]), ["jsonl-claude-a"],
+                       "a folder's name is taken as it is")
         // A process with no project to show is the next best.
         XCTAssertEqual(ids([scanRow(1, project: "unknown")], [log("a")]), ["jsonl-claude-a"])
         XCTAssertEqual(ids([scanRow(1, project: "unknown", started: 60), scanRow(2)], [log("a")]),
                        ["jsonl-claude-a", scanRow(1, started: 60).id], "the same project comes first")
+    }
+
+    /// `claude` in the home folder, and one in another folder that has ended:
+    /// the ended one wrote last, but the process is the other's.
+    func test_everyLogLooksInItsOwnProjectFirst() {
+        let home = (NSHomeDirectory() as NSString).lastPathComponent
+        let rows = list([scanRow(1, project: "unknown")],
+                        [log("ended", project: "blog", written: 30), log("home", project: home, written: 60)])
+        XCTAssertEqual(rows.filter(isRunning).map(\.id), ["jsonl-claude-home"])
+        XCTAssertEqual(rows.count, 2)
     }
 
     func test_twoBusySessions_areTwoRunningRows() {
@@ -444,6 +456,9 @@ final class SessionFreshnessFilterTests: XCTestCase {
         XCTAssertEqual(ids([scanRow(1)], [log("s1", subagent: true)]), [scanRow(1).id])
         // A session with no project to show has its log's.
         XCTAssertEqual(ids([scanRow(1, project: "unknown")], logs), ["jsonl-claude-b"])
+        // In the home folder, which only a log names, also while the main log is silent.
+        let home = (NSHomeDirectory() as NSString).lastPathComponent
+        XCTAssertEqual(ids([scanRow(1, project: "unknown")], [log("s1", project: home, subagent: true)]), [scanRow(1).id])
         // Where no process is seen, as in the App Store edition, and in
         // another folder, it has its row as before.
         XCTAssertEqual(ids([], logs).count, 3)

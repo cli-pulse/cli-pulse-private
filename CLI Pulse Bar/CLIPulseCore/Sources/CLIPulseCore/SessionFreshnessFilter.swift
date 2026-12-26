@@ -205,12 +205,13 @@ public enum SessionFreshnessFilter {
     }
 
     /// 1.68: a session of this Mac that is in use has two rows, its process's
-    /// (from the account) and its log's. They become one: the log's figures,
+    /// (on a paired Mac from the account) and its log's. They become one: the log's figures,
     /// and the scan's proof that it runs.
     ///
     /// A process has no session id to go by. A log is that of a process of the
     /// same tool, already running when the log was last written: in the same
     /// project, else one with no project to show; of several, the last started.
+    /// Every log looks in its own project before any takes the next best.
     ///
     /// A subagent's log stands for no process. It is part of a session, so it
     /// has a row of its own only when this Mac runs none in its project.
@@ -222,18 +223,32 @@ public enum SessionFreshnessFilter {
     ) -> (cloud: [SessionRecord], local: [SessionRecord]) {
         var open = cloudFresh.filter { $0.isProcessScanRow && thisMac.contains($0.device_name) }
         func place(_ row: SessionRecord) -> String { "\(row.provider)|\(row.project)" }
-        var running = Set(open.map(place))
-        var taken: Set<String> = []
+        // The scan gives the home folder no project; a log names it.
+        let homeFolder = (NSHomeDirectory() as NSString).lastPathComponent
+        func scanPlace(_ row: SessionRecord) -> String {
+            "\(row.provider)|\(row.displayProject == nil ? homeFolder : row.project)"
+        }
+        var running = Set(open.map(scanPlace))
+
+        var scans: [String: SessionRecord] = [:]
+        for inItsProject in [true, false] {
+            for log in mainLogs where scans[log.id] == nil {
+                let written = log.lastActiveDate ?? .distantPast
+                let possible = open.filter { row in
+                    row.provider == log.provider && (row.startedDate ?? .distantFuture) <= written
+                        && (inItsProject ? scanPlace(row) == place(log) : row.displayProject == nil)
+                }
+                guard let scan = possible.max(by: {
+                    ($0.startedDate ?? .distantPast, $0.id) < ($1.startedDate ?? .distantPast, $1.id)
+                }) else { continue }
+                open.removeAll { $0.id == scan.id && $0.device_name == scan.device_name }
+                scans[log.id] = scan
+            }
+        }
+        let taken = Set(scans.values.map { "\($0.device_name)|\($0.id)" })
 
         let mains = mainLogs.map { log -> SessionRecord in
-            let written = log.lastActiveDate ?? .distantPast
-            let possible = open.filter { $0.provider == log.provider && ($0.startedDate ?? .distantFuture) <= written }
-            let sameProject = possible.filter { $0.project == log.project }
-            guard let scan = (sameProject.isEmpty ? possible.filter { $0.displayProject == nil } : sameProject)
-                .max(by: { ($0.startedDate ?? .distantPast, $0.id) < ($1.startedDate ?? .distantPast, $1.id) })
-            else { return log }
-            open.removeAll { $0.id == scan.id && $0.device_name == scan.device_name }
-            taken.insert("\(scan.device_name)|\(scan.id)")
+            guard let scan = scans[log.id] else { return log }
             running.insert(place(log))
             return SessionRecord(
                 id: log.id, name: log.name, provider: log.provider, project: log.project,
@@ -300,7 +315,7 @@ public enum SessionFreshnessFilter {
         for l in localFresh {
             merged[key(l)] = l
         }
-        return merged.values.sorted(by: isListedBefore)
+        return inListOrder(Array(merged.values))
     }
 
     /// Most-recently-active first. Use the robust
@@ -310,12 +325,15 @@ public enum SessionFreshnessFilter {
     ///
     /// One scan gives all its rows the same time, so the last started comes
     /// first among them, then the id: without that the rows changed places at
-    /// every refresh.
-    static func isListedBefore(_ lhs: SessionRecord, _ rhs: SessionRecord) -> Bool {
-        func order(_ s: SessionRecord) -> (Date, Date, String) {
-            (sharedISO8601Parse(s.last_active_at) ?? .distantPast,
-             sharedISO8601Parse(s.started_at) ?? .distantPast, s.id)
+    /// every refresh. The dates are read once for each row, not in every
+    /// comparison.
+    static func inListOrder(_ rows: [SessionRecord]) -> [SessionRecord] {
+        rows.map { row in
+            (order: (sharedISO8601Parse(row.last_active_at) ?? .distantPast,
+                     sharedISO8601Parse(row.started_at) ?? .distantPast, row.id),
+             row: row)
         }
-        return order(lhs) > order(rhs)
+        .sorted { $0.order > $1.order }
+        .map(\.row)
     }
 }

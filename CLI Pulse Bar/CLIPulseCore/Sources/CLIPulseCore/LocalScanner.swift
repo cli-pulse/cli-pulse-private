@@ -311,8 +311,8 @@ public final class LocalScanner: @unchecked Sendable {
     /// `KERN_PROCARGS2` via sysctl to get argv[0..n], for the name the program
     /// was started by and for its script (`programNames`).
     ///
-    /// Only this user's processes: of another's the kernel gives no start, no
-    /// parent and no arguments. `internal` so tests can read a row.
+    /// Only this user's processes: `proc_pidinfo` gives nothing of another's.
+    /// `internal` so tests can read a row.
     func listProcesses(nowEpoch: Int) -> [ProcessRow] {
         var pidBuf = [pid_t](repeating: 0, count: 8192)
         let bufSize = Int32(pidBuf.count * MemoryLayout<pid_t>.size)
@@ -593,8 +593,13 @@ public final class LocalScanner: @unchecked Sendable {
         let first = row.arguments.dropFirst(script + 1).first ?? ""
         if noSessionArguments.contains(first) || first.hasPrefix("--bg-") { return false }
         // `ollama launch claude`, and the menu that `ollama` alone opens, wait
-        // for the tool they start: the session is that tool's.
-        if program == "ollama", first == "launch" || row.arguments.count == 1 { return false }
+        // for the tool they start: the session is that tool's. One that no
+        // pattern knows (`ollama launch pi`) leaves it with Ollama.
+        if program == "ollama" {
+            let launched = row.arguments.dropFirst(2).first ?? ""
+            let knowsLaunched = launched.isEmpty || launched.hasPrefix("-") || shared.detectProvider(launched) != nil
+            if row.arguments.count == 1 || (first == "launch" && knowsLaunched) { return false }
+        }
 
         let isInApp = row.path.contains(".app/Contents/")
             && (row.path.hasPrefix("/Applications/") || row.path.hasPrefix(home + "/Applications/"))
