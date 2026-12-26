@@ -126,8 +126,8 @@ line on what it is used for in the script's tables.
 The cost estimates use two tables in `CLIPulseCore`: `ClaudePricingTable.swift`
 and `CodexPricingTable.swift`. Each names the version it was last compared for,
 and `scripts/check_prices_version.sh` (Repo Hygiene, every PR) fails until that
-is the version of the release. In the release PR of a new major.minor, compare
-them with the vendors' pages:
+is the major.minor of the release. In the release PR of a new major.minor,
+compare them with the vendors' pages:
 
 ```bash
 curl -fsS https://platform.claude.com/docs/en/about-claude/pricing.md | grep -E '^(\||#{2,4} |\*<sup)'
@@ -175,8 +175,11 @@ still shows no dialog on that macOS; CI cannot see one. It must exit 0.
 **Exit code 6 of `build-appstore.sh`** means that the build is finished, and
 uploaded with `--upload`, but its crash symbols are not in Sentry, so nobody can
 read a crash report of it. A script that calls it goes on after 6, and moves
-`SYMBOLS-NOT-SENT.txt` together with the archive. Run the command in that file
-from its folder, then delete the file; the next build does not start before.
+`SYMBOLS-NOT-SENT.txt` together with the archive into a new folder, one for each
+run: the command names the archive by its file name, and a second note in the
+same folder would replace the first. Run the command in that file from its
+folder, then delete the file. While it is in `build/appstore`, the next build
+does not start.
 
 Four scripts write to App Store Connect, and the order matters. The listing and
 screenshot pushers write only to an editable version, and a submitted version
@@ -350,8 +353,9 @@ DEV_ID_APP="Developer ID Application: <Name> (<TEAMID>)" \
 # the DMG, the app against a requirement pinning bundle id AND team,
 # spctl --assess --type execute on the app, its version/build above the last
 # release's, a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md), and no
-# SYMBOLS-NOT-SENT.txt in <dir>. If it is there (exit code 6), run the command
-# in it from <dir> and delete it. Do not build again: the DMG is finished.
+# SYMBOLS-NOT-SENT.txt in <dir>. If it is there (exit code 6, or a build made
+# with --no-sentry), run the command in it from <dir> and delete it. Do not
+# build again: the DMG is finished.
 
 # 1. the release
 gh release create app-v1.54.0 --repo cli-pulse/cli-pulse-distrib --latest \
