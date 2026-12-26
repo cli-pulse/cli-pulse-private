@@ -2,6 +2,7 @@ name: Helper CI
 
 on:
   push:
+    branches: [main]
     paths:
       - 'helper/**'
       - 'scripts/check_helper_version_sync.sh'
