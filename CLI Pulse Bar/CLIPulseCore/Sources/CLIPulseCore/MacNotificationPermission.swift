@@ -48,7 +48,7 @@ extension AppState {
     /// (1.68): who neither opened Alerts nor turned a switch on has "Desktop
     /// notifications" on and gets none.
     public func offersToAsk(_ answer: MacNotificationPermission.Answer?) -> Bool {
-        answer == .neverAsked && notificationsEnabled && mayAskToNotify && !isDemoMode
+        answer == .neverAsked && notificationsEnabled && mayAskToNotify
     }
 }
 #endif
