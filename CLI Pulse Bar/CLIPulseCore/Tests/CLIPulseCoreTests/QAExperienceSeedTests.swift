@@ -601,7 +601,7 @@ final class QAExperienceSeedTests: XCTestCase {
         try XCTUnwrap(
             UserDefaults(
                 suiteName:
-                    "QAExperienceSeedTests.\(UUID().uuidString)"
+                    TestFiles.suite("QAExperienceSeedTests")
             )
         )
     }

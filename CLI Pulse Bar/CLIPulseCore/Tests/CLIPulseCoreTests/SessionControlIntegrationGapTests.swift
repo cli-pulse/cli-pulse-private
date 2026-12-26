@@ -45,7 +45,7 @@ final class SessionControlIntegrationGapTests: XCTestCase {
         runtimeEnvironment: CLIPulseRuntimeEnvironment = .current
     ) -> AppState {
         let suiteName =
-            "SessionControlIntegrationGapTests.\(UUID().uuidString)"
+            TestFiles.suite("SessionControlIntegrationGapTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         testDefaultSuites.append(suiteName)

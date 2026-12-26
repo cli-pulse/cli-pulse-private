@@ -638,7 +638,7 @@ final class HelperCachePurgeTests: XCTestCase {
     }
 
     private func isolatedDefaults() -> UserDefaults {
-        let name = "HelperCachePurgeTests.\(UUID().uuidString)"
+        let name = TestFiles.suite("HelperCachePurgeTests")
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return defaults

@@ -17,7 +17,7 @@ final class AppPermissionMigrationCheckerTests: XCTestCase {
     /// bleed across runs. App-group defaults can persist between test
     /// invocations on the same machine; a per-test suite avoids that.
     private func makeTestSuite() -> (UserDefaults, String) {
-        let name = "test.cli-pulse.perm-migration.\(UUID().uuidString)"
+        let name = TestFiles.suite("test.cli-pulse.perm-migration")
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return (defaults, name)

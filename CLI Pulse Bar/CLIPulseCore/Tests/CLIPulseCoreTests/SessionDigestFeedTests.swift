@@ -18,7 +18,7 @@ final class SessionDigestFeedTests: XCTestCase {
         folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("SessionDigestFeedTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: claudeRoot, withIntermediateDirectories: true)
-        suite = "SessionDigestFeedTests-\(UUID().uuidString)"
+        suite = TestFiles.suite("SessionDigestFeedTests")
     }
 
     override func tearDown() async throws {

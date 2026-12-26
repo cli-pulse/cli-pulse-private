@@ -240,7 +240,7 @@ final class YieldScoreTests: XCTestCase {
     /// the installer, passed everything (review of #610).
     @MainActor
     func testCardReadsThisMacsPairingAndTheInstallersHelper() async {
-        let suite = "YieldScoreTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("YieldScoreTests")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(

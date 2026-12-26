@@ -115,7 +115,7 @@ final class IntentSpeechTests: XCTestCase {
             struct Provider: Decodable { var name: String; var usage: Int; var quota: Int?; var percent: Double? }
             var providers: [Provider]
         }
-        let suite = "IntentSpeechTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("IntentSpeechTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(

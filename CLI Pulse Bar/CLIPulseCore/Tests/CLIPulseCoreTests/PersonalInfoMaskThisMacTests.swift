@@ -108,7 +108,7 @@ final class PersonalInfoMaskThisMacTests: XCTestCase {
     @MainActor
     func testTheAppNumbersThisMacByThePairingItRead() {
         let user = "00000000-0000-0000-0000-aaaaaaaaaaaa"
-        let suiteName = "PersonalInfoMaskThisMacTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("PersonalInfoMaskThisMacTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let state = AppState(

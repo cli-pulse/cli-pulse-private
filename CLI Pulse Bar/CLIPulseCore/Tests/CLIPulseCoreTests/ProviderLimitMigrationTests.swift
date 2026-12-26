@@ -32,7 +32,7 @@ final class ProviderLimitMigrationTests: XCTestCase {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         ownerSuiteName =
-            "ProviderLimitMigrationTests-\(UUID().uuidString)"
+            TestFiles.suite("ProviderLimitMigrationTests")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults

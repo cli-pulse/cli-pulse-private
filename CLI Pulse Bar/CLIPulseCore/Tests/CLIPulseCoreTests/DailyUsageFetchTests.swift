@@ -91,7 +91,7 @@ final class DailyUsageFetchTests: XCTestCase {
 
     @MainActor
     private func state(api: APIClient) -> (AppState, () -> Void) {
-        let suite = "DailyUsageFetchTests-\(UUID().uuidString)"
+        let suite = TestFiles.suite("DailyUsageFetchTests")
         let defaults = UserDefaults(suiteName: suite)!
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),

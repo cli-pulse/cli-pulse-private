@@ -1145,7 +1145,7 @@ final class DemoCostSummaryRowsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "DemoCostSummaryRowsTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("DemoCostSummaryRowsTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 
@@ -1232,7 +1232,7 @@ final class DemoCostSummaryRowsTests: XCTestCase {
 @MainActor
 final class AppStateRefreshRouteTests: XCTestCase {
     func testTheOverviewsRouteIsTheRefreshRoute() {
-        let suiteName = "AppStateRefreshRouteTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("AppStateRefreshRouteTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let state = AppState(

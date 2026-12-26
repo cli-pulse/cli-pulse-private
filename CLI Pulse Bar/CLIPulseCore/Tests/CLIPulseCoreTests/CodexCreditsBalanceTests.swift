@@ -201,7 +201,7 @@ final class CodexCreditsBalanceTests: XCTestCase {
 
     /// A throwaway suite, so no test reads or writes the app group's memory.
     private func isolatedMemory() -> (CodexCreditsMemory, () -> Void) {
-        let suite = "com.clipulse.tests.codex-credits.\(UUID().uuidString)"
+        let suite = TestFiles.suite("com.clipulse.tests.codex-credits")
         let defaults = UserDefaults(suiteName: suite)!
         return (CodexCreditsMemory(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
     }

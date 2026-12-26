@@ -8,7 +8,7 @@ final class AlertThresholdsTests: XCTestCase {
     override func setUp() {
         super.setUp()
         // Isolated suite so tests don't pollute the user's real defaults.
-        defaults = UserDefaults(suiteName: "AlertThresholdsTests-\(UUID().uuidString)")!
+        defaults = UserDefaults(suiteName: TestFiles.suite("AlertThresholdsTests"))!
     }
 
     override func tearDown() {

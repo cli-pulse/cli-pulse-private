@@ -185,7 +185,7 @@ final class ArchiveTokenBasisTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("basis-mgr-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let suite = "basis-\(UUID().uuidString)"
+        let suite = TestFiles.suite("basis")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let manager = DailyUsageArchiveManager(root: root, defaults: defaults)

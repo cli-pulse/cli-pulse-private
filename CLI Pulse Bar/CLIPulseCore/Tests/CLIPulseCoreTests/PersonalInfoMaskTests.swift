@@ -334,7 +334,7 @@ final class PersonalInfoMaskTests: XCTestCase {
     }
 
     private static func makeDefaults() throws -> (UserDefaults, String) {
-        let suite = "PersonalInfoMaskTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("PersonalInfoMaskTests")
         return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
     }
 }

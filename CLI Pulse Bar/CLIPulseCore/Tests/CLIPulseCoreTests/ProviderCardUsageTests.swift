@@ -846,7 +846,7 @@ final class ProviderCardTodayAgreesTests: XCTestCase {
     /// cards would otherwise drop to this Mac's figures under "All devices"
     /// until the next refresh. An answer with no rows replaces them.
     func testAFailedFetchKeepsTheAccountsRows() {
-        let suite = "ProviderCardTodayAgreesTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ProviderCardTodayAgreesTests")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         // Not the app's bundle: quarantined, so nothing reaches the real
@@ -984,7 +984,7 @@ final class DemoProviderCardHistoryTests: XCTestCase {
     /// Demo on the Mac is a signed-in account, so its cards read these rows.
     @MainActor
     func testDemoOnTheMacGivesTheCardsTheAccountsRows() {
-        let suite = "DemoProviderCardHistoryTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("DemoProviderCardHistoryTests")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(
@@ -1167,7 +1167,7 @@ final class DemoProviderCardHistoryTests: XCTestCase {
 
     @MainActor
     private func demoState() -> AppState {
-        let suite = "DemoProviderCardHistoryTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("DemoProviderCardHistoryTests")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(

@@ -16,7 +16,7 @@ final class RemoteControlKillSwitchTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "kill-switch-\(UUID().uuidString)"
+        suite = TestFiles.suite("kill-switch")
         d = UserDefaults(suiteName: suite)
     }
     override func tearDown() {

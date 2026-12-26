@@ -932,7 +932,7 @@ final class QARuntimeSideEffectPolicyTests: XCTestCase {
         defaults: UserDefaults,
         suiteName: String
     ) {
-        let suiteName = "QARuntimeSideEffectPolicyTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("QARuntimeSideEffectPolicyTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         return (defaults, suiteName)

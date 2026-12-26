@@ -381,7 +381,7 @@ final class CodexEstimateChangeNoteTests: XCTestCase {
     // MARK: - Storage
 
     func testRoundTripsThroughDefaults() throws {
-        let suite = "codex-note-\(UUID().uuidString)"
+        let suite = TestFiles.suite("codex-note")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertNil(Note.load(from: defaults))

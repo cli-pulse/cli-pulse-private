@@ -297,7 +297,7 @@ final class ThisMacPairingAppStateTests: XCTestCase {
     /// in the production runtime that can. It must not ask, and must not read
     /// the Keychain or the helper's status to decide that.
     func testDemoModeNeverAsksEvenWhereTheRuntimeCouldPair() {
-        let suiteName = "ThisMacPairingAppStateTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("ThisMacPairingAppStateTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let state = AppState(
@@ -323,7 +323,7 @@ final class ThisMacPairingAppStateTests: XCTestCase {
     func testTheProductionPathDecidesFromTheAppGroupRecordAlone() {
         let user = "00000000-0000-0000-0000-aaaaaaaaaaaa"
         let device = "8f0c3a52-1111-4c1e-9d7e-3b1f5d0a2c44"
-        let suiteName = "ThisMacPairingAppStateTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("ThisMacPairingAppStateTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let state = AppState(

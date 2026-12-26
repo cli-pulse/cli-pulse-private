@@ -54,7 +54,7 @@ final class KeychainQuietReadTests: FakeKeychainTestCase {
     // MARK: - Helpers
 
     private func defaults(_ name: String) -> UserDefaults {
-        let suite = "test.keychain-quiet.\(name).\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.keychain-quiet.\(name)")
         suites.append(suite)
         return UserDefaults(suiteName: suite)!
     }

@@ -38,7 +38,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
         super.setUp()
         refusedAtStart = KeychainTestBoundary.refusedCalls(for: "Claude Code-credentials")
         workers = DispatchGroup()
-        cooldownSuite = "test.claude-dialog-policy.\(UUID().uuidString)"
+        cooldownSuite = TestFiles.suite("test.claude-dialog-policy")
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!
         ClaudeCredentials.nowProvider = { [weak self] in self?.now ?? Date() }
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60
@@ -193,7 +193,7 @@ final class ClaudeKeychainDialogPolicyTests: XCTestCase {
 
     /// Settings › Privacy with both Claude switches off.
     private func privacy() -> PrivacySettings {
-        let suite = "test.claude-dialog-policy.privacy.\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.claude-dialog-policy.privacy")
         privacySuites.append(suite)
         let settings = PrivacySettings(defaults: UserDefaults(suiteName: suite)!)
         settings.skipClaudeKeychain = false

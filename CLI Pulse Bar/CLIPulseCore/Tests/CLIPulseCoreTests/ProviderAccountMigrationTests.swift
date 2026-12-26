@@ -8,7 +8,7 @@ final class ProviderAccountMigrationTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "ProviderAccountMigrationTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("ProviderAccountMigrationTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }

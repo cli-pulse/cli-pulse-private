@@ -47,7 +47,7 @@ final class KeychainOpenDialogTests: FakeKeychainTestCase {
     // MARK: - Helpers
 
     private func defaults(_ name: String) -> UserDefaults {
-        let suite = "test.keychain-open-dialog.\(name).\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.keychain-open-dialog.\(name)")
         suites.append(suite)
         return UserDefaults(suiteName: suite)!
     }

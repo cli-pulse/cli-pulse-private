@@ -43,7 +43,7 @@ final class DisplayPreferencesTests: XCTestCase {
     /// language and a currency still chosen. On a domain of this test's own, so
     /// it never empties the shared one under a run going at the same moment.
     func test_aNewTestProcessStartsInSystemDefaultAndDollars_whateverTheLastRunLeft() throws {
-        let suiteName = "DisplayPreferencesTests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("DisplayPreferencesTests")
         let leftover = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { leftover.removePersistentDomain(forName: suiteName) }
         leftover.set("ja", forKey: LocaleOverrideStore.defaultsKey)

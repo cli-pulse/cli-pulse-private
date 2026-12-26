@@ -19,7 +19,7 @@ final class LocalScanConsentTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.consent.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.consent")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

@@ -7,7 +7,7 @@ final class PrivacySettingsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "PrivacySettingsTests-\(UUID().uuidString)"
+        suiteName = TestFiles.suite("PrivacySettingsTests")
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
     }

@@ -195,7 +195,7 @@ final class ScreenshotLaunchTests: XCTestCase {
 
     @MainActor
     func test_applyingARequestEntersDemoOnItsTab() throws {
-        let suite = "ScreenshotLaunchTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ScreenshotLaunchTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -222,7 +222,7 @@ final class ScreenshotLaunchTests: XCTestCase {
     /// reports ERROR, and the capture script stops instead of photographing it.
     @MainActor
     func test_readyIsPrintedOnlyWhenTheAppIsOnTheRequestedScreen() throws {
-        let suite = "ScreenshotLaunchTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ScreenshotLaunchTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         func applied(_ screen: Launch.Screen) -> AppState {
@@ -261,7 +261,7 @@ final class ScreenshotLaunchTests: XCTestCase {
     /// nothing else.
     @MainActor
     func test_readyNeedsTheRequestedScreenShowing_notOnlySelected() throws {
-        let suite = "ScreenshotLaunchTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ScreenshotLaunchTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 

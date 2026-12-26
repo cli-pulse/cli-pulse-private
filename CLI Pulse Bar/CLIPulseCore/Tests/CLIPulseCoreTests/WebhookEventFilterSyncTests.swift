@@ -22,7 +22,7 @@ final class WebhookEventFilterSyncTests: XCTestCase {
     override func setUp() {
         super.setUp()
         WebhookFilterStubProtocol.reset()
-        defaultsSuite = "WebhookEventFilterSyncTests-\(UUID().uuidString)"
+        defaultsSuite = TestFiles.suite("WebhookEventFilterSyncTests")
         defaults = UserDefaults(suiteName: defaultsSuite)
     }
 

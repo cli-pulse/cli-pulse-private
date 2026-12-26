@@ -18,7 +18,7 @@ final class ProviderAccountManagementTests: XCTestCase {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         ownerSuiteName =
-            "ProviderAccountManagementTests-\(UUID().uuidString)"
+            TestFiles.suite("ProviderAccountManagementTests")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults

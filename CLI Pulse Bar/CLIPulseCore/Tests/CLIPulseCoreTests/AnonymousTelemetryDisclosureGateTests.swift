@@ -20,7 +20,7 @@ final class AnonymousTelemetryDisclosureGateTests: XCTestCase {
     }
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "anon-disclosure-\(UUID().uuidString)"
+        let suite = TestFiles.suite("anon-disclosure")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults

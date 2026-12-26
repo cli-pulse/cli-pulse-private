@@ -438,7 +438,7 @@ final class ProviderAccountAPITests: XCTestCase {
     }
 
     func testReadAndWriteFlagsLoadFromIndependentDefaultsKeys() {
-        let suiteName = "ProviderAccountAPITests.\(UUID().uuidString)"
+        let suiteName = TestFiles.suite("ProviderAccountAPITests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

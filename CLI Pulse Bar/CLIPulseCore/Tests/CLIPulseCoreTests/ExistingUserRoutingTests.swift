@@ -27,7 +27,7 @@ final class ExistingUserRoutingTests: XCTestCase {
         super.setUp()
         // A private suite: these assertions must not depend on — or disturb —
         // whatever the developer's own install happens to have written.
-        suiteName = "ExistingUserRoutingTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("ExistingUserRoutingTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

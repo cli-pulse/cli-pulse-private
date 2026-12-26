@@ -11,7 +11,7 @@ final class AppStateProviderAccountSyncTests: XCTestCase {
     override func setUp() {
         super.setUp()
         suiteName =
-            "AppStateProviderAccountSyncTests-\(UUID().uuidString)"
+            TestFiles.suite("AppStateProviderAccountSyncTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
         storageKey =

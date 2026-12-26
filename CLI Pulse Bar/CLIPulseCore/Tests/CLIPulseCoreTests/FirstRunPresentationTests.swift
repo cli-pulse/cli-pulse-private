@@ -129,7 +129,7 @@ final class FirstRunPresentationTests: XCTestCase {
     /// A private suite, never `.standard`. A test that wrote the real domain
     /// would suppress the window on this machine and poison later tests.
     private func makeIsolatedDefaults() throws -> (defaults: UserDefaults, name: String) {
-        let name = "com.clipulse.tests.firstrun.\(UUID().uuidString)"
+        let name = TestFiles.suite("com.clipulse.tests.firstrun")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return (defaults, name)

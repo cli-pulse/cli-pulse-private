@@ -580,7 +580,7 @@ final class CodexResetCreditsReaderTests: XCTestCase {
     func testNotNowClearsTheCardsReading() throws {
         let keys = [LocalScanConsentStore.key, LocalScanConsentStore.v2Key]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
-        let suite = "CodexResetCreditsReaderTests.consent.\(UUID().uuidString)"
+        let suite = TestFiles.suite("CodexResetCreditsReaderTests.consent")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let account = UUID()
         defer {
@@ -661,7 +661,7 @@ final class CodexResetCreditsReaderTests: XCTestCase {
     }
 
     private func isolatedDefaults() -> UserDefaults {
-        let name = "CodexResetCreditsReaderTests.\(UUID().uuidString)"
+        let name = TestFiles.suite("CodexResetCreditsReaderTests")
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return defaults

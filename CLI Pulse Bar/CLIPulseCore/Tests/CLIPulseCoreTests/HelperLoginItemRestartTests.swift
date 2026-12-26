@@ -15,7 +15,7 @@ final class HelperLoginItemRestartTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.login-item-restart.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.login-item-restart")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

@@ -22,7 +22,7 @@ final class LocalScanConsentHelperTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.consent-helper.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.consent-helper")
         helperDefaults = UserDefaults(suiteName: suiteName)
     }
 
@@ -281,8 +281,8 @@ final class LocalScanConsentMirrorAppStateTests: XCTestCase {
     override func setUp() {
         super.setUp()
         notifications = 0
-        suiteName = "com.clipulse.tests.consent-mirror.\(UUID().uuidString)"
-        helperSuiteName = "com.clipulse.tests.consent-mirror.group.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.consent-mirror")
+        helperSuiteName = TestFiles.suite("com.clipulse.tests.consent-mirror.group")
         defaults = UserDefaults(suiteName: suiteName)
         helperDefaults = UserDefaults(suiteName: helperSuiteName)
         savedConsent = [:]
@@ -495,8 +495,8 @@ final class HelperAccountRecordAppStateTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.helper-account.\(UUID().uuidString)"
-        helperSuiteName = "com.clipulse.tests.helper-account.group.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.helper-account")
+        helperSuiteName = TestFiles.suite("com.clipulse.tests.helper-account.group")
         defaults = UserDefaults(suiteName: suiteName)
         helperDefaults = UserDefaults(suiteName: helperSuiteName)
         savedConsent = [:]
