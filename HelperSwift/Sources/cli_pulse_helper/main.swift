@@ -582,8 +582,9 @@ case "daemon":
     signal(SIGTERM, SIG_IGN)
     // SIGPIPE would KILL this daemon, and nothing here was disarming it.
     //
-    // `Framing.writeAll` is a bare `Darwin.write` on the accepted UDS, with no
-    // SO_NOSIGPIPE anywhere in the server. Write a reply to a peer that has
+    // `Framing.writeAll` is a bare `Darwin.write` on the accepted UDS, until
+    // 1.68 with no SO_NOSIGPIPE (`LocalSessionServer.start` sets it now; this
+    // call stays for all other descriptors). Write a reply to a peer that has
     // already closed and the default disposition terminates the process — so
     // `sendResponse`'s `catch { return }`, which was written for EPIPE, never
     // runs: the process is gone before `write()` returns. Verified by

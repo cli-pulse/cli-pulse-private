@@ -212,14 +212,15 @@ final class ApprovalRegistryHookTests: XCTestCase {
         let resolutions = Resolutions(broker)
         let r = ApprovalRegistry(broker: broker)
         let p = try pendingRow(r)
-        let gone = AtomicBool()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { gone.set(true) }
+        var looks = 0
 
         let started = Date()
         let row = try r.waitForDecision(
-            sessionId: "S", approvalId: p.approvalId, timeout: 30, peerClosed: { gone.get() }
+            sessionId: "S", approvalId: p.approvalId, timeout: 30,
+            // There at the first look, gone at the next.
+            peerClosed: { looks += 1; return looks > 1 }
         )
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the next look comes long before the timeout")
         XCTAssertEqual(row.status, .cancelled)
         XCTAssertTrue(r.listPending().isEmpty)
 

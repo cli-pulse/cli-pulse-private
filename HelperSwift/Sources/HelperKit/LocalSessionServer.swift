@@ -201,6 +201,14 @@ public final class LocalSessionServer: @unchecked Sendable {
             connsLock.unlock()
         }
 
+        // A reply to a client that has gone must be an error (EPIPE), not a
+        // SIGPIPE that ends the process. Every accepted socket inherits this
+        // from the listener. Set on the accepted one it would come too late
+        // for a client that is gone by then: that socket takes no option any
+        // more (EINVAL), but the reply to it still raises the signal.
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
         if Darwin.listen(fd, 8) != 0 {
             let msg = errnoMsg()
             Darwin.close(fd)
@@ -273,7 +281,13 @@ public final class LocalSessionServer: @unchecked Sendable {
             conns.append(connFD)
             connsLock.unlock()
             let connThread = Thread { [weak self] in
-                self?.serveConnection(fd: connFD)
+                guard let self else {
+                    // Stopped and released before this thread ran: nobody
+                    // else closes the connection.
+                    Darwin.close(connFD)
+                    return
+                }
+                self.serveConnection(fd: connFD)
             }
             connThread.name = "cli-pulse-uds-conn"
             connThread.start()
@@ -1262,14 +1276,14 @@ public final class LocalSessionServer: @unchecked Sendable {
     }
 
     /// Has the other side closed this connection? Looks without waiting and
-    /// takes nothing from the stream. Only an end of stream or a real error
-    /// counts: nothing to read yet, or an interrupted call, is an open one.
+    /// takes nothing from the stream. It asks about our writing side, because
+    /// the reading side misleads: a client that only ended its own writing
+    /// still waits for the answer, and one that left an unread byte behind is
+    /// gone all the same. A look that fails (EINTR) counts as open.
     static func peerHasClosed(_ fd: Int32) -> Bool {
-        var byte: UInt8 = 0
-        let n = Darwin.recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
-        let error = errno
-        if n >= 0 { return n == 0 }
-        return error != EAGAIN && error != EWOULDBLOCK && error != EINTR
+        var look = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        guard Darwin.poll(&look, 1, 0) > 0 else { return false }
+        return Int32(look.revents) & (POLLHUP | POLLERR | POLLNVAL) != 0
     }
 
     private func sendResponse(fd: Int32, response: WireResponse) throws {
