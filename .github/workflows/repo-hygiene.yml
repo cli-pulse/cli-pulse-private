@@ -50,6 +50,7 @@ jobs:
       # The repo is named `cli-pulse-private` and is PUBLIC. This is the guard
       # that keeps internal engineering documents out of it.
       - run: bash scripts/check_no_internal_docs.sh
+      - run: bash scripts/test_check_no_internal_docs.sh
 
       # One number, one migration, forever. Also path-blind here: a PR touching
       # only backend/supabase/ does not match swift-ci's filter either.

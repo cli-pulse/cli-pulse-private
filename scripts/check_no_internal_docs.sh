@@ -89,6 +89,24 @@ DECLARATIONS=(
     'internal engineering document'
 )
 
+# LAYER 3 — a release note that carries the release's own to-do list.
+#
+# Notes say what changed for users, which limits they can meet, the release
+# texts, and what shipped when. The steps and checks of a release belong in
+# cli-pulse-internal. A heading that starts with one of these is that list.
+NOTE_HEADINGS=(
+    'Release gate'
+    'Shipping'
+    'Before submitting'
+    'This release PR'
+)
+
+# From 1.64.0 on: older notes keep the short sections of these names they were published with.
+predates_note_rule() {
+    [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\. ]] || return 1
+    (( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} < 1064 ))
+}
+
 # Paths that match a rule above but are deliberately public. Each needs a
 # comment saying why — an unexplained entry is how a gate rots into a no-op.
 ALLOWLIST=(
@@ -150,6 +168,17 @@ while IFS= read -r f; do
         esac
     fi
 
+    if [[ -z "$matched" && -f "$f" && "$f" == docs/release-notes/*.md ]] && ! predates_note_rule "$base"; then
+        while IFS= read -r heading; do
+            for h in "${NOTE_HEADINGS[@]}"; do
+                if [[ "$heading" == "$h"* ]]; then
+                    matched="release steps under the heading \"$heading\""
+                    break 2
+                fi
+            done
+        done < <(sed -nE 's/^#{1,6}[[:space:]]+//p' "$f")
+    fi
+
     [[ -n "$matched" ]] && offenders="${offenders}${f} — ${matched}"$'\n'
 done < <(git ls-files)
 
@@ -172,6 +201,8 @@ if [[ -n "$offenders" ]]; then
       git clone git@github.com:cli-pulse/cli-pulse-internal.git
       cp <file> cli-pulse-internal/private-repo-root-docs/
       git rm <file>
+
+  Of a release note, move only the section that is named above.
 
   If a file genuinely belongs in public — a design note written for users,
   say — rename it so it does not read as an internal document, or add its
