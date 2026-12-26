@@ -196,6 +196,10 @@ public struct ClaudeWebStrategy: ClaudeSourceStrategy, Sendable {
         return nil
     }
 
+    /// The source of figures read from the snapshot file, not from claude.ai.
+    /// `ClaudeSourceResolver` does not write them back to it.
+    static let helperSnapshotLabel = "helper-web"
+
     /// Read a complete pre-fetched snapshot from the helper.
     /// Path: ~/.clipulse/claude_snapshot.json
     ///
@@ -223,7 +227,7 @@ public struct ClaudeWebStrategy: ClaudeSourceStrategy, Sendable {
     static func readHelperSnapshot() -> ClaudeSnapshot? {
         ClaudeHelperContract.readSnapshot(
             maxAge: ClaudeHelperContract.maxSnapshotAge,
-            sourceLabel: "helper-web"
+            sourceLabel: helperSnapshotLabel
         )
     }
 
