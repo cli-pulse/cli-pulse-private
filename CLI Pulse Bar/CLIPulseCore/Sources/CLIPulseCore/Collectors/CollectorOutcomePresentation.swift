@@ -248,15 +248,26 @@ public struct CollectorOutcomePresentation: Sendable, Equatable {
                 severity: .attention
             )
 
+        case .failed(.forbidden):
+            // 1.68. The status does not say why: a missing permission, a blocked
+            // country or network, a bot check and a revoked key all answer 403.
+            // The text names them and claims none. Connecting again, the advice
+            // of `.auth`, gets the same answer in all but the last case.
+            return .init(
+                label: L10n.collectorStatus.forbidden,
+                nextStep: L10n.collectorStatus.forbiddenHint(providerName),
+                severity: .attention
+            )
+
         case .failed(.retired):
             // Only the Gemini collector reports this today
             // (`CollectorError.retired(.geminiCLIPersonalAccounts)`), so the
             // text names Gemini CLI and its replacement outright. A second
             // producer needs its own text here, not this one.
             //
-            // Before this case existed the same response arrived as a 403,
-            // i.e. `.auth`, whose advice is to reconnect: the one thing that
-            // cannot help.
+            // Before this case existed the same response arrived as a 403, then
+            // filed under `.auth`, whose advice is to reconnect: the one thing
+            // that cannot help.
             return .init(
                 label: L10n.collectorStatus.retiredForPersonalAccounts,
                 nextStep: L10n.collectorStatus.geminiCLIRetiredHint,

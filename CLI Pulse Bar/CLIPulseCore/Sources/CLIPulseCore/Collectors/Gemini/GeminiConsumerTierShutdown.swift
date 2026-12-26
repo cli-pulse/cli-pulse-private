@@ -51,9 +51,9 @@ import Foundation
 /// with no `currentTier` and the consumer tier listed under `ineligibleTiers`
 /// with reason `UNSUPPORTED_CLIENT`; the quota call that follows then fails
 /// with a 403 (`SUBSCRIPTION_REQUIRED`) that says nothing about the shutdown.
-/// Read on its own, that 403 looks like a lapsed sign-in, and the user is told
-/// to reconnect, which cannot work: Google refuses this account through this
-/// client, however fresh the token.
+/// Read on its own, that 403 could be a permission, the network or a lapsed
+/// sign-in, and nothing the user does about those can work: Google refuses
+/// this account through this client, however fresh the token.
 ///
 /// Workspace, education and licensed (Standard/Enterprise) accounts are not
 /// part of the shutdown, and Google may still list the consumer tier as

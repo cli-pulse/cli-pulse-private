@@ -1144,6 +1144,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "collector_status.no_browser_session_hint" = "Inicia sesión en %@ desde tu navegador y haz clic en «Actualizar» (⌘R). También puedes cambiar su «Fuente de cookies» a «Manual» y pegar tu cookie.";
 "collector_status.auth_failed" = "Error de autenticación";
 "collector_status.auth_failed_hint" = "Vuelve a conectar %@: su credencial guardada fue rechazada.";
+"collector_status.forbidden" = "Solicitud rechazada";
+"collector_status.forbidden_hint" = "%@ rechazó la solicitud (HTTP 403). Puede que tu cuenta, sus permisos o tu red no la permitan, o que la clave o el inicio de sesión ya no sean válidos.";
 "collector_status.failed_other_hint" = "Esto es cosa nuestra: la comprobación no pudo completarse. Una actualización lo arreglará.";
 "collector_status.retired_personal_accounts" = "Ya no disponible para cuentas personales";
 

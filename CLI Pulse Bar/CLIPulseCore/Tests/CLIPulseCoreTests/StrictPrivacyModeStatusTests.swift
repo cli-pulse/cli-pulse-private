@@ -97,6 +97,12 @@ final class StrictPrivacyModeStatusTests: XCTestCase {
                        .notReady(.strictPrivacyModeCookies))
         // Negative control: the same error with nothing skipped is what it was.
         XCTAssertEqual(CollectorRunner.failureOutcome(missing, strictPrivacySkips: []), .failed(.auth))
+
+        // The same for a request that went out without the cookie and was refused.
+        let refused = CollectorError.httpError(status: 403, provider: "Cursor")
+        XCTAssertEqual(CollectorRunner.failureOutcome(refused, strictPrivacySkips: [.browserCookies]),
+                       .notReady(.strictPrivacyModeCookies))
+        XCTAssertEqual(CollectorRunner.failureOutcome(refused, strictPrivacySkips: []), .failed(.forbidden))
     }
 
     func test_aFailureOfAnotherKind_keepsItsOwnCategory() {

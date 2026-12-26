@@ -49,6 +49,25 @@ final class BedrockCollectorTests: XCTestCase {
         XCTAssertNotNil(req.value(forHTTPHeaderField: "x-amz-content-sha256"))
     }
 
+    // MARK: - HTTP 403
+
+    /// 403 can be a permission, a country or a network. Collectors that sign with
+    /// a key leave it to the shared category; only 401 is the key's own refusal.
+    func test_keyCollectorsLeave403ToTheSharedCategory() throws {
+        let collectors = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CLIPulseCore/Collectors")
+        for name in ["Bedrock", "Chutes", "CrossModel", "ElevenLabs", "Groq", "LLMProxy", "Moonshot", "Poe"] {
+            let source = try String(contentsOf: collectors.appendingPathComponent("\(name)Collector.swift"), encoding: .utf8)
+            let code = source.split(separator: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            XCTAssertTrue(code.contains("401"), "\(name): control")
+            XCTAssertFalse(code.contains("403"), name)
+            XCTAssertTrue(code.contains("CollectorError.httpError(status: status"), name)
+        }
+    }
+
     // MARK: - parseTotalCost (filter Bedrock service)
 
     func test_parseTotalCost_sums_bedrock_only() throws {

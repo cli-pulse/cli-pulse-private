@@ -1230,6 +1230,8 @@
 "collector_status.no_browser_session_hint" = "请在浏览器中登录 %@，然后点按「刷新」（⌘R）。也可以将它的「Cookie 来源」设为「手动」，再粘贴你的 Cookie。";
 "collector_status.auth_failed" = "认证失败";
 "collector_status.auth_failed_hint" = "重新连接 %@——保存的凭据被拒绝了。";
+"collector_status.forbidden" = "请求被拒绝";
+"collector_status.forbidden_hint" = "%@ 拒绝了请求（HTTP 403）。可能是账户、权限或网络不允许，也可能是密钥或登录已失效。";
 "collector_status.failed_other_hint" = "这是我们的问题——这次检查没能完成，后续更新会修复。";
 "collector_status.retired_personal_accounts" = "已停止支持个人账户";
 

@@ -1243,6 +1243,8 @@
 "collector_status.no_browser_session_hint" = "ブラウザで %@ にサインインしてから、「更新」（⌘R）をクリックしてください。「Cookie ソース」を「手動」にして Cookie を貼り付けることもできます。";
 "collector_status.auth_failed" = "認証に失敗";
 "collector_status.auth_failed_hint" = "%@ を再接続してください。保存された認証情報が拒否されました。";
+"collector_status.forbidden" = "リクエストが拒否されました";
+"collector_status.forbidden_hint" = "%@ がリクエストを拒否しました（HTTP 403）。アカウント、権限、ネットワークのいずれかで許可されていないか、キーまたはサインインが無効になっている可能性があります。";
 "collector_status.failed_other_hint" = "これは私たちの問題です。チェックを完了できませんでした。アップデートで修正します。";
 "collector_status.retired_personal_accounts" = "個人アカウント向けの提供は終了";
 
