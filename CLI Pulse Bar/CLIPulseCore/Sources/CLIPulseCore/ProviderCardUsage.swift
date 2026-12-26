@@ -499,11 +499,10 @@ public extension ProviderUsage {
     /// 1.68: whether anything counts a cost for this provider. When nothing
     /// does, no card shows "$0.00", which reads as free: the cost is "—", or
     /// left out with the whole usage row on a Mac card that has no figure at
-    /// all. A cost status other than "Unavailable" (what every
-    /// quota-only collector writes) says so, but the account's row says
-    /// "Estimated" for every provider, so with every figure at zero that word
-    /// counts only for the two priced from their logs
-    /// (`CostUsageScanner.logProviders`, which only the Mac has).
+    /// all. The account's row says "Estimated" for every provider, so with
+    /// every figure at zero that word counts only for the two priced from their
+    /// logs (`CostUsageScanner.logProviders`, which only the Mac has). Every
+    /// collector's row says "Unavailable" (`CollectorResult.withoutVendorTotals`).
     var hasCostSource: Bool {
         if estimated_cost_today > 0 || estimated_cost_week > 0 || estimated_cost_30_day > 0 { return true }
         let silent: Set<String> = ["Claude", "Codex"].contains(provider)

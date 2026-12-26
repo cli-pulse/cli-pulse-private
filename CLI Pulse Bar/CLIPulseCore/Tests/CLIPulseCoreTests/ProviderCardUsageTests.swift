@@ -290,7 +290,7 @@ final class ProviderCardUsageTests: XCTestCase {
         let priced = usage("Gemini", thirty: 0.01)
         XCTAssertEqual(card(priced).today.cost, 0)
         XCTAssertEqual(figures(priced).today.cost, 0)
-        // So is a status only a provider's own bill has.
+        // So is a status that says the cost is known, though no row has one today.
         XCTAssertEqual(card(usage("OpenRouter", status: "Exact")).today.cost, 0)
         // A quiet Codex or Claude cost nothing.
         for name in ["Codex", "Claude"] {
