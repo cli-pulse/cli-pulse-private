@@ -1190,3 +1190,4 @@ guess.
 - Email: clipulse.support@gmail.com
 - Security disclosures: yyyyy.yeyuhe@gmail.com (subject `[CLI Pulse Security]`)
 - GitHub issues: <https://github.com/cli-pulse/cli-pulse/issues>
+
