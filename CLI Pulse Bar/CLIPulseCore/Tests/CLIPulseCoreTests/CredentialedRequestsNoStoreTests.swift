@@ -288,10 +288,10 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
 
     /// The Developer ID app ships a second binary, `cli_pulse_helper`
     /// (HelperSwift, with SensorProbe linked in), which sends credentials of
-    /// its own: Claude OAuth refreshes, the anon key and the helper secret on
-    /// its Supabase calls, bearer tokens to the quota endpoints. HelperKit
-    /// does not import CLIPulseCore, so it cannot use `CredentialedURLSession`;
-    /// the rule there is the one that matters: no session that writes to disk.
+    /// its own: the anon key and the helper secret on its Supabase calls,
+    /// bearer tokens to the quota endpoints. HelperKit does not import
+    /// CLIPulseCore, so it cannot use `CredentialedURLSession`; the rule there
+    /// is the one that matters: no session that writes to disk.
     /// No `URLSession.shared` (or `.shared` handed over as a session), no
     /// `.default` or `.background` configuration, and no shared URL cache or
     /// cookie jar put on an `ephemeral` one.
@@ -319,13 +319,15 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
         XCTAssertEqual(violations, [], "\n" + violations.joined(separator: "\n"))
 
         // The guard sees what it guards.
-        for known in ["SupabaseRPCCaller.swift", "ClaudeOAuthInjector.swift", "ClaudeQuotaFetcher.swift",
+        for known in ["SupabaseRPCCaller.swift", "ClaudeQuotaFetcher.swift",
                       "SupabaseRealtimeBroadcastSink.swift", "PrivateTerminalBroadcastSink.swift"] {
             XCTAssertTrue(networkFiles.contains(known), "the guard no longer sees \(known)'s network call")
         }
-        for known in ["SupabaseRPCCaller.swift", "ClaudeOAuthInjector.swift", "ClaudeQuotaFetcher.swift"] {
+        for known in ["SupabaseRPCCaller.swift", "ClaudeQuotaFetcher.swift"] {
             XCTAssertTrue(credentialedFiles.contains(known), "the guard no longer sees \(known)'s credential")
         }
+        // It only reads Claude Code's sign-in, and never renews it.
+        XCTAssertFalse(networkFiles.contains("ClaudeOAuthInjector.swift"), "ClaudeOAuthInjector.swift makes a request")
         for sample in [#"let cfg = URLSessionConfiguration.default"#, #"URLSession(configuration: .default)"#,
                        #"URLSession(configuration: .background(withIdentifier: "x"))"#,
                        #"let cfg = URLSessionConfiguration()"#] {

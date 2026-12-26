@@ -15,134 +15,82 @@ final class ClaudeOAuthInjectorTests: XCTestCase {
         try? FileManager.default.removeItem(at: tmpDir)
     }
 
-    private func writeCreds(_ oauth: [String: Any], extraRoot: [String: Any] = [:]) throws -> URL {
-        var root: [String: Any] = ["claudeAiOauth": oauth]
-        for (k, v) in extraRoot { root[k] = v }
+    private func writeCreds(_ oauth: [String: Any]) throws -> URL {
         let url = tmpDir.appendingPathComponent(".credentials.json")
-        let data = try JSONSerialization.data(withJSONObject: root)
+        let data = try JSONSerialization.data(withJSONObject: ["claudeAiOauth": oauth])
         try data.write(to: url)
         return url
     }
 
-    private final class MockHTTP: TokenHTTPClient {
-        var capturedURL: URL?
-        var capturedBody: Data?
-        var response: (status: Int, data: Data)?
-        var callCount = 0
-        func postJSON(url: URL, body: Data, timeout: TimeInterval) -> (status: Int, data: Data)? {
-            callCount += 1
-            capturedURL = url
-            capturedBody = body
-            return response
+    private func ms(_ date: Date) -> Int { Int(date.timeIntervalSince1970 * 1000) }
+
+    /// Resolves with a fixed clock and an empty environment, and checks that
+    /// the file and its folder are left as they were.
+    private func resolve(
+        _ url: URL, now: Date = Date(), environment: [String: String] = [:],
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws -> String? {
+        let fm = FileManager.default
+        let written = Date(timeIntervalSince1970: 1_700_000_000)
+        try fm.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
+        let before = try Data(contentsOf: url)
+        let token = ClaudeOAuthInjector.resolveAccessToken(fileURL: url, now: now, environment: environment)
+        XCTAssertEqual(try Data(contentsOf: url), before, "the file was rewritten", file: file, line: line)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: url.path)[.modificationDate] as? Date, written,
+                       "the file was written", file: file, line: line)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmpDir.path), [url.lastPathComponent],
+                       file: file, line: line)
+        return token
+    }
+
+    // MARK: - A token with more than an hour left, or nothing
+
+    func test_tokenWithTimeLeft_isHandedOver() throws {
+        let now = Date()
+        for left in [3601, 7200] as [TimeInterval] {
+            let url = try writeCreds([
+                "accessToken": "valid-access",
+                "refreshToken": "rt-1",
+                "expiresAt": ms(now.addingTimeInterval(left)),
+                "subscriptionType": "max",
+            ])
+            XCTAssertEqual(try resolve(url, now: now), "valid-access", "\(left) s left")
         }
     }
 
-    private func ms(_ date: Date) -> Int { Int(date.timeIntervalSince1970 * 1000) }
-
-    // MARK: - No-network: valid stored token used directly
-
-    func test_validStoredToken_usedWithoutRefresh() throws {
-        let url = try writeCreds([
-            "accessToken": "valid-access",
-            "refreshToken": "rt-1",
-            "expiresAt": ms(Date().addingTimeInterval(3600)),
-            "subscriptionType": "max",
-        ])
-        let http = MockHTTP()
-        let token = ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http)
-        XCTAssertEqual(token, "valid-access")
-        XCTAssertEqual(http.callCount, 0, "a still-valid token must not hit the network")
+    func test_tokenWithAnHourOrLess_handsOverNothing() throws {
+        let now = Date()
+        for left in [3600, 59 * 60, 60, 0, -60, -86_400] as [TimeInterval] {
+            let url = try writeCreds([
+                "accessToken": "stale-access",
+                "refreshToken": "rt-old",
+                "expiresAt": ms(now.addingTimeInterval(left)),
+            ])
+            XCTAssertNil(try resolve(url, now: now), "\(left) s left")
+        }
     }
 
-    func test_missingFile_returnsNil() {
-        let url = tmpDir.appendingPathComponent("does-not-exist.json")
-        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: MockHTTP()))
+    func test_tokenWithAnUnknownEnd_handsOverNothing() throws {
+        XCTAssertNil(try resolve(writeCreds(["accessToken": "a", "refreshToken": "rt"])))
+        XCTAssertNil(try resolve(writeCreds(["accessToken": "a", "expiresAt": NSNull()])))
+        XCTAssertNil(try resolve(writeCreds(["accessToken": "a", "expiresAt": "tomorrow"])))
     }
 
-    // MARK: - Refresh when expired
-
-    func test_expiredToken_refreshes_persistsRotatedRT_preservesFields() throws {
-        let url = try writeCreds([
-            "accessToken": "old-access",
-            "refreshToken": "rt-old",
-            "expiresAt": ms(Date().addingTimeInterval(-60)),   // expired
-            "subscriptionType": "max",
-            "scopes": ["user:inference", "user:profile"],
-        ], extraRoot: ["someOtherTool": ["keep": true]])
-
-        let http = MockHTTP()
-        http.response = (200, try JSONSerialization.data(withJSONObject: [
-            "access_token": "new-access",
-            "refresh_token": "rt-rotated",
-            "expires_in": 28800,
-        ]))
-
-        let token = ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http)
-        XCTAssertEqual(token, "new-access")
-        XCTAssertEqual(http.callCount, 1)
-
-        // Request shape: client_id REQUIRED + refresh_token + grant_type.
-        let body = try XCTUnwrap(http.capturedBody)
-        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(sent["grant_type"] as? String, "refresh_token")
-        XCTAssertEqual(sent["refresh_token"] as? String, "rt-old")
-        XCTAssertEqual(sent["client_id"] as? String, ClaudeOAuthInjector.clientID)
-        XCTAssertEqual(http.capturedURL?.absoluteString, "https://console.anthropic.com/v1/oauth/token")
-
-        // Persisted: rotated RT + new access + preserved unknown fields.
-        let reread = try XCTUnwrap(ClaudeOAuthInjector.readCredentials(at: url))
-        XCTAssertEqual(reread.accessToken, "new-access")
-        XCTAssertEqual(reread.refreshToken, "rt-rotated")
-        XCTAssertGreaterThan(reread.expiresAt.timeIntervalSinceNow, 28000)
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        XCTAssertNotNil(root["someOtherTool"], "non-oauth root fields must survive the rewrite")
-        let oauth = try XCTUnwrap(root["claudeAiOauth"] as? [String: Any])
-        XCTAssertEqual(oauth["subscriptionType"] as? String, "max", "subscriptionType must survive")
-        XCTAssertEqual((oauth["scopes"] as? [String])?.count, 2, "scopes must survive")
+    func test_noUsableToken_handsOverNothing() throws {
+        let end = ms(Date().addingTimeInterval(7200))
+        XCTAssertNil(try resolve(writeCreds(["accessToken": "", "refreshToken": "rt", "expiresAt": end])))
+        XCTAssertNil(try resolve(writeCreds(["refreshToken": "rt", "expiresAt": end])))
+        let url = tmpDir.appendingPathComponent(".credentials.json")
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNil(try resolve(url))
+        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(
+            fileURL: tmpDir.appendingPathComponent("does-not-exist.json"), environment: [:]))
     }
 
-    func test_expiredToken_refreshFails_handsOverNothing() throws {
-        let url = try writeCreds([
-            "accessToken": "stale-access",
-            "refreshToken": "rt-old",
-            "expiresAt": ms(Date().addingTimeInterval(-60)),
-        ])
-        let http = MockHTTP()
-        http.response = (401, Data("{}".utf8))  // refresh rejected
-        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http),
-                     "an expired token would get the session refused; claude's own sign-in may be good")
-        XCTAssertEqual(http.callCount, 2, "console then api fallback")
-    }
-
-    func test_tokenAboutToExpire_refreshFails_handsOverNothing() throws {
-        let url = try writeCreds([
-            "accessToken": "stale-access",
-            "refreshToken": "rt-old",
-            "expiresAt": ms(Date().addingTimeInterval(60)),
-        ])
-        let http = MockHTTP()
-        http.response = (401, Data("{}".utf8))
-        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http),
-                     "it would end within the session's first minutes, and claude cannot renew it")
-    }
-
-    func test_expiredToken_withoutRefreshToken_handsOverNothing() throws {
-        let url = try writeCreds([
-            "accessToken": "stale-access",
-            "expiresAt": ms(Date().addingTimeInterval(-60)),
-        ])
-        let http = MockHTTP()
-        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http))
-        XCTAssertEqual(http.callCount, 0, "nothing to renew with")
-    }
-
-    func test_noRefreshToken_andExpired_returnsNil() throws {
-        let url = try writeCreds([
-            "accessToken": "",
-            "refreshToken": "",
-            "expiresAt": ms(Date().addingTimeInterval(-60)),
-        ])
-        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: MockHTTP()))
+    func test_tokenTheUserSetForTheHelper_isLeftAlone() throws {
+        let url = try writeCreds(["accessToken": "from-file", "expiresAt": ms(Date().addingTimeInterval(7200))])
+        XCTAssertNil(try resolve(url, environment: ["CLAUDE_CODE_OAUTH_TOKEN": "the-users-own"]))
+        XCTAssertEqual(try resolve(url, environment: ["CLAUDE_CODE_OAUTH_TOKEN": ""]), "from-file")
     }
 
     func test_fdEnvVarName_isExact() {
@@ -163,49 +111,12 @@ final class ClaudeOAuthInjectorTests: XCTestCase {
 
     func test_secondsEpoch_validToken_notMisreadAsExpired() throws {
         // A future expiry expressed in SECONDS must be treated as valid (not
-        // 1970), so no needless refresh fires.
+        // 1970).
         let url = try writeCreds([
             "accessToken": "valid-seconds",
             "refreshToken": "rt",
-            "expiresAt": Int(Date().addingTimeInterval(3600).timeIntervalSince1970), // seconds
+            "expiresAt": Int(Date().addingTimeInterval(7200).timeIntervalSince1970), // seconds
         ])
-        let http = MockHTTP()
-        XCTAssertEqual(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http), "valid-seconds")
-        XCTAssertEqual(http.callCount, 0)
-    }
-
-    func test_persist_conflictDetection_doesNotClobberConcurrentWinner() throws {
-        // On-disk RT differs from what we refreshed-from → a concurrent claude
-        // rotated it. persist must bail (return true) and leave the on-disk
-        // (valid) credentials untouched, so we never invalidate the live login.
-        let url = try writeCreds([
-            "accessToken": "concurrent-access",
-            "refreshToken": "rt-concurrent",
-            "expiresAt": ms(Date().addingTimeInterval(3600)),
-        ])
-        let ok = ClaudeOAuthInjector.persist(
-            accessToken: "ours-access", refreshToken: "rt-ours",
-            expiresAt: Date().addingTimeInterval(28800), to: url,
-            expectedPriorRefreshToken: "rt-original-stale")
-        XCTAssertTrue(ok, "conflict is not an error — the winner already persisted")
-        let reread = try XCTUnwrap(ClaudeOAuthInjector.readCredentials(at: url))
-        XCTAssertEqual(reread.refreshToken, "rt-concurrent", "must keep the concurrent winner's RT")
-        XCTAssertEqual(reread.accessToken, "concurrent-access", "must not clobber the winner's access token")
-    }
-
-    func test_persist_forces0600_evenIfOriginalWasLax() throws {
-        let url = try writeCreds([
-            "accessToken": "old",
-            "refreshToken": "rt-old",
-            "expiresAt": ms(Date().addingTimeInterval(-60)),
-        ])
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
-        let http = MockHTTP()
-        http.response = (200, try JSONSerialization.data(withJSONObject: [
-            "access_token": "new", "refresh_token": "rt-new", "expires_in": 28800,
-        ]))
-        _ = ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http)
-        let perms = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
-        XCTAssertEqual(perms?.intValue, 0o600, "persisted credentials must be locked down to 0600")
+        XCTAssertEqual(try resolve(url), "valid-seconds")
     }
 }
