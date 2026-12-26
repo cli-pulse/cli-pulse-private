@@ -102,6 +102,7 @@ final class NotificationSettingsTests: XCTestCase {
     private static let touchedDefaults = [
         "cli_pulse_previous_alert_ids_v1", "cli_pulse_previous_alert_suppression_keys_v1",
         "cli_pulse_local_quota_windows_v1", "cli_pulse_quota_window_resets_v1", AlertThresholdsStore.key,
+        AlertSuppression.currentKey, AlertSuppression.legacyKey,
     ]
     private var savedDefaults: [(String, Any?)] = []
 
@@ -124,7 +125,7 @@ final class NotificationSettingsTests: XCTestCase {
     /// only"). A provider or window that is not in it was not read. By the
     /// same names, what each says of its reset time, if anything.
     /// With an account, the same readings come from the server, and nothing of
-    /// this Mac is read.
+    /// this Mac is read. With the app, what is resolved and snoozed is its own.
     @MainActor
     private final class LocalMac {
         private final class Reading: @unchecked Sendable {
@@ -148,6 +149,7 @@ final class NotificationSettingsTests: XCTestCase {
             supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon",
             session: SessionRestoreStub.session(), providerAccountFlags: .init(readV2: false, writeV2: false))
         private var manager: DataRefreshManager
+        private(set) var app: AppState?
         private(set) var banners: [String] = []
         /// What the last refresh listed in Alerts.
         private(set) var listed: [String] = []
@@ -157,9 +159,10 @@ final class NotificationSettingsTests: XCTestCase {
             set { reading.now = newValue }
         }
 
-        init(account: String = "") {
+        init(account: String = "", withApp: Bool = false) {
             self.account = account
             manager = Self.manager(reading, api)
+            if withApp { app = Self.app(manager, api) }
             guard !account.isEmpty else { return }
             SessionRestoreStub.respond { [reading] request in
                 switch request.url?.path {
@@ -180,7 +183,21 @@ final class NotificationSettingsTests: XCTestCase {
             }
         }
 
-        func restart() { manager = Self.manager(reading, api) }
+        func restart() {
+            manager = Self.manager(reading, api)
+            if app != nil { app = Self.app(manager, api) }
+        }
+
+        /// The app without collectors, helper, Keychain or network, and what a
+        /// launch reads of the alerts resolved before.
+        private static func app(_ manager: DataRefreshManager, _ api: APIClient) -> AppState {
+            let state = AppState(
+                runtimeEnvironment: RefreshAfterSessionRestoreTests.refreshOnlyRuntime,
+                defaults: UploadOutcomeTests.freshDefaults(), api: api, dataRefreshManager: manager,
+                performLaunchSetup: false)
+            state.loadSuppressedAlertIDs()
+            return state
+        }
 
         private static func manager(_ reading: Reading, _ api: APIClient) -> DataRefreshManager {
             let defaults = UploadOutcomeTests.freshDefaults()
@@ -230,6 +247,7 @@ final class NotificationSettingsTests: XCTestCase {
             // Does nothing without an account.
             await api.installExternalAuthenticatedSession(
                 accessToken: "access", refreshToken: "refresh-1", userID: account, transitionGeneration: 0)
+            let live = app?.refreshCallbacks()
             let context = DataRefreshManager.Context(
                 isAuthenticated: !account.isEmpty, isDemoMode: false, isPaired: !account.isEmpty, isLoading: false,
                 notificationsEnabled: master, sessionQuotaNotificationsEnabled: quotas, authenticatedUserID: account,
@@ -239,11 +257,14 @@ final class NotificationSettingsTests: XCTestCase {
             await manager.refreshAll(context: context, callbacks: .init(
                 isAuthenticated: { [account] in !account.isEmpty },
                 setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
-                applyPayload: { listed = $0.alerts.map(\.id) },
+                applyPayload: { listed = $0.alerts.map(\.id); live?.applyPayload($0) },
                 sendNotification: { [weak self] in self?.banners.append($0.id) },
                 announcesAlerts: { announces }, afterRefresh: {}, handleTokenExpired: { _ in },
-                activeSuppressedAlertIDs: { dismissed }, setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in },
+                activeSuppressedAlertIDs: { await live?.activeSuppressedAlertIDs() ?? dismissed },
+                setNeedsFolderAccess: { _ in }, setScanVerdict: { _ in },
                 publishScanFirst: { _ in }, setCollectorOutcomes: { _ in }))
+            self.listed = listed ?? []
+            guard app == nil else { return banners.sorted() }
             // Only the alert of the highest threshold is dismissed in these tests.
             let thresholds = AlertThresholdsStore.load()
             let end = dismissed.isEmpty ? Int.max : thresholds.critical
@@ -254,7 +275,6 @@ final class NotificationSettingsTests: XCTestCase {
             }
             XCTAssertEqual(
                 listed?.count, current.values.filter { $0 >= thresholds.warning && $0 < end }.count, "control: listed in Alerts")
-            self.listed = listed ?? []
             return banners.sorted()
         }
     }
@@ -505,6 +525,11 @@ final class NotificationSettingsTests: XCTestCase {
         var isListed = true
         var announces = true
         let banners: [Int]
+
+        func resets(from start: Date) -> [String: String] {
+            let time = reset.map { sharedISO8601Formatter.string(from: start.addingTimeInterval($0 * 3600)) } ?? words
+            return time.map { ["Claude": $0] } ?? [:]
+        }
     }
 
     /// Both routes, each also with a relaunch before every reading.
@@ -519,11 +544,8 @@ final class NotificationSettingsTests: XCTestCase {
                     let place = "\(name) reading \(step + 1), account \(!account.isEmpty), relaunched \(relaunched)"
                     if relaunched { mac.restart() }
                     mac.now = start.addingTimeInterval(reading.at * 3600)
-                    let reset = reading.reset.map {
-                        sharedISO8601Formatter.string(from: start.addingTimeInterval($0 * 3600))
-                    } ?? reading.words
                     let shown = await mac.refresh(
-                        ["Claude": reading.used], resets: reset.map { ["Claude": $0] } ?? [:], announces: reading.announces)
+                        ["Claude": reading.used], resets: reading.resets(from: start), announces: reading.announces)
                     XCTAssertEqual(shown, reading.banners.map { "quota-Claude-Weekly-\($0)" }, place)
                     XCTAssertEqual(mac.listed.isEmpty, !reading.isListed || reading.used < 80, place)
                 }
@@ -663,6 +685,100 @@ final class NotificationSettingsTests: XCTestCase {
         ], "past it before")
     }
 
+    // MARK: - Resolve and Snooze (1.68)
+
+    /// What the user does with the alert after a reading.
+    private enum Answer { case nothing, resolve, snoozeForAnHour }
+
+    /// As `check`, through the app. `resolvedBefore`: an earlier version has
+    /// the alert as resolved for good.
+    @MainActor
+    private func checkApp(_ steps: [(reading: Reading, answer: Answer)], resolvedBefore: Bool = false) async throws {
+        let id = "quota-Claude-Weekly-80"
+        for account in ["", Self.account] {
+            for relaunched in [false, true] {
+                setUpAgain()
+                if resolvedBefore {
+                    UserDefaults.standard.set(
+                        [id: [Date.distantFuture.timeIntervalSince1970, Date().timeIntervalSince1970 - 86_400]],
+                        forKey: AlertSuppression.currentKey)
+                }
+                let mac = LocalMac(account: account, withApp: true)
+                let start = mac.now
+                for (step, (reading, answer)) in steps.enumerated() {
+                    let place = "reading \(step + 1), account \(!account.isEmpty), relaunched \(relaunched)"
+                    if relaunched { mac.restart() }
+                    mac.now = start.addingTimeInterval(reading.at * 3600)
+                    let shown = await mac.refresh(["Claude": reading.used], resets: reading.resets(from: start))
+                    XCTAssertEqual(shown, reading.banners.map { "quota-Claude-Weekly-\($0)" }, place)
+                    XCTAssertEqual(mac.listed, reading.isListed && reading.used >= 80 ? [id] : [], place)
+                    let app = try XCTUnwrap(mac.app)
+                    XCTAssertEqual(app.alerts.map(\.id), mac.listed, "control, \(place)")
+                    if answer == .nothing { continue }
+                    let alert = try XCTUnwrap(app.alerts.first, place)
+                    if answer == .resolve {
+                        await app.resolveAlert(alert)
+                    } else {
+                        await app.snoozeAlert(alert, minutes: 60)
+                    }
+                    XCTAssertEqual(app.alerts.map(\.id), [], place)
+                }
+            }
+        }
+    }
+
+    /// Also when the provider's clock puts the reset a little later, and the
+    /// reading at that moment is still of the old period.
+    @MainActor
+    func testAResolvedWarningIsBackInTheNextPeriod() async throws {
+        try await checkApp([
+            (Reading(used: 50, reset: 2, banners: []), .nothing),
+            (Reading(used: 85, reset: 2, banners: [80]), .resolve),
+            (Reading(at: 1, used: 85, reset: 2, isListed: false, banners: []), .nothing),
+            (Reading(at: 2 + 1.0 / 3600, used: 85, reset: 2 + 61.0 / 3600, isListed: false, banners: []), .nothing),
+            (Reading(at: 4, used: 85, reset: 5, banners: [80]), .nothing),
+            (Reading(at: 4, used: 85, reset: 5, banners: []), .resolve),
+            (Reading(at: 4.5, used: 85, reset: 5, isListed: false, banners: []), .nothing),
+        ])
+    }
+
+    /// Then usage below the threshold ends it. It used to last 180 days.
+    @MainActor
+    func testWithoutAResetTimeAResolvedWarningLastsUntilUsageIsBelowIt() async throws {
+        try await checkApp([
+            (Reading(used: 50, banners: []), .nothing),
+            (Reading(used: 85, banners: [80]), .resolve),
+            (Reading(at: 240, used: 85, isListed: false, banners: []), .nothing),
+            (Reading(at: 241, used: 50, banners: []), .nothing),
+            (Reading(at: 242, used: 85, banners: [80]), .nothing),
+        ])
+    }
+
+    /// Resolved in 1.67 or before, for good. The update brings none of these
+    /// back, and the next period does.
+    @MainActor
+    func testAWarningResolvedInAnEarlierVersionStaysAwayUntilTheReset() async throws {
+        try await checkApp([
+            (Reading(used: 85, reset: 2, isListed: false, banners: []), .nothing),
+            (Reading(at: 0.5, used: 85, reset: 2, isListed: false, banners: []), .nothing),
+            (Reading(at: 1, used: 85, reset: 2, isListed: false, banners: []), .nothing),
+            (Reading(at: 4, used: 85, reset: 5, banners: [80]), .nothing),
+            (Reading(at: 4, used: 85, reset: 5, banners: []), .nothing),
+        ], resolvedBefore: true)
+    }
+
+    /// Over the reset too.
+    @MainActor
+    func testASnoozeEndsWhenTheUserSaid() async throws {
+        try await checkApp([
+            (Reading(used: 50, reset: 2, banners: []), .nothing),
+            (Reading(at: 1.5, used: 85, reset: 2, banners: [80]), .snoozeForAnHour),
+            (Reading(at: 2.25, used: 85, reset: 7, isListed: false, banners: []), .nothing),
+            (Reading(at: 2.75, used: 85, reset: 7, banners: [80]), .nothing),
+            (Reading(at: 2.75, used: 85, reset: 7, banners: []), .nothing),
+        ])
+    }
+
     private func setUpAgain() {
         resetAccount()
         for key in Self.touchedDefaults { UserDefaults.standard.removeObject(forKey: key) }
@@ -692,6 +808,19 @@ final class NotificationSettingsTests: XCTestCase {
             let ids = AlertGenerator.evaluateQuotaAlerts(providers: [row]).compactMap { $0["id"] as? String }
             XCTAssertEqual(ids.count, count)
             for id in ids { XCTAssertEqual(prefixes.filter { id.hasPrefix($0) }.count, 1, id) }
+        }
+        // Two windows of one name: the fuller, and only from a current reading.
+        let now = Date()
+        let soon = sharedISO8601Formatter.string(from: now.addingTimeInterval(3600))
+        let past = sharedISO8601Formatter.string(from: now.addingTimeInterval(-3600))
+        let same = [
+            TierDTO(name: "Weekly", quota: 100, remaining: 40), TierDTO(name: "Weekly", quota: 100, remaining: 10, reset_time: soon),
+            TierDTO(name: "Weekly", quota: 100, remaining: 0, reset_time: past)]
+        for tiers in [same, same.reversed()] {
+            let reading = try XCTUnwrap(
+                AlertGenerator.quotaReadings(of: [provider(tiers)], now: now)["quota-OpenRouter-Weekly-"])
+            XCTAssertEqual(reading.used, 90)
+            XCTAssertEqual(reading.reset, sharedISO8601Parse(soon))
         }
     }
 }

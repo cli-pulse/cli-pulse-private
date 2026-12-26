@@ -123,6 +123,36 @@ final class AlertPresentationTests: XCTestCase {
         }
     }
 
+    /// 1.68: how long "Resolve" lasts is read out of the alert.
+    func testTheResetOfAQuotaAlertIsReadFromItsMessage() throws {
+        let reset = Date(timeIntervalSince1970: 1_800_000_000)
+        let cases: [(String?, Date?)] = [
+            ("2027-01-15T08:00:00Z", reset), ("2027-01-15T17:00:00+09:00", reset),
+            ("2027-01-15T08:00:00.250Z", reset.addingTimeInterval(0.25)),
+            (nil, nil), ("in 5 days", nil), ("1970-01-01T00:00:00Z", nil),
+        ]
+        for (raw, expected) in cases {
+            let provider = ProviderUsage(
+                provider: "Claude", today_usage: 0, week_usage: 0,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "normal", cost_status_week: "normal",
+                quota: nil, remaining: nil,
+                tiers: [TierDTO(name: "Weekly", quota: 100, remaining: 5, reset_time: raw)],
+                status_text: "Operational",
+                trend: [], recent_sessions: [], recent_errors: [])
+            let dict = try XCTUnwrap(AlertGenerator.evaluateQuotaAlerts(
+                providers: [provider], thresholds: [80, 95], now: reset.addingTimeInterval(-3600)).first, raw ?? "nil")
+            let read = AlertPresentation.quotaReset(of: try XCTUnwrap(AlertGenerator.makeAlertRecord(from: dict)))
+            XCTAssertEqual(read == nil, expected == nil, raw ?? "nil")
+            if let read, let expected {
+                XCTAssertEqual(read.timeIntervalSince(expected), 0, accuracy: 0.001, raw ?? "nil")
+            }
+        }
+        XCTAssertNil(AlertPresentation.quotaReset(of: record(
+            id: "cpu-spike-mac-1", type: "Usage Spike", title: "Device CPU usage is elevated",
+            message: "helper sampled CPU usage at 91%.")))
+    }
+
     // MARK: - The producers this bundle cannot execute
 
     /// helper/system_collector.py:391, :410, :439

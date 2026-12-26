@@ -3470,9 +3470,16 @@ extension AppState {
         }
         // Locally-generated alerts (id prefix `quota-`) don't exist server-side,
         // so `api.resolveAlert` would no-op and the alert would re-fire on the
-        // next quota evaluation. Persist a permanent local suppression instead.
+        // next quota evaluation. Persist a local suppression instead. 1.68: to
+        // the reset the alert names, for that is the period the user saw. It
+        // used to be 180 days, in which the limit was silent at that threshold.
         if alert.id.hasPrefix("quota-") {
-            suppressAlert(id: alert.id, until: .distantFuture)
+            let now = dataRefreshManager.clock()
+            suppressAlert(
+                id: alert.id,
+                until: AlertPresentation.quotaReset(of: alert)
+                    .map { AlertSuppression.end(ofPeriodThatResetsAt: $0, dismissedAt: now) } ?? .distantFuture,
+                now: now)
             if let idx = alerts.firstIndex(where: { $0.id == alert.id }) {
                 alerts.remove(at: idx)
             }
@@ -3519,7 +3526,8 @@ extension AppState {
             return
         }
         if alert.id.hasPrefix("quota-") {
-            suppressAlert(id: alert.id, until: Date().addingTimeInterval(Double(minutes) * 60))
+            let now = dataRefreshManager.clock()
+            suppressAlert(id: alert.id, until: now.addingTimeInterval(Double(minutes) * 60), now: now)
             if let idx = alerts.firstIndex(where: { $0.id == alert.id }) {
                 alerts.remove(at: idx)
             }
@@ -3536,7 +3544,7 @@ extension AppState {
     // MARK: - Local alert suppression helpers (v1.9.3, extended v1.9.7 P1-3)
 
     /// Persist a local-only suppression for an alert ID. `Date.distantFuture`
-    /// means "never reappear" (until threshold ratchets up, which makes a new ID).
+    /// means "until something ends it" (`bindResolvedQuotaAlerts`).
     /// v1.9.7 P1-3: records `dismissedAt = now` so distantFuture entries can
     /// be recycled after `permanentSuppressionRetentionDays`.
     public func suppressAlert(id: String, until: Date, now: Date = Date()) {
@@ -3559,6 +3567,16 @@ extension AppState {
         suppressedAlertIDs = result.kept
         if suppressedAlertIDs.count != before { saveSuppressedAlertIDs() }
         return result.active
+    }
+
+    /// 1.68: ties the quota alerts resolved for good to the period just read
+    /// (`AlertSuppression.bindingPermanent`), those of earlier versions among them.
+    private func bindResolvedQuotaAlerts(to providers: [ProviderUsage]) {
+        let bound = AlertSuppression.bindingPermanent(
+            suppressedAlertIDs, to: AlertGenerator.quotaReadings(of: providers, now: dataRefreshManager.clock()))
+        guard bound != suppressedAlertIDs else { return }
+        suppressedAlertIDs = bound
+        saveSuppressedAlertIDs()
     }
 
     public func saveSuppressedAlertIDs() {
@@ -4853,6 +4871,8 @@ extension AppState {
             applyPayload: { [weak self] payload in
                 guard let self else { return }
                 self.applyRefreshPayload(payload, startedAtScanGeneration: startedAtScan)
+                // The raw figures: those on screen are changed for display.
+                self.bindResolvedQuotaAlerts(to: payload.providers)
                 #if os(macOS)
                 // 1.67: from the raw figures, as the alerts, for the rows on
                 // screen. Not after a sign-out or "Not now" meanwhile.
@@ -4877,7 +4897,8 @@ extension AppState {
                 self?.lastError = message
             },
             activeSuppressedAlertIDs: { @MainActor [weak self] in
-                self?.activeSuppressedAlertIDs() ?? []
+                guard let self else { return [] }
+                return self.activeSuppressedAlertIDs(now: self.dataRefreshManager.clock())
             },
             setNeedsFolderAccess: setNeedsFolderAccess,
             setScanVerdict: setScanVerdict,

@@ -364,8 +364,9 @@ public final class AppState: ObservableObject {
     /// Alert IDs (locally generated, e.g. `quota-<provider>-<tier>-<threshold>`)
     /// that the user explicitly resolved/snoozed and should not re-fire from
     /// `AlertGenerator.evaluateQuotaAlerts` until the suppression expires.
-    /// `Date.distantFuture` means "never reappear unless threshold ratchets up
-    /// (which produces a new ID)". Persisted in UserDefaults.
+    /// Another threshold is another ID. 1.68: a resolved one expires with the
+    /// limit's reset; `Date.distantFuture` is for a limit without a reset time
+    /// (`AlertSuppression.bindingPermanent`). Persisted in UserDefaults.
     ///
     /// v1.10 P2-3 slice 4: forwarder to `alertState.suppressedAlertIDs`.
     /// Preserves the original `public internal(set)` API contract — external
