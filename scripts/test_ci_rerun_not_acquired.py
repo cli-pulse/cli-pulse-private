@@ -12,8 +12,9 @@ repository (fields trimmed):
   - run 51732108945 (Helper CI, push to main 2a5c01e1, 2026-12-25), attempt 1:
     its one macOS job was never given a runner, and nothing reran it.
 
-It also reads the workflow files: those with a macOS job are the watched ones,
-and the lists in the script, ci-rerun-not-acquired.yml and ci-gate.yml agree.
+It also reads the workflow files: the pull request workflows with a macOS job
+are the watched ones, and the lists in the script, ci-rerun-not-acquired.yml and
+ci-gate.yml agree.
 
 What these cannot show is GitHub's side: that `workflow_run` fires, and that
 the job's token may read annotations and rerun. That is checked live, on the

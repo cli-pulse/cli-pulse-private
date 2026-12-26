@@ -2,7 +2,8 @@
 """Offline tests for scripts/ci_scope.py: which pull requests need the app builds.
 
 A wrong "text" entry would let a pull request merge without a build of the apps,
-so most cases here are paths that look like text and are not.
+so most cases here must answer "build", among them paths that look like text and
+are not.
 
 Stdlib only; Repo Hygiene runs it on every pull request.
 """

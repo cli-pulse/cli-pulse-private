@@ -189,10 +189,10 @@ def repair_gate(api, repo: str, head_sha: str, sleep=time.sleep, polls: int = 6,
     """Reruns this commit's newest CI Gate run if it failed, watching it for up to
     polls x interval seconds. Returns the id rerun, or None.
 
-    A gate that already saw Swift CI fail may still be in progress when first listed, and
-    turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
-    nothing would rerun it after Swift CI's rerun passes. A gate that stays in progress is
-    waiting for the new attempt, which is what it should do; the bound ends the watch. A
+    A gate that already saw the workflow fail may still be in progress when first listed,
+    and turns red a poll later (it polls every 30-60 s); a single listing would miss it, and
+    nothing would rerun it after the workflow's rerun passes. A gate that stays in progress
+    is waiting for the new attempt, which is what it should do; the bound ends the watch. A
     refused rerun (403/409: rerun by hand meanwhile, say) is reported, not raised.
     """
     for poll in range(polls):
