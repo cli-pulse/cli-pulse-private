@@ -12,7 +12,7 @@ import Combine
 /// `setProviderEnabled`, `toggleProvider`, etc.) keep mutating through
 /// implicit `self`.
 ///
-/// The MenuBarLabel view must also observe this state — `menuBarIcon` reads
+/// The MenuBarLabel view must also observe this state — `menuBarReadout` reads
 /// `mostUsedProvider` which in turn reads `providers`, `costSummary` and
 /// `enabledProviderNames` (computed from `providerConfigs`). Without the
 /// observer, the menu-bar icon wouldn't refresh when a provider's usage

@@ -527,8 +527,8 @@ struct CLIPulseBarApp: App {
 // MARK: - Menu Bar Label
 
 /// Observes `AppState`, `AuthState`, `AlertState`, and `ProviderState` so the
-/// MenuBarExtra label re-renders when any field consumed by `menuBarIcon` /
-/// `menuBarLabel` changes. Those computed properties read:
+/// MenuBarExtra label re-renders when any field consumed by `menuBarReadout`
+/// or its icon changes. Those read:
 /// - `isAuthenticated` / `isPaired` — now on AuthState
 /// - `alerts.filter { !$0.is_resolved }.count` — now on AlertState
 /// - `mostUsedProvider` (reads `providers`, `costSummary` and
@@ -550,11 +550,11 @@ private struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        // One readout per render, so the text and its spoken label cannot
-        // disagree (the pace verdict depends on the clock).
+        // One readout per render, so the icon, the text and its spoken label
+        // cannot disagree (the pace verdict depends on the clock).
         let readout = appState.menuBarReadout
         HStack(spacing: 3) {
-            Image(systemName: appState.menuBarIcon)
+            Image(systemName: readout.iconName(serverOnline: appState.serverOnline))
                 .symbolRenderingMode(.hierarchical)
             let label = readout.visibleText
             if !label.isEmpty {

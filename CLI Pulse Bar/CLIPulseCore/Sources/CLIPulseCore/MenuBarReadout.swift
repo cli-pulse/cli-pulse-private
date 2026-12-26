@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the macOS menu bar item shows beside its icon, decided once and then
-/// rendered twice: as terse text for the menu bar, and as words for VoiceOver.
+/// What the macOS menu bar item shows, decided once and then rendered three
+/// times: as its icon, as terse text beside it, and as words for VoiceOver.
 ///
 /// The visible text has no room for nouns — "3", "72%", "▲12%", "≈" — and
 /// leans on the icon beside it and on the display mode the user picked. A
@@ -20,7 +20,7 @@ public enum MenuBarReadout: Equatable, Sendable {
     case unresolvedAlerts(Int)
     /// `.percent` mode: the most-used provider's REMAINING share.
     case percentLeft(provider: String, percent: Int)
-    /// `.mostUsed` mode: the provider's name (its icon replaces the app's).
+    /// `.mostUsed` mode: the provider's name.
     case provider(String)
     /// `.pace` mode: a glyph for the bar ("▲12%"), a localized summary to speak.
     case pace(provider: String, glyph: String, summary: String)
@@ -72,6 +72,27 @@ public enum MenuBarReadout: Equatable, Sendable {
             return .empty
         case .icon:
             return .empty
+        }
+    }
+
+    /// The menu bar icon, an SF Symbol. A number or name of one provider has
+    /// that provider's icon in the app icon's place: "72%" alone does not say
+    /// whose it is, and Percent and Pace go on to another provider when the
+    /// most used one has no reading. An open alert and the offline sign win.
+    public func iconName(serverOnline: Bool) -> String {
+        let appIcon = "waveform.path.ecg"
+        switch self {
+        case .signedOut:
+            return appIcon
+        case .unresolvedAlerts:
+            return "exclamationmark.triangle.fill"
+        case _ where !serverOnline:
+            return "wifi.slash"
+        case .percentLeft(let provider, _), .percentUsed(let provider, _),
+             .pace(let provider, _, _), .provider(let provider):
+            return ProviderKind(rawValue: provider)?.iconName ?? appIcon
+        case .empty:
+            return appIcon
         }
     }
 

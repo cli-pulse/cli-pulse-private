@@ -96,27 +96,31 @@ final class MostUsedProviderTests: XCTestCase {
 
     #if os(macOS)
     /// Through the app's own state: a provider that is off is not asked, and
-    /// each display mode gets its answer.
+    /// each display mode gets its answer, with that provider's icon.
     @MainActor
     func testTheMenuBarFollowsTheAppsOwnCosts() throws {
         try isolateSharedCredentialOwner()
         let state = AppState(
             runtimeEnvironment: HelperRegisteringTestRuntime.runtime,
             defaults: UploadOutcomeTests.freshDefaults(), performLaunchSetup: false)
+        state.isAuthenticated = true
+        state.isPaired = true
         state.providers = [row(.codex, left: 8, week: 10), row(.claude, left: 60, week: 80),
                            row(.gemini, left: nil, quota: nil, week: 90)]
         state.costSummary = CostSummary(thirtyDayByProvider: [("Codex", 40), ("Claude", 300), ("Gemini", 500)])
         let savedMode = state.menuBarDisplayMode
         defer { state.menuBarDisplayMode = savedMode }
-        for (mode, want) in [(MenuBarDisplayMode.percent, "Claude"), (.pace, "Claude"), (.mostUsed, "Gemini")] {
+        for (mode, want) in [(MenuBarDisplayMode.percent, ProviderKind.claude), (.pace, .claude), (.mostUsed, .gemini)] {
             state.menuBarDisplayMode = mode
-            XCTAssertEqual(state.mostUsedProvider?.provider, want, "\(mode)")
+            XCTAssertEqual(state.mostUsedProvider?.provider, want.rawValue, "\(mode)")
+            XCTAssertEqual(state.menuBarReadout.iconName(serverOnline: true), want.iconName, "\(mode)")
         }
         state.menuBarDisplayMode = .percent
         for index in state.providerConfigs.indices where state.providerConfigs[index].kind == .claude {
             state.providerConfigs[index].isEnabled = false
         }
         XCTAssertEqual(state.mostUsedProvider?.provider, "Codex")
+        XCTAssertEqual(state.menuBarReadout.iconName(serverOnline: true), ProviderKind.codex.iconName)
     }
     #endif
 }

@@ -116,6 +116,30 @@ final class MenuBarReadoutTests: XCTestCase {
         XCTAssertEqual(r.accessibilityLabel(serverOnline: false), "\(appName)，2 条未解决告警，离线")
     }
 
+    // MARK: - The icon says whose number it is
+
+    /// "72%" was drawn beside the app's own icon, whoever's it was.
+    func test_icon_isTheProvidersWheneverTheReadoutIsAboutOne() {
+        let brand = "waveform.path.ecg"
+        let claude = ProviderKind.claude.iconName, codex = ProviderKind.codex.iconName
+        XCTAssertEqual(Set([brand, claude, codex]).count, 3, "control")
+        let cases: [(MenuBarReadout, online: String, offline: String)] = [
+            (.signedOut, brand, brand),
+            (.unresolvedAlerts(3), "exclamationmark.triangle.fill", "exclamationmark.triangle.fill"),
+            (.empty, brand, "wifi.slash"),
+            (.percentLeft(provider: "Claude", percent: 72), claude, "wifi.slash"),
+            (.percentUsed(provider: "Codex", percent: 45), codex, "wifi.slash"),
+            (.pace(provider: "Codex", glyph: "≈", summary: ""), codex, "wifi.slash"),
+            (.provider("Claude"), claude, "wifi.slash"),
+            // A provider this build does not know.
+            (.percentLeft(provider: "Tomorrow's CLI", percent: 72), brand, "wifi.slash"),
+        ]
+        for (readout, online, offline) in cases {
+            XCTAssertEqual(readout.iconName(serverOnline: true), online, "\(readout)")
+            XCTAssertEqual(readout.iconName(serverOnline: false), offline, "\(readout)")
+        }
+    }
+
     // MARK: - The menu bar reads a window as its quota alert does
 
     /// A window 92.1% used. Its quota alert says "92% used (8% remaining)" and
