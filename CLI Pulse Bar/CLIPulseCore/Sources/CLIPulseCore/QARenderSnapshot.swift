@@ -450,6 +450,18 @@ public enum QARenderSnapshot {
         }
         return rows + buckets
     }
+
+    #if os(macOS)
+    /// 1.68: a provider that bills by use and has no limits, as its collector
+    /// and `combineCollectorSources` leave it (`card-source-lines`). Invented
+    /// figures.
+    public static func monthlyTotalSample() -> ProviderUsage {
+        MistralCollector.buildResult(.init(
+            totalCost: 1.2345, currency: "EUR", currencySymbol: "€", totalTokens: 1_234,
+            startDate: nil, endDate: nil)).withoutVendorTotals.usage
+    }
+    #endif
+
     /// v1.58 (P1-4): the sample rows of `providerPanelSample`, split by
     /// project, for the provider-panel renders and the Top Projects states
     /// (`QARenderSurface.topProjectsStates`). Invented folders under

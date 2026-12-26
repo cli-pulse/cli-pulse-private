@@ -2578,9 +2578,17 @@ internal final class DataRefreshManager {
         var supplemented: Set<String> = []
 
         for result in local {
+            let name = result.usage.provider
+            // 1.68: a tool that only reports a status (Ollama, Groq, Mistral's
+            // month) is never uploaded, so the account has no row for it, or
+            // the "100 of 100" older helpers sent. It gets this Mac's, as in
+            // local mode; a row with anything in it stays.
+            if result.dataKind == .statusOnly, merged[name]?.isPlaceholderQuota ?? true {
+                merged[name] = result.usage
+                supplemented.insert(name)
+            }
             guard result.dataKind == .quota || result.dataKind == .credits else { continue }
 
-            let name = result.usage.provider
             if let existing = merged[name] {
                 // Collector data is fresher than cloud cache for quota providers,
                 // except Antigravity's limits (`readAt`): this Mac's last reading

@@ -96,7 +96,8 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
         XCTAssertEqual(supp, ["Claude"])
     }
 
-    func testMergeStatusOnlyLocalResultsIgnored() {
+    /// Until 1.67 it was dropped, so a paired Mac had no card for it.
+    func testMergeStatusOnlyLocalResultPromotesWithoutACloudRow() {
         let local = [
             CollectorResult(
                 usage: makeProvider("Ollama"),
@@ -104,8 +105,8 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
             )
         ]
         let (merged, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [], local: local)
-        XCTAssertTrue(merged.isEmpty, "statusOnly collector results must not promote to merged output")
-        XCTAssertTrue(supp.isEmpty)
+        XCTAssertEqual(merged.map(\.provider), ["Ollama"])
+        XCTAssertEqual(supp, ["Ollama"])
     }
 
     func testMergeCreditsKindAppliedSameAsQuota() {
@@ -188,10 +189,11 @@ final class DataRefreshManagerCharacterizationTests: XCTestCase {
         let local = [
             CollectorResult(usage: makeProvider("A"), dataKind: .quota),
             CollectorResult(usage: makeProvider("B"), dataKind: .credits),
-            CollectorResult(usage: makeProvider("C"), dataKind: .statusOnly),  // skipped
+            CollectorResult(usage: makeProvider("C"), dataKind: .statusOnly),
+            CollectorResult(usage: makeProvider("D"), dataKind: .statusOnly),  // the account has a row
         ]
-        let (_, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [], local: local)
-        XCTAssertEqual(supp, ["A", "B"])
+        let (_, supp) = DataRefreshManager.mergeCloudWithLocal(cloud: [makeProvider("D", today: 5)], local: local)
+        XCTAssertEqual(supp, ["A", "B", "C"])
     }
 
     func testDedupedByProviderKeepsLastDuplicateProvider() {

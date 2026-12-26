@@ -1464,9 +1464,10 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
     /// source: This Mac"): a signed-in Codex card reading its quota from the
     /// API, with a long account label and a plan badge; Claude merged from
     /// the cloud and this Mac; Kiro, a tool with no quota source, whose line
-    /// stays neutral; and, 1.67, Gemini where only Antigravity is used, which
-    /// says that its limits are not shown and warns of nothing. Built from
-    /// Demo's details, changed for the picture; the collector outcomes put in
+    /// stays neutral; 1.67, Gemini where only Antigravity is used, which
+    /// says that its limits are not shown and warns of nothing; and, 1.68,
+    /// Mistral, which has no figures by day and says its month's total. Built
+    /// from Demo's details, changed for the picture; the collector outcomes put in
     /// for Kiro and Gemini are taken out again.
     private func captureCardSourceLines(_ surface: QARenderSurface, index: Int) async {
         let providerState = state.providerState
@@ -1495,13 +1496,15 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
         let kiro = withoutQuota(.kiro)
         let gemini = withoutQuota(
             .gemini, metadata: ProviderMetadata(display_name: ProviderKind.gemini.rawValue, category: "cloud"))
+        let mistral = ProviderDetail(
+            provider: QARenderSnapshot.monthlyTotalSample(), config: ProviderConfig(kind: .mistral), sourceType: .merged)
         let savedOutcomes = state.collectorOutcomes
         state.collectorOutcomes[.kiro] = .unsupported
         state.collectorOutcomes[.gemini] = .notReady(.antigravityNotShown)
         defer { state.collectorOutcomes = savedOutcomes }
         let showCost = state.showCost
         let cards = VStack(alignment: .leading, spacing: 12) {
-            ForEach([codex, claude, kiro, gemini]) { detail in
+            ForEach([codex, claude, kiro, gemini, mistral]) { detail in
                 // Codex as a single-account card, the only kind that names
                 // its account on this line.
                 let configs = providerState.configs(for: detail.config.kind)
@@ -1529,7 +1532,8 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                 + " the row does not fit); Claude merged (\"Quota source: Cloud + this Mac\"); Kiro, a tool"
                 + " with no quota API, with \"No quota source\", the neutral line (\"Source: This Mac\")"
                 + " and no quota badge; Gemini where only Antigravity is used (1.67), with the line that its"
-                + " limits are not shown and no \"Quota data unavailable\". Demo's details, changed for the picture."
+                + " limits are not shown and no \"Quota data unavailable\"; Mistral (1.68), no figures by day and its"
+                + " own total on one line (\"€1.2345 this month · 1,234 tokens\"). Demo's details, changed for the picture."
         )
     }
 

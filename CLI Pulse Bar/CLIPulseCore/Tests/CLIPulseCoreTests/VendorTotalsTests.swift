@@ -85,7 +85,8 @@ final class VendorTotalsTests: XCTestCase {
     }
 
     private nonisolated static func scoped(_ result: CollectorResult) -> AccountScopedCollectorResult {
-        let config = ProviderConfig(kind: ProviderKind(rawValue: result.usage.provider)!)
+        var config = ProviderConfig(kind: ProviderKind(rawValue: result.usage.provider)!)
+        config.syncOwnerUserID = "user-a"
         return AccountScopedCollectorResult(accountID: config.accountID, config: config, result: result)
     }
 
@@ -119,20 +120,34 @@ final class VendorTotalsTests: XCTestCase {
             _ = await api.installExternalAuthenticatedSession(
                 accessToken: "token", refreshToken: "refresh", userID: "user-a", transitionGeneration: 1)
         }
+        let pass = Self.pass(results)
         let manager = DataRefreshManager(
-            api: api, localRuntime: .outcomeTest(costEntries: log, pass: Self.pass(results)),
+            api: api, localRuntime: .outcomeTest(
+                costEntries: log, pass: pass,
+                syncLegacyQuotas: { await api.syncProviderQuotas($0, authorizationLease: $1) }),
             hostIdentity: HostIdentity(provider: { "test-mac" }),
             uploadOutcomes: UploadOutcomeTracker(
                 reporter: RecordingUploadReporter(), defaults: UploadOutcomeTests.freshDefaults(), log: { _ in }))
         var payloads: [DataRefreshManager.RefreshPayload] = []
         await manager.refreshAll(
-            context: RefreshUploadOutcomeTests.context(isAuthenticated: signedIn, isPaired: signedIn),
+            context: RefreshUploadOutcomeTests.context(
+                isAuthenticated: signedIn, isPaired: signedIn, configs: pass.runs.map(\.config)),
             callbacks: DataRefreshManager.Callbacks(
                 isAuthenticated: { signedIn }, setLoading: { _ in }, setLastError: { _ in }, setServerOnline: { _ in },
                 applyPayload: { payloads.append($0) }, sendNotification: { _ in }, afterRefresh: {},
                 handleTokenExpired: { _ in }, activeSuppressedAlertIDs: { [] }, setNeedsFolderAccess: { _ in },
                 setScanVerdict: { _ in }, publishScanFirst: { _ in }, setCollectorOutcomes: { _ in }))
         return try XCTUnwrap(payloads.last, "the refresh published nothing")
+    }
+
+    /// The providers whose quota a refresh sent to the account.
+    private func quotasSent() throws -> [String] {
+        try UploadOutcomeStubProtocol.requests()
+            .filter { $0.url?.path == "/rest/v1/provider_quotas" && $0.httpMethod == "POST" }
+            .flatMap { request in
+                let rows = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [[String: Any]]
+                return try XCTUnwrap(rows).compactMap { $0["provider"] as? String }
+            }
     }
 
     /// The Overview and the cards as `AppState` makes them from a refresh. The
@@ -226,10 +241,10 @@ final class VendorTotalsTests: XCTestCase {
     }
 
     private func row(
-        _ text: String, metadata: ProviderMetadata?, quota: Int? = 100
+        _ text: String, metadata: ProviderMetadata?, quota: Int? = 100, of provider: String = "Groq"
     ) -> ProviderUsage {
         ProviderUsage(
-            provider: "Groq", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+            provider: provider, today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
             cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: quota, remaining: quota,
             status_text: text, trend: [], recent_sessions: [], recent_errors: [], metadata: metadata)
     }
@@ -412,6 +427,63 @@ final class VendorTotalsTests: XCTestCase {
                        inputTokens: 5_000, cachedTokens: 55_000, outputTokens: 1_000, cost: 1.8),
         ])
         try check(6_000, "with the account's daily rows")
+    }
+
+    // MARK: - Cards for a status alone
+
+    /// Signed in and paired, a tool that only reports a status had no card.
+    func testAStatusAloneIsACardWhereTheAccountHasNoRow() async throws {
+        let none = try await refresh(signedIn: true, results: [Self.ollama, Self.mistral])
+        XCTAssertEqual(none.providers.map(\.provider), ["Mistral", "Ollama"])
+        XCTAssertEqual(none.providers.map(\.status_text), ["€1.2345 this month · 1,234 tokens", "1 running, 2 installed"])
+        XCTAssertEqual(none.locallySupplementedProviders, ["Mistral", "Ollama"])
+        XCTAssertEqual(none.dashboard.total_usage_today, 0)
+
+        // What an older helper sent for it is no data.
+        let placeholder = try await refresh(
+            signedIn: true, results: [Self.ollama], account: #"[{"provider":"Ollama","quota":100,"remaining":100}]"#)
+        XCTAssertEqual(placeholder.providers.map(\.status_text), ["1 running, 2 installed"])
+        XCTAssertNil(placeholder.providers.first?.quota)
+
+        // A row with something in it is the account's.
+        let real = try await refresh(
+            signedIn: true, results: [Self.ollama],
+            account: #"[{"provider":"Ollama","quota":100,"remaining":40}]"#)
+        XCTAssertEqual(real.providers.map(\.remaining), [40])
+        XCTAssertEqual(real.providers.map(\.status_text), ["Operational"])
+        XCTAssertEqual(real.locallySupplementedProviders, [])
+
+        // Nothing of it is sent as a quota. Control: a balance is.
+        XCTAssertEqual(try quotasSent(), [])
+        _ = try await refresh(signedIn: true, results: [Self.ollama, Self.openRouter])
+        XCTAssertEqual(try quotasSent(), ["OpenRouter"])
+    }
+
+    /// What was measured first stands: a status is not put over it, and a
+    /// limit read after it is.
+    func testAStatusDoesNotReplaceALimit() {
+        let limit = Self.claude()
+        let status = CollectorResult(usage: row("Connected", metadata: nil, quota: nil, of: "Claude"), dataKind: .statusOnly)
+        for local in [[limit, status], [status, limit]] {
+            let (merged, _) = DataRefreshManager.mergeCloudWithLocal(cloud: [], local: local)
+            XCTAssertEqual(merged.map(\.remaining), [53])
+            XCTAssertEqual(merged.map(\.status_text), ["47% used"])
+        }
+    }
+
+    /// On the free plan such a card counts as a tool in use by its key only.
+    func testACardForAStatusCountsByItsCredentials() {
+        let shown = [Self.ollama, Self.mistral].map(\.withoutVendorTotals.usage)
+        let outcomes: [ProviderKind: CollectorOutcome] = [.ollama: .producedData, .mistral: .producedData]
+        func count(_ configs: [ProviderConfig]) -> Int {
+            DataRefreshManager.activeProviderCount(
+                providers: shown, providerConfigs: configs, collectorOutcomes: outcomes)
+        }
+        let ollama = ProviderConfig(kind: .ollama)
+        var mistral = ProviderConfig(kind: .mistral)
+        XCTAssertEqual(count([ollama, mistral]), 0)
+        mistral.manualCookieHeader = "sample"
+        XCTAssertEqual(count([ollama, mistral]), 1)
     }
 }
 #endif
