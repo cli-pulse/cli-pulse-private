@@ -3744,12 +3744,15 @@ extension AppState {
     }
 
     /// The sign-in rule below is about the push token, which a Mac doesn't
-    /// have. A Mac in local mode has alerts of its own (1.67).
+    /// have. A Mac in local mode has alerts of its own (1.67). Demo is signed
+    /// in too, to sample data, and the system asks only once (1.68): that
+    /// question is for the account that comes after it.
     var mayAskToNotify: Bool {
+        guard !isDemoMode else { return false }
         #if os(macOS)
-        isAuthenticated || isLocalMode
+        return isAuthenticated || isLocalMode
         #else
-        isAuthenticated
+        return isAuthenticated
         #endif
     }
 

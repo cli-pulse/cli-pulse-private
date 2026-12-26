@@ -189,6 +189,51 @@ final class NotificationSettingsTests: XCTestCase {
         }
     }
 
+    /// 1.68: Demo is signed in, to sample data, and on the iPhone its Alerts
+    /// tab had iOS ask its one question about that. The question is for the
+    /// account that comes after Demo.
+    @MainActor
+    func testDemoDoesNotAskAndTheSignInAfterItMay() throws {
+        // Demo is stored: in a file, in a folder that goes with the test.
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NotificationSettingsTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let suite = folder.appendingPathComponent("settings").path
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let state = MacNotificationRouterTests.inertState(defaults: defaults)
+
+        state.enterDemoMode()
+        XCTAssertTrue(state.isAuthenticated, "control: Demo is signed in")
+        XCTAssertFalse(state.mayAskToNotify)
+
+        // As `signOut` leaves it.
+        state.isDemoMode = false
+        state.applySignedOutState()
+        XCTAssertFalse(state.mayAskToNotify)
+        state.isAuthenticated = true
+        XCTAssertTrue(state.mayAskToNotify, "the account after Demo")
+    }
+
+    /// Opening Alerts asks by that rule, and Demo is ruled out before the
+    /// platforms part: the iPhone's half does not run here, and a test run
+    /// asks nobody, so the source shows it.
+    func testOpeningAlertsAsksByThatRuleOnTheIPhoneToo() throws {
+        let refresh = try String(
+            contentsOf: Self.app.deletingLastPathComponent()
+                .appendingPathComponent("CLIPulseCore/Sources/CLIPulseCore/DataRefreshManager.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(try member("var mayAskToNotify: Bool {", of: refresh)
+            .hasPrefix("\n        guard !isDemoMode else { return false }\n        #if os(macOS)\n"))
+        XCTAssertTrue(try member("public func alertsTabDidAppear() {", of: refresh)
+            .contains("isAuthenticated: mayAskToNotify,"))
+        XCTAssertTrue(try member("public func requestNotificationPermission() {", of: refresh)
+            .hasPrefix("\n        guard mayAskToNotify else {\n"))
+    }
+
     @MainActor
     func testOnlyADenialIsANo() async {
         XCTAssertEqual(MacNotificationPermission.answer(.notDetermined), .neverAsked)
