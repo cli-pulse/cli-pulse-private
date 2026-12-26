@@ -324,7 +324,8 @@ final class M1aHelperHardeningTests: XCTestCase {
         defer { manager.shutdown() }
         let tmuxSock = dir.appendingPathComponent("t.sock").path
         let owner = TmuxTransport(socketPath: tmuxSock, tmuxBin: tmux)
-        let oh = try owner.start(sessionId: "clipulse-claude-77", argv: ["cat"])
+        defer { endTmuxServer(tmux, socket: tmuxSock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-77", argv: tmuxPane)
         defer { owner.close(oh) }
         XCTAssertTrue(manager.attachWrappedSession(sessionId: "att-77", tmuxSessionName: "clipulse-claude-77",
                                                    tmuxBin: tmux, socketPath: tmuxSock))

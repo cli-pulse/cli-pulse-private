@@ -53,6 +53,7 @@ final class TmuxTransportTests: XCTestCase {
         guard let bin = tmuxBin else { throw XCTSkip("tmux not available") }
         let sock = NSTemporaryDirectory() + "clipulse-tmuxtest-\(UUID().uuidString.prefix(8)).sock"
         let transport = TmuxTransport(socketPath: sock, tmuxBin: bin)
+        defer { endTmuxServer(bin, socket: sock) }
         // Seed the env, then blank it via envRemove; the session's process must
         // NOT see the value. The child emits only AFTER reading a line, so the
         // output lands post-attach (tmux control mode doesn't replay pre-attach
@@ -61,9 +62,10 @@ final class TmuxTransportTests: XCTestCase {
         defer { unsetenv("CLIPULSE_TMUX_ENVTEST") }
         let handle = try transport.start(
             sessionId: "envrm",
-            argv: ["/bin/sh", "-c", "IFS= read -r _; printf 'V=[%s]\\n' \"$CLIPULSE_TMUX_ENVTEST\"; exec cat"],
+            argv: ["/usr/bin/perl", "-e", "alarm 600; exec @ARGV",
+                   "/bin/sh", "-c", "IFS= read -r _; printf 'V=[%s]\\n' \"$CLIPULSE_TMUX_ENVTEST\"; exec cat"],
             envRemove: ["CLIPULSE_TMUX_ENVTEST"])
-        defer { transport.close(handle); try? FileManager.default.removeItem(atPath: sock) }
+        defer { transport.close(handle) }
         // Give the control client a moment to attach, then trigger the read.
         Thread.sleep(forTimeInterval: 0.2)
         _ = try transport.writeStdin(handle, Data("go\n".utf8))
@@ -115,14 +117,12 @@ final class TmuxTransportTests: XCTestCase {
         }
         let sock = NSTemporaryDirectory() + "clipulse-tmuxtest-\(UUID().uuidString.prefix(8)).sock"
         let transport = TmuxTransport(socketPath: sock, tmuxBin: bin)
+        defer { endTmuxServer(bin, socket: sock) }
         // Start a session running `cat` — it echoes stdin back to stdout, so we
         // can prove the input→output round-trip through control mode.
-        let handle = try transport.start(sessionId: "sess.one:1", argv: ["cat"])
-        defer {
-            // owns_session handle: close kills it + the server.
-            transport.close(handle)
-            try? FileManager.default.removeItem(atPath: sock)
-        }
+        let handle = try transport.start(sessionId: "sess.one:1", argv: tmuxPane)
+        // owns_session handle: close kills it + the server.
+        defer { transport.close(handle) }
         XCTAssertTrue(transport.isAlive(handle))
         // Inject "ping\n"; cat echoes it. Poll readStdout until it shows up.
         _ = try transport.writeStdin(handle, Data("ping\n".utf8))
@@ -147,8 +147,8 @@ final class TmuxTransportTests: XCTestCase {
         guard let bin = tmuxBin else { throw XCTSkip("tmux not available") }
         let sock = NSTemporaryDirectory() + "clipulse-tmuxtest-\(UUID().uuidString.prefix(8)).sock"
         let transport = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let handle = try transport.start(sessionId: "killonce", argv: ["cat"])
-        defer { try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let handle = try transport.start(sessionId: "killonce", argv: tmuxPane)
         XCTAssertTrue(transport.isAlive(handle))
         // terminate() kills the owned session and records killIssued…
         transport.terminate(handle)
@@ -165,6 +165,7 @@ final class TmuxTransportTests: XCTestCase {
         guard let bin = tmuxBin else { throw XCTSkip("tmux not available") }
         let sock = NSTemporaryDirectory() + "clipulse-tmuxtest-\(UUID().uuidString.prefix(8)).sock"
         let transport = TmuxTransport(socketPath: sock, tmuxBin: bin)
+        defer { endTmuxServer(bin, socket: sock) }
         XCTAssertThrowsError(try transport.attachExisting(sessionId: "w", tmuxSessionName: "nope")) { err in
             guard case TmuxTransport.TmuxTransportError.sessionNotFound = err else {
                 return XCTFail("expected sessionNotFound, got \(err)")

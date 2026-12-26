@@ -176,10 +176,11 @@ final class PrivateTerminalBroadcastTests: XCTestCase {
         // `owner.close(oh)` blocks below. `TmuxTransport.close` kills the
         // session via `tmux -S <sock> kill-session`, so unlinking the socket
         // first makes that call fail silently (`try?`) and strands the `cat`
-        // children. The precedent gets this right at
-        // WrappedSessionVerbsTests.swift:182 by closing before unlinking.
+        // children. Between the two, `endTmuxServer` ends the server whatever
+        // `close` did.
         addTeardownBlock { try? FileManager.default.removeItem(at: sockDir) }
         let sock = sockDir.appendingPathComponent("s.sock").path
+        addTeardownBlock { endTmuxServer(bin, socket: sock) }
 
         func makeManager(gate: Bool, tmux: String) throws -> ManagedSessionManager {
             let m = ManagedSessionManager(
@@ -187,7 +188,7 @@ final class PrivateTerminalBroadcastTests: XCTestCase {
                 broadcastPublisher: TerminalBroadcastPublisher(sink: CapturingSink()),
                 privateBroadcastEnabled: gate)
             let owner = TmuxTransport(socketPath: sock, tmuxBin: tmux)
-            let oh = try owner.start(sessionId: "clipulse-claude-gate-\(gate)", argv: ["cat"])
+            let oh = try owner.start(sessionId: "clipulse-claude-gate-\(gate)", argv: tmuxPane)
             addTeardownBlock { owner.close(oh) }
             // Attached => realtimePrivate: true, cloudShared: false (M4.4d).
             XCTAssertTrue(m.attachWrappedSession(
