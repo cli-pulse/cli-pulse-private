@@ -327,6 +327,8 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
             XCTAssertTrue(credentialedFiles.contains(known), "the guard no longer sees \(known)'s credential")
         }
         // It only reads Claude Code's sign-in, and never renews it.
+        XCTAssertTrue(sources.contains { $0.path.hasSuffix("/ClaudeOAuthInjector.swift") },
+                      "the guard no longer sees ClaudeOAuthInjector.swift")
         XCTAssertFalse(networkFiles.contains("ClaudeOAuthInjector.swift"), "ClaudeOAuthInjector.swift makes a request")
         for sample in [#"let cfg = URLSessionConfiguration.default"#, #"URLSession(configuration: .default)"#,
                        #"URLSession(configuration: .background(withIdentifier: "x"))"#,
