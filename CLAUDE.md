@@ -31,12 +31,6 @@ If your branch carries a number that has since been taken on `main`,
 **renumber yours**. `main` wins, because its migration has usually already run
 against production. Rename the file, update references, mention it in the PR.
 
-> This rule exists because it happened on 2026-07-28: `main` carried
-> `migrate_v0.70_device_app_version.sql`, already applied to production, and
-> PR #393 independently added `migrate_v0.70_provider_accounts.sql`. Different
-> schema, same number, neither author aware. Review caught it; nothing in the
-> toolchain did — hence `scripts/check_migration_numbers.sh` and the CI job.
-
 ## Repo visibility
 
 `cli-pulse-private` is a **public** repository despite the name. No secrets, no
@@ -45,7 +39,8 @@ See the visibility section of `AGENTS.md`.
 
 ## Branching
 
-Do not develop directly on `main`. See `BRANCHING.md`.
+Do not develop directly on `main`. To get CI for a branch, open a draft pull
+request: pushing it alone starts almost nothing. See `BRANCHING.md`.
 
 ## Before you conclude something is missing or broken
 

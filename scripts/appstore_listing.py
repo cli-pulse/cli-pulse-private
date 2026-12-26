@@ -30,9 +30,10 @@ a sentence would be false on one platform, such as a promotional text that
 tells people to add a Home Screen widget (the Mac app has none).
 
 A feature that only the direct-download (Developer ID) Mac build has, such as
-Remote Control or fan control, is not advertised in any App Store listing,
-override or not. The App Store Mac build cannot do it, and an iPhone listing
-that sells it would depend on software sold outside the App Store.
+Remote Control, fan control or reading Antigravity's limits, is not advertised
+in any App Store listing, override or not. The App Store Mac build cannot do it,
+and an iPhone listing that sells it would depend on software sold outside the
+App Store.
 
 Keywords and the subtitle have no per-platform form: the subtitle belongs to the
 app record (appInfoLocalizations), shared by both platforms, and one keyword
@@ -659,14 +660,19 @@ PLATFORM_LABEL = {"IOS": "iOS", "MAC_OS": "macOS"}
 # Mac build cannot offer them, so its What's New may not name them. A tripwire
 # for the obvious wording in each language, not a proof: a sentence can sell
 # the feature without these words, which is what review is for. Latin terms
-# match case-insensitively on word boundaries; the others as plain substrings.
+# match case-insensitively on word boundaries; the others anywhere in the text.
 DEVID_ONLY_TERMS_LATIN: tuple[str, ...] = (
     "Remote Control", "control remoto", "fan control", "fan speed", "fan boost",
-    "ventilador",
+    "ventilador", "Read Antigravity", "Leer los límites de Antigravity",
+    "consuming high CPU", "consumiendo mucha CPU",
+    "CPU alert", "CPU alerts", "alerta de CPU", "alertas de CPU",
 )
 DEVID_ONLY_TERMS_LOCALIZED: tuple[str, ...] = (
     "远程控制", "远程操作", "遠端控制", "遠端操作", "リモート操作", "リモートコントロール",
     "원격 제어", "원격 조작", "风扇", "風扇", "ファンの回転", "ファン回転", "팬 속도", "팬 부스트",
+    "读取 Antigravity 的限额", "讀取 Antigravity 的限額", "Antigravity の上限を読み取る", "Antigravity 한도 읽기",
+    "占用大量 CPU", "佔用大量 CPU", "CPU を大量消費", "세션의 CPU 사용률",
+    "CPU 告警", "CPU 警示", "CPU アラート", "CPU 알림",
 )
 ZH_HANT_TERMS_REL = "scripts/zh_hant_terms.json"
 
@@ -684,7 +690,8 @@ def _terms_in(text: str, latin: tuple[str, ...], localized: tuple[str, ...]) -> 
         pat = r"(?<![A-Za-z0-9_])" + re.escape(term).replace(r"\ ", r"\s+") + r"(?![A-Za-z0-9_])"
         if re.search(pat, text, flags=re.IGNORECASE):
             hits.append(term)
-    hits.extend(t for t in localized if t in text)
+    # Chinese and Japanese are written with and without a space beside Latin letters.
+    hits.extend(t for t in localized if re.search(re.escape(t).replace(r"\ ", r"\s*"), text))
     return hits
 
 

@@ -19,129 +19,89 @@ Current active architecture:
 - `backend/supabase/`
   - Active backend contract: SQL schema, migrations, and RPC definitions
 - `docs/`
-  - Public website/legal/distribution pages used by GitHub Pages
+  - Release notes, QA notes and runbooks. It serves no website (see below)
 
 ## Repository Visibility Rule
 
-The product is **closed-source commercially** — the licence grants no right to
-copy or redistribute it. That is a legal position, not a statement about where
-the code sits, and the two used to be confused here.
+**`cli-pulse-private` is PUBLIC, despite its name.** Anyone can read every
+directory in it, and every branch, commit message, pull request and comment.
+The product is closed-source in the legal sense only: the licence grants no
+right to copy or redistribute it.
 
-### `origin` IS PUBLIC. All of it.
+| Repository | What it holds | Visibility |
+| --- | --- | --- |
+| `cli-pulse/cli-pulse-private` (`origin`) | the source | **PUBLIC** |
+| `cli-pulse/cli-pulse` | the website and the legal pages | **PUBLIC** |
+| `cli-pulse/cli-pulse-distrib` | the Developer ID DMGs and the app's `latest.json` | **PUBLIC** |
+| `cli-pulse/cli-pulse-helper-releases` | the Companion CLI `.pkg` and its `latest.json` | **PUBLIC** |
+| `cli-pulse/homebrew-tap` | the cask `brew` reads | **PUBLIC** |
+| `cli-pulse/cli-pulse-internal` | internal documents | not public |
 
-This section previously listed `CLI Pulse Bar/`, `helper/`, `backend/` and
-`archive/` under "Must stay private", and said "`origin` is the private source
-repository". **Both statements were false**, and had been since the repository
-was made public. Every path that list called private has been world-readable
-the whole time.
-
-That is not a harmless doc bug: it is an instruction to treat this repo as a
-safe place for internal material, and it was followed. 91 `PROJECT_FIX_*.md`
-files and ~46 planning documents under `docs/` are published right now because
-of it.
-
-The repository is named `cli-pulse-private` and it is **public**. The name is
-the trap; assume nothing from it.
-
-| Remote   | Repository                    | Visibility |
-| -------- | ----------------------------- | ---------- |
-| `origin` | `cli-pulse/cli-pulse-private` | **PUBLIC** |
-| `public` | `cli-pulse/cli-pulse`         | **PUBLIC** |
-| —        | `cli-pulse/cli-pulse-internal`| private    |
-
-So the rule is not "which directories are private" — none are. It is:
-
-- **Never commit a secret, credential, token, private key, or internal document
+- **Never commit a secret, credential, token, private key or internal document
   to `origin`.** There is no directory in it where that is safe.
-- Internal material — planning docs, session checkpoints, credential inventories,
-  anything you would not want a competitor or a stranger to read — goes to
-  `cli-pulse-internal`.
-- Secrets live in 1Password and `~/.appstoreconnect/`, never in a file the repo
-  tracks. `~/Documents/credits.md` holds the subscription/credit ledger and is
-  deliberately outside every repo.
+- Internal material goes to `cli-pulse-internal`: plans, session checkpoints,
+  credential inventories, user counts, anything you would not want a competitor
+  or a stranger to read.
+- **Release checklists are internal too.** `docs/release-notes/` says what
+  changed for users, which limits they can meet, the release texts, and what
+  shipped when. `scripts/check_no_internal_docs.sh` fails on a heading for
+  release steps there.
+- Secrets live in 1Password and `~/.appstoreconnect/`, never in a tracked file.
 
-### `public` (`cli-pulse/cli-pulse`) — the marketing + Pages repo
+### The website: `cli-pulse/cli-pulse`
 
-Serves https://cli-pulse.github.io/cli-pulse/ from `docs/` on `main`:
-`index.html`, `privacy.html`, `terms.html`, `support.html`, `security.html`,
-`data-handling.html`, `release-notes.html`.
+Serves https://cli-pulse.github.io/cli-pulse/ from `docs/` on its `main`. To
+change the site, edit it there: **`docs/` in THIS repo serves nothing**
+(`docs/README.md`). Only website, legal and support content goes there, never
+app, helper or backend source, tests or internal notes. It has a history of its
+own, so never push a branch of this repository to it.
 
-**`docs/` in THIS repo is not that site.** It is a stale divergent copy that is
-served nowhere and still advertises v1.10.7. Editing it changes nothing a user
-sees. To change the live site, edit `docs/` in the `public` remote.
+The Mac downloads are not there. They are releases of `cli-pulse-distrib` (see
+"Releasing the Developer ID build").
 
 ### The legacy Pages host is load-bearing — do not break it
 
 Shipped app builds hardcode `https://jasonyeyuhe.github.io/cli-pulse/privacy.html`
 and `/terms.html` in the paywall, the iOS settings screen and the
-account-deletion screen. Those binaries cannot be changed.
-
-The 2026-07-18 org move stopped that host serving — GitHub does not redirect
-`<user>.github.io/<repo>` after a transfer — and every one of those links was a
-404 for twelve days, for users of the live build, while App Review's Guideline
-3.1.2 requires them to work. `JasonYeYuhe/cli-pulse` now exists solely to serve
-redirect stubs. **Do not delete that repository.**
+account-deletion screen. Those binaries cannot be changed, App Review's
+Guideline 3.1.2 requires the links to work, and GitHub does not redirect
+`<user>.github.io/<repo>` after a transfer. `JasonYeYuhe/cli-pulse` exists
+solely to serve redirect stubs. **Do not delete that repository.**
 `scripts/check_legal_urls.sh` fails CI if either host stops serving.
 
-## Git Rules
+## Branches
 
-- `origin` is the source repository. It is PUBLIC — see above.
-- `public` is the marketing + GitHub Pages repository. Also public.
-- Do **not** push product source changes to `public` unless the task is
-  explicitly about public website/distribution content only.
-- Treat the public repo as distribution-facing unless explicitly told
-  otherwise.
-- Before any push, check whether the target remote is `origin` or `public`.
-- The public `main` branch has been rewritten to distribution-only history.
-- Public releases/tags are expected to point to distribution-only commits, not
-  source commits.
+One branch per task, from `origin/main`; never work on `main` itself. A change
+reaches `main` through a pull request with a green `gate`. The rules, and how a
+hotfix is built from a `release-X.Y.x` branch, are in `BRANCHING.md`.
 
-## Branching Rule
+## What CI runs
 
-- Treat private `main` as the integration branch.
-- Start normal feature work from private `main`, not from older task branches.
-- Use one task branch per unit of work, for example:
-  - `onboarding-pairing-ux`
-  - `provider-fix-gemini`
-  - `release-1-1-4`
-- Do not stack unrelated work onto `provider-sync-repo-cleanup` or other
-  long-lived branches unless the intent is to ship those changes together.
-- Keep public distribution work isolated from app/helper/backend feature work.
-- If the user gives a new task without specifying a branch, inspect the current
-  branch and decide:
-  - same task family as current branch: reuse it
-  - unrelated task: create a new task-named branch from private `main`
-  - release work: use a release branch
-  - public docs/distribution work: use the `public` workflow only
-- Prefer opening a new branch over silently mixing unrelated work into an old
-  feature branch.
+**A draft pull request is the way to get CI for a branch.** Pushing a branch
+starts no Swift CI, no Lint, no Helper CI and no Repo Hygiene; only Android CI,
+Supabase CI and Python Lint also run on a push, when their files changed.
 
-## Current Repo Reality
+| | Swift CI |
+| --- | --- |
+| draft pull request | the core tests, CLI Pulse Bar, HelperSwift with SensorProbe |
+| ready pull request, push to `main`, "Run workflow" | these, and CLI Pulse iOS (with the Watch app and the widgets), CLIPulse QA, the signed app, the App Store archive |
+| pull request that changes only text, `PRIVACY.md` among it | the core tests, which check sentences of `PRIVACY.md` (without `PRIVACY.md`: no Swift CI at all) |
 
-- `origin` points to the private `cli-pulse-private` repo.
-- `public` points to the public `cli-pulse` repo.
-- Public GitHub Pages and GitHub Releases are still used for:
-  - website pages
-  - legal pages
-  - macOS release downloads
-  - support links
-- Public repo contents are intentionally minimal:
-  - `.gitignore`
-  - `README.md`
-  - `PRIVACY.md`
-  - `TERMS.md`
-  - `docs/`
-
-## Public Release Workflow
-
-If a task is specifically about the public repo, keep it distribution-only.
-
-- Update website/legal/support content only.
-- Upload notarized macOS artifacts to GitHub Releases in `public`.
-- Do not add app source, helper source, backend code, tests, fixtures, or
-  internal notes to `public`.
-- If a release tag must be recreated, ensure it is recreated on a
-  distribution-only commit.
+- Swift CI starts only when one of its paths changed; the list is in
+  `.github/workflows/swift-ci.yml`. `scripts/ci_scope.py` says what counts as
+  text.
+- Repo Hygiene and the secret scan run on every pull request and on `main`. The
+  others start by path.
+- `gate` (CI Gate) runs on every pull request and waits for Repo Hygiene, Swift
+  CI, Android CI, Helper CI, Supabase CI and Python Lint. SwiftLint is not in it.
+- macOS machines are few, and all pull requests share them: keep a pull request
+  a draft until it is ready. A run whose only failures are jobs that never got a
+  machine is run again by itself, at most twice (`ci-rerun-not-acquired.yml`).
+- After changing a pull request's base by hand, close and reopen it: a new base
+  starts no run.
+- **Xcode.** CI uses the default Xcode of the `macos-15` image; the step "Show
+  Xcode" prints which. Local and store builds use the Xcode installed on the
+  Mac, whose SDK is newer.
 
 ## The release PR: third-party notices
 
@@ -155,8 +115,8 @@ python3 scripts/generate_third_party_notices.py --checkouts <SourcePackages>/che
 ```
 
 with any resolved checkouts folder (`swift package resolve`'s or Xcode's).
-When a package pin in `CLIPulseCore/Package.resolved`, a folder under
-`CLIPulseCore/Sources/CLIPulseCore/Vendor/` or a bundled web asset's LICENSE
+When a package pin in `CLI Pulse Bar/CLIPulseCore/Package.resolved`, a folder under
+`CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/Vendor/` or a bundled web asset's LICENSE
 changed, it reports the file out of date: run it without `--check` and commit
 the result. A new dependency's license goes in by itself; give it a name and a
 line on what it is used for in the script's tables.
@@ -250,6 +210,10 @@ one an existing version has and warns when it is not the one asked for, and
 `--submit`'s dry run prints it with what it means, so it is read before the
 version goes to review.
 
+**Is a Mac version live?** Ask App Store Connect, or open the store page with
+`?platform=mac`. `itunes.apple.com/lookup` answers with the iPhone version, also
+with `entity=macSoftware`.
+
 **App Review notes.** App Store Connect copies the previous version's App
 Review notes onto a new version word for word — 1.54.0 arrived carrying
 1.53.0's, which told the reviewer that "THE MAIN FEATURE IN 1.53.0" needs a
@@ -279,9 +243,10 @@ the fallback would be the iPhone text. `scripts/appstore_listing.py`
 characters, no other platform named in any of the six languages (Guideline
 2.3.10; `check_release_notes_platforms.sh` only knows the Latin spellings), no
 English left in a translation, the zh-Hant terms, nothing in the macOS text
-that only the direct-download Mac build has (Remote Control, fan control), and
-only characters App Store Connect has accepted. It refuses some with a 409 for
-the whole field (the 1.57 iOS text, for one "✕") and publishes no list, so
+that only the direct-download Mac build has (the list is under "App Store
+listing" below), and only characters App Store Connect has accepted. It refuses
+some with a 409 for the whole field (the 1.57 iOS text, for one "✕") and
+publishes no list, so
 letters and digits pass (precomposed: a text must be in Unicode NFC) and every
 other character must be in `ACCEPTED_SYMBOLS` in `scripts/appstore_listing.py`,
 each with a record of where the store accepted it for this app (a What's New
@@ -318,9 +283,8 @@ against a fake: the What's New comparison).
 
 ## Releasing the Developer ID build — three surfaces
 
-The direct-download Mac build (the one with Remote Control and machine
-controls) reaches users through three places, each changed by its own command.
-Publishing one is not publishing the release: 1.45.0 went out with
+The direct-download Mac build reaches users through three places, each changed
+by its own command. Publishing one is not publishing the release: 1.45.0 went out with
 `latest.json` and the Homebrew tap still on 1.44.0, so almost no existing user
 was offered it, and 1.53.0 never reached Homebrew at all (the tap went from
 1.52.1 to 1.54.0 on 2026-09-28). A merged cask PR in this repo changes nothing
@@ -389,7 +353,17 @@ offline, in `repo-hygiene.yml`: `scripts/test_check_release_surfaces.sh` and
 `scripts/test_update_cask.sh` (which also runs the real `brew style` where
 Homebrew is installed).
 
-## Releasing the Companion CLI — a 1.55 release gate
+### Test builds
+
+- **A signed build sends its crash symbols to Sentry** and finalizes
+  `cli-pulse@<version>+<build>` there, also when nobody will get that build:
+  `build_devid_dmg.sh` for every signed build, `build-appstore.sh` also without
+  `--upload`.
+- **A test build with the version number of the installed app does not restart
+  the two background helpers.** They go on running from the old copy. Stop them,
+  or log out and in, before you judge what they do.
+
+## Releasing the Companion CLI
 
 The Companion CLI (`helper/`, the `.pkg`) ships on its own line: the release
 `latest` on `cli-pulse-helper-releases` carries `latest.json`, which the app's
@@ -399,17 +373,37 @@ Install and Update. `scripts/build_helper_pkg.sh` takes the version from
 `scripts/check_helper_version_sync.sh` keeps HelperSwift's `kHelperVersion` and
 the embedded Uninstaller's `helper-uninstaller/Info.plist` on the same number.
 
-**Gate for 1.55.** The 1.55 app says, in its Companion CLI install text and in
-the notes under the local-scan answer and the Claude keychain switches, that
-Companion CLI 1.30.0 and earlier do not follow the answer, and tells their
-users to update it in Settings › Companion CLI. That is true only once a
-Companion that does follow it (1.31.0: #626, #627, #630, #634, #636 and #635)
-is published as the `.pkg` and in `latest.json`. Until then Install downloads
-1.30.0, and an installed 1.30.0 is offered no update, because the installer
-compares its version with `latest.json`'s. Publish Companion CLI 1.31.0 before,
-or together with, the 1.55 app, and read `latest.json` back at the app's URL
-before submitting the app. `test_a_companion_that_follows_the_answer_is_newer_than_1_30_0`
-(helper) fails if a Companion that says `follows_app_answer` reports 1.30.0.
+1. **Version PR:** the three version numbers above. Merge it with a green `gate`.
+2. **Build** from a clean checkout of the merge commit, with the screen
+   unlocked. Git ignores two files the package needs, so copy them in:
+   `CLI Pulse Bar/Resources/bin/tmux` (the build stops without it) and
+   `helper/.env` (the build only warns, and the package cannot sign in).
+
+   ```bash
+   DEV_ID_APP="Developer ID Application: <Name> (<TEAMID>)" \
+   DEV_ID_INSTALLER="Developer ID Installer: <Name> (<TEAMID>)" \
+   NOTARY_PROFILE=<profile> \
+       scripts/build_helper_pkg.sh --arch arm64 --output-dir <dir>
+   ```
+
+   It signs, notarizes and staples, and writes the `.pkg`, its `.sha256` and
+   `manifest-fragment-arm64.json`.
+3. **Check the package:** `pkgutil --check-signature`, `spctl --assess --type
+   install`, `xcrun stapler validate`, the versions inside, and the approval hook
+   end to end with the packaged helper in a temporary home.
+4. **Release** `vX.Y.Z` on `cli-pulse/cli-pulse-helper-releases` with the `.pkg`
+   and the `.sha256`. Download the `.pkg` again and compare its sha256.
+5. **`latest.json`:** upload a copy of the manifest fragment under that name to
+   the release `latest`, and read it back at the app's URL. Its `url` keeps the
+   `JasonYeYuhe/` owner segment: the app refuses any other
+   (`HelperPkgVerifier.allowedURLPrefix`).
+
+**The order against the app is decided per release.** `latest.json` reaches
+every app version at once: it names no lowest app version, so an app that is
+still on an older version offers the new Companion too. Before step 5, check
+which app version the new Companion needs, and that it is live on both Mac
+channels. When an app's texts promise something that only a new Companion does,
+the Companion goes first.
 
 ## App Store listing — texts, pusher, preflight
 
@@ -421,8 +415,22 @@ every pusher reads the files through it. iOS and macOS share one text per
 locale, so every claim must be true on both — a sentence true on one platform
 only goes in a `description.ios.txt` / `description.macos.txt` override (a line
 telling people to add a Home Screen widget, for example: the Mac app has none).
-Features that only the direct-download Mac build has (Remote Control, fan
-control) are not advertised in any App Store listing, override or not.
+Features that only the direct-download Mac build has are not advertised in any
+App Store listing or in the macOS What's New, override or not:
+
+- Remote Control (off by default, see below), and fan and machine controls;
+- the button "Read Antigravity's limits", and passing those limits to
+  Antigravity HUD;
+- the CPU alert for a session: the App Store build's sandbox usually hides other
+  programs, so there is nothing to measure;
+- reading a provider's sign-in from your browsers (cookie source "Automatic"),
+  and the Zed provider;
+- starting Claude Code to read its usage or to renew its sign-in;
+- the in-app updater, the in-app terminal, and the built-in Swift helper that
+  starts sessions.
+
+`DEVID_ONLY_TERMS_*` in `scripts/appstore_listing.py` holds the obvious wording
+in each language. It is a tripwire, not a proof.
 
 ```bash
 python3 scripts/asc_push_listing.py                     # dry run: per-locale, per-field diff
@@ -761,7 +769,8 @@ choices are a different list: `scripts/zh_hant_terms.json`.
 Shipped 2026-09-04/05 in PRs #527, #528, #529, #530, #531, #532. A paired
 iPhone watches, types into, starts, stops and approves AI-CLI sessions on the
 Mac. Developer ID only: the MAS build has no `com.apple.security.network.server`
-entitlement, so `MASSandboxGate` reports it unavailable there.
+entitlement, so `MASSandboxGate` reports it unavailable there. It is off on the
+Mac unless turned on (`RemoteControlFeature`).
 
 ### Shape
 
@@ -821,47 +830,28 @@ iPhone  LANSessionControlClient ─┐                    ┌─ LocalSessionCon
   then send `\r`.
 - `swift test` here compiles macOS only; the iOS-only screens
   (`LANRemoteScreens.swift`) need the `CLI Pulse iOS` scheme to be type-checked.
-- 🚨 **A green `swift test` is HALF the suite.** CI runs it twice —
-  plain, and `swift test -Xswiftc -DDEVID_BUILD`
-  (`.github/workflows/swift-ci.yml:240`). `Package.swift` does not define
-  `DEVID_BUILD`, so the default pass compiles every `#if DEVID_BUILD` file —
-  `AppUpdater.swift` among them — to NOTHING. Measured 2026-09-08: plain
-  = 3020 tests, DEVID = **3057**. Adding one field to `AppUpdater.Manifest`
-  built and tested clean locally and broke `AppUpdaterTests` in CI, because
-  neither the change nor its existing tests were compiled here. **Run both
-  passes before trusting a green run on anything DEVID-gated**, and prefer a
-  `#if DEVID_BUILD` behavioural test to a source guard — the source guard was
-  written on the false belief that CI could not compile the file either.
-- 🚨 **This Mac's SDK is a generation ahead of CI's, so a local green does not
-  mean CI compiles.** `swift-ci.yml` runs on `macos-15` (`lint-ci.yml` on
-  `macos-14`); a dev machine here is macOS/Xcode 26.x. Measured 2026-09-07:
-  `case .wifiAware` on `NWError` — a case the macOS 26 SDK added and the
-  compiler explicitly suggests adding — compiled locally, passed 3005 tests
-  and an iOS Simulator archive, and was `error: type 'NWError' has no member
-  'wifiAware'` on the runner. For a non-frozen enum from a framework, prefer a
-  plain `default:`; `@unknown default` is only safe once every case you NAME
-  exists on `macos-15` too. The same caution applies to any recently-added
-  API, and to `xcodebuild -destination 'generic/platform=iOS Simulator'` run
-  here — it uses the local SDK, not CI's.
+- 🚨 **A green `swift test` is not the whole suite.** CI runs the core tests five
+  times: plain, under the Japanese, ROC and Buddhist calendars, and with
+  `-Xswiftc -DDEVID_BUILD`. `Package.swift` does not define `DEVID_BUILD`, so the
+  plain pass compiles every `#if DEVID_BUILD` file (`AppUpdater.swift` among
+  them) to nothing. **Run the plain and the DEVID pass before trusting a green
+  run on anything DEVID-gated**, and prefer a `#if DEVID_BUILD` behavioural test
+  to a source guard. How many tests there are: read it from the last CI run.
+- 🚨 **This Mac's SDK is newer than CI's, so a local green does not mean CI
+  compiles** (see "What CI runs"). `case .wifiAware` on `NWError` compiled here
+  and was an error on the runner. For a non-frozen enum from a framework, prefer
+  a plain `default:`; `@unknown default` is only safe once every case you NAME
+  exists on the runner's SDK too. The same goes for any recently added API, and
+  for `xcodebuild -destination 'generic/platform=iOS Simulator'` run here.
+- ⭐ **Before building a mechanism to collect evidence, count the installs that
+  could ever supply it.** A feature of one channel gets readings from that
+  channel only, and no mechanism changes that.
 
-- ⭐ **Before building a mechanism to collect evidence, count the population
-  that could ever supply it.** 2026-09-08: a staged rollout was designed —
-  allowlist, `rollout_percent`, hash bucketing — to make the §8 remote-control
-  latches produce readings. The addressable population was **one**: of 12
-  installs, 10 are `mas` (`MASSandboxGate` refuses before the feature gate is
-  read) and the 2 `devid` are the owner plus one install seen once and never
-  again. The bucketing alone produced three of that review's seven findings.
-  The bottleneck was distribution, not instrumentation, and no mechanism fixes
-  that. Run the channel counts first; they are one query.
+### Checking it on real devices
 
-### Verification tooling
-
-`/tmp/pairprobe` is a scripted phone built against `CLIPulseCore`, so it drives
-the SHIPPING code paths: `pairprobe <clipulse://pair…>` to pair, `resume` for
-the read surface, `control` for M1 (env `PAIRPROBE_START/CWD/RC/SESSION/INPUT/
-DECIDE/STOP`). When a hardware check has two possible causes, log the
-discriminator — a "Forget closed the link" result was once fully explained by
-the probe's own timeout firing at the same moment.
+The repository has no scripted phone. A small tool built against `CLIPulseCore`
+can play one and drive the shipping code paths. When a hardware check has two
+possible causes, log what tells them apart.
 
 ### Owner gates
 
@@ -881,12 +871,9 @@ Run these before shipping collector or helper changes:
 swift test --package-path "CLI Pulse Bar/CLIPulseCore"
 ```
 
-Run the whole `helper/` suite, not one file. Helper CI's step is bare
-`pytest -q` under `working-directory: helper`, so any single-file command is
-weaker than the gate. This line used to name `helper/test_system_collector.py`
-alone, and on 2026-08-31 that cost a red CI on PR #500: deleting `helper/swarm.py`
-broke `helper/test_remote_hook.py`, which imports it — a file the documented
-command never collected.
+Run the whole `helper/` suite, not one file: Helper CI's step is bare
+`pytest -q` under `working-directory: helper`, and one test file can break on a
+change to a module that another one covers.
 
 When touching `backend/supabase/` SQL, app/helper/Android RPC call sites,
 or edge functions, also run the static contract smoke (no network, no
@@ -930,8 +917,7 @@ checkout.
 
 By default every checkout with the same packages shares that one directory,
 worktrees included, and also when they build at the same time: nothing holds a
-lock during the build, and neither `capture_ios_screenshots.sh` nor the QA build
-runs under `heavy.sh`. Each build rewrites the directory's `workspace-state.json`,
+lock during the build. Each build rewrites the directory's `workspace-state.json`,
 and two worktrees building on one directory at once has not been measured (only
 one after the other, 2026-10-15). When you build in several
 worktrees concurrently, give each checkout its own root, e.g.
@@ -949,12 +935,19 @@ run recompiled CLIPulseCore into the same scratch without error and reused its
 
 ### Backend SQL validation
 
-There is no automated SQL test runner yet. When touching files in
-`backend/supabase/`, manually verify:
+`supabase-ci.yml` runs when `backend/supabase/` or a caller of it changes:
 
-- SQL syntax via `psql` or Supabase dashboard query editor
-- RPC contracts match app/helper call sites
-- Migration ordering is consistent with `schema.sql`
+- static guards: `search_path` of SECURITY DEFINER functions, the RPC contract
+  with the apps and the helper, date windows, alert types, and the cascade that
+  deletes an account's rows;
+- the Deno tests of the edge functions;
+- SQL suites on a fresh Postgres: access across users, the webhook queue of a
+  fresh install, and one job for each later migration that has a
+  `backend/supabase/tests/run_*.sh`.
+
+A new migration with logic in it gets such a script and a job. The other
+`*.test.sql` files there have no job: run them by hand with `psql` when you touch
+what they cover. Also check that the migration and `schema.sql` agree.
 
 After applying any migration to production, and in each release's
 verification, run the read-only ops check
@@ -1021,20 +1014,8 @@ say so in the PR.
 CI enforces this: `scripts/check_migration_numbers.sh` fails the build on a
 duplicate. Run it locally before pushing.
 
-**Real example this rule came from (2026-07-28):** `main` had
-`migrate_v0.70_device_app_version.sql`, already applied to production, while
-PR #393 independently added `migrate_v0.70_provider_accounts.sql`. Different
-schema, same number, neither author aware. Caught by review, not by tooling —
-hence the CI guard.
-
 ## If You Are a New AI Starting Work
 
-1. Read this file first.
-2. Read `/Users/jason/Documents/cli pulse/README.md`.
-3. Read `/Users/jason/Documents/cli pulse/REPO_VISIBILITY_STRATEGY.md` (untracked-local; canonical copy: cli-pulse-internal/private-repo-root-docs/).
-4. Read `/Users/jason/Documents/cli pulse/BRANCHING.md` before starting a new
-   task branch or reusing an existing branch.
-5. Read `/Users/jason/Documents/cli pulse/RELEASE_WORKFLOW.md` (untracked-local; canonical copy: cli-pulse-internal/private-repo-root-docs/) before doing
-   release or distribution work.
-6. Treat the app/helper/backend logic as private product IP.
-7. Do not publish source changes to the public repo by default.
+1. Read this file, then `README.md`.
+2. Read `BRANCHING.md` before starting a task branch or reusing one.
+3. Everything pushed here is public at once, a draft pull request included.

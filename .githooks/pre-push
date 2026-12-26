@@ -4,8 +4,8 @@
 #
 # Refuses any push to the public CLI Pulse distribution repo
 # (cli-pulse/cli-pulse) if the pushed commit/tag tree contains forbidden
-# private paths. Pushes to private remotes (origin / cli-pulse-private) are
-# never blocked.
+# source paths. Pushes to any other remote (origin / cli-pulse-private, which
+# is public too) are never blocked.
 #
 # Enable in this clone with:
 #   git config core.hooksPath .githooks
@@ -31,8 +31,8 @@ remote_url="${2:-}"
 
 # Identify the public repo. Match by remote name OR by exact URL shape.
 # Patterns are anchored at the end with `.git`, `.git/...`, or end-of-URL,
-# so `cli-pulse/cli-pulse-private` (the PRIVATE source repo) cannot
-# match the `cli-pulse` public-repo patterns.
+# so `cli-pulse/cli-pulse-private` (this source repo) cannot
+# match the `cli-pulse` patterns.
 is_public_remote() {
     case "$remote_name" in
         public) return 0 ;;
@@ -60,8 +60,7 @@ is_public_remote() {
 }
 
 if ! is_public_remote; then
-    # Private push (origin / cli-pulse-private / anything else): no
-    # gating. Pre-push hooks for private remotes are out of scope here.
+    # Push to origin (cli-pulse-private) or anything else: no gating here.
     exit 0
 fi
 
@@ -117,11 +116,11 @@ if [ "$failed" = "1" ]; then
     echo "Refusing push to public. CLI Pulse product source / helper / backend /" >&2
     echo "internal docs / test fixtures must never reach cli-pulse/cli-pulse." >&2
     echo "" >&2
-    echo "If you really meant to push to the private repo, push to 'origin' instead:" >&2
+    echo "If you meant to push source, push to 'origin' instead (it is public too):" >&2
     echo "    git push origin <branch>" >&2
     echo "" >&2
     echo "If you intend a public distribution release, do it from a separate" >&2
-    echo "distribution-only working tree (see RELEASE_WORKFLOW.md)." >&2
+    echo "distribution-only working tree (see \"The website\" in AGENTS.md)." >&2
     exit 1
 fi
 

@@ -19,7 +19,10 @@
 #   - anything you would not want a competitor or a stranger to read
 #
 # Genuinely public documentation — README, AGENTS, CLAUDE, BRANCHING, PRIVACY,
-# TERMS, LICENSE, the docs/ site — is unaffected.
+# TERMS, LICENSE, docs/ — is unaffected by the first two layers.
+#
+# Two more things fail: release steps in a release note (LAYER 3), and a guide
+# that calls this repository private (LAYER 4).
 #
 # Usage: scripts/check_no_internal_docs.sh
 
@@ -89,6 +92,39 @@ DECLARATIONS=(
     'internal engineering document'
 )
 
+# LAYER 3 — a release note that carries the release's own to-do list.
+#
+# Notes say what changed for users, which limits they can meet, the release
+# texts, and what shipped when. The steps and checks of a release belong in
+# cli-pulse-internal. A heading that starts with one of these is that list.
+NOTE_HEADINGS=(
+    'Release gate'
+    'Shipping'
+    'Before submitting'
+    'This release PR'
+)
+
+# From 1.64.0 on: older notes keep the short sections of these names they were published with.
+predates_note_rule() {
+    [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\. ]] || return 1
+    (( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} < 1064 ))
+}
+
+# LAYER 4 — a guide that calls this repository, or its main branch, private.
+#
+# Whoever reads that takes the repository for a safe place for internal material.
+# Its NAME, cli-pulse-private, passes: there a hyphen comes before "private".
+GUIDES=(
+    'AGENTS.md'
+    'BRANCHING.md'
+    'CLAUDE.md'
+    'MERGE_AND_PUBLISH_RULES.md'
+    'TASK_START_PROMPT.md'
+    'README.md'
+    'CLI Pulse Bar/AGENTS.md'
+)
+CALLED_PRIVATE='(^|[^-[:alnum:]])(private[ *_`]+(main|source|repo|repository|cli-pulse-private)|(origin|main|repo|repository|cli-pulse-private)[ *_`]+is[ *_`]+private)($|[^[:alnum:]])'
+
 # Paths that match a rule above but are deliberately public. Each needs a
 # comment saying why — an unexplained entry is how a gate rots into a no-op.
 ALLOWLIST=(
@@ -150,6 +186,17 @@ while IFS= read -r f; do
         esac
     fi
 
+    if [[ -z "$matched" && -f "$f" && "$f" == docs/release-notes/*.md ]] && ! predates_note_rule "$base"; then
+        while IFS= read -r heading; do
+            for h in "${NOTE_HEADINGS[@]}"; do
+                if [[ "$heading" == "$h"* ]]; then
+                    matched="release steps under the heading \"$heading\""
+                    break 2
+                fi
+            done
+        done < <(sed -nE 's/^#{1,6}[[:space:]]+//p' "$f")
+    fi
+
     [[ -n "$matched" ]] && offenders="${offenders}${f} — ${matched}"$'\n'
 done < <(git ls-files)
 
@@ -173,9 +220,30 @@ if [[ -n "$offenders" ]]; then
       cp <file> cli-pulse-internal/private-repo-root-docs/
       git rm <file>
 
+  Of a release note, move only the section that is named above.
+
   If a file genuinely belongs in public — a design note written for users,
   say — rename it so it does not read as an internal document, or add its
   exact path to the allowlist in this script with a comment explaining why.
+MSG
+    exit 1
+fi
+
+untrue=""
+for f in "${GUIDES[@]}"; do
+    [[ -f "$f" ]] || continue
+    # One line, so that a phrase that wraps in the file is still found.
+    said="$(tr -s '[:space:]' ' ' < "$f" | { grep -aoiE "$CALLED_PRIVATE" || true; } | sort -u)"
+    [[ -n "$said" ]] && untrue="${untrue}${f} — says: ${said//$'\n'/; }"$'\n'
+done
+
+if [[ -n "$untrue" ]]; then
+    printf '✗ a guide calls this PUBLIC repository, or its main branch, private:\n\n' >&2
+    printf '%s' "$untrue" | sed 's/^/    /' >&2
+    cat >&2 <<'MSG'
+
+  Write `main`, `origin` or "this repository" without the word. The repository
+  that is not public is cli-pulse-internal: write its name.
 MSG
     exit 1
 fi

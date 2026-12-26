@@ -46,6 +46,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import re
 import shutil
 import sys
 import tempfile
@@ -448,6 +449,14 @@ try:
         ("a macOS text naming 遠端控制", "macos",
          planted("devid-hant", "macos-zh-Hant.txt", lambda s: s + "\n• 新增：遠端控制。\n"),
          "names '遠端控制'"),
+        ("a macOS text naming the button for Antigravity's limits", "macos",
+         planted("devid-agy", "macos-en-US.txt",
+                 lambda s: s + "\n• New: Read Antigravity's limits with one click.\n"),
+         "names 'Read Antigravity'"),
+        ("a macOS text naming the CPU alert for a session", "macos",
+         planted("devid-cpu", "macos-en-US.txt",
+                 lambda s: s + "\n• The CPU alert for a session now works on Apple silicon.\n"),
+         "names 'CPU alert'"),
         ("Android in the Japanese text", "ios",
          planted("android", "ja.txt", lambda s: s + "\n・Android 版も同様です。\n"),
          "names 'Android'"),
@@ -477,6 +486,21 @@ try:
     f = FakeASC()
     code, out = submit(f, "ios", d)
     check("the direct-download-only check applies to macOS texts only", code == 0, out)
+
+    # The app's own words for two of these features, in every language it has.
+    for lang in dict.fromkeys(listing.LOCALE_SOURCES.values()):
+        lproj = "en" if lang == "en-US" else lang
+        strings = (REPO / "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/Resources"
+                   / f"{lproj}.lproj/Localizable.strings").read_text(encoding="utf-8")
+        for key in ("antigravity_limits.read", "alert_kind.session_cpu_title_unnamed"):
+            text = re.search(rf'^"{re.escape(key)}" = "(.*)";$', strings, re.MULTILINE).group(1)
+            check(f"{key} in {lproj} names a direct-download-only feature",
+                  listing.devid_only_terms_in(text) != [], text)
+    # The alert's title is not what a release text calls it.
+    for text in ("CPU alerts for sessions", "会话的 CPU 告警", "会话的CPU告警", "工作階段的 CPU 警示",
+                 "セッションの CPU アラート", "세션 CPU 알림", "la alerta de CPU", "alertas de CPU"):
+        check(f"\"{text}\" names a direct-download-only feature",
+              listing.devid_only_terms_in(text) != [], text)
 
     # 12. a refused or dropped write stops before the build and the submission
     f = FakeASC()
