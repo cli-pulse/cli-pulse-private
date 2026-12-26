@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import ssl
 import stat
 import sys
 import urllib.error
@@ -572,6 +573,7 @@ _NOT_USED = {
     "html": b"<!DOCTYPE html><title>made up</title>",
     "no such host": urllib.error.URLError(socket.gaierror(8, "made up")),
     "refused": urllib.error.URLError(ConnectionRefusedError(61, "made up")),
+    "certificate": urllib.error.URLError(ssl.SSLCertVerificationError("made up")),
     "bare no such host": socket.gaierror(8, "made up"),
     "bare refused": ConnectionRefusedError(61, "made up"),
 }

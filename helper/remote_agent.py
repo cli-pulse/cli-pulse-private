@@ -1586,8 +1586,9 @@ class RemoteAgentManager:
         # connection thread, BEFORE dispatching onto the single-writer
         # executor. The (possibly network-bound) refresh then runs off the
         # executor, so the executor-side `_inject_provider_auth` is a cache
-        # hit (after a timeout it sends nothing again) and a slow refresh
-        # never freezes other live sessions.
+        # hit. After a timeout or a refusal it sends nothing again. Only when
+        # neither endpoint took the token (503, no such host) does it try once
+        # more there, and other live sessions wait for that.
         self._prewarm_claude_auth(payload.get("provider") if isinstance(payload, dict) else None)
         return self._dispatch(self._local_start_claude_session_impl, payload)
 

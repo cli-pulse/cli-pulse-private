@@ -240,7 +240,9 @@ def _not_used_up(exc: Exception) -> bool:
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code == 503 or (exc.code < 500 and exc.code not in (400, 401))
     reason = getattr(exc, "reason", exc)
-    # ValueError: the answer was not JSON, so it was not the token endpoint's.
+    # ValueError: the answer was not JSON, so it was not the token endpoint's;
+    # or the certificate was refused (SSLCertVerificationError is a ValueError
+    # too), so nothing was sent.
     return isinstance(reason, (ValueError, socket.gaierror, ConnectionRefusedError))
 
 
@@ -255,8 +257,9 @@ def refresh_claude_token(
     The response we consume: ``access_token``, ``refresh_token`` (ROTATED
     — a new value each refresh), ``expires_in`` (seconds). ``client_id``
     is REQUIRED by the endpoint (a bare grant_type+refresh_token body is
-    rejected). Tries the next endpoint only when the one before certainly did
-    not take the token, and otherwise not again for `_RESEND_AFTER_SECS`.
+    rejected). Tries the next endpoint only when the failure says that the one
+    before did not take the token (`_not_used_up`), and otherwise not again for
+    `_RESEND_AFTER_SECS`.
     """
     if not refresh_token:
         return None
