@@ -3395,7 +3395,22 @@ extension AppState {
     /// them on.
     private func showScan(_ scan: CostUsageScanResult) {
         costUsageScanResult = scan.entries.isEmpty ? nil : scan
-        guard !scan.entries.isEmpty, refreshRoute != .noOp else { return }
+        guard refreshRoute != .noOp else { return }
+        guard !scan.entries.isEmpty else {
+            // The rows keep what the last scan found until the next refresh,
+            // and so does their sum on the tile.
+            if let dash = dashboardAsRead {
+                dashboardAsRead = Self.rebuilt(
+                    dash,
+                    usageToday: providers.reduce(0) { $0 + $1.today_usage },
+                    costToday: dash.total_estimated_cost_today,
+                    costStatus: dash.cost_status,
+                    breakdown: dash.provider_breakdown,
+                    risk_signals: dash.risk_signals
+                )
+            }
+            return
+        }
         let before = Set(providers.map(\.provider))
         providers = DataRefreshManager.applyCostScan(
             to: DataRefreshManager.withScanBackedRows(

@@ -626,6 +626,18 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertNil(state.dashboard, "signed out")
     }
 
+    /// The account has nothing yet, so the tile stands on this Mac's logs alone.
+    /// A rescan that finds nothing leaves the rows to the refresh that follows
+    /// it, and the tile with them.
+    func testARescanThatFindsNothingLeavesTheTileWithTheRows() async throws {
+        let state = screen(try await refresh(signedIn: true, results: [Self.claude()], log: [Self.entry()]), signedIn: true)
+        for when in ["found", "found nothing after it"] {
+            XCTAssertEqual(try drawnRows(state, when), ["Claude 3.2K · $1.50 | Estimated 100%"])
+            state.publishScanFirst(CostUsageScanResult(entries: []))
+        }
+        XCTAssertNil(state.costUsageScanResult, "control")
+    }
+
     // MARK: - Cards for a status alone
 
     /// The source each card of a signed-in Mac names.
