@@ -2409,23 +2409,23 @@ public final class AppState: ObservableObject {
             return 3  // no signal
         }
 
-        func used(_ row: ProviderUsage) -> Int {
-            row.limitUsed > 0 ? row.limitUsed : row.today_usage + row.week_usage
+        func used(_ kind: ProviderKind) -> (limit: Int, tokens: Int) {
+            guard let row = usageByKind[kind.rawValue] else { return (0, 0) }
+            return (row.limitUsed, row.today_usage + row.week_usage)
         }
 
         // Sort enabled provider kinds by rank asc, then by usage
         // desc, then by `ProviderKind.allCases` index asc for a deterministic
-        // tiebreak. Usage is the used limit, and tokens only where no limit is
-        // in use: tokens first would put every tool that counts them ahead of
-        // every tool that only has a limit.
+        // tiebreak. Usage is the used limit; the tokens decide only between
+        // tools whose limits say the same, or that have none in use. The two
+        // are not one scale: 90,000 tokens are not more than 12 %.
         let kindIndex: [ProviderKind: Int] = Dictionary(
             uniqueKeysWithValues: ProviderKind.allCases.enumerated().map { ($0.element, $0.offset) }
         )
         let rankedKinds = Set(enabledConfigs.map(\.kind)).sorted { a, b in
             let ra = rank(a); let rb = rank(b)
             if ra != rb { return ra < rb }
-            let ua = usageByKind[a.rawValue].map(used) ?? 0
-            let ub = usageByKind[b.rawValue].map(used) ?? 0
+            let ua = used(a); let ub = used(b)
             if ua != ub { return ua > ub }
             return (kindIndex[a] ?? .max) < (kindIndex[b] ?? .max)
         }

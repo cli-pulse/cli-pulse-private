@@ -386,18 +386,41 @@ final class ProviderLimitMigrationTests: XCTestCase {
         XCTAssertEqual(result.switchedOff, 0)
     }
 
-    /// Limits that have just started again leave the week's tokens as the sign
-    /// of use. Where a limit is in use it decides, not the tokens.
-    func testATokenCountDecidesOnlyWhereNoLimitIsUsed() throws {
-        var codex = Tool.percent(.codex, session: 0, weekly: 0).row(cleared: true)
-        codex.week_usage = 90_000
-        var gemini = Self.gemini.row(cleared: true)
-        gemini.week_usage = 500_000
+    /// Codex and Gemini beside two tools whose limits are used more, so one of
+    /// the two goes. Codex comes first where nothing tells them apart.
+    private func keptBesideTwoOthers(
+        codex: (limit: Int, tokens: Int), gemini: (limit: Int, tokens: Int)
+    ) throws -> Set<ProviderKind> {
+        func row(_ kind: ProviderKind, _ used: (limit: Int, tokens: Int)) -> ProviderUsage {
+            var row = Tool.percent(kind, session: used.limit, weekly: used.limit).row(cleared: true)
+            row.week_usage = used.tokens
+            return row
+        }
         let result = try pruned(
-            [gemini, Self.claude.row(cleared: true), codex, Self.openRouter.row(cleared: true)],
+            [row(.gemini, gemini), Self.claude.row(cleared: true), row(.codex, codex), Self.openRouter.row(cleared: true)],
             credentials: [.openRouter])
-        XCTAssertEqual(result.kept, [.openRouter, .codex, .claude])
         XCTAssertEqual(result.switchedOff, 1)
+        return result.kept.subtracting([.openRouter, .claude])
+    }
+
+    /// A percentage and a count of tokens are not one scale: 90,000 tokens
+    /// under limits that have just started again are not more than 12 %.
+    func testAUsedLimitComesBeforeAnyTokenCount() throws {
+        for tokens in [0, 500_000] {
+            XCTAssertEqual(
+                try keptBesideTwoOthers(codex: (0, 90_000), gemini: (12, tokens)), [.gemini], "\(tokens) tokens")
+        }
+    }
+
+    /// Where the limits say the same, none in use or both as much, the one
+    /// with more tokens stays.
+    func testTokensDecideWhereTheLimitsSayTheSame() throws {
+        for limit in [0, 12] {
+            XCTAssertEqual(
+                try keptBesideTwoOthers(codex: (limit, 90_000), gemini: (limit, 500_000)), [.gemini], "\(limit) %")
+            XCTAssertEqual(
+                try keptBesideTwoOthers(codex: (limit, 500_000), gemini: (limit, 90_000)), [.codex], "\(limit) %")
+        }
     }
 
     /// Unlike 1.67, which switched StepFun off here: its collector never wrote
