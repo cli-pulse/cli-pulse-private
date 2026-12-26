@@ -426,10 +426,29 @@ final class SessionFreshnessFilterTests: XCTestCase {
         XCTAssertEqual(rows.count, 2)
     }
 
-    func test_twoBusySessions_areTwoRunningRows() {
-        let rows = list([scanRow(1), scanRow(2)], [log("a"), log("b", written: 20)])
-        XCTAssertEqual(rows.map(\.id).sorted(), ["jsonl-claude-a", "jsonl-claude-b"])
-        XCTAssertEqual(rows.map(isRunning), [true, true])
+    /// Whichever of the two wrote last: they changed places at random refreshes.
+    func test_twoBusySessions_areTwoRunningRowsThatKeepTheirPlaces() {
+        let processes = [scanRow(1), scanRow(2, started: 3_600)]
+        for (a, b) in [(10.0, 20.0), (20.0, 10.0)] {
+            let rows = list(processes, [log("a", written: a), log("b", written: b)])
+            XCTAssertEqual(rows.map(\.id), ["jsonl-claude-b", "jsonl-claude-a"], "written \(a) s and \(b) s ago")
+            XCTAssertEqual(rows.map(\.started_at), processes.reversed().map(\.started_at), "each keeps its start, too")
+            XCTAssertEqual(rows.map(isRunning), [true, true])
+        }
+    }
+
+    /// The ids say only which process a log in use has. A session that ended
+    /// minutes ago takes none from the two that go on, and a log last written
+    /// before a process started is not that process's.
+    func test_theIdsGiveNoLogAProcessItCannotHave() {
+        let processes = [scanRow(1), scanRow(2, started: 60)]
+        let rows = list(processes, [log("a"), log("b", written: 20), log("z", written: 50)])
+        XCTAssertEqual(rows.filter(isRunning).map(\.id), ["jsonl-claude-b", "jsonl-claude-a"])
+        XCTAssertEqual(rows.count, 3)
+        let older = list(processes, [log("a"), log("z", written: 120)])
+        XCTAssertEqual(older.map(\.id), ["jsonl-claude-a", "jsonl-claude-z"])
+        XCTAssertEqual(older.map(\.started_at), processes.reversed().map(\.started_at))
+        XCTAssertEqual(older.map(isRunning), [true, true])
     }
 
     /// The last started takes the log written last. The other one, idle, keeps
