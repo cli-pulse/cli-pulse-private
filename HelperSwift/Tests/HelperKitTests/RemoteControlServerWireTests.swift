@@ -30,6 +30,7 @@ final class RemoteControlServerWireTests: XCTestCase {
     private func start(settings: URL?, manager: ManagedSessionManager?) throws -> URL {
         let sock = dir.appendingPathComponent("clipulse-helper.sock")
         let noCredentials = dir.appendingPathComponent("no-credentials.json")
+        let noSettings = dir.appendingPathComponent("no-settings.json")
         let s = LocalSessionServer(
             config: LocalSessionServer.Configuration(socketPath: sock),
             hooks: LocalSessionServer.Hooks(
@@ -38,7 +39,7 @@ final class RemoteControlServerWireTests: XCTestCase {
                 setLocalControlEnabled: { _ in },
                 sessionManager: manager,
                 listDetectedSessions: { [] },
-                claudeSettingsPathOverride: { settings },
+                claudeSettingsPathOverride: { settings ?? noSettings },
                 claudeCredentialsPathOverride: { noCredentials }
             )
         )
@@ -80,7 +81,7 @@ final class RemoteControlServerWireTests: XCTestCase {
         let rc = try XCTUnwrap(try hello(sock)["claude_remote_control"] as? [String: Any])
         XCTAssertEqual(rc["supported"] as? Bool, true)
         XCTAssertEqual(rc["policy"] as? String, "disabled")
-        XCTAssertNotNil(rc["auth"] as? String)
+        XCTAssertEqual(rc["auth"] as? String, "none")
     }
 
     func testHelloReportsAllowedWhenNothingDisablesIt() throws {

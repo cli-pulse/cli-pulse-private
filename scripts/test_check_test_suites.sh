@@ -74,6 +74,11 @@ defaults = UserDefaults(suiteName: TestFiles.suite("BTests"))!
 func files() { let suite = "a-folder-\(UUID().uuidString)" }
 SWIFT
 expect_pass "a folder called suite, next to a call of TestFiles.suite(" --root "$T"
+new_tree; cat >> "$T/$CORE/BTests.swift" <<'SWIFT'
+defaults = UserDefaults(suiteName: Fixtures.suite("BTests"))!
+func files() { let suite = "a-folder-\(UUID().uuidString)" }
+SWIFT
+expect_pass "a folder called suite, next to a call of another function called suite(" --root "$T"
 
 # Rule 1: a literal after `suiteName:`.
 rejects "a literal with a UUID" 1 <<'SWIFT'
