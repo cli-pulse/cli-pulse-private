@@ -23,7 +23,7 @@ final class OverviewSyncSetupTests: XCTestCase {
         super.setUp()
         savedOverride = LocaleOverrideStore.shared.override
         LocaleOverrideStore.shared.set("zh-Hans")
-        suiteName = "OverviewSyncSetupTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("OverviewSyncSetupTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

@@ -8,8 +8,11 @@ final class ExportServiceTests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// What an export wrote. The file is deleted: an exporter puts it in the
+    /// temporary folder and leaves it to its caller.
     private func readFile(url: URL?) -> String? {
         guard let url else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
@@ -71,7 +74,7 @@ final class ExportServiceTests: XCTestCase {
     // MARK: - exportSessionsCSV
 
     func testExportSessionsCSV_returnsURL() {
-        XCTAssertNotNil(ExportService.exportSessionsCSV(sessions: [], hidePersonalInfo: false, projectNumbers: .none))
+        XCTAssertNotNil(readFile(url: ExportService.exportSessionsCSV(sessions: [], hidePersonalInfo: false, projectNumbers: .none)))
     }
 
     func testExportSessionsCSV_headerIsCorrect() {
@@ -252,7 +255,7 @@ final class ExportServiceTests: XCTestCase {
     // MARK: - exportProviderSummaryCSV
 
     func testExportProviderSummaryCSV_returnsURL() {
-        XCTAssertNotNil(ExportService.exportProviderSummaryCSV(providers: []))
+        XCTAssertNotNil(readFile(url: ExportService.exportProviderSummaryCSV(providers: [])))
     }
 
     func testExportProviderSummaryCSV_headerIsCorrect() {
@@ -282,7 +285,7 @@ final class ExportServiceTests: XCTestCase {
     // MARK: - exportAlertsCSV
 
     func testExportAlertsCSV_returnsURL() {
-        XCTAssertNotNil(ExportService.exportAlertsCSV(alerts: [], hidePersonalInfo: false, projectNumbers: .none))
+        XCTAssertNotNil(readFile(url: ExportService.exportAlertsCSV(alerts: [], hidePersonalInfo: false, projectNumbers: .none)))
     }
 
     func testExportAlertsCSV_headerIsCorrect() {

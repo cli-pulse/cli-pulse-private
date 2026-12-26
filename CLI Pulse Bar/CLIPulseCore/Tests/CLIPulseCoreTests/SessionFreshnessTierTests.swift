@@ -345,7 +345,7 @@ final class SessionFreshnessTierTests: XCTestCase {
     /// stay as Demo was entered, however long it stays open.
     @MainActor
     func test_demo_sessions_stay_listed_on_demos_own_clock() {
-        let suite = "SessionFreshnessTierTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("SessionFreshnessTierTests")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(

@@ -211,7 +211,7 @@ final class ProviderRosterTests: XCTestCase {
     // MARK: - The notice is shown once
 
     func testTheNoticeIsRecordedOnceAndStaysDismissed() throws {
-        let suite = "ProviderRosterTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ProviderRosterTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let notice = RetiredProviderNotice(defaults: defaults)
@@ -237,7 +237,7 @@ final class ProviderRosterTests: XCTestCase {
     // MARK: - What a launch keeps, and when it records the notice
 
     private func noticeDefaults() throws -> UserDefaults {
-        let suite = "ProviderRosterTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("ProviderRosterTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults

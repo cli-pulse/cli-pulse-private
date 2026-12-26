@@ -385,3 +385,11 @@ jobs:
       # the only thing that reads those.
       - run: python3 scripts/check_personal_info_mask.py
       - run: bash scripts/test_check_personal_info_mask.sh
+
+      # A test's UserDefaults suite with a name of its own ("SomeTests-<UUID>")
+      # leaves a file in ~/Library/Preferences after every run on a developer's
+      # Mac. This reads how the Swift tests name their suites; the last step of
+      # swift-ci.yml's core tests looks for the files. Here as well, because it
+      # answers in seconds and names the line.
+      - run: python3 scripts/check_test_suites.py
+      - run: bash scripts/test_check_test_suites.sh

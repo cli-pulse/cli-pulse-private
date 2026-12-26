@@ -126,7 +126,7 @@ final class DashboardCountsTests: XCTestCase {
     func testAWidgetDrawn301SecondsAfterThePublishCountsNoSession() throws {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
-            defaults: UserDefaults(suiteName: "DashboardCountsTests.\(UUID().uuidString)")!,
+            defaults: UserDefaults(suiteName: TestFiles.suite("DashboardCountsTests"))!,
             performLaunchSetup: false)
         // The publish happens now: a scan row its producer just rewrote, and
         // a log row written a minute earlier.
@@ -136,7 +136,7 @@ final class DashboardCountsTests: XCTestCase {
             Self.session("jsonl-claude-x", lastActive: published.addingTimeInterval(-60)),
         ]
         let payload = state.widgetPayload(converter: CurrencyConverter(
-            defaults: UserDefaults(suiteName: "fx-\(UUID().uuidString)")!))
+            defaults: UserDefaults(suiteName: TestFiles.suite("fx"))!))
         XCTAssertEqual(payload.activeSessions, 2)
 
         let widget = try JSONDecoder().decode(DecodedLikeTheWidget.self, from: JSONEncoder().encode(payload))
@@ -229,7 +229,7 @@ final class DashboardCountsTests: XCTestCase {
     func testTheTileCountsTheRowsNotTheDashboardsFigure() {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
-            defaults: UserDefaults(suiteName: "DashboardCountsTests.\(UUID().uuidString)")!,
+            defaults: UserDefaults(suiteName: TestFiles.suite("DashboardCountsTests"))!,
             performLaunchSetup: false)
         let now = Date()
         state.dashboard = Self.dashboard(activeSessions: 82, onlineDevices: 94)

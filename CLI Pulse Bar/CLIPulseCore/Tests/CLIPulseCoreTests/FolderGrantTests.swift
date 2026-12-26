@@ -14,7 +14,7 @@ final class FolderGrantTests: XCTestCase {
     private let home = "/Users/probe-1-65"
 
     override func setUpWithError() throws {
-        suite = "clipulse.xctest.folder-grants.\(UUID().uuidString)"
+        suite = TestFiles.suite("clipulse.xctest.folder-grants")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     }
 

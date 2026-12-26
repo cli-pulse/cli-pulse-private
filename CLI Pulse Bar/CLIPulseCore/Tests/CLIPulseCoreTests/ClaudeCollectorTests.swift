@@ -15,7 +15,7 @@ final class ClaudeCollectorTests: XCTestCase {
     override func setUp() {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
-        ownerSuiteName = "ClaudeCollectorTests-\(UUID().uuidString)"
+        ownerSuiteName = TestFiles.suite("ClaudeCollectorTests")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults
@@ -25,11 +25,7 @@ final class ClaudeCollectorTests: XCTestCase {
         ProviderSharedCredentialOwner
             .synchronizeDefaults = { _ in true }
         ownerMutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(ownerSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

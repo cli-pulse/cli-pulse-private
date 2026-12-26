@@ -17,7 +17,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_record_maps_scanResult_and_persists() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = UserDefaults(suiteName: "dua-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: TestFiles.suite("dua"))!
         let mgr = DailyUsageArchiveManager(root: root, defaults: defaults)
 
         let scan = CostUsageScanResult(entries: [
@@ -44,7 +44,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_record_empty_scan_is_noop() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let mgr = DailyUsageArchiveManager(root: root, defaults: UserDefaults(suiteName: "dua-\(UUID().uuidString)")!)
+        let mgr = DailyUsageArchiveManager(root: root, defaults: UserDefaults(suiteName: TestFiles.suite("dua"))!)
         await mgr.record(CostUsageScanResult(entries: []))
         let a = await mgr.snapshot()
         XCTAssertTrue(a.days.isEmpty)
@@ -53,7 +53,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_mergeCloud_filters_msgBucket() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let mgr = DailyUsageArchiveManager(root: root, defaults: UserDefaults(suiteName: "dua-\(UUID().uuidString)")!)
+        let mgr = DailyUsageArchiveManager(root: root, defaults: UserDefaults(suiteName: TestFiles.suite("dua"))!)
         await mgr.mergeCloud([
             DailyUsage(date: "2026-06-01", provider: "Claude", model: "__claude_msg__",
                        inputTokens: 0, cachedTokens: 0, outputTokens: 0, cost: 0),
@@ -96,7 +96,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_backfill_does_not_run_without_v2_consent() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = UserDefaults(suiteName: "dua-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: TestFiles.suite("dua"))!
         let spy = BackfillScanSpy()
         let mgr = backfillManager(root: root, defaults: defaults, spy: spy)
 
@@ -115,7 +115,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_backfill_runs_once_after_v2_consent_even_after_a_refusal() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = UserDefaults(suiteName: "dua-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: TestFiles.suite("dua"))!
         let spy = BackfillScanSpy()
         let mgr = backfillManager(root: root, defaults: defaults, spy: spy)
 
@@ -137,7 +137,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     func test_refusing_the_history_read_keeps_history_already_built() async {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = UserDefaults(suiteName: "dua-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: TestFiles.suite("dua"))!
         let old = DayKey.string(from: Date().addingTimeInterval(-200 * 86_400))
         let recent = DayKey.string(from: Date().addingTimeInterval(-2 * 86_400))
         let spy = BackfillScanSpy()
@@ -193,7 +193,7 @@ final class DailyUsageArchiveManagerTests: XCTestCase {
     ) async -> (archive: DailyUsageArchive, onDisk: DailyUsageArchive, day: String) {
         let root = tempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = UserDefaults(suiteName: "dua-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: TestFiles.suite("dua"))!
         let day = DayKey.string(from: Date().addingTimeInterval(-200 * 86_400))
         let mgr = DailyUsageArchiveManager(
             root: root, defaults: defaults, backfillKey: "backfilled",

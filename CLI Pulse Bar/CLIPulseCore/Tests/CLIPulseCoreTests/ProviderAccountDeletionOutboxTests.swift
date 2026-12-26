@@ -9,7 +9,7 @@ final class ProviderAccountDeletionOutboxTests: XCTestCase {
     override func setUp() {
         super.setUp()
         suiteName =
-            "ProviderAccountDeletionOutboxTests-\(UUID().uuidString)"
+            TestFiles.suite("ProviderAccountDeletionOutboxTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }

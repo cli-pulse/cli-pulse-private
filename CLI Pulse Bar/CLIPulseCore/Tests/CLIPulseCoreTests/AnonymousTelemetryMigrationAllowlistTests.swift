@@ -44,7 +44,7 @@ final class AnonymousTelemetryMigrationAllowlistTests: XCTestCase {
     // MARK: - local-only mode wins
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "anon-telemetry-allowlist-\(UUID().uuidString)"
+        let suite = TestFiles.suite("anon-telemetry-allowlist")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults

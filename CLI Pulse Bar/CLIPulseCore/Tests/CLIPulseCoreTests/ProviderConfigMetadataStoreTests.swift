@@ -7,13 +7,13 @@ final class ProviderConfigMetadataStoreTests: XCTestCase {
         let appDefaults = try XCTUnwrap(
             UserDefaults(
                 suiteName:
-                    "ProviderConfigMetadataStoreTests.app.\(UUID())"
+                    TestFiles.suite("ProviderConfigMetadataStoreTests.app")
             )
         )
         let helperDefaults = try XCTUnwrap(
             UserDefaults(
                 suiteName:
-                    "ProviderConfigMetadataStoreTests.helper.\(UUID())"
+                    TestFiles.suite("ProviderConfigMetadataStoreTests.helper")
             )
         )
         defer {
@@ -90,13 +90,13 @@ final class ProviderConfigMetadataStoreTests: XCTestCase {
         let appDefaults = try XCTUnwrap(
             UserDefaults(
                 suiteName:
-                    "ProviderConfigMetadataStoreTests.anchor.app.\(UUID())"
+                    TestFiles.suite("ProviderConfigMetadataStoreTests.anchor.app")
             )
         )
         let helperDefaults = try XCTUnwrap(
             UserDefaults(
                 suiteName:
-                    "ProviderConfigMetadataStoreTests.anchor.helper.\(UUID())"
+                    TestFiles.suite("ProviderConfigMetadataStoreTests.anchor.helper")
             )
         )
         defer {

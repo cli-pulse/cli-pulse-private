@@ -42,7 +42,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        cooldownSuite = "test.claude-copy-freshness.\(UUID().uuidString)"
+        cooldownSuite = TestFiles.suite("test.claude-copy-freshness")
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!
         ClaudeCredentials.nowProvider = { [weak self] in self?.now ?? Date() }
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60
@@ -100,7 +100,7 @@ final class ClaudeKeychainCopyFreshnessTests: XCTestCase {
     /// The background read the token resolver makes (Settings › Privacy's
     /// switches off).
     private func backgroundRead(skip: Bool = false) -> ClaudeKeychainLookup {
-        let suite = "test.claude-copy-freshness.privacy.\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.claude-copy-freshness.privacy")
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let privacy = PrivacySettings(defaults: UserDefaults(suiteName: suite)!)
         privacy.skipClaudeKeychain = skip

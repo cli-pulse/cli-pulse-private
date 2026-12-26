@@ -496,7 +496,7 @@ final class WidgetNoDataTests: XCTestCase {
     /// Not the app's bundle, so quarantined: nothing is written to the real
     /// widgets' data, or removed from it.
     private func makeState() -> AppState {
-        let suite = "WidgetNoDataTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("WidgetNoDataTests")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return makeState(defaults: defaults)

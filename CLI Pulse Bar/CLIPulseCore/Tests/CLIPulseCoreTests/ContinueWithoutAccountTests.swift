@@ -79,7 +79,7 @@ final class ContinueWithoutAccountTests: XCTestCase {
     // MARK: - v1.44 W1: local mode must survive a relaunch
 
     private static func isolatedDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "cwa-\(UUID().uuidString)")!
+        UserDefaults(suiteName: TestFiles.suite("cwa"))!
     }
 
     /// The bug this pins: `isLocalMode` is a plain `@Published` with no

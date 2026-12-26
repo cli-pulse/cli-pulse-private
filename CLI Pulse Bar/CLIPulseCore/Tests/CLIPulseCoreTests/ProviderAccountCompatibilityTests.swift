@@ -37,16 +37,6 @@ final class ProviderAccountCompatibilityTests: XCTestCase {
     }
 
     func testHelperIPCV1ProviderDictionaryStillReads() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: HelperIPC.suiteName))
-        let previous = defaults.data(forKey: HelperIPC.collectorResultsKey)
-        defer {
-            if let previous {
-                defaults.set(previous, forKey: HelperIPC.collectorResultsKey)
-            } else {
-                defaults.removeObject(forKey: HelperIPC.collectorResultsKey)
-            }
-        }
-
         let payload: [String: Any] = [
             "timestamp": ISO8601DateFormatter().string(from: Date()),
             "providers": [
@@ -62,9 +52,8 @@ final class ProviderAccountCompatibilityTests: XCTestCase {
             ],
         ]
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-        HelperIPC.writeCollectorResults(data)
 
-        let results = DataRefreshManager.readHelperCollectorResults()
+        let results = DataRefreshManager.parseHelperCollectorResults(data, providerConfigs: []).providerResults
 
         XCTAssertEqual(results.count, 1)
         XCTAssertEqual(results.first?.usage.provider, "Claude")

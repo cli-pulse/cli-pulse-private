@@ -178,8 +178,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("cloud.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-9", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-9", argv: tmuxPane)
+        defer { owner.close(oh) }
 
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-1", tmuxSessionName: "clipulse-claude-9",
                                                tmuxBin: bin, socketPath: sock))
@@ -197,8 +198,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("cloudobs.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-codex-3", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-codex-3", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-c", tmuxSessionName: "clipulse-codex-3",
                                                tmuxBin: bin, socketPath: sock))
 
@@ -247,8 +249,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("cmd.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-5", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-5", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-cmd", tmuxSessionName: "clipulse-claude-5",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -276,8 +279,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("share.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-77", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-77", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-share", tmuxSessionName: "clipulse-claude-77",
                                                provider: "claude", tmuxBin: bin, socketPath: sock))
 
@@ -317,8 +321,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("sharefail.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-78", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-78", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-f", tmuxSessionName: "clipulse-claude-78",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -338,8 +343,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("upl.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-79", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-79", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-u", tmuxSessionName: "clipulse-claude-79",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -384,8 +390,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("stopshared.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-80", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-80", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-s", tmuxSessionName: "clipulse-claude-80",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -409,8 +416,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("race.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-81", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-81", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-r", tmuxSessionName: "clipulse-claude-81",
                                                tmuxBin: bin, socketPath: sock))
 
@@ -447,8 +455,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("nevershared.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-82", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-82", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-n", tmuxSessionName: "clipulse-claude-82",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -475,8 +484,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("purge.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-83", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-83", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-p", tmuxSessionName: "clipulse-claude-83",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -581,8 +591,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("late.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-84", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-84", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-l", tmuxSessionName: "clipulse-claude-84",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -621,8 +632,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("orphan.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-85", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-85", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-o", tmuxSessionName: "clipulse-claude-85",
                                                tmuxBin: bin, socketPath: sock))
         let gate = RegisterGate()
@@ -659,8 +671,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         defer { mgr.shutdown() }
         let sock = sockDir.appendingPathComponent("gateoff.sock").path
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let oh = try owner.start(sessionId: "clipulse-claude-86", argv: ["cat"])
-        defer { owner.close(oh); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let oh = try owner.start(sessionId: "clipulse-claude-86", argv: tmuxPane)
+        defer { owner.close(oh) }
         XCTAssertTrue(mgr.attachWrappedSession(sessionId: "att-g", tmuxSessionName: "clipulse-claude-86",
                                                tmuxBin: bin, socketPath: sock))
         let rpc = CountingRPC()
@@ -773,8 +786,9 @@ final class WrappedSessionVerbsTests: XCTestCase {
         // Simulate a shell-integration-wrapped session: a tmux session running
         // `cat`, on our socket, named with the clipulse- prefix.
         let owner = TmuxTransport(socketPath: sock, tmuxBin: bin)
-        let ownerHandle = try owner.start(sessionId: "clipulse-claude-42", argv: ["cat"])
-        defer { owner.close(ownerHandle); try? FileManager.default.removeItem(atPath: sock) }
+        defer { endTmuxServer(bin, socket: sock) }
+        let ownerHandle = try owner.start(sessionId: "clipulse-claude-42", argv: tmuxPane)
+        defer { owner.close(ownerHandle) }
 
         // Attach through the MANAGER (as the UDS verb would), pointing at our sock.
         let ok = mgr.attachWrappedSession(

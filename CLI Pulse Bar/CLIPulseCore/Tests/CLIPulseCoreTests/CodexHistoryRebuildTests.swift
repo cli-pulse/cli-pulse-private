@@ -20,7 +20,7 @@ final class CodexHistoryRebuildTests: XCTestCase {
         super.setUp()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("codex-rebuild-\(UUID().uuidString)", isDirectory: true)
-        suite = "codex-rebuild-\(UUID().uuidString)"
+        suite = TestFiles.suite("codex-rebuild")
         defaults = UserDefaults(suiteName: suite)
     }
 

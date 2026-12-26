@@ -19,7 +19,7 @@ final class CodexEstimateChangeBookkeepingTests: XCTestCase {
         super.setUp()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("codex-note-\(UUID().uuidString)", isDirectory: true)
-        suite = "codex-note-\(UUID().uuidString)"
+        suite = TestFiles.suite("codex-note")
         defaults = UserDefaults(suiteName: suite)
     }
 

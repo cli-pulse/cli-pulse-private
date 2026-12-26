@@ -288,7 +288,7 @@ final class UploadOutcomeTests: XCTestCase {
     // MARK: - Helpers
 
     static func freshDefaults() -> UserDefaults {
-        let suite = "upload-outcome-tests-\(UUID().uuidString)"
+        let suite = TestFiles.suite("upload-outcome-tests")
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults

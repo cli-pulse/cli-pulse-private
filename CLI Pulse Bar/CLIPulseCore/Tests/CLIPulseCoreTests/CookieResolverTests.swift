@@ -117,7 +117,7 @@ final class CookieResolverTests: XCTestCase {
     }
 
     func test_the_privacy_overload_follows_the_switch_in_the_app_and_the_helper() async {
-        let name = "CookieResolverTests-\(UUID().uuidString)"
+        let name = TestFiles.suite("CookieResolverTests")
         let groupName = name + "-group"
         defer {
             UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)

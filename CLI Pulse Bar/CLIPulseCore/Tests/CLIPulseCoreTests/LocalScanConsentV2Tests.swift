@@ -24,7 +24,7 @@ final class LocalScanConsentV2Tests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.consent-v2.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.consent-v2")
         defaults = UserDefaults(suiteName: suiteName)
     }
 
@@ -585,7 +585,7 @@ final class LocalScanChooseAgainAppStateTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.clipulse.tests.choose-again.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("com.clipulse.tests.choose-again")
         defaults = UserDefaults(suiteName: suiteName)
         savedConsent = [:]
         for key in Self.consentKeys {

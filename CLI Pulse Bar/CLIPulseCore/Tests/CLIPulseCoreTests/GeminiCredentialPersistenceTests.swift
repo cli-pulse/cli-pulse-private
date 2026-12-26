@@ -22,7 +22,7 @@ final class GeminiCredentialPersistenceTests: XCTestCase {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         ownerSuiteName =
-            "GeminiCredentialPersistenceOwner-\(UUID().uuidString)"
+            TestFiles.suite("GeminiCredentialPersistenceOwner")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults
@@ -35,17 +35,13 @@ final class GeminiCredentialPersistenceTests: XCTestCase {
             }
 
         outboxSuiteName =
-            "GeminiCredentialPersistenceOutbox-\(UUID().uuidString)"
+            TestFiles.suite("GeminiCredentialPersistenceOutbox")
         outboxDefaults = UserDefaults(suiteName: outboxSuiteName)
         outboxDefaults.removePersistentDomain(
             forName: outboxSuiteName
         )
         mutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(outboxSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

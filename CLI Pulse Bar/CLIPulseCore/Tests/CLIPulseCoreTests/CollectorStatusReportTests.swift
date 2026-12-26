@@ -87,7 +87,7 @@ final class CollectorStatusReportTests: XCTestCase {
 
     /// The app's word, as the helper reads it from the app group.
     func testTheHelperReadsTheAppsWord() throws {
-        let name = "com.clipulse.tests.scan-verdict.\(UUID().uuidString)"
+        let name = TestFiles.suite("com.clipulse.tests.scan-verdict")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
 

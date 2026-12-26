@@ -27,7 +27,7 @@ final class UsageArchiveOwnershipTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "UsageArchiveOwnershipTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("UsageArchiveOwnershipTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

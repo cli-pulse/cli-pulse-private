@@ -14,7 +14,7 @@ final class ClaudeKeychainCooldownTests: XCTestCase {
     override func setUp() {
         super.setUp()
         // Throwaway defaults suite so we never touch the real app-group state.
-        let suite = "test.cooldown.\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.cooldown")
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: suite)!
         ClaudeCredentials.nowProvider = { [weak self] in self?.now ?? Date() }
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60

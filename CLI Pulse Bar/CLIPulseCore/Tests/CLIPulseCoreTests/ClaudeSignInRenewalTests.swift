@@ -372,7 +372,7 @@ final class ClaudeSignInRenewalTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "test.claude-sign-in-renewal.\(UUID().uuidString)"
+        suite = TestFiles.suite("test.claude-sign-in-renewal")
         defaults = UserDefaults(suiteName: suite)!
     }
 
@@ -556,7 +556,7 @@ final class ClaudeSignInRenewalTests: XCTestCase {
     private var reads: [Bool] = []
 
     private func withFakeItem(_ body: () throws -> Void) rethrows {
-        let cooldownSuite = "test.claude-sign-in-renewal.cooldown.\(UUID().uuidString)"
+        let cooldownSuite = TestFiles.suite("test.claude-sign-in-renewal.cooldown")
         let originalItemModified = ClaudeCredentials.keychainItemModified
         let originalCopy = ClaudeCredentials.copyKeychainItem
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!

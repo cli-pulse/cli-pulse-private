@@ -73,7 +73,7 @@ final class WatchPulseFormatTests: XCTestCase {
     /// The whole-unit rung wrote "$" itself, so it could name a different
     /// currency than the full rung beside it.
     func test_abbreviatedCost_wholeUnitsUseTheActiveCurrency() {
-        let converter = CurrencyConverter(defaults: UserDefaults(suiteName: "fx-\(UUID().uuidString)")!)
+        let converter = CurrencyConverter(defaults: UserDefaults(suiteName: TestFiles.suite("fx"))!)
         let en = Locale(identifier: "en_US")
         converter.setCurrency(.cny)
         // 146.03 USD × 7.15 = 1044.11; 1 USD = 7.15 CNY stays below the 10-unit rung.

@@ -43,7 +43,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        cooldownSuite = "test.claude-not-ready.cooldown.\(UUID().uuidString)"
+        cooldownSuite = TestFiles.suite("test.claude-not-ready.cooldown")
         ClaudeCredentials.cooldownDefaults = UserDefaults(suiteName: cooldownSuite)!
         ClaudeCredentials.nowProvider = { [weak self] in self?.now ?? Date() }
         ClaudeCredentials.keychainReadCooldownInterval = 30 * 60
@@ -72,12 +72,11 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         originalSynchronize = ProviderSharedCredentialOwner.synchronizeDefaults
         originalMutationLock = ProviderSharedCredentialOwner.mutationLock
-        ownerSuite = "test.claude-not-ready.owner.\(UUID().uuidString)"
+        ownerSuite = TestFiles.suite("test.claude-not-ready.owner")
         ownerDefaults = UserDefaults(suiteName: ownerSuite)!
         ProviderSharedCredentialOwner.defaults = ownerDefaults
         ProviderSharedCredentialOwner.synchronizeDefaults = { _ in true }
-        mutationLockPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(ownerSuite!).lock").path
+        mutationLockPath = TestFiles.folder + "/\(UUID().uuidString).lock"
         ProviderSharedCredentialOwner.mutationLock = GeminiCredentialMutationLock(lockFilePath: mutationLockPath)
 
         savedLocaleOverride = LocaleOverrideStore.shared.override
@@ -112,7 +111,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
     // MARK: - Helpers
 
     private func privacy(strict: Bool = false, skip: Bool = false) -> PrivacySettings {
-        let suite = "test.claude-not-ready.privacy.\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.claude-not-ready.privacy")
         privacySuites.append(suite)
         let settings = PrivacySettings(defaults: UserDefaults(suiteName: suite)!)
         settings.skipClaudeKeychain = skip

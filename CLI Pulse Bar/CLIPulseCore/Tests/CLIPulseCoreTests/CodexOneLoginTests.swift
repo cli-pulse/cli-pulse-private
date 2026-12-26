@@ -126,9 +126,9 @@ extension XCTestCase {
     /// own until the test ends. The real ones are the installed app's, and a
     /// collector asks them who has this Mac's login.
     func isolateSharedCredentialOwner() throws {
-        let suite = "SharedCredentialOwner-\(UUID().uuidString)"
+        let suite = TestFiles.suite("SharedCredentialOwner")
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let lockPath = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).lock").path
+        let lockPath = TestFiles.folder + "/\(UUID().uuidString).lock"
         let defaults = ProviderSharedCredentialOwner.defaults
         let synchronize = ProviderSharedCredentialOwner.synchronizeDefaults
         let lock = ProviderSharedCredentialOwner.mutationLock

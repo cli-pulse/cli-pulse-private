@@ -100,7 +100,7 @@ final class WidgetPublishDedupeTests: XCTestCase {
             environment: [:]
         )
         let state = AppState(runtimeEnvironment: runtime)
-        let converter = CurrencyConverter(defaults: UserDefaults(suiteName: "fx-\(UUID().uuidString)")!)
+        let converter = CurrencyConverter(defaults: UserDefaults(suiteName: TestFiles.suite("fx"))!)
         converter.setCurrency(.jpy)
 
         let published = state.widgetPayload(converter: converter)

@@ -91,6 +91,7 @@ final class CostReportCSVLocalizationTests: XCTestCase {
     /// in every language, by decision.
     func test_dataExportsKeepEnglishHeaders() throws {
         let url = try XCTUnwrap(ExportService.exportSessionsCSV(sessions: [], hidePersonalInfo: false, projectNumbers: .none))
+        defer { try? FileManager.default.removeItem(at: url) }
         let content = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(content.hasPrefix("ID,Name,Provider,Project,Status,Usage,Cost,Requests,Errors,Started,Last Active\n"))
     }

@@ -12,7 +12,7 @@ final class ClaudeFolderTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
-        suite = "clipulse.xctest.claude-folder.\(UUID().uuidString)"
+        suite = TestFiles.suite("clipulse.xctest.claude-folder")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     }
 

@@ -12,7 +12,7 @@ import XCTest
 final class RemoteControlFeatureTests: XCTestCase {
 
     private func defaults() -> UserDefaults {
-        UserDefaults(suiteName: "rc-feature-\(UUID().uuidString))")!
+        UserDefaults(suiteName: TestFiles.suite("rc-feature"))!
     }
 
     func testShipsOffSoTheCodeCanLandBeforeTheFeatureIsExposed() {

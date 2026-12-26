@@ -259,7 +259,7 @@ final class AnonymousInstallTelemetryTests: XCTestCase {
     }
 
     private func makeScratchDefaults() -> UserDefaults {
-        let suite = "anon-telemetry-test-\(UUID().uuidString)"
+        let suite = TestFiles.suite("anon-telemetry-test")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults

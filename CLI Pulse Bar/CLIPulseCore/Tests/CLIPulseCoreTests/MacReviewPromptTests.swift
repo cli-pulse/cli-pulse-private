@@ -12,7 +12,7 @@ final class MacReviewPromptTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
-        suiteName = "MacReviewPromptTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("MacReviewPromptTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

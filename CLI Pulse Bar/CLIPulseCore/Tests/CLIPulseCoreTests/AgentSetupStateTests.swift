@@ -482,7 +482,7 @@ final class AgentSetupStateTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "AgentSetupStateTests.\(UUID().uuidString)"
+        let name = TestFiles.suite("AgentSetupStateTests")
         return UserDefaults(suiteName: name)!
     }
 

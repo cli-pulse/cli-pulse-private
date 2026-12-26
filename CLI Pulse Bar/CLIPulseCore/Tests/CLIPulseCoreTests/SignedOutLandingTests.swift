@@ -199,7 +199,7 @@ final class SignedOutLandingTests: XCTestCase {
     /// as on) until relaunch: in local mode the settings read that would
     /// correct the flag throws `notAuthenticated`, and nothing else clears it.
     func testApplySignedOutStateClearsYieldScoreState() {
-        let suite = "SignedOutLandingTests.\(UUID().uuidString)"
+        let suite = TestFiles.suite("SignedOutLandingTests")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(

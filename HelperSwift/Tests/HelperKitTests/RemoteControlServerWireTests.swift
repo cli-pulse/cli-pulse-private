@@ -6,6 +6,9 @@ import Darwin
 /// Remote-control M1a — the additive wire fields as a UDS client sees them:
 /// hello's `claude_remote_control`, `start_session`'s flag, and the
 /// `remote_control` row on `list_sessions`.
+///
+/// The credentials file and the token resolver are the tests' own: the defaults
+/// read the Claude sign-in of the Mac they run on, and renew it when it has expired.
 final class RemoteControlServerWireTests: XCTestCase {
 
     private var dir: URL!
@@ -26,6 +29,8 @@ final class RemoteControlServerWireTests: XCTestCase {
 
     private func start(settings: URL?, manager: ManagedSessionManager?) throws -> URL {
         let sock = dir.appendingPathComponent("clipulse-helper.sock")
+        let noCredentials = dir.appendingPathComponent("no-credentials.json")
+        let noSettings = dir.appendingPathComponent("no-settings.json")
         let s = LocalSessionServer(
             config: LocalSessionServer.Configuration(socketPath: sock),
             hooks: LocalSessionServer.Hooks(
@@ -34,7 +39,8 @@ final class RemoteControlServerWireTests: XCTestCase {
                 setLocalControlEnabled: { _ in },
                 sessionManager: manager,
                 listDetectedSessions: { [] },
-                claudeSettingsPathOverride: { settings }
+                claudeSettingsPathOverride: { settings ?? noSettings },
+                claudeCredentialsPathOverride: { noCredentials }
             )
         )
         try s.start()
@@ -75,7 +81,7 @@ final class RemoteControlServerWireTests: XCTestCase {
         let rc = try XCTUnwrap(try hello(sock)["claude_remote_control"] as? [String: Any])
         XCTAssertEqual(rc["supported"] as? Bool, true)
         XCTAssertEqual(rc["policy"] as? String, "disabled")
-        XCTAssertNotNil(rc["auth"] as? String)
+        XCTAssertEqual(rc["auth"] as? String, "none")
     }
 
     func testHelloReportsAllowedWhenNothingDisablesIt() throws {
@@ -95,7 +101,7 @@ final class RemoteControlServerWireTests: XCTestCase {
         let registry = ProviderSpawnerRegistry(spawners: [
             ClaudeSpawner(buildInlineSettings: nil, environment: ["CLI_PULSE_CLAUDE_ARGV0": script.path]),
         ])
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry)
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry, claudeTokenResolver: { nil })
         let sock = try start(settings: nil, manager: manager)
 
         let started = try call(sock, ["id": "2", "method": "start_session", "auth_token": "T",
@@ -125,7 +131,7 @@ final class RemoteControlServerWireTests: XCTestCase {
         let registry = ProviderSpawnerRegistry(spawners: [
             ClaudeSpawner(buildInlineSettings: nil, environment: ["CLI_PULSE_CLAUDE_ARGV0": script.path]),
         ])
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry)
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry, claudeTokenResolver: { nil })
         let sock = try start(settings: nil, manager: manager)
         for bad in ["true", "1"] as [Any] {
             let r = try call(sock, ["id": "5", "method": "start_session", "auth_token": "T",

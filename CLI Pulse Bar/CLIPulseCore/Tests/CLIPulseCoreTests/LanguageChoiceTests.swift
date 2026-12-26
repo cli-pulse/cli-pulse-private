@@ -16,7 +16,7 @@ final class LanguageChoiceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "test.language-choice.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("test.language-choice")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

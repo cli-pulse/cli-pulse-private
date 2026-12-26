@@ -32,7 +32,7 @@ final class KeychainReporterTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "keychain-reporter-\(UUID().uuidString)"
+        suite = TestFiles.suite("keychain-reporter")
         defaults = UserDefaults(suiteName: suite)
     }
 
@@ -186,7 +186,7 @@ final class SessionTokenStoreReportTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "session-pair-\(UUID().uuidString)"
+        suite = TestFiles.suite("session-pair")
         defaults = UserDefaults(suiteName: suite)
         keychainAccepts = true
         events = []

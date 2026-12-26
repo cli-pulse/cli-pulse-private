@@ -15,7 +15,7 @@ final class BookmarkManagerAcceptTests: XCTestCase {
     private let home = "/Users/probe-1-65"
 
     override func setUp() async throws {
-        suite = "clipulse.xctest.accept.\(UUID().uuidString)"
+        suite = TestFiles.suite("clipulse.xctest.accept")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     }
 

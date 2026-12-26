@@ -81,7 +81,7 @@ final class AntigravityUsageReaderTests: XCTestCase {
         private(set) var told: [(quota: GeminiCollector.AntigravityQuota, at: Date)] = []
         let defaults: UserDefaults
         init() {
-            let suite = "AntigravityUsageReaderTests-\(UUID().uuidString)"
+            let suite = TestFiles.suite("AntigravityUsageReaderTests")
             defaults = UserDefaults(suiteName: suite)!
             defaults.removePersistentDomain(forName: suite)
         }

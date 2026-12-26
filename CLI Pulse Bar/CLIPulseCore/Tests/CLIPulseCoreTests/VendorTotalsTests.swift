@@ -244,10 +244,7 @@ final class VendorTotalsTests: XCTestCase {
             "let localResults = collectorSources.providerResults",
             "let collectorResults = collectorSources.providerResults",
             "+ helperSnapshot.providerResults).map(\\.withoutVendorTotals)",
-            // `readHelperCollectorResults`, which neither route calls.
-            "readHelperCollectorSnapshot(providerConfigs: []).providerResults",
         ])
-        XCTAssertEqual(lines.filter { $0.contains("readHelperCollectorResults()") }.count, 1)
         XCTAssertEqual(lines.filter { $0.contains("mainPass.accountResults") }, Array(
             repeating: "mainAccountResults: mainPass.accountResults,", count: 2))
     }
@@ -449,8 +446,9 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(rows.filter { $0.usage > 0 }.map(\.provider), ["Claude"])
         XCTAssertEqual(rows.filter { $0.estimated_cost > 0 }.map(\.provider), ["Claude"])
 
-        let csv = try String(
-            contentsOf: XCTUnwrap(ExportService.exportProviderSummaryCSV(providers: payload.providers)), encoding: .utf8)
+        let url = try XCTUnwrap(ExportService.exportProviderSummaryCSV(providers: payload.providers))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let csv = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(csv.contains("\nClaude,3200,3200,1.5,"), csv)
         XCTAssertTrue(csv.contains("\nOpenRouter,0,0,0.0,3100000,5000000,"), csv)
         XCTAssertTrue(csv.contains("\nMistral,0,0,0.0,"), csv)

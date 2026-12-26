@@ -10,7 +10,7 @@ final class WidgetSessionWindowTests: XCTestCase {
     private func payload(_ providers: [ProviderUsage], refreshed: Bool = false) -> PublishedWidgetData {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
-            defaults: UserDefaults(suiteName: "WidgetSessionWindowTests.\(UUID().uuidString)")!,
+            defaults: UserDefaults(suiteName: TestFiles.suite("WidgetSessionWindowTests"))!,
             performLaunchSetup: false)
         if refreshed {
             state.applyRefreshPayload(DataRefreshManager.RefreshPayload(
@@ -26,7 +26,7 @@ final class WidgetSessionWindowTests: XCTestCase {
             state.providers = providers
         }
         return state.widgetPayload(converter: CurrencyConverter(
-            defaults: UserDefaults(suiteName: "fx-\(UUID().uuidString)")!))
+            defaults: UserDefaults(suiteName: TestFiles.suite("fx"))!))
     }
 
     func testWeeklyOnlyClaudeSaysItHasNoFiveHourWindow() throws {

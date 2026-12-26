@@ -17,7 +17,7 @@ final class ScannerFolderAccessTests: XCTestCase {
     private var savedConsent: [(String, Any?)] = []
 
     override func setUp() async throws {
-        suite = "clipulse.xctest.scanner-folders.\(UUID().uuidString)"
+        suite = TestFiles.suite("clipulse.xctest.scanner-folders")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         // `AppState` keeps the answer in the standard defaults.
         savedConsent = [LocalScanConsentStore.key, LocalScanConsentStore.v2Key].map {

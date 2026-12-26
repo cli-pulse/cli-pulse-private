@@ -36,12 +36,11 @@ final class ClaudeFailedRunReasonTests: XCTestCase {
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         originalSynchronize = ProviderSharedCredentialOwner.synchronizeDefaults
         originalMutationLock = ProviderSharedCredentialOwner.mutationLock
-        ownerSuite = "test.claude-failed-run.owner.\(UUID().uuidString)"
+        ownerSuite = TestFiles.suite("test.claude-failed-run.owner")
         ownerDefaults = UserDefaults(suiteName: ownerSuite)!
         ProviderSharedCredentialOwner.defaults = ownerDefaults
         ProviderSharedCredentialOwner.synchronizeDefaults = { _ in true }
-        mutationLockPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(ownerSuite!).lock").path
+        mutationLockPath = TestFiles.folder + "/\(UUID().uuidString).lock"
         ProviderSharedCredentialOwner.mutationLock = GeminiCredentialMutationLock(lockFilePath: mutationLockPath)
     }
 

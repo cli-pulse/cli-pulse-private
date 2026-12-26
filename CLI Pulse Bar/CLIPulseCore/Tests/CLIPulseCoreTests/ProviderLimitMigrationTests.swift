@@ -32,7 +32,7 @@ final class ProviderLimitMigrationTests: XCTestCase {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         ownerSuiteName =
-            "ProviderLimitMigrationTests-\(UUID().uuidString)"
+            TestFiles.suite("ProviderLimitMigrationTests")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults
@@ -42,11 +42,7 @@ final class ProviderLimitMigrationTests: XCTestCase {
         ProviderSharedCredentialOwner
             .synchronizeDefaults = { _ in true }
         ownerMutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(ownerSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

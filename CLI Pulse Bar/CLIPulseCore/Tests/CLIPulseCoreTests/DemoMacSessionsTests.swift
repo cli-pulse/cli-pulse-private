@@ -18,7 +18,7 @@ final class DemoMacSessionsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "DemoMacSessionsTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("DemoMacSessionsTests")
         defaults = UserDefaults(suiteName: suiteName)
         previousLocale = LocaleOverrideStore.shared.override
         LocaleOverrideStore.shared.set("zh-Hans")

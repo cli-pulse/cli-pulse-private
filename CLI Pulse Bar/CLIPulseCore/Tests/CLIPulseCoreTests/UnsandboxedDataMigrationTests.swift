@@ -13,7 +13,7 @@ final class UnsandboxedDataMigrationTests: XCTestCase {
     private var tmpDir: URL!
 
     override func setUpWithError() throws {
-        suiteName = "test.unsandbox.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("test.unsandbox")
         defaults = UserDefaults(suiteName: suiteName)
         tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("unsandbox-mig-\(UUID().uuidString)", isDirectory: true)

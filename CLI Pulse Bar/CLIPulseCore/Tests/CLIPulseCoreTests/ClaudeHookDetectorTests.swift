@@ -16,7 +16,7 @@ import XCTest
 final class ClaudeHookDetectorTests: XCTestCase {
 
     private func tmpSettingsURL() -> URL {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = URL(fileURLWithPath: TestFiles.folder)
             .appendingPathComponent("ClaudeHookDetectorTests-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("settings.json")

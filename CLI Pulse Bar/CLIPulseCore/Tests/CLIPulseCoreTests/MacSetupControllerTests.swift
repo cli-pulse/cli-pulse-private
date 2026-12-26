@@ -513,7 +513,7 @@ final class MacSetupControllerTests: XCTestCase {
     // MARK: - With the app's own rules
 
     private func privacy(skip: Bool = false, strict: Bool = false) -> PrivacySettings {
-        let suite = "test.mac-setup.privacy.\(UUID().uuidString)"
+        let suite = TestFiles.suite("test.mac-setup.privacy")
         privacySuites.append(suite)
         let settings = PrivacySettings(defaults: UserDefaults(suiteName: suite)!)
         settings.skipClaudeKeychain = skip

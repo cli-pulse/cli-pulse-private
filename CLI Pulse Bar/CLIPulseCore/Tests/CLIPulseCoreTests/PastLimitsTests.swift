@@ -157,7 +157,7 @@ final class PastLimitsTests: XCTestCase {
     // MARK: - When the limits were last read
 
     func testOnlyAReadThatWorkedIsRemembered() throws {
-        let name = "PastLimitsTests.\(UUID().uuidString)"
+        let name = TestFiles.suite("PastLimitsTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
 

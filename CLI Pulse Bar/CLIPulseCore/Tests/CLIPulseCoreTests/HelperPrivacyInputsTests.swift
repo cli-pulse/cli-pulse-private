@@ -40,7 +40,7 @@ final class HelperPrivacyInputsTests: XCTestCase {
     }
 
     private func makeDefaults(_ label: String) -> UserDefaults {
-        let name = "HelperPrivacyInputsTests-\(label)-\(UUID().uuidString)"
+        let name = TestFiles.suite("HelperPrivacyInputsTests-\(label)")
         suites.append(name)
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)

@@ -106,7 +106,7 @@ final class LANDirectAddressTests: XCTestCase {
     // MARK: - A durable port
 
     func testRememberedPortIsReusedAndValidated() {
-        let d = UserDefaults(suiteName: "lan-port-test-\(UUID().uuidString)")!
+        let d = UserDefaults(suiteName: TestFiles.suite("lan-port-test"))!
         XCTAssertNil(LANListenerPort.remembered(in: d), "nothing remembered yet")
         LANListenerPort.remember(51000, in: d)
         XCTAssertEqual(LANListenerPort.remembered(in: d), 51000)
@@ -121,7 +121,7 @@ final class LANDirectAddressTests: XCTestCase {
     // MARK: - Per-peer saved address
 
     func testSavedAddressRoundTripsAndOnlyKeepsWhatParses() {
-        let d = UserDefaults(suiteName: "lan-addr-test-\(UUID().uuidString)")!
+        let d = UserDefaults(suiteName: TestFiles.suite("lan-addr-test"))!
         XCTAssertNil(LANPeerAddressStore.address(for: "p1", in: d))
         let a = try! LANDirectAddress.parse("100.101.102.103:51000")
         LANPeerAddressStore.save(a, for: "p1", in: d)
@@ -136,7 +136,7 @@ final class LANDirectAddressTests: XCTestCase {
     }
 
     func testAddressesAreKeyedPerPeer() {
-        let d = UserDefaults(suiteName: "lan-addr-test2-\(UUID().uuidString)")!
+        let d = UserDefaults(suiteName: TestFiles.suite("lan-addr-test2"))!
         LANPeerAddressStore.save(try! LANDirectAddress.parse("10.0.0.1:1"), for: "a", in: d)
         LANPeerAddressStore.save(try! LANDirectAddress.parse("10.0.0.2:2"), for: "b", in: d)
         XCTAssertEqual(LANPeerAddressStore.address(for: "a", in: d)?.port, 1)

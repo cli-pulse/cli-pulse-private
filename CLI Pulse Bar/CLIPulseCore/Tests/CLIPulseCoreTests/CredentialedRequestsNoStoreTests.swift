@@ -606,7 +606,7 @@ final class CredentialedRequestsNoStoreTests: XCTestCase {
     }
 
     private func isolatedDefaults() -> UserDefaults {
-        let name = "CredentialedRequestsNoStoreTests.\(UUID().uuidString)"
+        let name = TestFiles.suite("CredentialedRequestsNoStoreTests")
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return defaults

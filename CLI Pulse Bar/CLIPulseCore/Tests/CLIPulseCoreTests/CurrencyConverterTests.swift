@@ -29,7 +29,7 @@ final class CurrencyConverterTests: XCTestCase {
 
     private func makeConverter() -> CurrencyConverter {
         // Empty suite ⇒ hardcoded fallback rates (USD 1, CNY 7.15, JPY 150, …).
-        let suite = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let suite = UserDefaults(suiteName: TestFiles.suite("fx"))!
         return CurrencyConverter(defaults: suite)
     }
 
@@ -158,7 +158,7 @@ final class CurrencyConverterTests: XCTestCase {
     /// both. The rate travels too: the app's fetched 7.0 is not the fallback
     /// 7.15 the other process would otherwise convert at.
     func test_handoff_letsAnotherProcessShowTheAppsCurrencyAtTheAppsRate() {
-        let appDefaults = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let appDefaults = UserDefaults(suiteName: TestFiles.suite("fx"))!
         appDefaults.set(["CNY": 7.0], forKey: CurrencyConverter.ratesKey)
         let app = CurrencyConverter(defaults: appDefaults)
         app.setCurrency(.cny)
@@ -193,7 +193,7 @@ final class CurrencyConverterTests: XCTestCase {
     /// until WatchConnectivity activated and handed the last context back.
     /// What it adopted is now kept and applied at launch.
     func test_adoptedCurrency_isAppliedAgainAfterARelaunch() {
-        let watchDefaults = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let watchDefaults = UserDefaults(suiteName: TestFiles.suite("fx"))!
         let spain = Locale(identifier: "es_ES")
         CurrencyConverter(defaults: watchDefaults).adoptAndRemember(currencyCode: "EUR", rate: 0.9)
 
@@ -206,7 +206,7 @@ final class CurrencyConverterTests: XCTestCase {
     /// Dollars from an iPhone app that sends no currency are kept too, so a
     /// relaunch does not bring back a currency adopted before them.
     func test_rememberedDollars_replaceAnEarlierCurrency() {
-        let watchDefaults = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let watchDefaults = UserDefaults(suiteName: TestFiles.suite("fx"))!
         let watch = CurrencyConverter(defaults: watchDefaults)
         watch.adoptAndRemember(currencyCode: "JPY", rate: 140)
         watch.adoptAndRemember(currencyCode: nil, rate: nil)
@@ -225,7 +225,7 @@ final class CurrencyConverterTests: XCTestCase {
     }
 
     func test_storedCurrency_readsTheAppsOwnKey() {
-        let suite = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let suite = UserDefaults(suiteName: TestFiles.suite("fx"))!
         XCTAssertEqual(DisplayCurrency.stored(in: suite), .usd)
         suite.set("JPY", forKey: DisplayCurrency.defaultsKey)
         XCTAssertEqual(DisplayCurrency.stored(in: suite), .jpy)
@@ -241,7 +241,7 @@ final class CurrencyConverterTests: XCTestCase {
     }
 
     func test_cached_rates_override_fallback() {
-        let suite = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let suite = UserDefaults(suiteName: TestFiles.suite("fx"))!
         suite.set(["CNY": 7.0], forKey: CurrencyConverter.ratesKey)
         let c = CurrencyConverter(defaults: suite)
         c.setCurrency(.cny)
@@ -270,7 +270,7 @@ final class CurrencyConverterTests: XCTestCase {
     // MARK: - TTL
 
     func test_refreshRatesIfStale_skips_when_fresh() async {
-        let suite = UserDefaults(suiteName: "fx-\(UUID().uuidString)")!
+        let suite = UserDefaults(suiteName: TestFiles.suite("fx"))!
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         suite.set(now.timeIntervalSince1970, forKey: CurrencyConverter.fetchedAtKey)
         suite.set(["CNY": 7.0], forKey: CurrencyConverter.ratesKey)

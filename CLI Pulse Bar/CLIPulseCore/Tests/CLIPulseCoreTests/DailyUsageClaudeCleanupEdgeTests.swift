@@ -34,7 +34,7 @@ final class DailyUsageClaudeCleanupEdgeTests: XCTestCase {
     private func manager(_ name: String = "archive") -> DailyUsageArchiveManager {
         DailyUsageArchiveManager(
             root: tmp.appendingPathComponent(name, isDirectory: true),
-            defaults: UserDefaults(suiteName: "cleanup-edge-\(UUID().uuidString)")!,
+            defaults: UserDefaults(suiteName: TestFiles.suite("cleanup-edge"))!,
             backfillKey: "backfilled")
     }
 
@@ -154,7 +154,7 @@ final class DailyUsageClaudeCleanupEdgeTests: XCTestCase {
         let day = DayKey.string(from: Date().addingTimeInterval(-120 * 86_400))
         let mgr = DailyUsageArchiveManager(
             root: tmp.appendingPathComponent("archive", isDirectory: true),
-            defaults: UserDefaults(suiteName: "cleanup-edge-\(UUID().uuidString)")!,
+            defaults: UserDefaults(suiteName: TestFiles.suite("cleanup-edge"))!,
             backfillKey: "backfilled",
             backfillScan: { _ in
                 CostUsageScanResult(entries: [

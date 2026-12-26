@@ -262,6 +262,9 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
 
+      - name: Note the time (for the last step)
+        run: touch "$RUNNER_TEMP/before-tests"
+
       - name: Swift test
         working-directory: CLI Pulse Bar/CLIPulseCore
         env:
@@ -319,6 +322,31 @@ jobs:
         # DEVID-aware (was the one pre-existing divergence the old filter dodged). This
         # catches the whole class of DEVID-only regressions, not just the updater path.
         run: swift test -Xswiftc -DDEVID_BUILD
+
+      # A developer's Mac keeps what a test leaves: one preference file per suite
+      # and run, for good. scripts/check_test_suites.py reads how the tests name
+      # their suites; this looks for the files, after all five runs. Preference
+      # files count only when they are newer than the tests and have a UUID in the
+      # name, and not in ByHost, where the system's own have the machine's. Ten
+      # seconds, because a suite's file is written a moment after its last change.
+      # The temporary folder is asked for: the tests do not take it from $TMPDIR.
+      - name: The tests left no file behind
+        if: ${{ !cancelled() }}
+        run: |
+          tmp="$(getconf DARWIN_USER_TEMP_DIR)"
+          [ -e "$RUNNER_TEMP/before-tests" ] || { echo "::error::no $RUNNER_TEMP/before-tests to compare with"; exit 1; }
+          sleep 10
+          left="$( {
+            find "$HOME/Library/Preferences" -maxdepth 1 -name '*.plist' ! -name 'com.apple.*' -newer "$RUNNER_TEMP/before-tests" |
+              grep -E '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}'
+            find "$tmp" -maxdepth 1 \( -name 'clipulse-tests-*' -o -name '*-cli-pulse-*.csv' \)
+          } | sort)"
+          if [ -n "$left" ]; then
+            echo "$left"
+            echo "::error::the tests left $(wc -l <<< "$left" | tr -d ' ') file(s) behind: name a suite with TestFiles.suite(), delete what a test exports"
+            exit 1
+          fi
+          echo "nothing left behind"
 
   build-apps:
     name: Build ${{ matrix.scheme }}
@@ -422,6 +450,20 @@ jobs:
       - name: Swift test (HelperSwift)
         working-directory: HelperSwift
         run: swift test
+
+      # A tmux server that a test does not end runs on, on a developer's Mac for
+      # weeks, and once its socket is deleted nothing can reach it. Nothing else
+      # on this machine runs tmux.
+      - name: The tests left no tmux server behind
+        if: ${{ !cancelled() }}
+        run: |
+          sleep 2
+          if ps -axo comm= | grep -E '(^|/)tmux$'; then
+            ps -axo pid=,etime=,command= | grep '[t]mux'
+            echo "::error::a test left a tmux server running: end it with endTmuxServer()"
+            exit 1
+          fi
+          echo "no tmux server left"
 
       # v1.44: the dynamic_lookup guard, run where it actually runs.
       #

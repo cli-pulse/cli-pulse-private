@@ -156,7 +156,7 @@ final class DemoAccountNameTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "DemoAccountNameTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("DemoAccountNameTests")
         defaults = UserDefaults(suiteName: suiteName)
         savedOverride = LocaleOverrideStore.shared.override
     }
@@ -204,7 +204,7 @@ final class DemoAlertActionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "DemoAlertActionTests.\(UUID().uuidString)"
+        suiteName = TestFiles.suite("DemoAlertActionTests")
         defaults = UserDefaults(suiteName: suiteName)
         // The suppression store writes to .standard; put back whatever was there.
         savedSuppressions = UserDefaults.standard.object(forKey: AppState.suppressedAlertsV2Key)

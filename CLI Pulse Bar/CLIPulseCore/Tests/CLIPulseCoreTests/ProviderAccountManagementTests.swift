@@ -18,7 +18,7 @@ final class ProviderAccountManagementTests: XCTestCase {
         super.setUp()
         originalOwnerDefaults = ProviderSharedCredentialOwner.defaults
         ownerSuiteName =
-            "ProviderAccountManagementTests-\(UUID().uuidString)"
+            TestFiles.suite("ProviderAccountManagementTests")
         ownerDefaults = UserDefaults(suiteName: ownerSuiteName)
         ownerDefaults.removePersistentDomain(forName: ownerSuiteName)
         ProviderSharedCredentialOwner.defaults = ownerDefaults
@@ -29,11 +29,7 @@ final class ProviderAccountManagementTests: XCTestCase {
             .synchronizeDefaults = { _ in true }
         #if os(macOS)
         ownerMutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(ownerSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

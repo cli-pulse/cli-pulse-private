@@ -23,16 +23,12 @@ final class ProviderSharedCredentialOwnerTests: XCTestCase {
             .synchronizeDefaults = { _ in
                 true
             }
-        suiteName = "ProviderSharedCredentialOwnerTests-\(UUID().uuidString)"
+        suiteName = TestFiles.suite("ProviderSharedCredentialOwnerTests")
         testDefaults = UserDefaults(suiteName: suiteName)
         testDefaults.removePersistentDomain(forName: suiteName)
         ProviderSharedCredentialOwner.defaults = testDefaults
         mutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(suiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =
@@ -576,7 +572,7 @@ final class ProviderSharedCredentialOwnerTests: XCTestCase {
         ProviderSharedCredentialOwner.synchronizeDefaults = { _ in true }
 
         // Nothing recorded: a claim cannot be stored.
-        let emptyName = "ProviderSharedCredentialOwnerTests-dropping-\(UUID().uuidString)"
+        let emptyName = TestFiles.suite("ProviderSharedCredentialOwnerTests-dropping")
         let empty = DroppingDefaults(suiteName: emptyName)!
         defer { UserDefaults().removePersistentDomain(forName: emptyName) }
         ProviderSharedCredentialOwner.defaults = empty
@@ -584,7 +580,7 @@ final class ProviderSharedCredentialOwnerTests: XCTestCase {
         XCTAssertNil(ProviderSharedCredentialOwner.owner(kind: .claude))
 
         // An owner recorded before: neither clearing nor replacing it sticks.
-        let seededName = "ProviderSharedCredentialOwnerTests-seeded-\(UUID().uuidString)"
+        let seededName = TestFiles.suite("ProviderSharedCredentialOwnerTests-seeded")
         let first = UUID()
         UserDefaults(suiteName: seededName)!.set(
             first.uuidString, forKey: "cli_pulse_provider_shared_credential_owner_Claude")

@@ -2338,12 +2338,6 @@ internal final class DataRefreshManager {
         return lhs.accountID.uuidString < rhs.accountID.uuidString
     }
 
-    /// Compatibility wrapper retained for existing callers/tests that only
-    /// consume the provider-level projection.
-    nonisolated static func readHelperCollectorResults() -> [CollectorResult] {
-        readHelperCollectorSnapshot(providerConfigs: []).providerResults
-    }
-
     /// Read collector results written by the helper daemon to app-group
     /// storage, preserving v2 account rows while retaining a provider-level
     /// projection for existing merge and cloud-sync paths.
