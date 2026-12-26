@@ -1437,6 +1437,8 @@
 "sessions.hook_install_help" = "让 helper 在 ~/.claude/settings.json 中配置 Claude 的 PermissionRequest hook。可重复执行——即使已有其他设置，点击也是安全的。";
 "sessions.hook_copy_command" = "复制命令";
 "sessions.hook_copy_command_help" = "适用于运行旧版 helper、没有 install_claude_hook 方法的用户。请粘贴到 helper 所在的终端中执行。";
+"sessions.claude_folder_needed" = "要显示 Claude Code 何时请你批准，CLI Pulse 需要访问整个 .claude 文件夹。";
+"sessions.claude_folder_choose" = "选择 .claude 文件夹…";
 "sessions.local_fast_path_title" = "本地快速通道";
 "sessions.local_fast_path_on_detail" = "同一设备上的会话经由本地 helper 套接字处理——不经过 Supabase 往返。";
 "sessions.local_fast_path_off_detail" = "默认关闭。开启后，将通过本地 helper 套接字（而不是云端）启动和停止同一设备上的托管会话。";

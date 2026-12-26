@@ -472,13 +472,14 @@ uploaded), and the Settings toggle turns it off.
 * **The Companion CLI** follows the answer only from 1.31.0, the release after
   1.30.0. See its section.
 * **The Sessions tab** follows it too. While the built-in agent or the
-  Companion CLI is running, the direct-download build reads Claude Code's
-  settings file, `~/.claude/settings.json`, to check whether CLI Pulse's
-  approval hook is installed, and the Companion CLI, asked which sessions to
-  list there, reads the command lines of the running programs to find AI CLI
-  sessions. After "Not now" neither happens, and the tab lists only the
-  sessions CLI Pulse started (Companion CLI 1.30.0 and earlier still read the
-  running programs).
+  Companion CLI is running, the Mac app reads Claude Code's settings file,
+  `~/.claude/settings.json`, to check whether CLI Pulse's approval hook is
+  installed (the App Store build only from 1.68, and only if you gave it access
+  to the whole `.claude` folder or your home folder), and the Companion CLI,
+  asked which sessions to list there, reads the command lines of the running
+  programs to find AI CLI sessions. After "Not now" neither happens, and the
+  tab lists only the sessions CLI Pulse started (Companion CLI 1.30.0 and
+  earlier still read the running programs).
 * **Two things happen whatever you answered.** In the direct-download build,
   starting a Claude session from CLI Pulse, in the Sessions tab or from a
   paired phone over your network, makes the built-in agent read

@@ -1273,6 +1273,8 @@ public enum L10n {
         public static var hookInstallHelp: String { tr("sessions.hook_install_help") }
         public static var hookCopyCommand: String { tr("sessions.hook_copy_command") }
         public static var hookCopyCommandHelp: String { tr("sessions.hook_copy_command_help") }
+        public static var claudeFolderNeeded: String { tr("sessions.claude_folder_needed") }
+        public static var claudeFolderChoose: String { tr("sessions.claude_folder_choose") }
         public static var localFastPathTitle: String { tr("sessions.local_fast_path_title") }
         public static var localFastPathOnDetail: String { tr("sessions.local_fast_path_on_detail") }
         public static var localFastPathOffDetail: String { tr("sessions.local_fast_path_off_detail") }

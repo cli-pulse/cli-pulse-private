@@ -76,11 +76,12 @@ public enum ClaudeHookDetector {
     /// install_claude_hook`).
     public static let helperHookMarker = "remote-approval-hook --provider claude"
 
-    /// Default path checked. macOS app sandbox may need an
-    /// entitlement to read this; if it doesn't, callers can pass
-    /// an explicit URL.
+    /// Default path checked, in the user's own home and not in the
+    /// App Store build's container. That build can read it only with
+    /// a grant for the folder (`ClaudeFolder.mayReadSettings`), which
+    /// the caller asks about.
     public static let defaultSettingsURL: URL = {
-        URL(fileURLWithPath: NSHomeDirectory())
+        URL(fileURLWithPath: realUserHome())
             .appendingPathComponent(".claude")
             .appendingPathComponent("settings.json")
     }()

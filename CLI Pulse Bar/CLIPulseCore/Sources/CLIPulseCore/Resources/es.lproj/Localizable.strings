@@ -1376,6 +1376,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "sessions.hook_install_help" = "Pide al helper que configure el hook PermissionRequest de Claude en ~/.claude/settings.json. Es idempotente: puedes hacer clic sin problema aunque ya existan otros ajustes.";
 "sessions.hook_copy_command" = "Copiar comando";
 "sessions.hook_copy_command_help" = "Alternativa para quien use un helper antiguo que no expone el método install_claude_hook. Pégalo en un terminal donde esté el helper.";
+"sessions.claude_folder_needed" = "Para mostrar cuándo Claude Code pide aprobación, CLI Pulse necesita acceso a toda la carpeta .claude.";
+"sessions.claude_folder_choose" = "Elegir carpeta .claude…";
 "sessions.local_fast_path_title" = "Ruta rápida local";
 "sessions.local_fast_path_on_detail" = "Las sesiones del mismo dispositivo pasan por el socket del helper local, sin ida y vuelta a Supabase.";
 "sessions.local_fast_path_off_detail" = "Desactivado por defecto. Actívalo para iniciar y detener sesiones gestionadas del mismo dispositivo a través del socket del helper local en lugar de la nube.";

@@ -1450,6 +1450,8 @@
 "sessions.hook_install_help" = "~/.claude/settings.json に Claude の PermissionRequest フックを設定するようヘルパーに依頼します。何度実行しても結果は同じなので、他の設定がすでにあっても安全にクリックできます。";
 "sessions.hook_copy_command" = "コマンドをコピー";
 "sessions.hook_copy_command_help" = "install_claude_hook メソッドを持たない古いヘルパーを使っている場合の代替手段です。ヘルパーがあるターミナルに貼り付けてください。";
+"sessions.claude_folder_needed" = "Claude Code が承認を求めていることを表示するには、CLI Pulse が .claude フォルダ全体にアクセスできる必要があります。";
+"sessions.claude_folder_choose" = ".claude フォルダを選択…";
 "sessions.local_fast_path_title" = "ローカル高速パス";
 "sessions.local_fast_path_on_detail" = "同じデバイス上のセッションはローカルヘルパーのソケットを経由します。Supabase を経由しません。";
 "sessions.local_fast_path_off_detail" = "デフォルトはオフです。オンにすると、同じデバイスの管理対象セッションをクラウドではなくローカルヘルパーのソケット経由で起動・停止します。";

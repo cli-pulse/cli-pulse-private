@@ -39,6 +39,8 @@ struct SessionsTab: View {
     /// 1.66: the session notebook's switch, and "Not now" on its invitation.
     @ObservedObject private var privacy = PrivacySettings.shared
     @AppStorage(SessionNotebookInviteCard.dismissedKey) private var notebookInviteDismissed = false
+    /// 1.68: "Not now" on the line that asks for Claude Code's folder.
+    @AppStorage("cli_pulse_claude_folder_not_now") private var claudeFolderDismissed = false
     /// 1.66: the list below the notebook, closed until opened.
     @State private var showsListBelowNotebook = false
     /// Remote-routed start ids that may disappear from the active
@@ -51,6 +53,7 @@ struct SessionsTab: View {
             VStack(alignment: .leading, spacing: 14) {
                 managedHeader
                 managedBody
+                if needsClaudeFolder { claudeFolderLine }
                 Divider().padding(.vertical, 4)
                 analyticsHeader
                 notebookOrList
@@ -1659,6 +1662,31 @@ struct SessionsTab: View {
             status: state.claudeApprovalHookStatus,
             helperIsBuiltIn: state.localHelperIsBuiltIn,
             helperVersion: state.localHelperVersion)
+    }
+
+    /// 1.68: whether to ask for `~/.claude` in the App Store build. For
+    /// approvals through the Companion CLI, which a hook in its settings
+    /// brings: without the folder nobody can say whether that is installed. For
+    /// the notebook only next to Claude's logs, so that somebody who uses only
+    /// Codex is not asked.
+    private var needsClaudeFolder: Bool {
+        guard !claudeFolderDismissed, state.mayReadThisMac else { return false }
+        let companionApproves = state.localHelperReachable && state.localControlEnabled
+            && state.localCapabilities?.approvals == true && !state.localHelperIsBuiltIn
+        return (companionApproves && ClaudeFolder.isMissing)
+            || (privacy.sessionNotebook && ClaudeFolder.onlyLogsGranted)
+    }
+
+    private var claudeFolderLine: some View {
+        MissingPermissionLine(
+            text: L10n.sessions.claudeFolderNeeded, button: L10n.sessions.claudeFolderChoose,
+            action: {
+                MacSetupController.shared.chooseFolder(.directory(ClaudeFolder.directory), state.setupActions())
+            },
+            onNotNow: { claudeFolderDismissed = true })
+            .padding(10)
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     /// "Settings malformed" fix-it banner. Shown when the detector

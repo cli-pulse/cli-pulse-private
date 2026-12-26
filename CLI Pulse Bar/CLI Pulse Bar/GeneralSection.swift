@@ -326,6 +326,17 @@ struct NotificationSettingsRows: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            // 1.68: only Claude Code's live records say that it asks for
+            // approval, and they are beside its logs.
+            if state.notificationsEnabled, state.sessionWaitingNotifications, privacy.sessionNotebook,
+               state.mayReadThisMac, ClaudeFolder.onlyLogsGranted {
+                MissingPermissionLine(
+                    text: L10n.sessions.claudeFolderNeeded, color: .orange, button: L10n.sessions.claudeFolderChoose,
+                    action: {
+                        MacSetupController.shared.chooseFolder(.directory(ClaudeFolder.directory), state.setupActions())
+                    })
+            }
         }
         .toggleStyle(.switch)
         .controlSize(.small)

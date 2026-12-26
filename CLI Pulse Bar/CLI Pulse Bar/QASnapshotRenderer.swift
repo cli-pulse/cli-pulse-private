@@ -1448,8 +1448,9 @@ final class QASnapshotRenderer: NSObject, NSApplicationDelegate {
                     + " the same with Hide personal information on (\"Project N\", no titles,"
                     + " progress or notes, no filter field, and no editing); a notes file a newer version wrote (read-only)"
                     + " with \"Waiting for you\" on and nothing waiting; the workbench at its window's"
-                    + " width (436 points; the window's Keep on Top toolbar is not drawn offscreen); and"
-                    + " its rows in Settings › Privacy, switched on while this Mac may not be read."
+                    + " width (436 points; the window's Keep on Top toolbar is not drawn offscreen);"
+                    + " its rows in Settings › Privacy, switched on while this Mac may not be read; and the line"
+                    + " that asks for the .claude folder (1.68, App Store build)."
             )
 
         case .hidePersonalInfo(let which):
@@ -3474,6 +3475,12 @@ private struct QASessionNotebookStates: View {
             strip(356) { board(store: readOnly, masked: false, empty: true) }
             strip(436) { board(store: notes, masked: false) }
             strip(356) { SessionNotebookSettingsRows(privacy: privacy, store: readOnly, mayReadThisMac: false) }
+            // 1.68: what the App Store build says without the .claude folder.
+            strip(356) {
+                MissingPermissionLine(
+                    text: L10n.sessions.claudeFolderNeeded, button: L10n.sessions.claudeFolderChoose,
+                    action: {}, onNotNow: {})
+            }
         }
         .padding(12)
     }

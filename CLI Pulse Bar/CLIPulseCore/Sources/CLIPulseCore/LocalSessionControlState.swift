@@ -1022,13 +1022,16 @@ extension AppState {
 
     /// v1.55: the approval-hook status the Sessions tab polls. Reading it
     /// opens `~/.claude/settings.json`, which "Not now" rules out, so then it is
-    /// nil (unknown: no hook banner) and the file is not opened. `read` is the
-    /// detector, replaceable in tests.
+    /// nil (unknown: no hook banner) and the file is not opened. 1.68: nor
+    /// without access to it in the App Store build, where the file would look
+    /// missing and "Install hook" be offered for a hook that is there. `read`
+    /// is the detector, replaceable in tests.
     nonisolated static func approvalHookStatus(
         mayReadThisMac: Bool,
+        mayReadSettings: () -> Bool = { ClaudeFolder.mayReadSettings() },
         read: () -> ClaudeHookDetector.Status = { ClaudeHookDetector.currentStatus() }
     ) -> ClaudeHookDetector.Status? {
-        mayReadThisMac ? read() : nil
+        mayReadThisMac && mayReadSettings() ? read() : nil
     }
 
     /// Phase 4 helper-bundling: re-read the on-disk
@@ -1043,7 +1046,8 @@ extension AppState {
             self.claudeApprovalHookStatus = nil
             return
         }
-        self.claudeApprovalHookStatus = ClaudeHookDetector.currentStatus()
+        // After a click on Install or Remove, whatever the local-scan answer.
+        self.claudeApprovalHookStatus = Self.approvalHookStatus(mayReadThisMac: true)
     }
 
     // MARK: - M4.4c: shell integration + wrapped-session attach
