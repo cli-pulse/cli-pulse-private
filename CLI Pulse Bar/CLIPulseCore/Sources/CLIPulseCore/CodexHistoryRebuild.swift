@@ -46,10 +46,9 @@ import Foundation
 /// under this Mac's device id at all (`CodexHistoryCloud.acceptsUploads`), so
 /// an upload it refuses on every try costs a request a day, not a read.
 ///
-/// The cloud's part runs only when it is known which device id this Mac's
-/// rows are under (`APIClient.DailyUsageDevice`): a paired Mac whose helper
-/// secret cannot be read (the login keychain locks with the screen) skips it
-/// on that refresh, and nothing is recorded.
+/// The cloud's part uses the device id this Mac's rows are under
+/// (`APIClient.DailyUsageDevice`). A paired Mac's id is known even while its
+/// helper secret cannot be read, and none of the requests needs the secret.
 ///
 /// LIMITS
 /// ------

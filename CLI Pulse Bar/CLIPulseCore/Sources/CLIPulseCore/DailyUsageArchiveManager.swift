@@ -204,9 +204,8 @@ public actor DailyUsageArchiveManager {
     ///
     /// `historyReadAllowed` is the user's answer to disclosure v2, as for the
     /// backfill: without a yes nothing is read, and nothing is recorded, so a
-    /// later yes still finds the work to do. `cloud` is nil while signed out,
-    /// while the cloud's part is not due (`codexHistoryCloudIsDue`), and while
-    /// this Mac's pairing cannot be read (`APIClient.DailyUsageDevice`); the
+    /// later yes still finds the work to do. `cloud` is nil while signed out
+    /// and while the cloud's part is not due (`codexHistoryCloudIsDue`); the
     /// archive's part runs either way, and the cloud's on a later refresh that
     /// has one. A nil `cloud` records nothing for any account.
     ///

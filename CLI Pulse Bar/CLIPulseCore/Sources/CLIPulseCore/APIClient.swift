@@ -4515,9 +4515,8 @@ public actor APIClient {
         /// running then), the secret is gone, macOS would have to ask, or
         /// (1.64) a keychain dialog is up; they are not told apart
         /// (`HelperConfig.pairedDeviceId`). `syncDailyUsage` sends this
-        /// device id, as for `.paired`: the upload needs no secret. The
-        /// rebuild's cloud part still waits for a refresh that can read it,
-        /// which does not come while macOS would have to ask (SEN-1b).
+        /// device id, as for `.paired`: the upload needs no secret. So does
+        /// the rebuild's cloud part.
         case undetermined(String)
     }
 
@@ -4599,7 +4598,7 @@ public actor APIClient {
 
     /// `codexHistoryCloud(authorizationLease:)` with the device decided by
     /// `device` (given the signed-in user's id): a seam for tests, which
-    /// cannot pair a helper. Nil while the device is `.undetermined`.
+    /// cannot pair a helper.
     func codexHistoryCloud(
         authorizationLease: APIAuthorizationLease,
         device resolveDevice: (String) -> DailyUsageDevice
@@ -4608,11 +4607,8 @@ public actor APIClient {
               let userId else { return nil }
         let deviceId: String?
         switch resolveDevice(userId) {
-        case .paired(let id): deviceId = id
+        case .paired(let id), .undetermined(let id): deviceId = id
         case .unpaired: deviceId = nil
-        case .undetermined:
-            apiLogger.info("[codexHistoryRebuild] this Mac's pairing could not be read; the cloud part waits")
-            return nil
         }
         return CodexHistoryCloud(
             account: userId,
