@@ -3433,7 +3433,7 @@ extension AppState {
         // the rows, and takes today's totals from the Cost Summary.
         dashboardAsRead = Self.rebuilt(
             dash,
-            // The rows', which keep this scan's tokens after one that finds nothing.
+            // The rows', which keep an earlier scan's tokens for today.
             usageToday: providers.reduce(0) { $0 + $1.today_usage },
             costToday: dash.total_estimated_cost_today,
             costStatus: dash.cost_status,

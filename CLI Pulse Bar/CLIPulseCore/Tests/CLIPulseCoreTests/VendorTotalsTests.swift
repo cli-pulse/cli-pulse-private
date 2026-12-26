@@ -627,14 +627,16 @@ final class VendorTotalsTests: XCTestCase {
     }
 
     /// The account has nothing yet, so the tile stands on this Mac's logs alone.
-    /// A rescan that finds nothing leaves the rows to the refresh that follows
-    /// it, and the tile with them.
+    /// A rescan that finds nothing, or nothing of today, leaves the rows to the
+    /// refresh that follows it, and the tile with them.
     func testARescanThatFindsNothingLeavesTheTileWithTheRows() async throws {
         let state = screen(try await refresh(signedIn: true, results: [Self.claude()], log: [Self.entry()]), signedIn: true)
-        for when in ["found", "found nothing after it"] {
-            XCTAssertEqual(try drawnRows(state, when), ["Claude 3.2K · $1.50 | Estimated 100%"])
-            state.publishScanFirst(CostUsageScanResult(entries: []))
-        }
+        let drawn = ["Claude 3.2K · $1.50 | Estimated 100%"]
+        XCTAssertEqual(try drawnRows(state, "found"), drawn)
+        state.publishScanFirst(CostUsageScanResult(entries: [Self.entry(daysAgo: 3)]))
+        XCTAssertEqual(try drawnRows(state, "nothing of today"), drawn)
+        state.publishScanFirst(CostUsageScanResult(entries: []))
+        XCTAssertEqual(try drawnRows(state, "nothing"), drawn)
         XCTAssertNil(state.costUsageScanResult, "control")
     }
 
