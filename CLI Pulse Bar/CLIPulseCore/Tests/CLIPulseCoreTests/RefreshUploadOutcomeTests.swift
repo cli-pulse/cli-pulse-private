@@ -734,6 +734,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
         scanGate: RefreshOutcomeGate? = nil,
         quotas: QuotaAnswers = QuotaAnswers(),
         pass: AccountCollectorPass = .empty,
+        helperSnapshot: HelperCollectorSnapshot = .empty,
         emptyAntigravityLimits: @escaping @Sendable (APIAuthorizationLease) async -> APIClient.AntigravityRowAnswer
             = { _ in .noneThere },
         syncLegacyQuotas: (@Sendable ([CollectorResult], APIAuthorizationLease) async -> Bool)? = nil,
@@ -747,7 +748,7 @@ extension DataRefreshManager.LocalRefreshRuntime {
                 if let collectorGate { await collectorGate.wait() }
                 return pass
             },
-            readHelperSnapshot: { _ in .empty },
+            readHelperSnapshot: { _ in helperSnapshot },
             scanLocal: {
                 LocalScanResult(sessions: [], providers: [], totalUsage: 0, activeSessionCount: 0)
             },

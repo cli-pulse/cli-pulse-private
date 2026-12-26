@@ -1582,6 +1582,7 @@ extension AppState {
         // 1.65: the widgets' and Siri's copy is this account's, or Demo's.
         clearWidgetData()
         locallySupplementedProviders = []
+        statusOnlyProviders = []
         // The usage-activity archive is account data too (v1.41 added it after
         // this list was written, and it was missed): without this, the next
         // account to sign in saw the previous one's heatmap until the cache aged.

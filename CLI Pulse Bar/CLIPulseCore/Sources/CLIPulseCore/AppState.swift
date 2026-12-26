@@ -359,6 +359,8 @@ public final class AppState: ObservableObject {
         set { providerState.costSummary = newValue }
     }
     public var locallySupplementedProviders: Set<String> = []
+    /// 1.68: `RefreshPayload.statusOnlyProviders`.
+    var statusOnlyProviders: Set<String> = []
 
     // MARK: - Local alert suppression (v1.9.3)
     /// Alert IDs (locally generated, e.g. `quota-<provider>-<tier>-<threshold>`)
@@ -2632,7 +2634,8 @@ public final class AppState: ObservableObject {
             providers: providers,
             configs: providerConfigs,
             isLocalMode: isLocalMode,
-            locallySupplementedProviders: locallySupplementedProviders
+            locallySupplementedProviders: locallySupplementedProviders,
+            statusOnlyProviders: statusOnlyProviders
         )
     }
 
@@ -2648,7 +2651,8 @@ public final class AppState: ObservableObject {
         providers: [ProviderUsage],
         configs: [ProviderConfig],
         isLocalMode: Bool,
-        locallySupplementedProviders: Set<String>
+        locallySupplementedProviders: Set<String>,
+        statusOnlyProviders: Set<String> = []
     ) -> [ProviderDetail] {
         let sortedConfigs = configs.sorted {
             if $0.sortOrder != $1.sortOrder {
@@ -2730,11 +2734,8 @@ public final class AppState: ObservableObject {
             } else if isLocalMode {
                 effectiveSource = .local
             } else if locallySupplementedProviders.contains(usage.provider) {
-                // 1.68: a status alone is never uploaded, so nothing on its
-                // card is the account's (`mergeCloudWithLocal`).
-                let isStatusAlone = usage.metadata?.supports_quota == false
-                    && usage.quota == nil && usage.remaining == nil && usage.tiers.isEmpty
-                effectiveSource = isStatusAlone ? .local : .merged
+                // 1.68: nothing on the card of a status alone is the account's.
+                effectiveSource = statusOnlyProviders.contains(usage.provider) ? .local : .merged
             } else {
                 effectiveSource = .api
             }

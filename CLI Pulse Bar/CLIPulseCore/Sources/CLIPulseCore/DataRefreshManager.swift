@@ -80,6 +80,9 @@ internal final class DataRefreshManager {
         let devices: [DeviceRecord]
         let alerts: [AlertRecord]
         let locallySupplementedProviders: Set<String>
+        /// 1.68: those of them the account has no part in: a status alone is
+        /// never sent to it.
+        var statusOnlyProviders: Set<String> = []
         let tierLimitWarning: String?
         let lastRefresh: Date
         let isLocalMode: Bool
@@ -1049,12 +1052,17 @@ internal final class DataRefreshManager {
             let supplementedProviders = supplementedByCollectors.union(
                 Set(shownProviders.map(\.provider)).subtracting(resolvedProviders.map(\.provider))
             )
+            // Not with a limit or a balance read in the same pass: that is sent.
+            let statusOnlyProviders = supplementedByCollectors.subtracting(
+                localResults.filter { $0.dataKind != .statusOnly }.map(\.usage.provider)
+            )
             // v1.9.3: bridge JSONL scan → per-provider cost/token fields.
             let costAdjustedProviders = Self.applyCostScan(to: shownProviders, scan: scanResult)
             #else
             let costAdjustedProviders = providerData
             let providerAccounts = cloudProviderAccounts
             let supplementedProviders: Set<String> = []
+            let statusOnlyProviders: Set<String> = []
             let scanResult: CostUsageScanResult? = nil
             #endif
 
@@ -1265,6 +1273,7 @@ internal final class DataRefreshManager {
                     devices: deviceData,
                     alerts: augmentedAlerts,
                     locallySupplementedProviders: supplementedProviders,
+                    statusOnlyProviders: statusOnlyProviders,
                     tierLimitWarning: warning,
                     lastRefresh: Date(),
                     isLocalMode: false,
@@ -4334,6 +4343,7 @@ extension AppState {
         devices = payload.devices
         alerts = payload.alerts
         locallySupplementedProviders = payload.locallySupplementedProviders
+        statusOnlyProviders = payload.statusOnlyProviders
         tierLimitWarning = payload.tierLimitWarning
         lastRefresh = payload.lastRefresh
         isLocalMode = payload.isLocalMode

@@ -108,10 +108,11 @@ final class VendorTotalsTests: XCTestCase {
               inputTokens: input, cachedTokens: cached, outputTokens: output, costUSD: cost)
     }
 
-    /// One refresh whose collectors answered `results`, and what it published.
+    /// One refresh whose collectors answered `results`, the helper's `helper`,
+    /// and what it published.
     private func refresh(
-        signedIn: Bool, results: [CollectorResult], log: [CostUsageScanResult.DailyEntry] = [],
-        account: String = "[]"
+        signedIn: Bool, results: [CollectorResult], helper: [CollectorResult] = [],
+        log: [CostUsageScanResult.DailyEntry] = [], account: String = "[]"
     ) async throws -> DataRefreshManager.RefreshPayload {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UploadOutcomeStubProtocol.self]
@@ -128,6 +129,7 @@ final class VendorTotalsTests: XCTestCase {
         let manager = DataRefreshManager(
             api: api, localRuntime: .outcomeTest(
                 costEntries: log, pass: pass,
+                helperSnapshot: HelperCollectorSnapshot(accountResults: [], providerResults: helper),
                 syncLegacyQuotas: { await api.syncProviderQuotas($0, authorizationLease: $1) }),
             hostIdentity: HostIdentity(provider: { "test-mac" }),
             uploadOutcomes: UploadOutcomeTracker(
@@ -488,12 +490,11 @@ final class VendorTotalsTests: XCTestCase {
     // MARK: - Cards for a status alone
 
     /// The source each card of a signed-in Mac names.
-    private func sources(_ payload: DataRefreshManager.RefreshPayload) throws -> [String: SourceType] {
-        let configs = try payload.providers.map { ProviderConfig(kind: try XCTUnwrap(ProviderKind(rawValue: $0.provider))) }
-        let cards = AppState.computedProviderDetails(
-            providers: payload.providers, configs: configs, isLocalMode: false,
-            locallySupplementedProviders: payload.locallySupplementedProviders)
-        return Dictionary(uniqueKeysWithValues: cards.map { ($0.provider.provider, $0.sourceType) })
+    private func sources(_ payload: DataRefreshManager.RefreshPayload) -> [String: SourceType] {
+        let state = screen(payload, signedIn: true)
+        state.applyRefreshPayload(payload)
+        state.buildProviderDetails()
+        return Dictionary(uniqueKeysWithValues: state.providerDetails.map { ($0.provider.provider, $0.sourceType) })
     }
 
     /// Signed in and paired, a tool that only reports a status had no card.
@@ -504,14 +505,14 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(none.locallySupplementedProviders, ["Mistral", "Ollama"])
         XCTAssertEqual(none.dashboard.total_usage_today, 0)
         // Nothing on the card is the account's: not "Cloud + this Mac".
-        XCTAssertEqual(try sources(none), ["Mistral": .local, "Ollama": .local])
+        XCTAssertEqual(sources(none), ["Mistral": .local, "Ollama": .local])
 
         // What an older helper sent for it is no data.
         let placeholder = try await refresh(
             signedIn: true, results: [Self.ollama], account: #"[{"provider":"Ollama","quota":100,"remaining":100}]"#)
         XCTAssertEqual(placeholder.providers.map(\.status_text), ["1 running, 2 installed"])
         XCTAssertNil(placeholder.providers.first?.quota)
-        XCTAssertEqual(try sources(placeholder), ["Ollama": .local])
+        XCTAssertEqual(sources(placeholder), ["Ollama": .local])
 
         // A row with something in it is the account's.
         let real = try await refresh(
@@ -520,14 +521,42 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(real.providers.map(\.remaining), [40])
         XCTAssertEqual(real.providers.map(\.status_text), ["Operational"])
         XCTAssertEqual(real.locallySupplementedProviders, [])
-        XCTAssertEqual(try sources(real), ["Ollama": .api])
+        XCTAssertEqual(sources(real), ["Ollama": .api])
 
         // Nothing of it is sent as a quota. Control: a balance is.
         XCTAssertEqual(try quotasSent(), [])
         let balances = try await refresh(
             signedIn: true, results: [Self.ollama, Self.openRouter, PoeCollector.buildResult(1_000)])
         XCTAssertEqual(try quotasSent(), ["OpenRouter", "Poe"])
-        XCTAssertEqual(try sources(balances), ["Ollama": .local, "OpenRouter": .merged, "Poe": .merged])
+        XCTAssertEqual(sources(balances), ["Ollama": .local, "OpenRouter": .merged, "Poe": .merged])
+    }
+
+    /// What the card shows does not say whose it is: a balance is sent to the
+    /// account, a status with a window or without a limit is not.
+    func testTheSourceGoesByWhatIsSentNotByWhatIsShown() async throws {
+        let glm = GLMCollector().buildResult(.init(modelCount: 0, balance: 50, currency: "CNY"))
+        let volcano = VolcanoEngineCollector().buildResult(.init(modelCount: 4, quota: 0, remaining: 0, endTime: nil))
+        let codebuff = CodebuffCollector.buildResult(
+            usage: .init(remaining: 12), subscription: .init(weeklyUsed: 30, weeklyLimit: 100))
+        let first = try await refresh(signedIn: true, results: [glm, volcano, codebuff])
+        XCTAssertEqual(try quotasSent(), ["GLM"])
+        XCTAssertEqual(sources(first), ["GLM": .merged, "Volcano Engine": .local, "Codebuff": .local])
+
+        // The account has the balance by the next refresh. The helper reads a
+        // limit where the app itself got no more than a status.
+        let limit = VolcanoEngineCollector().buildResult(.init(modelCount: 0, quota: 100, remaining: 40, endTime: nil))
+        let next = try await refresh(
+            signedIn: true, results: [glm, volcano], helper: [limit],
+            account: #"[{"provider":"GLM","quota":null,"remaining":0}]"#)
+        XCTAssertEqual(next.providers.first { $0.provider == "Volcano Engine" }?.remaining, 40)
+        XCTAssertEqual(sources(next), ["GLM": .merged, "Volcano Engine": .merged])
+
+        // The next account's cards are not this one's.
+        let state = screen(first, signedIn: true)
+        state.applyRefreshPayload(first)
+        XCTAssertEqual(state.statusOnlyProviders, ["Volcano Engine", "Codebuff"])
+        state.applySignedOutState()
+        XCTAssertEqual(state.statusOnlyProviders, [])
     }
 
     /// What was measured first stands: a status is not put over it, and a
