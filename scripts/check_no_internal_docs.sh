@@ -104,10 +104,10 @@ NOTE_HEADINGS=(
     'This release PR'
 )
 
-# From 1.64.0 on: older notes keep the short sections of these names they were published with.
+# From 1.63.0 on: older notes keep the short sections of these names they were published with.
 predates_note_rule() {
     [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\. ]] || return 1
-    (( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} < 1064 ))
+    (( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} < 1063 ))
 }
 
 # LAYER 4 — a guide that calls this repository, or its main branch, private.
