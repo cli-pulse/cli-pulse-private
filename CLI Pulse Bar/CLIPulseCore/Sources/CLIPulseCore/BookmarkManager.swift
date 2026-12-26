@@ -136,7 +136,7 @@ public final class BookmarkManager {
         }
     }
 
-    public static let knownDirectories: [KnownDirectory] = [
+    nonisolated public static let knownDirectories: [KnownDirectory] = [
         KnownDirectory(id: "codex", path: "~/.codex/", displayName: "Codex CLI", detectionFile: "auth.json"),
         // Named for the Gemini CLI alone: the panel asks for "read access to …
         // credentials", and since 1.67 no others are read there.

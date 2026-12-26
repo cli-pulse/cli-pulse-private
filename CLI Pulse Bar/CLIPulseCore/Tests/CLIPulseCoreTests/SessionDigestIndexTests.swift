@@ -1376,7 +1376,10 @@ final class SessionDigestIndexTests: XCTestCase {
         let left = await index.digests
         XCTAssertEqual(left.map(\.sessionId), ["s-1"])
         try await assertIdle(index, "the other folder was taken back")
-        await index.stopScan()
+        await index.setBeforeCommit { [index] in
+            await index.setBeforeCommit(nil)
+            await index.stopScan()
+        }
         await index.refresh()
         try await assertIdle(index, "a stopped scan")
     }

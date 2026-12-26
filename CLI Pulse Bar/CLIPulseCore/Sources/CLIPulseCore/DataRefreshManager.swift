@@ -3689,7 +3689,8 @@ extension AppState {
     /// Called when the user opens the Alerts tab.
     ///
     /// This is the trigger for notification authorization, on the Mac together
-    /// with the switches in Settings › Notifications (1.67,
+    /// with the switches in Settings › Notifications (1.67) and "Allow
+    /// Notifications…" there and on Overview (1.68,
     /// `MacNotificationPermission.ask`). It is deliberately
     /// *not* app launch (iter8: prompting pre-auth printed "Session expired"
     /// onto the login screen) and no longer the Remote Control switch (which,

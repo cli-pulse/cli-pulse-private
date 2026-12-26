@@ -94,7 +94,10 @@ final class NotificationSettingsTests: XCTestCase {
             overview.contains(".task(id: controlActiveState) { notificationAnswer = await state.notificationAnswer() }"))
         XCTAssertTrue(overview.contains("if offersNotifications { notificationsLine }"))
         let offers = try member("private var offersNotifications: Bool {", of: overview)
-        for part in ["state.offersToAsk(notificationAnswer)", "!notificationsDismissed", "!state.showLaunchAtLoginNotice"] {
+        for part in ["state.offersToAsk(notificationAnswer)", "!notificationsDismissed",
+                     "providerState.providers.contains { $0.quota != nil || !$0.tiers.isEmpty }",
+                     "state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty",
+                     "!state.showLaunchAtLoginNotice"] {
             XCTAssertTrue(offers.contains(part), part)
         }
     }

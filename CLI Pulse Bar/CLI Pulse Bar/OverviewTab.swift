@@ -172,8 +172,8 @@ struct OverviewTab: View {
 
     // MARK: - Notifications
 
-    /// 1.68: only once there is a limit to warn about, and while nothing above
-    /// asks for something else.
+    /// 1.68: only once there is a limit to warn about, and while neither
+    /// "Finish setup" nor the launch-at-login notice is there.
     private var offersNotifications: Bool {
         state.offersToAsk(notificationAnswer) && !notificationsDismissed
             && providerState.providers.contains { $0.quota != nil || !$0.tiers.isEmpty }
