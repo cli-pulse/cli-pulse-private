@@ -4023,9 +4023,9 @@ extension AppState {
 
     /// What `publishWidgetData` writes, without writing it.
     func widgetPayload(converter: CurrencyConverter = .shared) -> PublishedWidgetData {
-        // Not a quota nobody measured (`isPlaceholderQuota`): a widget would draw
-        // it as 0% used, and Siri say that all of it is left. A row with usage
-        // and no quota (one read from this Mac's logs, `scanBackedProviders`)
+        // Not a quota nobody measured (`isPlaceholderQuota`): it has no usage
+        // either, and a widget would list a tool with nothing to show. A row with
+        // usage and no quota (one read from this Mac's logs, `scanBackedProviders`)
         // stays, as its usage is real. Its `percent` is then a 0 nobody
         // measured: the widgets draw no ring or headline share for it
         // (`WidgetProviderData.hasQuota`), only a bar for a window it has

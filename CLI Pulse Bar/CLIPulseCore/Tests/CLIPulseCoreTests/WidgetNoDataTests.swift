@@ -459,8 +459,8 @@ final class WidgetNoDataTests: XCTestCase {
         return state
     }
 
-    /// A quota nobody measured ("100 of 100" from a helper up to 1.64) would be
-    /// a gauge at 0%, and Siri's "100 left".
+    /// A quota nobody measured ("100 of 100" from a helper up to 1.64) comes
+    /// without usage: a widget would list a tool with nothing to show.
     func testAQuotaNobodyMeasuredIsNotPublished() {
         func row(_ name: String, remaining: Int) -> ProviderUsage {
             ProviderUsage(
