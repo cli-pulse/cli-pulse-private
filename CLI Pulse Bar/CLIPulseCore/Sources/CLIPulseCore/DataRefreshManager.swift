@@ -4029,13 +4029,28 @@ extension AppState {
         // stays, as its usage is real. Its `percent` is then a 0 nobody
         // measured: the widgets draw no ring or headline share for it
         // (`WidgetProviderData.hasQuota`), only a bar for a window it has
-        // (`WidgetProviderData.hasShare`), and Siri says its usage.
+        // (`WidgetProviderData.hasShare`), and Siri says its usage. A quota
+        // without a reading (`hasQuotaReading`: 100 of 100 that no window
+        // backs) is sent as none.
         let measured = providers.filter { !$0.isPlaceholderQuota }
-        let widgetProviders = measured.prefix(10).map { provider in
+        // Switched off: this app has a switch for the tool, and it is off. A
+        // tool without one (added after this list was saved, or unknown to this
+        // version) was switched off by nobody.
+        let switchedOff = Set(providerConfigs.map(\.kind.rawValue)).subtracting(enabledProviderNames)
+        let on = measured.filter { !switchedOff.contains($0.provider) }
+        let costs = costSummary.thirtyDayByProvider
+        // 1.68: the widgets about one provider take the first row, so it is the
+        // one the menu bar's rule picks (`mostUsed`): the most used with a share
+        // to draw, else the most used. The others keep their order. All are
+        // sent, also those switched off: Siri answers for any of them.
+        let first = (Self.mostUsed(among: on, thirtyDayCosts: costs, needsQuota: true)
+            ?? Self.mostUsed(among: on, thirtyDayCosts: costs, needsQuota: false))?.provider
+        let ordered = measured.filter { $0.provider == first } + measured.filter { $0.provider != first }
+        let widgetProviders = ordered.map { provider in
             PublishedWidgetProviderData(
                 name: provider.provider,
                 usage: provider.today_usage,
-                quota: provider.quota,
+                quota: provider.hasQuotaReading ? provider.quota : nil,
                 costToday: provider.estimated_cost_today,
                 iconName: provider.providerKind?.iconName ?? "cpu",
                 percent: provider.usagePercent,
@@ -4050,7 +4065,8 @@ extension AppState {
                 // rather than the headline it falls back to. A provider without
                 // a headline quota (Codebuff's subscription week, a weekly-only
                 // Alibaba plan) gets its weekly bar only then.
-                hasWeeklyWindow: WatchRingMath.weeklyTier(provider) != nil
+                hasWeeklyWindow: WatchRingMath.weeklyTier(provider) != nil,
+                isSwitchedOff: switchedOff.contains(provider.provider) ? true : nil
             )
         }
 
@@ -4067,7 +4083,7 @@ extension AppState {
             totalCostToday: dashboard?.total_estimated_cost_today ?? 0,
             activeSessions: DashboardCounts.activeSessions(sessions, now: clock),
             unresolvedAlerts: alerts.filter { !$0.is_resolved }.count,
-            providers: Array(widgetProviders),
+            providers: widgetProviders,
             lastUpdated: Date(),
             isPro: subscriptionManager.isProOrAbove,
             displayCurrency: currency.currencyCode,
@@ -4956,6 +4972,10 @@ struct PublishedWidgetProviderData: Codable, Equatable {
     /// the headline's. False for a provider without tiers; nil only in a
     /// payload from before the field. Key must match WidgetProviderData.
     var hasWeeklyWindow: Bool? = nil
+    /// 1.68: true when the provider is switched off in this app. The widgets
+    /// leave it out (`WidgetStorage.load`); Siri still answers for it. Nil
+    /// otherwise, so the key is absent. Key must match WidgetProviderData.
+    var isSwitchedOff: Bool? = nil
 }
 
 /// Mirror of the widget extension's `WidgetData`. Property names ARE the

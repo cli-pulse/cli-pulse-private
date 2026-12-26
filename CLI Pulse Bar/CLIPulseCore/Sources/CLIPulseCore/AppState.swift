@@ -1040,21 +1040,23 @@ public final class AppState: ObservableObject {
         displayCurrencyRaw = currency.rawValue
         CurrencyConverter.shared.setCurrency(currency)
         objectWillChange.send()   // re-render the popover's cost labels immediately
-        republishWidgetDataForCurrency()
+        republishWidgetData()
         if runtimeEnvironment.capabilities.allowsCurrencyNetworkRefresh {
             Task { [weak self] in
                 await CurrencyConverter.shared.refreshRatesIfStale()
-                self?.republishWidgetDataForCurrency()
+                self?.republishWidgetData()
             }
         }
     }
 
     /// The widget payload carries the display currency and rate, so a new
     /// choice or a fetched rate reaches the widgets now rather than at the next
-    /// data refresh. Only once a refresh has published: before that there is
-    /// no data here, and publishing would replace the widgets' last good
-    /// numbers with zeros. The dedupe skips it when nothing changed.
-    func republishWidgetDataForCurrency() {
+    /// data refresh. 1.68: so does a provider switched on or off
+    /// (`saveProviderConfigMetadata`). Only once a refresh has published:
+    /// before that there is no data here, and publishing would replace the
+    /// widgets' last good numbers with zeros. The dedupe skips it when nothing
+    /// changed.
+    func republishWidgetData() {
         guard lastPublishedWidgetData != nil else { return }
         publishWidgetData()
     }
@@ -1405,7 +1407,7 @@ public final class AppState: ObservableObject {
         if runtime.capabilities.allowsCurrencyNetworkRefresh {
             Task { [weak self] in
                 await CurrencyConverter.shared.refreshRatesIfStale()
-                self?.republishWidgetDataForCurrency()
+                self?.republishWidgetData()
             }
         }
 
@@ -2584,6 +2586,8 @@ public final class AppState: ObservableObject {
         }
         // 1.67: a provider that was turned off loses its notices.
         updateQuotaResetNotices()
+        // 1.68: and leaves the widgets now, not at the next refresh.
+        republishWidgetData()
         return ProviderConfigMetadataStore(
             defaults: providerConfigDefaults,
             helperDefaults: allowsHelperMirror

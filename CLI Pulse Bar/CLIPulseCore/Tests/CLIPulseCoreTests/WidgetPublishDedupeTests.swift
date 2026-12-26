@@ -59,6 +59,25 @@ final class WidgetPublishDedupeTests: XCTestCase {
         XCTAssertFalse(a.hasSameContent(as: b))
     }
 
+    /// 1.68: a provider switched off reaches the widgets, under the key they
+    /// read (`WidgetProviderData`, which SwiftPM does not build). Without the
+    /// flag there is no key.
+    func testAProviderSwitchedOffBreaksContent() throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var off = provider("claude")
+        off.isSwitchedOff = true
+        let a = payload(providers: [provider("claude")], at: now)
+        let b = payload(providers: [off], at: now)
+        XCTAssertFalse(a.hasSameContent(as: b))
+
+        func row(_ payload: PublishedWidgetData) throws -> [String: Any]? {
+            let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any]
+            return (object?["providers"] as? [[String: Any]])?.first
+        }
+        XCTAssertEqual(try row(b)?["isSwitchedOff"] as? Bool, true)
+        XCTAssertNil(try XCTUnwrap(row(a))["isSwitchedOff"])
+    }
+
     func testIsProChangeBreaksContent() {
         let now = Date(timeIntervalSince1970: 1_000)
         XCTAssertFalse(payload(isPro: false, at: now).hasSameContent(as: payload(isPro: true, at: now)))
