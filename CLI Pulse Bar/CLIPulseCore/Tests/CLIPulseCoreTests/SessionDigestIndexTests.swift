@@ -1419,6 +1419,153 @@ final class SessionDigestIndexTests: XCTestCase {
         try await assertIdle(index, "the one left has no turn of its own")
     }
 
+    /// Its next turn ended in a terminal no scan has seen yet: the process that
+    /// had left says nothing about it.
+    func test_a_turn_of_a_process_not_seen_yet_waits() async throws {
+        let again = Int(Self.base.timeIntervalSince1970) + 30
+        for entrypoint in ["cli", "claude-desktop"] {
+            let (index, kernel) = try await seenFinished(["entrypoint": entrypoint])
+            kernel.running = [:]
+            try removeRecord()
+            // The app was quit after the last look.
+            if entrypoint == "cli" { try await assertIdle(index, "closed") }
+            kernel.running = [102: again]
+            try await endNextTurn(index)
+            try await assertWaits(index, "\(entrypoint): no record of its process")
+            try writeRecord(pid: 102, start: again, idleSince: 46)
+            try await assertWaits(index, "\(entrypoint): its record is there")
+            try await assertWaits(index, "\(entrypoint): and at the next look")
+            kernel.running = [:]
+            await index.refresh(changed: [])
+            let closed = try await digest("s-1", index)
+            XCTAssertEqual(closed.state, .idle, "\(entrypoint): closed as well")
+            try removeRecord(102)
+        }
+    }
+
+    /// Opened again, its next turn ended, and closed, all since the last look.
+    func test_a_terminal_closed_right_after_its_first_turn_no_longer_waits() async throws {
+        let again = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [102: again]
+        try removeRecord()
+        try writeRecord(pid: 102, start: again, idleSince: 31)
+        try await assertIdle(index, "nothing typed yet")
+        kernel.running = [:]
+        try removeRecord(102)
+        try await endNextTurn(index)
+        let closed = try await digest("s-1", index)
+        XCTAssertEqual(closed.state, .idle)
+        XCTAssertNil(closed.waitReason)
+    }
+
+    func test_a_second_terminal_does_not_hide_what_the_first_asks_for() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(idleSince: 20, ["status": "waiting", "waitingFor": "permission prompt"])
+        try writeRecord(pid: 102, start: later, idleSince: 31)
+        await index.refresh(changed: [])
+        let asks = try await digest("s-1", index)
+        XCTAssertEqual(asks.state, .needsYou)
+        XCTAssertEqual(asks.waitReason, .approval)
+
+        try writeRecord(pid: 102, start: later, idleSince: 46)
+        try await endNextTurn(index)
+        try await assertWaits(index, "the second has ended a turn")
+        // Asked since then, with nothing of it in the log yet.
+        try writeRecord(idleSince: 50, ["status": "waiting", "waitingFor": "permission prompt"])
+        await index.refresh(changed: [])
+        let again = try await digest("s-1", index)
+        XCTAssertEqual(again.waitReason, .approval)
+    }
+
+    /// A terminal left at a prompt or a menu, or stopped at work, while the
+    /// session went on in another.
+    func test_a_turn_that_ended_in_the_second_terminal_waits() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let first: [[String: Any?]] = [
+            ["status": "waiting", "waitingFor": "permission prompt"], ["status": "waiting", "waitingFor": "dialog open"],
+            ["status": "busy"],
+        ]
+        for status in first {
+            for closed in [101, 102] {
+                let (index, kernel) = try await seenFinished()
+                kernel.running = [101: processStart, 102: later]
+                try writeRecord(idleSince: 20, status)
+                try writeRecord(pid: 102, start: later, idleSince: 31)
+                await index.refresh(changed: [])
+                try writeRecord(pid: 102, start: later, idleSince: 46)
+                try await endNextTurn(index)
+                try await assertWaits(index, "\(status)")
+                // The first is through with it: that says nothing about the turn.
+                try writeRecord(idleSince: 50)
+                try await assertWaits(index, "\(status), then idle")
+                kernel.running[Int32(closed)] = nil
+                try removeRecord(closed)
+                if closed == 101 {
+                    try await assertWaits(index, "\(status): the second is open")
+                    try removeRecord(102)
+                } else {
+                    await index.refresh(changed: [])
+                    let digest = try await digest("s-1", index)
+                    XCTAssertEqual(digest.state, .idle, "\(status): the second was closed")
+                }
+            }
+        }
+    }
+
+    /// Its record says that it works until its hooks have run.
+    func test_a_second_terminal_whose_hooks_still_run_ended_the_turn() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(idleSince: 20, ["status": "waiting", "waitingFor": "permission prompt"])
+        try writeRecord(pid: 102, start: later, idleSince: 40, ["status": "busy"])
+        try await endNextTurn(index)
+        try writeRecord(pid: 102, start: later, idleSince: 47)
+        try await assertWaits(index, "its turn has ended")
+        kernel.running = [102: later]
+        try removeRecord()
+        try await assertWaits(index, "the first was closed")
+    }
+
+    /// The turn was from before the first look: the terminal whose status
+    /// changed next ended it, not the one whose status is the newest.
+    func test_a_turn_from_before_the_first_look_is_that_of_the_terminal_that_ended_it() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        for closed in [101, 102] {
+            try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+            try writeRecord()
+            try writeRecord(pid: 102, start: processStart - 60, idleSince: 31)
+            let kernel = Kernel([101: processStart, 102: processStart - 60])
+            let index = await started(settings(processStart: { kernel.running[$0] }))
+            await index.refresh()
+            try await assertWaits(index, "both are open")
+            kernel.running[Int32(closed)] = nil
+            try removeRecord(closed)
+            if closed == 102 { try await assertWaits(index, "it only opened the session") } else { try await assertIdle(index, "it ended the turn") }
+        }
+    }
+
+    /// The second ended its turn, left the session and came back to it.
+    func test_a_terminal_that_came_back_does_not_hide_what_the_first_asks_for() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(idleSince: 20, ["status": "waiting", "waitingFor": "permission prompt"])
+        try writeRecord(pid: 102, start: later, idleSince: 46)
+        try await endNextTurn(index)
+        try await assertWaits(index, "its turn has ended")
+        for session in ["s-2", "s-1"] {
+            try writeRecord(pid: 102, session: session, start: later, idleSince: 50)
+            await index.refresh(changed: [])
+            let digest = try await digest("s-1", index)
+            XCTAssertEqual(digest.state, .needsYou, session)
+            XCTAssertEqual(digest.waitReason, .approval, session)
+        }
+    }
+
     /// Only a terminal's own turn waits there: the app's is not announced as
     /// one of the terminal that opened it.
     func test_a_session_of_the_app_opened_in_a_terminal_waits_only_in_the_app() async throws {

@@ -113,6 +113,10 @@ final class SessionStateClassifierTests: XCTestCase {
         // The live record's own word comes first.
         let live = ClaudeLiveStatus(status: .waiting(for: "permission prompt"), since: ago(30))
         XCTAssertEqual(result(.askedUser, ago: 60, live: live).waitReason, .approval)
+        // A menu in a terminal that opened the session after the one that asked was closed.
+        let menu = result(.askedUser, ago: 60, live: ClaudeLiveStatus(status: .waiting(for: "dialog open"), since: ago(30)), askerIsGone: true)
+        XCTAssertNil(menu.waitReason, "the old question is not asked again")
+        XCTAssertEqual(menu.since, ago(30))
     }
 
     func test_the_logs_last_event_gives_the_reason() {

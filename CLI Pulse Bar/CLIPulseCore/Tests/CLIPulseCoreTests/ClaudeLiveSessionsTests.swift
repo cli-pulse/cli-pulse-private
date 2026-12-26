@@ -94,13 +94,29 @@ final class ClaudeLiveSessionsTests: XCTestCase {
 
     func test_two_processes_for_one_session_the_newer_status_is_first() throws {
         // Either order of pid, so the directory's order cannot decide.
-        try write("601.json", record(pid: 601, session: "s-a", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
+        try write("601.json", record(pid: 601, session: "s-a", status: "idle", extra: ["statusUpdatedAt": 1_796_663_500_000]))
         try write("602.json", record(pid: 602, session: "s-a", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
         try write("603.json", record(pid: 603, session: "s-b", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
-        try write("604.json", record(pid: 604, session: "s-b", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
+        try write("604.json", record(pid: 604, session: "s-b", status: "idle", extra: ["statusUpdatedAt": 1_796_663_500_000]))
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
         XCTAssertEqual(live["s-a"]?.map(\.pid), [602, 601])
         XCTAssertEqual(live["s-b"]?.map(\.pid), [603, 604])
+    }
+
+    /// A second terminal that only opened the session does not hide what the
+    /// first asks for or works on.
+    func test_two_processes_for_one_session_the_one_that_asks_is_first() throws {
+        let statuses: [(Int, String, [String: Any])] = [
+            (601, "waiting", ["waitingFor": "permission prompt"]), (602, "busy", [:]),
+            (603, "waiting", ["waitingFor": "dialog open"]), (604, "idle", [:]),
+        ]
+        for (pid, status, more) in statuses {
+            // The later in the list, the newer.
+            let extra = more.merging(["statusUpdatedAt": 1_796_663_000_000 + pid * 1000]) { $1 }
+            try write("\(pid).json", record(pid: pid, session: "s-a", status: status, extra: extra))
+        }
+        let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
+        XCTAssertEqual(live["s-a"]?.map(\.pid), [601, 602, 603, 604])
     }
 
     func test_proc_start_is_read_in_utc() {

@@ -157,8 +157,9 @@ public enum SessionStateClassifier {
                 if let reason = SessionWaitReason(claudeWaitingFor: text) {
                     return Result(state: .needsYou, since: live.since, waitReason: reason)
                 }
-                // The log may still say what the record doesn't.
-                if let last, last.event == .askedUser {
+                // The log may still say what the record doesn't, unless that
+                // question was another process's.
+                if !askerIsGone, let last, last.event == .askedUser {
                     return Result(state: .needsYou, since: last.at, waitReason: .question)
                 }
                 return Result(state: .needsYou, since: live.since)

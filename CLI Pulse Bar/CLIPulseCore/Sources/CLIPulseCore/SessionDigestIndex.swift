@@ -436,6 +436,8 @@ enum SessionDigestScan {
         /// that ended that turn left the session. Opened again in a terminal,
         /// it stays so until the next event.
         var askerIsGone: Bool
+        /// `process` no longer ran the session then: a later event is not its.
+        var hasLeft = false
     }
 
     struct Input: Sendable {
@@ -856,7 +858,10 @@ enum SessionDigestScan {
                 let clamped = min(at, stamp.modified)
                 subagentLast = max(subagentLast ?? clamped, clamped)
             }
-            let liveSession = live[log.root]?[log.sessionId]?.first
+            seen[log.key] = seenProcess(
+                log.sessionId, lastEvent: digest.lastEvent, latest: min(written, now), before: processes[log.key],
+                live: live[log.root] ?? [:], processStart: settings.processStart)
+            let liveSession = speaker(live[log.root]?[log.sessionId] ?? [], seen: seen[log.key], latest: min(written, now))
             let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
             // Unattended: started by automation, no sign of a person in what
             // was read (`lastPrompt`: a prompt they typed, or the
@@ -868,9 +873,6 @@ enum SessionDigestScan {
             // started. Reading back to the newest prompt instead would read
             // about 1 MB of each automated log.
             let unattended = head?.startedBy == .automation && digest.lastPrompt == nil && process == .gone
-            seen[log.key] = seenProcess(
-                log.sessionId, lastEvent: digest.lastEvent, latest: min(written, now), before: processes[log.key],
-                live: live[log.root] ?? [:], processStart: settings.processStart)
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process,
                 unattendedRun: unattended, askerIsGone: seen[log.key]?.askerIsGone ?? false, lastWrite: written, now: now)
@@ -942,18 +944,37 @@ enum SessionDigestScan {
             if before.process.isTerminal, !before.askerIsGone, !left(before.process) { return before }
             // It left, or was no terminal. A terminal that runs the session now
             // ended no turn yet.
-            return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal)
+            return SeenProcess(
+                process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal, hasLeft: left(current))
         }
         if running.isEmpty {
-            return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal && left(current))
+            let gone = left(current)
+            // One that had left before did not write this event. Whoever did
+            // was not seen, and may be a terminal that waits.
+            guard before?.hasLeft == false, current.isTerminal || !gone else { return nil }
+            return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: gone, hasLeft: gone)
         }
-        // A terminal opened after the turn did not end it.
-        let asker = running.first { process in
-            process.isTerminal && lastEvent.map {
-                min($0.at, latest) >= Date(timeIntervalSince1970: TimeInterval(process.start))
-            } == true
-        }
+        // A terminal opened after the turn did not end it. Of the others it is
+        // the one whose status changed next, or one still at work: its hooks run.
+        let at = lastEvent.map { min($0.at, latest) } ?? .distantPast
+        let able = running.filter { $0.isTerminal && Date(timeIntervalSince1970: TimeInterval($0.start)) <= at }
+        let asker = able.filter { $0.status.since >= at }.min { $0.status.since < $1.status.since }
+            ?? able.first { $0.status.status == .busy } ?? able.first
         return SeenProcess(process: asker ?? current, lastEvent: lastEvent, askerIsGone: asker == nil && current.isTerminal)
+    }
+
+    /// The process whose status counts for the session: the first, or the
+    /// terminal that ended the last turn where the first one's status is older.
+    /// A terminal left at a prompt, or stopped at work, does not hide the turns
+    /// that end in another.
+    private static func speaker(
+        _ running: [ClaudeLiveSession], seen: SeenProcess?, latest: Date
+    ) -> ClaudeLiveSession? {
+        guard let first = running.first, let seen, let last = seen.lastEvent,
+              [.turnEnded, .askedUser, .interrupted, .failed].contains(last.event) else { return running.first }
+        let at = min(last.at, latest)
+        guard first.status.since < at else { return first }
+        return running.first { $0.pid == seen.process.pid && $0.status.since >= at } ?? first
     }
 
     /// The time of a subagent log's last event, read from its tail.
