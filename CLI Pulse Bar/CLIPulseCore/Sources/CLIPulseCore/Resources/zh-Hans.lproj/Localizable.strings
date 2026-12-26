@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "费用追踪";
 "settings.display" = "显示";
 "settings.show_cost_estimates" = "显示费用预估";
-"settings.menu_bar_mode" = "菜单栏模式";
-"settings.reorder_providers" = "排序服务商";
-"settings.reorder_hint" = "拖拽排序，点按启用/禁用";
+"settings.reorder_providers" = "服务商排序";
+"settings.reorder_hint" = "拖动可调整「服务商」标签页里卡片的顺序。点按一行可启用或禁用它。";
+"settings.first_account_hint" = "同一服务商有多个账户时，菜单栏显示排在最前且已启用的那个。";
 "settings.manage_providers" = "管理服务商";
 "settings.advanced" = "高级";
 "settings.hide_personal_info" = "隐藏个人信息";
@@ -485,13 +485,12 @@
 
 /* ── 显示补充 (i18n sweep) ── */
 "display.mode" = "显示模式";
-"display.merge_menu_bar_icons" = "合并菜单栏图标";
-"display.merge_menu_bar_hint" = "单图标 + 服务商切换器";
+"display.merge_menu_bar_icons" = "在窗口底部显示服务商图标";
+"display.merge_menu_bar_hint" = "显示已启用的前五个，顺序与下方列表相同";
 "display.window_background" = "窗口背景";
 "display.window_background_clear" = "透明";
 "display.window_background_solid" = "不透明";
 "display.window_background_hint" = "默认是中间的磨砂玻璃。往左更透明，往右更不透明。";
-"display.reorder_hint" = "选择要在「概览」标签页显示的服务商，拖动可重新排序。";
 
 /* ── 订阅补充 (i18n sweep) ── */
 "subscription.loading_plans" = "正在加载方案…";
@@ -1593,7 +1592,6 @@
 "subscription.store_returned_no_plans" = "商店未返回任何方案";
 "subscription.store_request_failed" = "商店请求失败";
 "display.section_menu_bar" = "菜单栏";
-"display.section_overview_providers" = "概览中的服务商";
 "provider_config.test_oauth_ready" = "OAuth 授权已就绪，保存后生效";
 "provider_config.test_staged_for_removal" = "连接将在保存后移除";
 "provider_config.test_no_collector" = "没有可用的采集器。请检查凭据或数据来源模式。";

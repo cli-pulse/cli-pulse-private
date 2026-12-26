@@ -123,6 +123,21 @@ final class MacSettingsCopyTests: XCTestCase {
         }
     }
 
+    /// Settings › Display said its list of providers was for the Overview tab. A
+    /// click turns the account off everywhere, and the order is that of the
+    /// cards on the Providers tab; the Overview goes by cost.
+    func test_theDisplaySettingsProviderList_namesTheTabItOrders() {
+        var firstAccountHints: Set<String> = []
+        eachLocalization { localization in
+            let hint = L10n.settings.reorderHint
+            XCTAssertTrue(hint.contains(L10n.tab.providers), "\(localization): \(hint)")
+            XCTAssertFalse(hint.contains(L10n.tab.overview), "\(localization): \(hint)")
+            firstAccountHints.insert(L10n.settings.firstAccountHint)
+        }
+        XCTAssertFalse(firstAccountHints.contains("settings.first_account_hint"), "the raw key")
+        XCTAssertEqual(firstAccountHints.count, LocaleOverrideStore.shippedLocalizations.count, "\(firstAccountHints)")
+    }
+
     /// The iPhone's usage heatmap is the history synced to the account, fetched
     /// from the server. It was captioned with the Mac's "Claude + Codex local
     /// history", which is what the Mac's own heatmap holds and was not true on

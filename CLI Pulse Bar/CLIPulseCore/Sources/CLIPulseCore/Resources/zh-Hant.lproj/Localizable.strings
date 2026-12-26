@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "費用追蹤";
 "settings.display" = "顯示";
 "settings.show_cost_estimates" = "顯示費用預估";
-"settings.menu_bar_mode" = "選單列模式";
-"settings.reorder_providers" = "排序服務商";
-"settings.reorder_hint" = "拖移以重新排序，點按以啟用/停用";
+"settings.reorder_providers" = "服務商排序";
+"settings.reorder_hint" = "拖移可調整「服務商」分頁中卡片的順序。點按一列可啟用或停用它。";
+"settings.first_account_hint" = "同一服務商有多個帳號時，選單列顯示排在最前且已啟用的那個。";
 "settings.manage_providers" = "管理服務商";
 "settings.advanced" = "進階";
 "settings.hide_personal_info" = "隱藏個人資訊";
@@ -485,13 +485,12 @@
 
 /* ── 顯示補充 (i18n sweep) ── */
 "display.mode" = "顯示模式";
-"display.merge_menu_bar_icons" = "合併選單列圖示";
-"display.merge_menu_bar_hint" = "單圖示 + 服務商切換器";
+"display.merge_menu_bar_icons" = "在視窗底部顯示服務商圖示";
+"display.merge_menu_bar_hint" = "顯示已啟用的前五個，順序與下方列表相同";
 "display.window_background" = "視窗背景";
 "display.window_background_clear" = "透明";
 "display.window_background_solid" = "不透明";
 "display.window_background_hint" = "預設是中間的毛玻璃。往左更透明，往右更不透明。";
-"display.reorder_hint" = "選擇要在「概覽」分頁顯示的服務商，拖移可重新排序。";
 
 /* ── 訂閱補充 (i18n sweep) ── */
 "subscription.loading_plans" = "正在載入方案…";
@@ -1593,7 +1592,6 @@
 "subscription.store_returned_no_plans" = "商店未傳回任何方案";
 "subscription.store_request_failed" = "商店請求失敗";
 "display.section_menu_bar" = "選單列";
-"display.section_overview_providers" = "概覽中的服務商";
 "provider_config.test_oauth_ready" = "OAuth 授權已就緒，儲存後生效";
 "provider_config.test_staged_for_removal" = "連線將在儲存後移除";
 "provider_config.test_no_collector" = "沒有可用的收集器。請檢查憑證或資料來源模式。";

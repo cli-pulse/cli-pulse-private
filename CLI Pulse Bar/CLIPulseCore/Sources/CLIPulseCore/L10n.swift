@@ -1524,9 +1524,9 @@ public enum L10n {
         public static var costTracking: String { tr("settings.cost_tracking") }
         public static var display: String { tr("settings.display") }
         public static var showCostEstimates: String { tr("settings.show_cost_estimates") }
-        public static var menuBarMode: String { tr("settings.menu_bar_mode") }
         public static var reorderProviders: String { tr("settings.reorder_providers") }
         public static var reorderHint: String { tr("settings.reorder_hint") }
+        public static var firstAccountHint: String { tr("settings.first_account_hint") }
         public static var manageProviders: String { tr("settings.manage_providers") }
         public static var advanced: String { tr("settings.advanced") }
         public static var hidePersonalInfo: String { tr("settings.hide_personal_info") }
@@ -1900,9 +1900,7 @@ public enum L10n {
         public static var windowBackgroundClear: String { tr("display.window_background_clear") }
         public static var windowBackgroundSolid: String { tr("display.window_background_solid") }
         public static var windowBackgroundHint: String { tr("display.window_background_hint") }
-        public static var reorderHint: String { tr("display.reorder_hint") }
         public static var sectionMenuBar: String { tr("display.section_menu_bar") }
-        public static var sectionOverviewProviders: String { tr("display.section_overview_providers") }
         public static var iconDescription: String { tr("display.icon_description") }
         public static var percentDescription: String { tr("display.percent_description") }
         public static var paceDescription: String { tr("display.pace_description") }

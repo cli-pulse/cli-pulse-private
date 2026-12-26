@@ -3,7 +3,7 @@ import CLIPulseCore
 
 /// v1.10 P2-2 slice 7: extracted from SettingsTab.swift (pre-extraction
 /// `displaySection`). Menu-bar display mode, content mode, appearance,
-/// and the Overview-providers reorder list.
+/// and the provider reorder list.
 struct DisplaySection: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var providerState: ProviderState
@@ -56,11 +56,19 @@ struct DisplaySection: View {
 
             Divider()
 
-            SectionHeader(title: L10n.display.sectionOverviewProviders, icon: "square.grid.2x2")
+            SectionHeader(title: L10n.settings.reorderProviders, icon: "square.grid.2x2")
 
-            Text(L10n.display.reorderHint)
+            Text(L10n.settings.reorderHint)
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if Set(providerState.providerConfigs.map(\.kind)).count < providerState.providerConfigs.count {
+                Text(L10n.settings.firstAccountHint)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             List {
                 ForEach(providerState.providerConfigs) { config in

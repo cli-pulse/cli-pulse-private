@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "Cost Tracking";
 "settings.display" = "Display";
 "settings.show_cost_estimates" = "Show cost estimates";
-"settings.menu_bar_mode" = "Menu Bar Mode";
 "settings.reorder_providers" = "Reorder Providers";
-"settings.reorder_hint" = "Drag to reorder, toggle to enable/disable";
+"settings.reorder_hint" = "Drag to set the order of the cards on the Providers tab. Click a row to turn it on or off.";
+"settings.first_account_hint" = "With several accounts of one provider, the menu bar shows the first one that is on.";
 "settings.manage_providers" = "Manage Providers";
 "settings.advanced" = "Advanced";
 "settings.hide_personal_info" = "Hide personal information";
@@ -626,13 +626,12 @@
 
 /* ── Display Mode additions ── */
 "display.mode" = "Display mode";
-"display.merge_menu_bar_icons" = "Merge menu bar icons";
-"display.merge_menu_bar_hint" = "Single icon with provider switcher";
+"display.merge_menu_bar_icons" = "Show provider icons at the bottom of the window";
+"display.merge_menu_bar_hint" = "The first five that are on, in the order below";
 "display.window_background" = "Window background";
 "display.window_background_clear" = "Clear";
 "display.window_background_solid" = "Solid";
 "display.window_background_hint" = "Frosted glass, in the middle, is the default. Move left to see more of what is behind the window, right for a solid background.";
-"display.reorder_hint" = "Select which providers to show in the Overview tab. Drag to reorder.";
 
 /* ── Subscription additions ── */
 "subscription.loading_plans" = "Loading plans…";
@@ -1605,7 +1604,6 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "subscription.store_returned_no_plans" = "store returned no plans";
 "subscription.store_request_failed" = "store request failed";
 "display.section_menu_bar" = "Menu Bar";
-"display.section_overview_providers" = "Overview Providers";
 "provider_config.test_oauth_ready" = "OAuth authorization ready to save";
 "provider_config.test_staged_for_removal" = "Connection is staged for removal";
 "provider_config.test_no_collector" = "No collector available. Check credentials or source mode.";

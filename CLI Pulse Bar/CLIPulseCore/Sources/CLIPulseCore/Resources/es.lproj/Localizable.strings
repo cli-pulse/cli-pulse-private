@@ -165,9 +165,9 @@
 "settings.cost_tracking" = "Seguimiento de costos";
 "settings.display" = "Pantalla";
 "settings.show_cost_estimates" = "Mostrar estimaciones de costo";
-"settings.menu_bar_mode" = "Modo de la barra de menús";
 "settings.reorder_providers" = "Reordenar proveedores";
-"settings.reorder_hint" = "Arrastra para reordenar y usa el interruptor para activar o desactivar";
+"settings.reorder_hint" = "Arrastra para ordenar las tarjetas de la pestaña Proveedores. Haz clic en una fila para activarla o desactivarla.";
+"settings.first_account_hint" = "Si un proveedor tiene varias cuentas, la barra de menús muestra la primera que esté activada.";
 "settings.manage_providers" = "Gestionar proveedores";
 "settings.advanced" = "Avanzado";
 "settings.hide_personal_info" = "Ocultar información personal";
@@ -1066,13 +1066,12 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "settings.remote_control_iphone_hint" = "Solicita desde este iPhone a un Mac el impulso del ventilador, el Modo de bajo consumo o Mantener activo";
 "settings.privacy_redacted_hint" = "Tus Mac solo aceptan cuatro tipos de solicitud: impulsar el ventilador, devolverlo a automático, activar o desactivar el Modo de bajo consumo y activar o desactivar Mantener activo. Estas solicitudes no llevan transcripciones, registros de sesión ni salida del terminal.";
 "display.mode" = "Modo de visualización";
-"display.merge_menu_bar_icons" = "Combinar iconos de la barra de menús";
-"display.merge_menu_bar_hint" = "Un solo icono con selector de proveedores";
+"display.merge_menu_bar_icons" = "Mostrar los iconos de los proveedores al pie de la ventana";
+"display.merge_menu_bar_hint" = "Los cinco primeros activados, en el orden de la lista de abajo";
 "display.window_background" = "Fondo de la ventana";
 "display.window_background_clear" = "Transparente";
 "display.window_background_solid" = "Opaco";
 "display.window_background_hint" = "El vidrio esmerilado, en el centro, es el valor predeterminado. Hacia la izquierda se ve más lo que hay detrás de la ventana; hacia la derecha, el fondo es opaco.";
-"display.reorder_hint" = "Selecciona qué proveedores mostrar en la pestaña Resumen. Arrastra para reordenar.";
 "subscription.loading_plans" = "Cargando planes…";
 "subscription.unavailable" = "Los planes de suscripción no están disponibles en este momento.";
 "subscription.retry" = "Reintentar";
@@ -1532,7 +1531,6 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "subscription.store_returned_no_plans" = "la tienda no devolvió ningún plan";
 "subscription.store_request_failed" = "falló la solicitud a la tienda";
 "display.section_menu_bar" = "Barra de menús";
-"display.section_overview_providers" = "Proveedores en Resumen";
 "provider_config.test_oauth_ready" = "Autorización OAuth lista; guarda para aplicarla";
 "provider_config.test_staged_for_removal" = "La conexión se eliminará al guardar";
 "provider_config.test_no_collector" = "No hay ningún recopilador disponible. Revisa las credenciales o el modo de fuente.";
