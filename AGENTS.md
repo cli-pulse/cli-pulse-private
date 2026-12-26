@@ -927,6 +927,9 @@ Run the whole `helper/` suite, not one file: Helper CI's step is bare
 `pytest -q` under `working-directory: helper`, and one test file can break on a
 change to a module that another one covers.
 
+A Swift test names its `UserDefaults` suite with `TestFiles.suite("SomeTests")`:
+a name of its own leaves a file in `~/Library/Preferences` after every run.
+
 When touching `backend/supabase/` SQL, app/helper/Android RPC call sites,
 or edge functions, also run the static contract smoke (no network, no
 credentials):
