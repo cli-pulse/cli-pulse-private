@@ -507,7 +507,8 @@ public enum CollectorRunner {
     /// privacy mode stopped a read in the same run (`strictPrivacySkips`, from
     /// `StrictPrivacySkipLog`) failed for want of what it was not allowed to
     /// read: "Authentication failed … its saved credential was rejected" would
-    /// be false, because nothing was sent. Any other failure keeps its own
+    /// be false, because no credential was sent, and the text for a refused
+    /// request would leave out the real reason. Any other failure keeps its own
     /// category, so a network error in a run that also skipped a cookie still
     /// reads as a network error.
     public static func failureOutcome(
