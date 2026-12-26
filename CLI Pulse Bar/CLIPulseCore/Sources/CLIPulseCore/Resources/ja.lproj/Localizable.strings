@@ -2166,6 +2166,7 @@
 "status_text.amount_of" = "%2$@ のうち %1$@";
 "status_text.in_deficit" = "不足額: %@";
 "status_text.uncollected" = "未請求: %@";
+"status_text.on_demand" = "従量課金: %@";
 "status_text.today" = "今日 %@";
 "status_text.month" = "今月 %@";
 "status_text.deepseek_empty_balance" = "%@ — platform.deepseek.com でチャージしてください";

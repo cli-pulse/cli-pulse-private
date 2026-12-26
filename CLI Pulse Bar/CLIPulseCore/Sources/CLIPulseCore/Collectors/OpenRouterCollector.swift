@@ -154,7 +154,8 @@ public struct OpenRouterCollector: ProviderCollector, Sendable {
             plan_type: "Credits",
             reset_time: nil,
             tiers: tiers,
-            status_text: String(format: "$%.2f / $%.2f", credits.balance, credits.totalCredits),
+            status_text: CollectorStatusText.usedOf(
+                String(format: "$%.2f", credits.totalUsage), String(format: "$%.2f", credits.totalCredits)),
             trend: [],
             recent_sessions: [],
             recent_errors: [],

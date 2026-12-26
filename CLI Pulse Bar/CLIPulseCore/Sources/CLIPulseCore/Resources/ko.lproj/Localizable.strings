@@ -2124,6 +2124,7 @@
 "status_text.amount_of" = "%2$@ 중 %1$@";
 "status_text.in_deficit" = "부족액: %@";
 "status_text.uncollected" = "미청구: %@";
+"status_text.on_demand" = "종량제: %@";
 "status_text.today" = "오늘 %@";
 "status_text.month" = "이번 달 %@";
 "status_text.deepseek_empty_balance" = "%@ — platform.deepseek.com에서 충전하세요";

@@ -293,6 +293,25 @@ public struct ProviderCardUsage: Sendable, Equatable {
         supportsQuota && collectorOutcome?.lacksAntigravityLimits != true
     }
 
+    /// 1.68: whether the card says, in a line under its limits, what the
+    /// provider itself reports: a month's cost, all that was ever spent, a
+    /// balance, what runs. The usage figures are counted by day and leave it
+    /// out. Only on a row this Mac's collector wrote, of a provider without
+    /// limits or with a total of its own; not where the text is a placeholder,
+    /// repeats the bar ("40% used") or is in the orange warning already. An
+    /// amount goes with the costs when they are switched off.
+    public static func showsOwnText(
+        _ provider: ProviderUsage, tierCount: Int, collectorOutcome: CollectorOutcome?, showsCost: Bool
+    ) -> Bool {
+        guard let metadata = provider.metadata, !metadata.supports_quota || metadata.supports_exact_cost,
+              showsCost || !metadata.supports_exact_cost else { return false }
+        let warns = tierCount == 0 && (provider.quota ?? 0) <= 0
+            && warnsOfMissingQuota(supportsQuota: metadata.supports_quota, collectorOutcome: collectorOutcome)
+        let text = provider.status_text
+        return !warns && !["", "Operational", "Unknown"].contains(text)
+            && text.range(of: #"^\d+% used$"#, options: .regularExpression) == nil
+    }
+
     /// 1.67: whether the collector's line is true above the limits the card
     /// draws. "Antigravity's limits are not shown", or not read, is not while
     /// the account still holds some: what an earlier version left, until it is

@@ -111,6 +111,9 @@ public struct KiloCollector: ProviderCollector, Sendable {
         let creditsRemaining = Double(k.creditsRemainingMuUsd) / scale
         let displayScale = 100_000.0  // $1 = 100,000 display units
 
+        func usd(_ value: Double) -> String { String(format: "$%.2f", value) }
+        var statusText = CollectorStatusText.usedOf(usd(creditsTotal - creditsRemaining), usd(creditsTotal))
+
         var tiers: [TierDTO] = []
         if creditsTotal > 0 {
             tiers.append(TierDTO(name: "Credits", quota: Int(creditsTotal * displayScale),
@@ -123,6 +126,8 @@ public struct KiloCollector: ProviderCollector, Sendable {
             tiers.append(TierDTO(name: "Kilo Pass", quota: Int(subTotal * displayScale),
                                  remaining: Int(subRemaining * displayScale),
                                  reset_time: k.nextBillingAt))
+            // A Kilo Pass without bought credits: the Pass is what is used.
+            if creditsTotal <= 0 { statusText = CollectorStatusText.usedOf(usd(subUsed), usd(subTotal)) }
         }
 
         let planName: String
@@ -143,7 +148,7 @@ public struct KiloCollector: ProviderCollector, Sendable {
             quota: creditsTotal > 0 ? Int(creditsTotal * displayScale) : nil,
             remaining: Int(creditsRemaining * displayScale),
             plan_type: planName, reset_time: k.nextBillingAt, tiers: tiers,
-            status_text: String(format: "$%.2f / $%.2f", creditsRemaining, creditsTotal),
+            status_text: statusText,
             trend: [], recent_sessions: [], recent_errors: [],
             metadata: ProviderMetadata(display_name: "Kilo", category: "cloud",
                                        supports_exact_cost: true, supports_quota: true))

@@ -2137,6 +2137,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "status_text.amount_of" = "%1$@ de %2$@";
 "status_text.in_deficit" = "Déficit: %@";
 "status_text.uncollected" = "Pendiente de cobro: %@";
+"status_text.on_demand" = "Pago por uso: %@";
 "status_text.today" = "Hoy: %@";
 "status_text.month" = "Mes: %@";
 "status_text.deepseek_empty_balance" = "%@: añade créditos en platform.deepseek.com";

@@ -187,6 +187,11 @@ public struct CursorCollector: ProviderCollector, Sendable {
 
         let pctUsed = c.totalPercentUsed ?? (c.planLimitCents > 0
             ? Double(c.planUsedCents) / Double(c.planLimitCents) * 100.0 : 0)
+        var segments = [String(format: "%.0f%% used", pctUsed)]
+        if c.onDemandUsedCents > 0 {
+            segments.append(CollectorStatusText.onDemand(
+                String(format: "$%.2f", Double(c.onDemandUsedCents) / 100.0)))
+        }
 
         let usage = ProviderUsage(
             provider: ProviderKind.cursor.rawValue,
@@ -199,7 +204,7 @@ public struct CursorCollector: ProviderCollector, Sendable {
             remaining: c.planRemainingCents,
             plan_type: c.membershipType?.capitalized ?? "Unknown",
             reset_time: c.billingCycleEnd, tiers: tiers,
-            status_text: String(format: "%.0f%% used", pctUsed),
+            status_text: CollectorStatusText.join(segments),
             trend: [], recent_sessions: [], recent_errors: [],
             metadata: ProviderMetadata(display_name: "Cursor", category: "ide",
                                        supports_exact_cost: true, supports_quota: true))

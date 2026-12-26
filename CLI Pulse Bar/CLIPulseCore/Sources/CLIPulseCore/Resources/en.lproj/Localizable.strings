@@ -2165,6 +2165,7 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "status_text.amount_of" = "%1$@ of %2$@";
 "status_text.in_deficit" = "%@ in deficit";
 "status_text.uncollected" = "%@ uncollected";
+"status_text.on_demand" = "On-Demand: %@";
 "status_text.today" = "Today %@";
 "status_text.month" = "Month %@";
 "status_text.deepseek_empty_balance" = "%@ — add credits at platform.deepseek.com";

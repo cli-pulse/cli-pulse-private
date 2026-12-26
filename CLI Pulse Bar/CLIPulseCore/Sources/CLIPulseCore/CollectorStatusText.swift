@@ -101,6 +101,8 @@ public enum CollectorStatusText {
     public static func amountOf(_ part: String, _ whole: String) -> String { "\(part) of \(whole)" }
     public static func inDeficit(_ amount: String) -> String { "\(amount) in deficit" }
     public static func uncollected(_ amount: String) -> String { "\(amount) uncollected" }
+    /// What was used beyond the plan and is billed by use (Cursor).
+    public static func onDemand(_ amount: String) -> String { "On-Demand: \(amount)" }
     public static func today(_ amount: String) -> String { "Today \(amount)" }
     public static func month(_ amount: String) -> String { "Month \(amount)" }
 
@@ -213,6 +215,8 @@ public enum CollectorStatusText {
     /// it would otherwise be swallowed by ("12/100 credits used" above "12/100 used").
     private static let rules: [Rule] = [
         Rule(#"(\d+)% left"#) { c in Int(c[0]).map(L10n.statusText.percentLeft) },
+        // Alone it is `localizedStatusText`'s; here another segment follows it.
+        Rule(#"(\d+)% used"#) { c in Int(c[0]).map(L10n.providers.percentUsed) },
         Rule(#"(5h|4-hour|Daily|Weekly|Monthly|Rolling) (\d+)% left"#) { c in
             guard let percent = Int(c[1]) else { return nil }
             // "5h" is kept compact in every locale (scripts/quota_tier_names.json).
@@ -245,6 +249,7 @@ public enum CollectorStatusText {
         Rule(#"(\S*\d\S*) of (\S*\d\S*)"#) { c in L10n.statusText.amountOf(c[0], c[1]) },
         Rule(#"(.+) in deficit"#) { c in L10n.statusText.inDeficit(c[0]) },
         Rule(#"(.+) uncollected"#) { c in L10n.statusText.uncollected(c[0]) },
+        Rule(#"On-Demand: (.+)"#) { c in L10n.statusText.onDemand(c[0]) },
         Rule(#"Today (.+)"#) { c in L10n.statusText.today(c[0]) },
         Rule(#"Month (.+)"#) { c in L10n.statusText.month(c[0]) },
         Rule(#"(.+) — add credits at platform\.deepseek\.com"#) { c in L10n.statusText.deepSeekEmptyBalance(c[0]) },

@@ -1346,6 +1346,16 @@ struct EnhancedProviderCard: View {
                     .padding(.vertical, 2)
                 }
 
+                // 1.68: the provider's own total, in its words.
+                if showsQuota, ProviderCardUsage.showsOwnText(
+                    provider, tierCount: detail.tiers.count,
+                    collectorOutcome: state.collectorOutcomes[config.kind], showsCost: showCost) {
+                    Text(L10n.providers.localizedStatusText(provider.status_text))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
                 // 1.67: Antigravity's limits are read when the user clicks here.
                 if kind == .gemini {
                     AntigravityLimitsCardRow(

@@ -173,6 +173,7 @@ public struct LLMProxyCollector: ProviderCollector, Sendable {
         parts.append(CollectorStatusText.keysOf("\(s.activeKeys)", "\(s.totalKeys)"))
         if s.totalRequests > 0 { parts.append(CollectorStatusText.requestsShort(formatInt(s.totalRequests))) }
         if s.totalTokens > 0 { parts.append(CollectorStatusText.tokensShort(formatInt(s.totalTokens))) }
+        if let cost = s.approxCostUSD { parts.append(String(format: "≈$%.2f", cost)) }
         let statusText = CollectorStatusText.join(parts)
 
         let resetISO = s.nextResetAt.map { sharedISO8601Formatter.string(from: $0) }

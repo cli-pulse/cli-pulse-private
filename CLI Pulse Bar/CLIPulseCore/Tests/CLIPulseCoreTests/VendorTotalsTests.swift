@@ -9,7 +9,15 @@ import XCTest
 @MainActor
 final class VendorTotalsTests: XCTestCase {
 
+    private var savedLocale: String?
+
+    override func setUp() {
+        super.setUp()
+        savedLocale = LocaleOverrideStore.shared.override
+    }
+
     override func tearDown() {
+        LocaleOverrideStore.shared.set(savedLocale)
         UploadOutcomeStubProtocol.reset()
         super.tearDown()
     }
@@ -25,29 +33,42 @@ final class VendorTotalsTests: XCTestCase {
     private nonisolated static let ollama = OllamaCollector().buildResult(
         models: [.init(name: "a", size: 1), .init(name: "b", size: 1)], running: ["a"])
 
+    private nonisolated static func kilo(bought: Int64, left: Int64, pass: Double?, passUsed: Double?) -> CollectorResult {
+        KiloCollector().buildResult(.init(
+            creditsTotalMuUsd: bought * 1_000_000, creditsRemainingMuUsd: left * 1_000_000,
+            subscriptionUsageUsd: passUsed, subscriptionBaseUsd: pass, subscriptionBonusUsd: pass.map { _ in 0 },
+            tier: nil, nextBillingAt: nil))
+    }
+    private nonisolated static func perplexity(granted: Double, used: Double, balance: Double) -> CollectorResult {
+        PerplexityCollector().buildResult(.init(
+            response: .init(
+                balanceCents: balance, renewalDateTs: 1_800_000_000, currentPeriodPurchasedCents: 0,
+                creditGrants: granted > 0 ? [.init(type: "recurring", amountCents: granted, expiresAtTs: nil)] : [],
+                totalUsageCents: used),
+            now: Date(timeIntervalSince1970: 1_790_000_000)))
+    }
+    private nonisolated static func cursor(onDemand: Int) -> CollectorResult {
+        CursorCollector().buildResult(.init(
+            membershipType: "pro", planUsedCents: 1_100, planLimitCents: 2_000, planRemainingCents: 900,
+            onDemandUsedCents: onDemand, onDemandLimitCents: 5_000, billingCycleEnd: nil, totalPercentUsed: 55))
+    }
+    private nonisolated static let llmProxy = LLMProxyCollector.buildResult(.init(
+        providerCount: 2, totalKeys: 3, activeKeys: 2, totalRequests: 1_500, totalTokens: 90_000,
+        approxCostUSD: 2, minRemainingPercent: 40, nextResetAt: nil))
+
     /// One result of every collector that writes a total of its vendor's.
     private nonisolated static let vendors: [CollectorResult] = [
         openRouter,
-        KiloCollector().buildResult(.init(
-            creditsTotalMuUsd: 20_000_000, creditsRemainingMuUsd: 13_000_000, subscriptionUsageUsd: 4,
-            subscriptionBaseUsd: 19, subscriptionBonusUsd: 0, tier: "tier_19", nextBillingAt: nil)),
-        PerplexityCollector().buildResult(.init(
-            response: .init(
-                balanceCents: 1_500, renewalDateTs: 1_800_000_000, currentPeriodPurchasedCents: 0,
-                creditGrants: [.init(type: "recurring", amountCents: 2_000, expiresAtTs: nil)], totalUsageCents: 500),
-            now: Date(timeIntervalSince1970: 1_790_000_000))),
-        CursorCollector().buildResult(.init(
-            membershipType: "pro", planUsedCents: 1_100, planLimitCents: 2_000, planRemainingCents: 900,
-            onDemandUsedCents: 1_234, onDemandLimitCents: 5_000, billingCycleEnd: nil, totalPercentUsed: 55)),
+        kilo(bought: 20, left: 13, pass: 19, passUsed: 4),
+        perplexity(granted: 2_000, used: 500, balance: 1_500),
+        cursor(onDemand: 1_234),
         CommandCodeCollector.buildResult(
             credits: .init(monthly: 12, purchased: 3, premium: 0, opensource: 0),
             plan: CommandCodeCollector.planForID("individual-pro"), periodEnd: nil),
         bedrock,
         mistral,
         OpenAIAdminCollector.buildResult(total: 6.25, currency: "USD"),
-        LLMProxyCollector.buildResult(.init(
-            providerCount: 2, totalKeys: 3, activeKeys: 2, totalRequests: 1_500, totalTokens: 90_000,
-            approxCostUSD: 2, minRemainingPercent: 40, nextResetAt: nil)),
+        llmProxy,
         ollama,
     ]
 
@@ -191,6 +212,123 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(lines.filter { $0.contains("readHelperCollectorResults()") }.count, 1)
         XCTAssertEqual(lines.filter { $0.contains("mainPass.accountResults") }, Array(
             repeating: "mainAccountResults: mainPass.accountResults,", count: 2))
+    }
+
+    // MARK: - The provider's own line on the card
+
+    private func showsLine(
+        _ usage: ProviderUsage, outcome: CollectorOutcome? = .producedData, showsCost: Bool = true
+    ) -> Bool {
+        // The bars a card draws (`AppState.computedProviderDetails`).
+        let bars = usage.tiers.filter { $0.quota > 0 }.count
+        return ProviderCardUsage.showsOwnText(
+            usage, tierCount: bars, collectorOutcome: outcome, showsCost: showsCost)
+    }
+
+    private func row(
+        _ text: String, metadata: ProviderMetadata?, quota: Int? = 100
+    ) -> ProviderUsage {
+        ProviderUsage(
+            provider: "Groq", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: quota, remaining: quota,
+            status_text: text, trend: [], recent_sessions: [], recent_errors: [], metadata: metadata)
+    }
+
+    func testTheCardSaysWhatTheProviderItselfReports() {
+        for result in Self.vendors {
+            let shown = result.withoutVendorTotals.usage
+            XCTAssertTrue(showsLine(shown), "\(shown.provider): \(shown.status_text)")
+        }
+
+        // Limits and no total of its own: the bars say it. An account's row is
+        // one of these, and one of a running process says nothing about itself.
+        let limits = ProviderMetadata(display_name: "Groq", category: "cloud")
+        let statusOnly = ProviderMetadata(display_name: "Groq", category: "cloud", supports_quota: false)
+        XCTAssertFalse(showsLine(row("5h 40% left", metadata: limits)))
+        XCTAssertFalse(showsLine(row("5h 40% left", metadata: nil)))
+        XCTAssertTrue(showsLine(row("5h 40% left", metadata: statusOnly)))
+
+        // A placeholder, or what the bar says already.
+        for text in ["", "Operational", "Unknown", "40% used"] {
+            XCTAssertFalse(showsLine(row(text, metadata: statusOnly)), text)
+        }
+        XCTAssertFalse(showsLine(Self.cursor(onDemand: 0).usage))
+        // The one thing Grok or Windsurf may have to say.
+        XCTAssertTrue(showsLine(row("Connected", metadata: statusOnly)))
+    }
+
+    /// Without limits the orange warning prints the text: not twice.
+    func testTheLineIsNotUnderTheWarningThatSaysIt() {
+        let nothingBought = Self.perplexity(granted: 0, used: 0, balance: 0).usage
+        XCTAssertNil(nothingBought.quota)
+        XCTAssertTrue(ProviderCardUsage.warnsOfMissingQuota(supportsQuota: true, collectorOutcome: .producedData))
+        XCTAssertFalse(showsLine(nothingBought))
+        let unpaid = OpenRouterCollector().buildResult(credits: .init(totalCredits: 0, totalUsage: 3), keyInfo: nil)
+        XCTAssertFalse(showsLine(unpaid.usage))
+        // An exact cost, no limit, and no warning: the line.
+        XCTAssertTrue(showsLine(Self.mistral.usage))
+    }
+
+    func testAmountsGoWithTheCosts() {
+        let hidden = Self.vendors.map(\.usage).filter { !showsLine($0, showsCost: false) }.map(\.provider)
+        XCTAssertEqual(Set(hidden), [
+            "OpenRouter", "Kilo", "Perplexity", "Cursor", "Command Code", "AWS Bedrock", "Mistral", "OpenAI Admin",
+        ])
+        XCTAssertTrue(showsLine(Self.ollama.usage, showsCost: false))
+    }
+
+    /// Each amount stands with a word that says which it is.
+    func testEachTotalHasItsWord() {
+        let lines: [(CollectorResult, String)] = [
+            (Self.openRouter, "$19.00/$50.00 used"),
+            (Self.kilo(bought: 20, left: 13, pass: 19, passUsed: 4), "$7.00/$20.00 used"),
+            // A Kilo Pass alone: "$0.00/$0.00 used" stood under a used bar.
+            (Self.kilo(bought: 0, left: 0, pass: 19, passUsed: 4), "$4.00/$19.00 used"),
+            (Self.perplexity(granted: 2_000, used: 500, balance: 1_500), "$15.00 balance · $5.00/$20.00 used"),
+            (Self.perplexity(granted: 0, used: 0, balance: 0), "$0.00 balance"),
+            (Self.cursor(onDemand: 1_234), "55% used · On-Demand: $12.34"),
+            (Self.cursor(onDemand: 0), "55% used"),
+            (Self.llmProxy, "40% left · 2/3 keys · 1,500 req · 90,000 tok · ≈$2.00"),
+        ]
+        for (result, text) in lines {
+            XCTAssertEqual(result.usage.status_text, text)
+            LocaleOverrideStore.shared.set("en")
+            XCTAssertEqual(L10n.providers.localizedStatusText(text), text)
+        }
+        let translated: [String: [String]] = [
+            "zh-Hans": ["已使用 $19.00/$50.00", "余额：$15.00 · 已使用 $5.00/$20.00", "已使用 55% · 按量付费：$12.34",
+                        "剩余 40% · 2/3 个密钥 · 1,500 次请求 · 90,000 token · ≈$2.00"],
+            "zh-Hant": ["已使用 $19.00/$50.00", "餘額：$15.00 · 已使用 $5.00/$20.00", "已使用 55% · 用量計費：$12.34",
+                        "剩餘 40% · 2/3 個金鑰 · 1,500 次請求 · 90,000 token · ≈$2.00"],
+            "ja": ["$19.00/$50.00 使用済み", "残高: $15.00 · $5.00/$20.00 使用済み", "55% 使用済み · 従量課金: $12.34",
+                   "残り 40% · 2/3 キー · 1,500 リクエスト · 90,000 トークン · ≈$2.00"],
+            "ko": ["$19.00/$50.00 사용됨", "잔액: $15.00 · $5.00/$20.00 사용됨", "55% 사용됨 · 종량제: $12.34",
+                   "40% 남음 · 2/3 키 · 요청 1,500건 · 90,000 토큰 · ≈$2.00"],
+            "es": ["$19.00/$50.00 usados", "Saldo: $15.00 · $5.00/$20.00 usados", "55% usado · Pago por uso: $12.34",
+                   "40% restante · 2/3 claves · 1,500 solic. · 90,000 tokens · ≈$2.00"],
+        ]
+        let shown = [
+            Self.openRouter, Self.perplexity(granted: 2_000, used: 500, balance: 1_500),
+            Self.cursor(onDemand: 1_234), Self.llmProxy,
+        ]
+        for (locale, texts) in translated {
+            LocaleOverrideStore.shared.set(locale)
+            XCTAssertEqual(shown.map { L10n.providers.localizedStatusText($0.usage.status_text) }, texts, locale)
+        }
+    }
+
+    /// The card draws the line where the function says so, inside its Quota section.
+    func testTheCardDrawsTheLine() throws {
+        let card = try String(
+            contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("../CLI Pulse Bar/ProvidersTab.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(card.contains("""
+                            if showsQuota, ProviderCardUsage.showsOwnText(
+                                provider, tierCount: detail.tiers.count,
+                                collectorOutcome: state.collectorOutcomes[config.kind], showsCost: showCost) {
+                                Text(L10n.providers.localizedStatusText(provider.status_text))
+            """))
     }
 
     // MARK: - Signed out

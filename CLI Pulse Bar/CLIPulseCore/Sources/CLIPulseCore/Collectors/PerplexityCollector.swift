@@ -232,6 +232,11 @@ public struct PerplexityCollector: ProviderCollector, Sendable {
 
         let totalCents = s.recurringTotal + s.promoTotal + s.purchasedTotal
         let usageDollars = s.totalUsageCents / 100.0
+        var segments = [CollectorStatusText.balance(String(format: "$%.2f", s.balanceCents / 100.0))]
+        if totalCents > 0 {
+            segments.append(CollectorStatusText.usedOf(
+                String(format: "$%.2f", usageDollars), String(format: "$%.2f", totalCents / 100.0)))
+        }
         let usage = ProviderUsage(
             provider: ProviderKind.perplexity.rawValue,
             today_usage: units(s.totalUsageCents), week_usage: units(s.totalUsageCents),
@@ -242,7 +247,7 @@ public struct PerplexityCollector: ProviderCollector, Sendable {
             plan_type: s.planName ?? "Unknown",
             reset_time: resetISO,
             tiers: tiers,
-            status_text: CollectorStatusText.balance(String(format: "$%.2f", s.balanceCents / 100.0)),
+            status_text: CollectorStatusText.join(segments),
             trend: [], recent_sessions: [], recent_errors: [],
             metadata: ProviderMetadata(
                 display_name: "Perplexity", category: "cloud",

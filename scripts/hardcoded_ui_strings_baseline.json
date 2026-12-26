@@ -279,6 +279,12 @@
   },
   {
    "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/CollectorStatusText.swift",
+   "literal": "\"On-Demand: \\(amount)\"",
+   "count": 1,
+   "reason": "KEEP_STORED_DATA: CollectorStatusText builder output (onDemand). status_text is data: collectors run in the Login Item helper as well as the app and the line crosses the App Group, so it is written in English. L10n.providers.localizedStatusText recognizes it and renders status_text.on_demand in the reader's language; CollectorStatusTextTests pins the builder against the English catalogue and checks the zh-Hans rendering."
+  },
+  {
+   "path": "CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/CollectorStatusText.swift",
    "literal": "\"\\(amount) credits left\"",
    "count": 1,
    "reason": "KEEP_STORED_DATA: CollectorStatusText builder output (creditsLeft). status_text is data: collectors run in the Login Item helper as well as the app, the line crosses the App Group, is uploaded for other devices and is compared by ProviderAccountPresentation, so it is written in English. L10n.providers.localizedStatusText recognizes it and renders status_text.credits_left in the reader's language; CollectorStatusTextTests pins the builder against the English catalogue and checks the zh-Hans rendering."

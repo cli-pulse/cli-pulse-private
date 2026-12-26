@@ -1066,6 +1066,7 @@ public enum L10n {
         public static func amountOf(_ a0: String, _ a1: String) -> String { tr("status_text.amount_of", a0, a1) }
         public static func inDeficit(_ a0: String) -> String { tr("status_text.in_deficit", a0) }
         public static func uncollected(_ a0: String) -> String { tr("status_text.uncollected", a0) }
+        public static func onDemand(_ a0: String) -> String { tr("status_text.on_demand", a0) }
         public static func today(_ a0: String) -> String { tr("status_text.today", a0) }
         public static func month(_ a0: String) -> String { tr("status_text.month", a0) }
         public static func deepSeekEmptyBalance(_ a0: String) -> String { tr("status_text.deepseek_empty_balance", a0) }
