@@ -1850,10 +1850,6 @@ public final class AppState: ObservableObject {
     /// used in the last 7: a tool the user has left goes after a week. With
     /// equal costs or none, the highest share used, as before 1.67; then the
     /// 30-day cost of one not used this week; then the first row.
-    ///
-    /// Only costs counted by day rank. An "Exact" one is a total the vendor
-    /// names, of a billing cycle or of all time (OpenRouter), that the cost
-    /// summary then takes for a week.
     nonisolated static func mostUsed(
         among rows: [ProviderUsage],
         thirtyDayCosts: [(provider: String, cost: Double)],
@@ -1861,7 +1857,7 @@ public final class AppState: ObservableObject {
     ) -> ProviderUsage? {
         let costs = Dictionary(thirtyDayCosts.map { ($0.provider, $0.cost) }, uniquingKeysWith: max)
         func rank(_ row: ProviderUsage) -> (Double, Double, Double) {
-            let cost = row.cost_status_week == "Exact" ? 0 : costs[row.provider] ?? 0
+            let cost = costs[row.provider] ?? 0
             return (row.estimated_cost_week > 0 ? cost : 0, row.usagePercent, cost)
         }
         return rows
@@ -2718,7 +2714,7 @@ public final class AppState: ObservableObject {
                 tiers = [
                     UsageTier(
                         name: "Default",
-                        usage: usage.today_usage,
+                        usage: quota - remaining,
                         quota: quota,
                         remaining: remaining,
                         resetTime: usage.reset_time

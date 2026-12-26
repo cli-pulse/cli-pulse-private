@@ -465,7 +465,7 @@
 "dashboard.subscriptions" = "サブスクリプション";
 "dashboard.subscription_utilization" = "サブスクリプション使用率";
 "dashboard.total_monthly" = "月額合計";
-"dashboard.no_enabled_with_data" = "データを持つ有効なプロバイダーがありません";
+"dashboard.no_enabled_with_data" = "今日はまだトークンやコストの記録がありません";
 
 /* ── 設定追加 (i18n sweep) ── */
 "settings.show_cost_summary" = "コスト概要を表示";
@@ -1653,7 +1653,6 @@
 "providers.claude_io_tokens_help" = "入力 + 出力トークン。キャッシュの読み取りと書き込みは含みませんが、推定コストにはそれぞれの単価で含まれています。";
 "providers.io_tokens_help" = "入力 + 出力トークン。入力にキャッシュ入力が含まれるかどうかは、プロバイダーの数え方によります。";
 "providers.no_scan_help" = "この期間のローカルスキャンデータはまだありません。";
-"providers.api_token_count_help" = "プロバイダーの API が報告したトークン数です。";
 "common.disabled" = "無効";
 "providers.percent_used" = "%d%% 使用済み";
 "providers.resets_in" = "%@ にリセット";

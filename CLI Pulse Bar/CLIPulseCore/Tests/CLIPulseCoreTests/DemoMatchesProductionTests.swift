@@ -1038,15 +1038,15 @@ final class DemoMatchesProductionTests: XCTestCase {
     /// `provider_account_summary`) sums the last 30 days of
     /// `daily_usage_metrics`, a window that holds the week's and today's, so
     /// a provider's 30-day figure is at least its week's, which is at least
-    /// today's; and a provider with a cost this week has one. Demo had none,
-    /// so the app took week x 4.3, a fallback for servers that predate it.
+    /// today's; and a provider with a cost this week has one. Demo had none
+    /// once, and without it the Cost Summary has no 30-day row for it.
     func testDemoCarriesTheServers30DayFigure() throws {
         for provider in DemoDataProvider.generate().providers {
             XCTAssertGreaterThanOrEqual(provider.estimated_cost_week, provider.estimated_cost_today, provider.provider)
             XCTAssertGreaterThanOrEqual(provider.estimated_cost_30_day, provider.estimated_cost_week, provider.provider)
             if provider.estimated_cost_week > 0 {
                 XCTAssertGreaterThan(provider.estimated_cost_30_day, 0,
-                                     "\(provider.provider) has no 30-day figure, so the app falls back to week x 4.3")
+                                     "\(provider.provider) has no 30-day figure")
             }
         }
         let supabase = Self.appSourceRoot.deletingLastPathComponent().appendingPathComponent("backend/supabase")
@@ -1177,9 +1177,8 @@ final class DemoCostSummaryRowsTests: XCTestCase {
     }
 
     /// The card prints each row and the total to the cent, so the rows as
-    /// printed must add up to the total as printed. Demo's providers had no
-    /// 30-day figure, the app took week x 4.3, and $23.82 + $8.51 sat under
-    /// a total of $32.34.
+    /// printed must add up to the total as printed. Demo's once came to a cent
+    /// less.
     func testTheCostSummaryRowsAddUpToItsTotals() throws {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),

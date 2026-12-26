@@ -39,15 +39,17 @@ final class MostUsedProviderTests: XCTestCase {
         XCTAssertNil(mostUsed([]))
     }
 
-    /// OpenRouter's "week" is all it was ever paid, and the summary's 30 days are
-    /// that times 4.3: no measure of what is used most.
-    func testATotalNamedByTheVendorIsNoRecentCost() {
-        let total = row(.openRouter, left: 10, week: 90, status: "Exact")
-        let rows = [total, row(.claude, left: 60, week: 80), row(.codex, left: 8, week: 10)]
-        let costs: [(provider: String, cost: Double)] = [("OpenRouter", 387), ("Claude", 300), ("Codex", 40)]
-        XCTAssertTrue(costs.contains { $0.provider == total.provider }, "control")
-        XCTAssertEqual(mostUsed(rows, costs), "Claude")
-        XCTAssertEqual(mostUsed(rows, costs, needsQuota: false), "Claude")
+    /// A week's cost ranks by where it comes from no longer: a total its vendor
+    /// names (all OpenRouter was ever paid) is in no row since 1.68, so an
+    /// "Exact" cost is a week's like any other.
+    func testACostCountsWhateverItsStatus() {
+        let rows = [row(.openRouter, left: 10, week: 90, status: "Exact"), row(.claude, left: 60, week: 80)]
+        let costs: [(provider: String, cost: Double)] = [("OpenRouter", 387), ("Claude", 300)]
+        XCTAssertEqual(mostUsed(rows, costs), "OpenRouter")
+        // The row as it is now: its week is empty, and so are its 30 days.
+        let cleared = row(.openRouter, left: 10, status: "Unavailable")
+        XCTAssertEqual(mostUsed([cleared, rows[1]], [("Claude", 300)]), "Claude")
+        XCTAssertEqual(mostUsed([cleared, rows[1]], [("Claude", 300)], needsQuota: false), "Claude")
     }
 
     /// A tool nobody used this week does not keep the menu bar for its old cost,

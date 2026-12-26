@@ -637,15 +637,6 @@ struct EnhancedProviderCard: View {
         )
     }
 
-    /// v1.9.4: for quota providers (Claude / Codex / Cursor / ...), the raw
-    /// `today_usage` / `week_usage` int fields on `ProviderUsage` carry the
-    /// utilization % (0-100), not tokens. Displaying that raw number next to
-    /// the label "Today" is misleading — "37" looked like a token count.
-    /// Prefer real token counts from the JSONL scan when available.
-    /// 1.67: the same for a provider that only has a running process. Its 0 is
-    /// no count (`ProviderUsage.countsItsOwnTokens`).
-    private var isQuotaProvider: Bool { !provider.countsItsOwnTokens }
-
     /// v1.57: the chart measures what the usage panel was last set to.
     @AppStorage(UsageChartMetric.defaultsKey) private var chartMetricRaw = UsageChartMetric.tokens.rawValue
     /// The pointer is over the small chart, which opens the usage panel.
@@ -664,8 +655,7 @@ struct EnhancedProviderCard: View {
             usage: provider,
             scanEntries: state.costUsageScanResult?.entries ?? [],
             cloudRows: state.dailyUsage,
-            readsCloud: state.isAuthenticated,
-            usesProviderTokenCounts: !isQuotaProvider
+            readsCloud: state.isAuthenticated
         )
     }
 
@@ -783,42 +773,30 @@ struct EnhancedProviderCard: View {
             }
             // Signed in on a Mac that does not scan, the account's tokens are
             // all there is: shown, rather than a dash beside a cost.
-            if isQuotaProvider, tokens == nil {
+            if tokens == nil {
                 return CardMetric(primary: "—", secondary: nil,
                                   breakdownTooltip: L10n.providers.claudeNoScanHelp)
             }
         }
 
-        // Codex and other quota providers: lead with I/O tokens. Only Codex
-        // and Claude are scanned today; the general text covers anything else.
-        if isQuotaProvider || isClaude {
-            if let tokens {
-                return CardMetric(
-                    primary: ProviderCardUsage.tokenBasis.tokensText(tokens),
-                    value: CostFormatter.formatUsage(tokens),
-                    secondary: nil,
-                    // What this provider's input holds, naming no other.
-                    breakdownTooltip: ProviderUsageDays.ioTokensHelp(provider: provider.provider)
-                )
-            }
-            return CardMetric(primary: "—", secondary: nil,
-                              breakdownTooltip: L10n.providers.noScanHelp)
+        // Codex and the others: lead with I/O tokens. Only Codex and Claude
+        // are scanned today; the general text covers anything else.
+        if let tokens {
+            return CardMetric(
+                primary: ProviderCardUsage.tokenBasis.tokensText(tokens),
+                value: CostFormatter.formatUsage(tokens),
+                secondary: nil,
+                // What this provider's input holds, naming no other.
+                breakdownTooltip: ProviderUsageDays.ioTokensHelp(provider: provider.provider)
+            )
         }
-
-        // Non-quota providers: the collector's own token count (today_usage /
-        // week_usage), joined by the rule above.
-        return CardMetric(
-            primary: tokens.map(CostFormatter.formatUsage) ?? "—",
-            secondary: nil,
-            breakdownTooltip: L10n.providers.apiTokenCountHelp
-        )
+        return CardMetric(primary: "—", secondary: nil,
+                          breakdownTooltip: L10n.providers.noScanHelp)
     }
 
     /// The scope of the usage row and its chart, top right of the row: the
     /// panel's name for it, and on hover what it means. Nothing for figures
-    /// that come from no scope the panel shows (`ProviderCardUsage.hasScope`:
-    /// an API key's own count), where "This Mac" or "All devices" would not
-    /// be true; the figure's own hover says where it comes from.
+    /// that come from no days the panel shows (`ProviderCardUsage.hasScope`).
     @ViewBuilder
     private func scopeLabel(_ usage: ProviderCardUsage) -> some View {
         if usage.hasScope {

@@ -124,8 +124,7 @@ final class MergeTests: XCTestCase {
         XCTAssertEqual(claude.tiers.count, 1)
         XCTAssertEqual(claude.tiers[0].name, "5h Window")
         XCTAssertTrue(supplemented.contains("Claude"), "Should be supplemented when local is richer")
-        // Local usage preferred when > 0 (fresher data)
-        XCTAssertEqual(claude.today_usage, 50, "Local usage should override cloud when > 0")
+        XCTAssertEqual(claude.today_usage, 100, "a collector's figure is no count of today's tokens")
     }
 
     /// When cloud and local have equal tier counts, local wins (fresher data).
@@ -156,7 +155,7 @@ final class MergeTests: XCTestCase {
         XCTAssertEqual(claude.tiers[0].name, "5h Window")
         XCTAssertEqual(claude.plan_type, "Pro")
         XCTAssertEqual(claude.reset_time, "2026-04-02T22:00:00Z")
-        XCTAssertEqual(claude.today_usage, 50, "Local usage should override cloud when > 0")
+        XCTAssertEqual(claude.today_usage, 100, "a collector's figure is no count of today's tokens")
         XCTAssertTrue(supplemented.contains("Claude"), "Should be in supplemented set")
     }
 

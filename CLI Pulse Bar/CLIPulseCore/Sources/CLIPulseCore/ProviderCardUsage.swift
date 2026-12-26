@@ -168,11 +168,9 @@ public struct ProviderCardUsage: Sendable, Equatable {
     }
 
     /// Whether the figures come from days the usage panel can show: this
-    /// Mac's scan or the account's synced rows. A provider whose figures are
-    /// only what its own collector reports (an API key's usage, which the
-    /// provider counts for the key, wherever it was used) has neither, and
-    /// its card names no scope: "This Mac" or "All devices" would not be
-    /// true of those figures.
+    /// Mac's scan or the account's synced rows. A card whose only figure is
+    /// the account's own for a window (before its daily rows have arrived)
+    /// has neither, and names no scope: the panel has nothing to show for it.
     public var hasScope: Bool {
         thisMac.hasUsage || (account?.hasUsage ?? false)
     }
@@ -374,8 +372,7 @@ public struct ProviderCardUsage: Sendable, Equatable {
 ///
 /// The account's own window figures (`provider_summary`, the same rows
 /// summed by the server) are a floor under each cost: they are what the card
-/// shows before the daily rows arrive, and what a provider with no rows (an
-/// API key's collector) reports.
+/// shows before the daily rows arrive.
 public enum ProviderCardUsageBuilder {
 
     /// - Parameters:
@@ -387,16 +384,12 @@ public enum ProviderCardUsageBuilder {
     ///   - cloudRows: the account's synced daily rows (`get_daily_usage`).
     ///     Ignored unless `readsCloud`.
     ///   - readsCloud: whether the card reads the account (signed in).
-    ///   - usesProviderTokenCounts: a provider whose own collector reports
-    ///     token counts in `today_usage` / `week_usage` (one without quota
-    ///     windows); those counts join the rule for today and the week.
     public static func build(
         provider: String,
         usage: ProviderUsage?,
         scanEntries: [CostUsageScanResult.DailyEntry],
         cloudRows: [DailyUsage],
         readsCloud: Bool,
-        usesProviderTokenCounts: Bool = false,
         windows: ProviderUsageWindows = ProviderUsageWindows()
     ) -> ProviderCardUsage {
         let local = scanEntries.filter { $0.provider == provider }
@@ -418,32 +411,24 @@ public enum ProviderCardUsageBuilder {
         func cell(_ window: ProviderUsageWindow) -> ProviderCardUsage.Cell {
             let inWindow = local.filter { windows.contains($0.date, in: window) }
             let hasRows = !inWindow.isEmpty || cloud.contains { windows.contains($0.date, in: window) }
-            var tokens = tokenDays
+            let tokens = tokenDays
                 .filter { windows.contains($0.dateKey, in: window) }
                 .reduce(0) { $0 + $1.tokens }
-            // The provider's collector counts today and the week itself; no
-            // collector counts 30 days.
-            let countsOwnTokens = usesProviderTokenCounts && usage != nil && window != .thirtyDays
-            if countsOwnTokens, let usage {
-                tokens = max(tokens, window == .today ? usage.today_usage : usage.week_usage)
-            }
             let summary = Self.summaryCost(window, usage: usage)
             let rowCost = costDays
                 .filter { windows.contains($0.dateKey, in: window) }
                 .reduce(0) { $0 + $1.cost }
-            // Today and the week are reported by every collector that reports
-            // a cost; 30 days only by this Mac's scan, the account's rows or
-            // the account's 30-day figure. With none of them, a 30-day cost
-            // of $0.00 beside a Today of $1.20 would be a figure nothing
-            // counted: "—".
+            // Today and the week are in every row that has a cost; 30 days
+            // only in this Mac's scan, the account's rows or the account's
+            // 30-day figure. With none of them, a 30-day cost of $0.00 beside
+            // a Today of $1.20 would be a figure nothing counted: "—".
             let coversWindow = window != .thirtyDays || hasRows || summary > 0
             let messages = inWindow.reduce(0) { $0 + $1.messageCount }
             return ProviderCardUsage.Cell(
                 cost: reportsCost && coversWindow ? max(rowCost, summary) : nil,
                 costIsApproximate: inWindow.contains { $0.priceIsApproximate },
-                // A collector's own count of 0 is a count: "0", as before.
                 // Nothing counting the window is "—".
-                ioTokens: tokens > 0 ? tokens : (countsOwnTokens ? 0 : nil),
+                ioTokens: tokens > 0 ? tokens : nil,
                 messages: messages > 0 ? messages : nil
             )
         }
@@ -458,7 +443,8 @@ public enum ProviderCardUsageBuilder {
         )
     }
 
-    /// The account's (or the provider's collector's) own figure for `window`.
+    /// The row's own figure for `window`: the account's, or this Mac's log
+    /// scan's (`applyCostScan`).
     static func summaryCost(_ window: ProviderUsageWindow, usage: ProviderUsage?) -> Double {
         switch window {
         case .today: return usage?.estimated_cost_today ?? 0
@@ -507,10 +493,9 @@ public enum ProviderCardUsageBuilder {
 /// card's rule (`ProviderCardUsageBuilder.build`, with no scan: an iPhone has
 /// none): input + output tokens, labelled as the Mac card labels them
 /// ("85.9K I/O"), and a cost whose floor is the summary's. The summary's
-/// tokens never join them: on an iPhone they are not a collector's own count,
-/// only the same rows summed on another basis. Without rows (a provider no
-/// device uploads rows for, or before the rows have arrived) the card keeps
-/// the summary's figures, as it always has.
+/// tokens never join them: they are only the same rows summed on another
+/// basis. Without rows (a provider no device uploads rows for, or before the
+/// rows have arrived) the card keeps the summary's figures, as it always has.
 public struct ProviderCardAccountFigures: Sendable, Equatable {
 
     public struct Figure: Sendable, Equatable {
@@ -546,10 +531,6 @@ public struct ProviderCardAccountFigures: Sendable, Equatable {
         let card = ProviderCardUsageBuilder.build(
             provider: provider.provider, usage: provider,
             scanEntries: [], cloudRows: cloudRows, readsCloud: true,
-            // `today_usage` / `week_usage` are the summary's own count here
-            // (each token once since migrate_v0.86; input + cached + output
-            // before it), the count these figures replace.
-            usesProviderTokenCounts: false,
             windows: windows)
         guard card.account?.hasUsage == true else {
             rows = nil

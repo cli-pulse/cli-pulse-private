@@ -2281,6 +2281,11 @@ internal final class DataRefreshManager {
     /// Shared cloud/local bridge. Provider rows intentionally keep the
     /// main-app projection followed by helper rows so the existing in-order
     /// merge can preserve metadata and let the fresher helper quota win.
+    ///
+    /// 1.68: the one place both routes read collectors through, so it is where
+    /// a vendor's totals leave the rows (`CollectorResult.withoutVendorTotals`):
+    /// for every collector, and for an older helper still running after an
+    /// update. The account results have no such fields where they go.
     nonisolated static func combineCollectorSources(
         mainAccountResults: [AccountScopedCollectorResult],
         helperSnapshot: HelperCollectorSnapshot
@@ -2288,8 +2293,8 @@ internal final class DataRefreshManager {
         HelperCollectorSnapshot(
             accountResults: mainAccountResults + helperSnapshot.accountResults,
             providerResults:
-                providerCompatibilityResults(from: mainAccountResults)
-                + helperSnapshot.providerResults
+                (providerCompatibilityResults(from: mainAccountResults)
+                    + helperSnapshot.providerResults).map(\.withoutVendorTotals)
         )
     }
 
@@ -2586,14 +2591,10 @@ internal final class DataRefreshManager {
                 let mergedRemaining = result.usage.remaining ?? existing.remaining
                 let mergedTiers = result.usage.tiers.isEmpty ? existing.tiers : result.usage.tiers
 
-                // Use local/helper usage data when available; fall back to cloud
-                let mergedTodayUsage = result.usage.today_usage > 0 ? result.usage.today_usage : existing.today_usage
-                let mergedWeekUsage = result.usage.week_usage > 0 ? result.usage.week_usage : existing.week_usage
-
                 merged[name] = ProviderUsage(
                     provider: existing.provider,
-                    today_usage: mergedTodayUsage,
-                    week_usage: mergedWeekUsage,
+                    today_usage: existing.today_usage,
+                    week_usage: existing.week_usage,
                     estimated_cost_today: existing.estimated_cost_today,
                     estimated_cost_week: existing.estimated_cost_week,
                     estimated_cost_30_day: existing.estimated_cost_30_day,
@@ -2669,11 +2670,11 @@ internal final class DataRefreshManager {
         for kind in keptKinds.intersection(enabledKinds) where merged[kind.rawValue] == nil {
             merged[kind.rawValue] = emptyRow(kind.rawValue)
         }
-        let sorted = merged.values.sorted {
+        // Sorted once the log's tokens are on the rows: a collector's has none.
+        return applyCostScan(to: Array(merged.values), scan: scan, now: now).sorted {
             if $0.today_usage != $1.today_usage { return $0.today_usage > $1.today_usage }
             return $0.provider < $1.provider
         }
-        return applyCostScan(to: sorted, scan: scan, now: now)
     }
 
     /// 1.65 (A3): `rows`, and one from this Mac's log scan for each enabled
@@ -2799,10 +2800,8 @@ internal final class DataRefreshManager {
     /// Behaviour:
     /// - For each provider in the scan, sum today's USD and week-to-date USD.
     /// - Replace `estimated_cost_today/week` and flip status to `"Estimated"`.
-    /// - Token counts are exposed via `today_usage`/`week_usage` ONLY for
-    ///   non-quota providers (where these fields are token counters); for quota
-    ///   providers (Claude, Codex, Cursor) those fields are utilization %, so
-    ///   we leave them alone.
+    /// - Token counts go to `today_usage`/`week_usage` the same way: the larger
+    ///   of the row's (the account's; a collector's row has none) and the scan's.
     nonisolated static func applyCostScan(to providers: [ProviderUsage], scan: CostUsageScanResult?) -> [ProviderUsage] {
         applyCostScan(to: providers, scan: scan, now: Date())
     }
@@ -2845,10 +2844,6 @@ internal final class DataRefreshManager {
         return providers.map { provider in
             guard let r = rollup[provider.provider] else { return provider }
 
-            let isQuotaProvider = provider.metadata?.supports_quota ?? true
-            let mergedTodayUsage = isQuotaProvider ? provider.today_usage : max(provider.today_usage, r.todayTokens)
-            let mergedWeekUsage = isQuotaProvider ? provider.week_usage : max(provider.week_usage, r.weekTokens)
-
             // Combine local-scan + cloud cost so multi-device usage isn't
             // hidden by a smaller local roll-up. `max` avoids double-counting
             // because both sources represent the same window's total spend
@@ -2860,8 +2855,8 @@ internal final class DataRefreshManager {
 
             return ProviderUsage(
                 provider: provider.provider,
-                today_usage: mergedTodayUsage,
-                week_usage: mergedWeekUsage,
+                today_usage: max(provider.today_usage, r.todayTokens),
+                week_usage: max(provider.week_usage, r.weekTokens),
                 estimated_cost_today: mergedCostToday,
                 estimated_cost_week: mergedCostWeek,
                 estimated_cost_30_day: provider.estimated_cost_30_day,
@@ -3865,18 +3860,9 @@ extension AppState {
             var thirtyDayByProv: [String: Double] = [:]
             let windowScanNames = Set(windowEntries.map(\.provider))
             for (name, card) in cards {
-                var cost = card.thirtyDays.cost ?? 0
-                // v1.10.6: prefer the real 30-day cost from the server (sourced
-                // from `daily_usage_metrics`) over the old week*4.3
-                // extrapolation. Fall back to week*4.3 only for older servers
-                // whose 30-day sum is missing, and only when nothing counted
-                // the 30 days either. The card shows "—" there instead
-                // (nothing counted that window); this bar's figure is labelled
-                // an estimate ("30-Day Est.").
-                if cost <= 0, let usage = usageByProvider[name],
-                   usage.estimated_cost_30_day <= 0, usage.estimated_cost_week > 0 {
-                    cost = usage.estimated_cost_week * 4.3
-                }
+                // Counted, or nothing, as on the card. 1.68: no longer 4.3 weeks
+                // where nothing counted the 30 days.
+                let cost = card.thirtyDays.cost ?? 0
                 if cost > 0 || windowScanNames.contains(name) {
                     thirtyDayByProv[name] = cost
                 }
@@ -3885,10 +3871,9 @@ extension AppState {
             let thirtyDayTotal = thirtyDayByProv.values.reduce(0, +)
             // Whether a 30-day figure holds more than this Mac counted: the By
             // Model rows below, this Mac's alone, then say whose they are.
-            // Usually because another device's synced usage is in it; also
-            // when the figure is the week x 4.3 estimate, or a provider this
-            // Mac does not scan. Either way By Model does not add up to it.
-            // Half a cent of slack for the sums' rounding.
+            // Usually because another device's synced usage is in it; also for
+            // a provider this Mac does not scan. Either way By Model does not
+            // add up to it. Half a cent of slack for the sums' rounding.
             var thisMacThirtyDay: [String: Double] = [:]
             for entry in windowEntries {
                 thisMacThirtyDay[entry.provider, default: 0] += entry.costUSD ?? 0
@@ -3898,8 +3883,7 @@ extension AppState {
             }
 
             // Token totals, provider by provider under the same rule: this
-            // Mac's scan and the account's rows (I/O), not a collector's own
-            // count.
+            // Mac's scan and the account's rows (I/O).
             let todayTokens = cards.values.reduce(0) { $0 + ($1.today.ioTokens ?? 0) }
             let thirtyDayTokens = cards.values.reduce(0) { $0 + ($1.thirtyDays.ioTokens ?? 0) }
 
@@ -3948,6 +3932,7 @@ extension AppState {
                 subscriptionByProvider: subscriptions,
                 grandTotal: subTotal + thirtyDayTotal,
                 todayTokens: todayTokens,
+                todayTokensByProvider: cards.compactMapValues { $0.today.ioTokens },
                 thirtyDayTokens: thirtyDayTokens,
                 utilization: utilization,
                 costByModel: costByModel,
@@ -3963,8 +3948,7 @@ extension AppState {
         }
 
         // Fallback: use API-provided estimates.
-        // v1.10.6: use the server's real 30-day cost from daily_usage_metrics
-        // when available; fall back to `week * 4.3` for older servers.
+        // v1.10.6: the 30 days are the server's, from daily_usage_metrics.
         // Rows only for providers with a cost, as the scan branch above keeps
         // them: a quota-only provider (Gemini, whose cost is "Unavailable")
         // drew a "$0.00" row, which read as "costs nothing".
@@ -3972,12 +3956,9 @@ extension AppState {
             .map { ($0.provider, $0.estimated_cost_today) }
             .filter { $0.1 > 0 }
         let todayTotal = todayByProvider.reduce(0) { $0 + $1.1 }
-        let thirtyDayByProvider = providers.map { provider -> (String, Double) in
-            if provider.estimated_cost_30_day > 0 {
-                return (provider.provider, provider.estimated_cost_30_day)
-            }
-            return (provider.provider, provider.estimated_cost_week * 4.3)
-        }.filter { $0.1 > 0 }
+        let thirtyDayByProvider = providers
+            .map { ($0.provider, $0.estimated_cost_30_day) }
+            .filter { $0.1 > 0 }
         let thirtyDayTotal = thirtyDayByProvider.reduce(0) { $0 + $1.1 }
 
         // v1.10.7: derive Subscription Utilization from the 30-day fallback
@@ -4381,10 +4362,8 @@ extension AppState {
             // `providers` array so iOS/cloud-only clients can render the
             // Overview "Provider Usage" card. Runs independently of the
             // local-today rebuild below; both paths share `rebuiltBreakdown`.
-            let rebuiltBreakdown: [ProviderBreakdown] = {
-                if !dash.provider_breakdown.isEmpty { return dash.provider_breakdown }
-                if providers.isEmpty { return dash.provider_breakdown }
-                return providers.map {
+            let rows = dash.provider_breakdown.isEmpty
+                ? providers.map {
                     ProviderBreakdown(
                         provider: $0.provider,
                         usage: $0.today_usage,
@@ -4393,7 +4372,16 @@ extension AppState {
                         remaining: $0.remaining
                     )
                 }
-            }()
+                : dash.provider_breakdown
+            // 1.68: the card's tokens, which the tile above adds up. The
+            // account's own count holds Claude's cache. Also for rows already
+            // built: this runs again when the account's daily rows arrive.
+            let rebuiltBreakdown = rows.map { row in
+                guard let tokens = costSummary.todayTokensByProvider[row.provider] else { return row }
+                var row = row
+                row.usage = tokens
+                return row
+            }
             let breakdownChanged = rebuiltBreakdown.count != dash.provider_breakdown.count
             if summaryTodayCost > 0 || summaryTodayTokens > 0 || breakdownChanged {
                 dashboard = Self.rebuilt(

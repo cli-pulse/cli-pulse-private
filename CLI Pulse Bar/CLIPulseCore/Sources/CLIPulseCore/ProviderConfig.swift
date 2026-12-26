@@ -1062,6 +1062,9 @@ public struct CostSummary: Sendable {
     public let grandTotal: Double
     /// Token totals from CostUsageScanner
     public let todayTokens: Int
+    /// 1.68: today's tokens on each provider's card (I/O); `todayTokens` is
+    /// their sum. Empty without a log scan.
+    public let todayTokensByProvider: [String: Int]
     public let thirtyDayTokens: Int
     /// Subscription utilization (API equiv cost vs subscription cost)
     public let utilization: [SubscriptionUtilization]
@@ -1072,8 +1075,7 @@ public struct CostSummary: Sendable {
     /// Mac's scan counted, so `costByModel`, which is this Mac's alone, does
     /// not add up to it and has to say whose it is. Usually because the
     /// figure is the account's and another device's usage is in it; also
-    /// when it is the week x 4.3 estimate (an older server with no 30-day
-    /// sum), or a provider this Mac does not scan. Either way the figure is
+    /// for a provider this Mac does not scan. Either way the figure is
     /// not all priced from this Mac's logs, so it is not called exact.
     public let thirtyDayIncludesOtherDevices: Bool
     /// v1.51: how much of the cost figure above the app could actually price.
@@ -1098,6 +1100,7 @@ public struct CostSummary: Sendable {
         subscriptionByProvider: [(provider: String, plan: String, monthlyCost: Double)] = [],
         grandTotal: Double = 0,
         todayTokens: Int = 0,
+        todayTokensByProvider: [String: Int] = [:],
         thirtyDayTokens: Int = 0,
         utilization: [SubscriptionUtilization] = [],
         costByModel: [ModelCostDetail] = [],
@@ -1114,6 +1117,7 @@ public struct CostSummary: Sendable {
         self.subscriptionByProvider = subscriptionByProvider
         self.grandTotal = grandTotal
         self.todayTokens = todayTokens
+        self.todayTokensByProvider = todayTokensByProvider
         self.thirtyDayTokens = thirtyDayTokens
         self.utilization = utilization
         self.costByModel = costByModel

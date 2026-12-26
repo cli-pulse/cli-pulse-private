@@ -465,7 +465,7 @@
 "dashboard.subscriptions" = "订阅";
 "dashboard.subscription_utilization" = "订阅使用率";
 "dashboard.total_monthly" = "月度合计";
-"dashboard.no_enabled_with_data" = "没有已启用且包含数据的服务商";
+"dashboard.no_enabled_with_data" = "今天还没有统计到 token 或费用";
 
 /* ── 设置补充 (i18n sweep) ── */
 "settings.show_cost_summary" = "显示费用概览";
@@ -1640,7 +1640,6 @@
 "providers.claude_io_tokens_help" = "输入 + 输出 token。不含缓存读取和缓存写入，但费用预估会按它们各自的单价计入。";
 "providers.io_tokens_help" = "输入 + 输出 token。输入是否包含缓存输入，取决于服务商的统计口径。";
 "providers.no_scan_help" = "此时间窗口暂无本地扫描数据。";
-"providers.api_token_count_help" = "由服务商 API 报告的 token 数。";
 "common.disabled" = "已禁用";
 "providers.percent_used" = "已使用 %d%%";
 "providers.resets_in" = "%@重置";

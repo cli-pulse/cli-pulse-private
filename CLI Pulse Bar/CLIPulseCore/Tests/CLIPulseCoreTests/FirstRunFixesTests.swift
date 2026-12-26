@@ -121,7 +121,7 @@ final class FirstRunFixesTests: XCTestCase {
         XCTAssertEqual(codex.quota, 100, "the scan replaced the collector's row")
         XCTAssertEqual(codex.remaining, 60)
         XCTAssertEqual(codex.tiers.count, 1)
-        XCTAssertEqual(codex.today_usage, 40, "a quota row's utilization was overwritten with tokens")
+        XCTAssertEqual(codex.today_usage, 3_300, "today's tokens are the scan's, with a quota beside them too")
         XCTAssertEqual(codex.estimated_cost_today, 2.25, accuracy: 1e-9, "the scan no longer prices the row")
     }
 

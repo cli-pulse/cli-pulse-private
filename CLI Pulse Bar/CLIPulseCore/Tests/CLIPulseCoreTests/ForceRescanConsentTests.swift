@@ -236,7 +236,7 @@ final class ForceRescanConsentTests: XCTestCase {
         XCTAssertEqual(Set(state.providers.map(\.provider)), ["Claude", "Codex"])
         let shown = try XCTUnwrap(state.providers.first { $0.provider == "Codex" })
         XCTAssertEqual(shown.remaining, 60)
-        XCTAssertEqual(shown.today_usage, 40)
+        XCTAssertEqual(shown.today_usage, 1_200)
         XCTAssertEqual(shown.estimated_cost_today, 1.5, accuracy: 1e-9)
         let dashboard = try XCTUnwrap(state.dashboard)
         XCTAssertEqual(dashboard.provider_breakdown.map(\.provider), ["Codex", "Claude"])

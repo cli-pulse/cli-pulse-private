@@ -109,19 +109,30 @@ final class CostSummaryFallbackTests: XCTestCase {
         XCTAssertEqual(state.costSummary.utilization.first?.utilizationPercent, 0)
     }
 
-    func testFallbackUsesWeekTimes4_3WhenThirtyDayMissing() {
+    /// 1.68: a month is no longer made out of one week. It was $43 here, in the
+    /// Cost Summary and against the plan's price.
+    func testAWeekIsNotMadeIntoThirtyDays() {
         let state = AppState()
         state.providerConfigs = [ProviderConfig(kind: .claude, isEnabled: true)]
-        // No 30-day, but weekly cost = $10 → extrapolated 30-day = 43.
         state.providers = [usage("Claude", plan: "Pro", weekCost: 10)]
         state.costUsageScanResult = nil
 
         state.updateCostSummary()
 
         XCTAssertEqual(state.costSummary.utilization.count, 1)
-        XCTAssertEqual(state.costSummary.utilization.first?.apiEquivCost ?? 0, 43.0, accuracy: 0.001)
-        // $43 / $20 = 215%
-        XCTAssertEqual(state.costSummary.utilization.first?.utilizationPercent ?? 0, 215, accuracy: 0.01)
+        XCTAssertEqual(state.costSummary.utilization.first?.apiEquivCost, 0)
+        XCTAssertEqual(state.costSummary.utilization.first?.utilizationPercent, 0)
+        XCTAssertEqual(state.costSummary.thirtyDayTotal, 0)
+        XCTAssertTrue(state.costSummary.thirtyDayByProvider.isEmpty)
+
+        // The same beside a log scan, for a provider this Mac does not scan.
+        state.costUsageScanResult = CostUsageScanResult(entries: [
+            .init(date: DateRange.ymd(Date()), provider: "Codex", model: "x",
+                  inputTokens: 10, cachedTokens: 0, outputTokens: 1, costUSD: 2),
+        ])
+        state.updateCostSummary()
+        XCTAssertEqual(state.costSummary.thirtyDayTotal, 2, accuracy: 0.001)
+        XCTAssertEqual(state.costSummary.thirtyDayByProvider.map(\.provider), ["Codex"])
     }
 
     // MARK: - completeRefresh provider_breakdown fallback

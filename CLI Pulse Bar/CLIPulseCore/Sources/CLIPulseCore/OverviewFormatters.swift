@@ -134,9 +134,9 @@ public enum OverviewFormatters {
     /// filtered+sorted list from `rankedProviderBreakdown`).
     ///
     /// Scaling by cost is more honest than scaling by `usage` because
-    /// `usage` semantics vary across providers (quota %, billable tokens,
-    /// server-aggregated cache reads — see v1.10.7 investigation). Cost is
-    /// the one cross-provider comparable metric.
+    /// what a token holds and costs varies across providers (the account's
+    /// count has Claude's cache reads in it — see v1.10.7 investigation). Cost
+    /// is the one cross-provider comparable metric.
     ///
     /// A provider with nonzero `usage` but zero `estimated_cost` (free tier,
     /// unreliable server cost) is given `minVisibleCostBarFraction` so it

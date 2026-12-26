@@ -528,11 +528,10 @@ public struct ProviderMetadata: Codable, Sendable {
 
 /// Usage data for a single provider, used by both cloud sync and local collectors.
 ///
-/// **Semantic convention for `today_usage` / `week_usage`:**
-/// These fields store **percentages** (0–100) representing how much of the
-/// provider's quota window has been consumed. Collectors that produce
-/// absolute token/request counts should convert to percentages before
-/// constructing this struct. This ensures all providers are comparable in UI.
+/// **Semantic convention for `today_usage` / `week_usage` and the costs:**
+/// Tokens and US dollars counted by day (session logs, the account). A
+/// collector's own value is its vendor's window;
+/// `DataRefreshManager.combineCollectorSources` clears it.
 public struct ProviderUsage: Codable, Identifiable, Sendable {
     public let provider: String
     @SaturatingInt public var today_usage: Int
@@ -574,14 +573,6 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
     var limitUsed: Int {
         let headline = quota.flatMap { q in remaining.map { q - $0 } } ?? 0
         return max(0, ([headline] + tiers.map { $0.quota - $0.remaining }).max() ?? 0)
-    }
-
-    /// Whether `today_usage` / `week_usage` are tokens the provider's own
-    /// collector counted, so that 0 is a count. A quota provider's are a
-    /// percentage. A row without metadata comes from the process scan
-    /// (`LocalScanner`), which counts nothing.
-    public var countsItsOwnTokens: Bool {
-        metadata.map { !$0.supports_quota } ?? false
     }
 
     public init(
