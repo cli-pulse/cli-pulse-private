@@ -101,7 +101,7 @@ final class ClaudeOAuthInjectorTests: XCTestCase {
         XCTAssertEqual((oauth["scopes"] as? [String])?.count, 2, "scopes must survive")
     }
 
-    func test_refreshFailure_fallsBackToStoredToken() throws {
+    func test_expiredToken_refreshFails_handsOverNothing() throws {
         let url = try writeCreds([
             "accessToken": "stale-access",
             "refreshToken": "rt-old",
@@ -109,10 +109,19 @@ final class ClaudeOAuthInjectorTests: XCTestCase {
         ])
         let http = MockHTTP()
         http.response = (401, Data("{}".utf8))  // refresh rejected
-        // Two endpoints tried, both fail → fall back to the stored token.
-        let token = ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http)
-        XCTAssertEqual(token, "stale-access")
+        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http),
+                     "an expired token would get the session refused; claude's own sign-in may be good")
         XCTAssertEqual(http.callCount, 2, "console then api fallback")
+    }
+
+    func test_expiredToken_withoutRefreshToken_handsOverNothing() throws {
+        let url = try writeCreds([
+            "accessToken": "stale-access",
+            "expiresAt": ms(Date().addingTimeInterval(-60)),
+        ])
+        let http = MockHTTP()
+        XCTAssertNil(ClaudeOAuthInjector.resolveAccessToken(fileURL: url, http: http))
+        XCTAssertEqual(http.callCount, 0, "nothing to renew with")
     }
 
     func test_noRefreshToken_andExpired_returnsNil() throws {
