@@ -1480,6 +1480,22 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(again.waitReason, .approval)
     }
 
+    /// Another tool of its turn has ended since. That is no turn of the second
+    /// terminal, whose status is newer than it.
+    func test_a_tool_result_after_a_request_does_not_hide_it() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 33
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(idleSince: 30, ["status": "waiting", "waitingFor": "permission prompt"])
+        try writeRecord(pid: 102, start: later, idleSince: 36)
+        try append(lines([C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 29), C.toolResult(at: 35)]),
+                   to: claudeLog("s-1"), at: 36)
+        await index.refresh(changed: [claudeLog("s-1").path])
+        let digest = try await digest("s-1", index)
+        XCTAssertEqual(digest.state, .needsYou)
+        XCTAssertEqual(digest.waitReason, .approval)
+    }
+
     /// A terminal left at a prompt or a menu, or stopped at work, while the
     /// session went on in another.
     func test_a_turn_that_ended_in_the_second_terminal_waits() async throws {

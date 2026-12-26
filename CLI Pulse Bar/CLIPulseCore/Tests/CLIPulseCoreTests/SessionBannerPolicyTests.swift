@@ -179,6 +179,19 @@ final class SessionBannerPolicyTests: XCTestCase {
     }
 
     /// Nor does a wait in between that was over before it had a banner.
+    /// A session open in two terminals: a turn ends in one, then the request
+    /// left in the other is the session's wait again.
+    func testAWaitThatComesBackAfterAnotherIsNotRepeated() {
+        var policy = started()
+        let request = [session(.approval)], turn = [session(.finished, since: 30)]
+        XCTAssertEqual(
+            banners(&policy, [(0, request), (3, request), (31, turn), (34, turn), (60, request), (63, request),
+                              (70, turn), (73, turn)]),
+            ["+a", "-a", "+a", "-a"])
+        let next = [session(.approval, since: 90)]
+        XCTAssertEqual(banners(&policy, [(91, next), (94, next)]), ["+a"], "a request of its own")
+    }
+
     func testAWaitNeverShownDoesNotMakeTheLastOneNew() {
         var policy = started()
         let finished = [session(.finished)]
