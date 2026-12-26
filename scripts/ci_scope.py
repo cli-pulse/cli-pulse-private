@@ -13,9 +13,10 @@ from __future__ import annotations
 import re
 import sys
 
-# Documents, What's New, and the App Store texts and screenshots. Not every
-# .txt: the apps ship ThirdPartyNotices.txt.
-TEXT = re.compile(r".*\.md|docs/.*|whatsnew_[^/]*(/.*|\.txt)|CLI Pulse Bar/(appstore|screenshots)/.*")
+# The documents at the top and in docs/, What's New, and the App Store texts and
+# screenshots. Not every .md: a package may read one as a resource or in a test.
+# Not every .txt: the apps ship ThirdPartyNotices.txt.
+TEXT = re.compile(r"[^/]+\.md|docs/.*|whatsnew_[^/]*(/.*|\.txt)|CLI Pulse Bar/(appstore|screenshots)/.*")
 
 
 def needs_apps(paths: list[str]) -> bool:

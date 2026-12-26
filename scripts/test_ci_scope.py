@@ -50,7 +50,9 @@ for shipped in (
     "scripts/ci_scope.py",
     ".github/workflows/swift-ci.yml",
     "CLI Pulse Bar/設定.swift",
-    # Only the folders at the top of the repository are text.
+    # .md files, docs/ and whatsnew_* are text only at the top of the repository.
+    "HelperSwift/Tests/HelperKitTests/x.md",
+    f"{CORE}/Resources/x.md",
     "HelperSwift/docs/x.swift",
     "HelperSwift/whatsnew_1/x.swift",
 ):
