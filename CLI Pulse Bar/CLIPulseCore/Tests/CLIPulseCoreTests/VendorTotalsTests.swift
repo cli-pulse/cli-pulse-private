@@ -24,9 +24,13 @@ final class VendorTotalsTests: XCTestCase {
 
     // MARK: - Fixtures
 
-    private nonisolated static let openRouter = OpenRouterCollector().buildResult(
-        credits: .init(totalCredits: 50, totalUsage: 19),
-        keyInfo: .init(limit: 20, usage: 5, rateLimitRequests: nil, rateLimitInterval: nil))
+    private nonisolated static let openRouter = openRouter(bought: 50, used: 19)
+    /// With a key that may spend 20 dollars and has spent 5.
+    private nonisolated static func openRouter(bought: Double, used: Double) -> CollectorResult {
+        OpenRouterCollector().buildResult(
+            credits: .init(totalCredits: bought, totalUsage: used),
+            keyInfo: .init(limit: 20, usage: 5, rateLimitRequests: nil, rateLimitInterval: nil))
+    }
     private nonisolated static let mistral = MistralCollector.buildResult(.init(
         totalCost: 1.2345, currency: "EUR", currencySymbol: "€", totalTokens: 1_234, startDate: nil, endDate: nil))
     private nonisolated static let bedrock = BedrockCollector.buildResult(spend: 8.5, region: "us-east-1", budget: 100)
@@ -296,6 +300,9 @@ final class VendorTotalsTests: XCTestCase {
     func testEachTotalHasItsWord() {
         let lines: [(CollectorResult, String)] = [
             (Self.openRouter, "$19.00/$50.00 used"),
+            // A key's limit alone: "$0.00/$0.00 used" stood under its bar.
+            (Self.openRouter(bought: 0, used: 0), "$5.00/$20.00 used"),
+            (Self.openRouter(bought: 0, used: 6), "$5.00/$20.00 used"),
             (Self.kilo(bought: 20, left: 13, pass: 19, passUsed: 4), "$7.00/$20.00 used"),
             // A Kilo Pass alone: "$0.00/$0.00 used" stood under a used bar.
             (Self.kilo(bought: 0, left: 0, pass: 19, passUsed: 4), "$4.00/$19.00 used"),

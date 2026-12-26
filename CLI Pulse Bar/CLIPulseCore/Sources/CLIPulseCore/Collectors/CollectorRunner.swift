@@ -376,7 +376,7 @@ public enum CollectorRunner {
         // results. `CollectorDataKind` says so itself: `.credits` is "a
         // credit-based balance", `.statusOnly` is "local status only, no quota
         // model". Those collectors report their payload in `status_text` —
-        // "$12.34 / $50.00", "12.5 req/min · 4300 tok/min" — and hardcode
+        // "$12.34/$50.00 used", "12.5 req/min · 4300 tok/min" — and hardcode
         // today/week/quota/remaining to zero-or-nil on their SUCCESS path.
         //
         // Feeding those five fields to the counter predicate therefore called

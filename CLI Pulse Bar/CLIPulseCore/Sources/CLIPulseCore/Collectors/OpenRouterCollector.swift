@@ -121,6 +121,9 @@ public struct OpenRouterCollector: ProviderCollector, Sendable {
         let remainingUnits = Int(credits.balance * scale)
         let usedUnits = Int(credits.totalUsage * scale)
 
+        func usd(_ value: Double) -> String { String(format: "$%.2f", value) }
+        var statusText = CollectorStatusText.usedOf(usd(credits.totalUsage), usd(credits.totalCredits))
+
         var tiers: [TierDTO] = []
         tiers.append(TierDTO(
             name: "Credits",
@@ -139,6 +142,8 @@ public struct OpenRouterCollector: ProviderCollector, Sendable {
                 remaining: Int(keyRemaining * scale),
                 reset_time: nil
             ))
+            // A key's limit without bought credits: the limit is what is used.
+            if credits.totalCredits <= 0 { statusText = CollectorStatusText.usedOf(usd(keyUsage), usd(keyLimit)) }
         }
 
         let usage = ProviderUsage(
@@ -154,8 +159,7 @@ public struct OpenRouterCollector: ProviderCollector, Sendable {
             plan_type: "Credits",
             reset_time: nil,
             tiers: tiers,
-            status_text: CollectorStatusText.usedOf(
-                String(format: "$%.2f", credits.totalUsage), String(format: "$%.2f", credits.totalCredits)),
+            status_text: statusText,
             trend: [],
             recent_sessions: [],
             recent_errors: [],
