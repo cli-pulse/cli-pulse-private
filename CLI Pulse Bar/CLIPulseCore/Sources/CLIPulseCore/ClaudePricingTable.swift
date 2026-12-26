@@ -15,6 +15,8 @@ import Foundation
 /// Each row is written in the page's column order, per million tokens: base
 /// input, 5-minute cache write, 1-hour cache write, cache hit, output (`row`).
 ///
+/// Prices compared with the vendor's page for CLI Pulse 1.67 on 2026-12-23.
+///
 /// Until 1.56 the Mac table stopped at Claude Opus 5, Sonnet 5 and Fable 5.
 /// Claude Opus 5.5 ($4 / $20, cache hits $0.20) borrowed Opus 5's $5 / $25
 /// and $0.50, and Fable 5.1 (cache hits $0.25) borrowed Fable 5's $1, so the

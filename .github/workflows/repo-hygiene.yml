@@ -112,6 +112,10 @@ jobs:
       # and the PR most likely to touch PRIVACY.md is a docs-only one.
       - run: bash scripts/check_privacy_version.sh
       - run: bash scripts/test_check_privacy_version.sh
+      # The same for the price tables: each names the release it was last
+      # compared with the vendor's page for, so that no release forgets to look.
+      - run: bash scripts/check_prices_version.sh
+      - run: bash scripts/test_check_prices_version.sh
       # 1.63: the apps and CLIPulseCore's tests must resolve the same
       # sentry-cocoa, or the crash-report scrubber's tests run against an SDK
       # the apps do not ship (1.62: 9.12.1 vs 9.11.0). Here for the same reason

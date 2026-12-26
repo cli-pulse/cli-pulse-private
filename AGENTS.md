@@ -121,6 +121,42 @@ changed, it reports the file out of date: run it without `--check` and commit
 the result. A new dependency's license goes in by itself; give it a name and a
 line on what it is used for in the script's tables.
 
+## The release PR: prices
+
+The cost estimates use two tables in `CLIPulseCore`: `ClaudePricingTable.swift`
+and `CodexPricingTable.swift`. Each names the version it was last compared for,
+and `scripts/check_prices_version.sh` (Repo Hygiene, every PR) fails until that
+is the version of the release. In the release PR of a new major.minor, compare
+them with the vendors' pages:
+
+```bash
+curl -fsS https://platform.claude.com/docs/en/about-claude/pricing.md | grep -E '^(\||#{2,4} |\*<sup)'
+curl -fsS https://developers.openai.com/api/docs/pricing.md | grep -E '^(\||#{2,4} |\*<sup)'
+```
+
+- **Claude:** "Model pricing" (its columns are in the table's order) and "Fast
+  mode pricing". "Long context pricing" is text: read it on the page.
+- **OpenAI:** "Standard", "Fast" and "Ultrafast". The columns are input, output,
+  cached input, cache write for 30 minutes and for 12 hours, then the same five
+  for long context. A promotion and its end date are a sentence below a table:
+  read that on the page.
+- If a command prints nothing, the page moved: open it in a browser.
+- A model that Claude Code or Codex can use and the table does not have gets a
+  row. A changed price gets a new row from its date, and the old one stays for
+  the days before it (`superseded`).
+- After a change, raise the version of the stored costs, once per release:
+  `costUsageCachePricingVersion` for Claude, `costUsageCodexCacheRulesVersion`
+  for Codex (`CostUsageCache.swift`). Take the next number that neither of the
+  two has used, add its line to the history there, and update the tests that pin
+  them: `CostUsageCacheIOTests`, `ClaudePricingTableTests` and
+  `CodexTokenAccountingTests`.
+- Compare the plan prices in `SubscriptionPricing.swift` by eye, in a browser:
+  https://claude.com/pricing and https://openai.com/chatgpt/pricing.
+
+Then set the line `Prices compared with the vendor's page for CLI Pulse X.Y on
+YYYY-MM-DD.` in both tables, also when no price changed. A patch release changes
+nothing.
+
 ## Releasing a version to the App Store — the order
 
 **The version bump PR sets the policy's version.** Moving MARKETING_VERSION to
