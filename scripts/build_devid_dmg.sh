@@ -52,7 +52,7 @@
 #   0  success
 #   1  argument error
 #   2  prerequisite missing
-#   3  signing failure, or a build without crash symbols
+#   3  the app could not be built or signed, or it has no crash symbols
 #   4  dmg build failure
 #   5  notarization failure
 #   6  the DMG is finished, but its crash symbols could not be sent to Sentry

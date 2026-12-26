@@ -38,8 +38,10 @@ BIN="$TMP/bin"
 SENTRYBIN="$TMP/bin-sentry"
 mkdir -p "$BIN" "$SENTRYBIN"
 
-# sentry-cli: refuses a call without the token or without symbols in the folder,
-# as the real one does. FAKE_SENTRY=down fails the upload, norelease the rest.
+# sentry-cli: refuses a call without the token, as the real one does, and one
+# without symbols in the folder (the real one only prints a line and exits 0, so
+# the script has to look itself). FAKE_SENTRY=down fails the upload, norelease
+# the rest.
 cat > "$SENTRYBIN/sentry-cli" <<'SH2'
 #!/bin/bash
 echo "sentry-cli $*" >> "$CALLS"
@@ -264,6 +266,16 @@ check "store: ... before xcodebuild, with the archives in place" \
     eval '[ ! -s "$CALLS" ] && [ -d "$STORE/CLIPulse-iOS.xcarchive/dSYMs/App.app.dSYM" ]'
 run "$WITH" "$STORE_SCRIPT" macos --no-sentry
 check "store: ... also with --no-sentry" code 2
+
+# An archive without symbols is a broken build, not a Sentry that is down: no
+# command could send them later.
+fresh
+run "$WITH" FAKE_DSYM=none "$STORE_SCRIPT" ios --upload
+check "store: an archive without symbols stops before the upload" \
+    eval 'code 1 && says "the archive has no *.dSYM" && ! called UPLOADED && [ ! -e "$note" ]'
+run "$WITHOUT" FAKE_DSYM=none "$STORE_SCRIPT" ios --no-sentry
+check "store: ... also with --no-sentry, without a command that cannot work" \
+    eval 'code 1 && says "the archive has no *.dSYM" && no says "To send them"'
 
 fresh; old_archive
 while read -r args; do

@@ -102,12 +102,19 @@ BUILD_NUM="$(_read_build_setting CURRENT_PROJECT_VERSION)"
 # --no-sentry, the build goes on, and the last lines name the command that sends
 # them. After a failure it is also in $NOT_SENT, relative to that file's folder,
 # so that it stays right when the archive and the file are moved together.
+# An archive without symbols is a broken build: there is nothing to send later,
+# so this stops before the upload.
 # Args: $1 = path to .xcarchive, $2 = sentry project slug.
 NOT_SENT_COMMANDS=""
 SEND_FAILED=false
 send_symbols() {
     local DSYMS="$1/dSYMs"
     local COMMAND
+    if ! ls -d "$DSYMS"/*.dSYM >/dev/null 2>&1; then
+        echo "  ERROR: the archive has no *.dSYM, so no crash report of it could be read." >&2
+        echo "  (Release must emit DEBUG_INFORMATION_FORMAT=dwarf-with-dsym.)" >&2
+        return 1
+    fi
     COMMAND="$(printf '%q' "$SEND_CRASH_SYMBOLS") --project $2 --release $VERSION+$BUILD_NUM"
     if [[ "$NO_SENTRY" == false ]]; then
         if "$SEND_CRASH_SYMBOLS" --project "$2" --release "$VERSION+$BUILD_NUM" "$DSYMS"; then
