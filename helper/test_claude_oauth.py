@@ -591,6 +591,22 @@ def test_a_file_that_cannot_be_read_is_a_failed_write(creds_file, clock, monkeyp
     assert endpoint.sent == ["sk-ant-ort01-OLD"]
 
 
+def test_a_folder_that_cannot_be_opened_is_a_failed_write(creds_file, clock, caplog):
+    """The file is not gone, so nobody signed out."""
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint(_NEW_PAIR)
+
+    def answer(req, timeout=10):
+        creds_file.parent.chmod(0)
+        return endpoint(req, timeout)
+
+    try:
+        assert co.resolve_fresh_claude_access_token(urlopen=answer) == _FRESH_AT
+    finally:
+        creds_file.parent.chmod(0o700)
+    assert "was NOT saved to disk" in caplog.text
+
+
 # ── two starts at the same moment ───────────────────────────────────
 
 
@@ -655,6 +671,16 @@ def test_a_second_start_does_not_send_the_refresh_token_the_first_one_used(
 
 
 # ── a refresh token is sent once ────────────────────────────────────
+
+
+@pytest.mark.parametrize("refresh", [{}, {"refresh_token": "sk-ant-ort01-OLD"}], ids=["none", "the same"])
+def test_a_refresh_token_that_was_not_replaced_is_sent_again(creds_file, clock, refresh):
+    """It is still the good one, and the new access token is soon over."""
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint({"access_token": "sk-ant-oat01-SHORT", "expires_in": 200, **refresh}, _NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == "sk-ant-oat01-SHORT"
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    assert endpoint.sent == ["sk-ant-ort01-OLD", "sk-ant-ort01-OLD"]
 
 
 _MAYBE_USED = {

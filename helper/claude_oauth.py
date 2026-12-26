@@ -87,8 +87,8 @@ _REFRESH_TIMEOUT_SECS = 6
 # timeout, a dropped connection, a 500), or refuses it, it is not sent to the
 # second endpoint, nor by the second resolve of the same session start. A later
 # start may try again: if the token was used, nothing more is lost. The same
-# goes for one that was just used and is still in the file, because the new one
-# could not be saved.
+# goes for one that was just replaced and is still in the file, because the new
+# one could not be saved.
 _RESEND_AFTER_SECS = 60
 _sent: dict[str, Any] = {"token": None, "at": 0.0}
 
@@ -289,12 +289,14 @@ def refresh_claude_token(
                 data = json.loads(resp.read())
             at = data.get("access_token")
             if isinstance(at, str) and at.startswith("sk-ant-oat"):
-                if not data.get("refresh_token"):
+                rotated = data.get("refresh_token")
+                if not rotated:
                     # Endpoint normally rotates; a missing one means we keep
                     # the prior refresh token (correct iff it wasn't rotated).
                     logger.debug("claude refresh returned no rotated refresh_token")
+                elif rotated != refresh_token:
+                    _sent.update(token=refresh_token, at=_now())
                 logger.debug("claude token refresh succeeded via %s", endpoint)
-                _sent.update(token=refresh_token, at=_now())
                 return data
             logger.debug("claude refresh via %s returned no usable token", endpoint)
             break
@@ -313,7 +315,13 @@ def _login_changed(doc: dict | None, sent_refresh: str) -> bool:
     was refreshed, or none, or is gone. A file that is there and cannot be
     read does not say so."""
     if doc is None:
-        return not os.path.exists(_CREDENTIALS_FILE)
+        try:
+            os.stat(_CREDENTIALS_FILE)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            pass
+        return False
     return _refresh_of(_oauth_of(doc) or {}) != sent_refresh
 
 
