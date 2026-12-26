@@ -133,9 +133,7 @@ public enum AlertPresentation {
     /// The tier name goes through the same display mapper the provider cards
     /// use, so one window reads the same wherever it appears.
     private static func quota(_ a: AlertRecord) -> Text? {
-        guard a.type == "Quota Warning", a.id.hasPrefix("quota-"),
-              let m = capture(a.message,
-                              #"^Quota window '(.+)' is (\d+)% used \((\d+)% remaining\)(?: \(resets (.+)\))?\.$"#)
+        guard a.type == "Quota Warning", a.id.hasPrefix("quota-"), let m = capture(a.message, quotaPattern)
         else { return nil }
         let tier = L10n.quotaTier.localized(m[0])
         let used = m[1]
@@ -152,6 +150,17 @@ public enum AlertPresentation {
         return Text(title: L10n.alertKind.quotaTitle(provider, tier, used),
                     message: message,
                     recognized: true)
+    }
+
+    private static let quotaPattern =
+        #"^Quota window '(.+)' is (\d+)% used \((\d+)% remaining\)(?: \(resets (.+)\))?\.$"#
+
+    /// 1.68: when the period ends that a quota alert is about, or nil if its
+    /// limit has no reset time. The alert is the only record of what the user
+    /// saw: the limit may have been read again since.
+    static func quotaReset(of alert: AlertRecord) -> Date? {
+        guard alert.id.hasPrefix("quota-"), let m = capture(alert.message, quotaPattern), m.count > 3 else { return nil }
+        return AlertGenerator.resetDate(m[3])
     }
 
     /// Tauri desktop only — the Apple apps never generate these, but they sync

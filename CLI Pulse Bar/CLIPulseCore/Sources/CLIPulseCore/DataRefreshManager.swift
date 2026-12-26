@@ -366,6 +366,9 @@ internal final class DataRefreshManager {
     /// sleep of ten minutes or more would read as `refresh_stuck`.
     private let uptime: () -> TimeInterval
     nonisolated static func systemUptime() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+    /// 1.68: wall time for the quota alerts and what the user does with them.
+    /// Tests set it.
+    var clock: () -> Date = { Date() }
     private var refreshTimer: Timer?
     /// Internal read for tests: they await the refresh a request started.
     private(set) var refreshTask: Task<Void, Never>?
@@ -429,9 +432,14 @@ internal final class DataRefreshManager {
     /// feed (resolved/aged-out alerts drop off naturally) and the quota
     /// thresholds usage is past (`announce`). A quota window that was not read
     /// keeps its IDs, except dismissed and snoozed ones; the local route keeps
-    /// the account's other ones too.
+    /// the account's other ones too. 1.68: once a window's reset has passed,
+    /// its IDs count for nothing (`quotaWindowResetsKey`).
     private static let previousAlertIDsKey = "cli_pulse_previous_alert_ids_v1"
     private static let previousSuppressionKeysKey = "cli_pulse_previous_alert_suppression_keys_v1"
+    /// 1.68: the quota windows read so far, by how the ids of their alerts
+    /// begin, with the last reset time read of each, or 0. An alert's id does
+    /// not say which period it is about; this does.
+    private static let quotaWindowResetsKey = "cli_pulse_quota_window_resets_v1"
     private var previousAlertIDs: Set<String> = {
         guard let arr = UserDefaults.standard.stringArray(forKey: DataRefreshManager.previousAlertIDsKey) else {
             return []
@@ -466,10 +474,15 @@ internal final class DataRefreshManager {
     /// same quota window, repeated CPU spikes) notify only once per
     /// group until the group ages out of the feed. This prevents
     /// "I know I'm working on this project, stop telling me" spam.
-    private func unseen(_ alerts: [AlertRecord]) -> [AlertRecord] {
-        var seenSuppressionThisCycle: Set<String> = previousSuppressionKeys
+    ///
+    /// `over`: the quota windows that have started again (`quotaWindowKey`).
+    /// What was seen of them was about the period before.
+    private func unseen(_ alerts: [AlertRecord], over: Set<String>) -> [AlertRecord] {
+        func isOver(_ id: String) -> Bool { AlertGenerator.quotaWindowKey(ofAlertID: id).map(over.contains) ?? false }
+        let seen = previousAlertIDs.filter { !isOver($0) }
+        var seenSuppressionThisCycle = previousSuppressionKeys.filter { !isOver($0) }
         return alerts.filter { alert in
-            guard !alert.is_resolved, !previousAlertIDs.contains(alert.id) else { return false }
+            guard !alert.is_resolved, !seen.contains(alert.id) else { return false }
             if let suppKey = alert.suppression_key, !suppKey.isEmpty {
                 if seenSuppressionThisCycle.contains(suppKey) { return false }
                 seenSuppressionThisCycle.insert(suppKey)
@@ -478,10 +491,25 @@ internal final class DataRefreshManager {
         }
     }
 
-    /// Shows the banners of `new` that the settings let through and remembers
-    /// `all` as seen. `forgets`: whether an alert seen before that is not in
-    /// `all` is over; if it comes back, it is new. That of a quota window that
-    /// was not read is not over, unless it is dismissed or snoozed.
+    /// Shows the banners of what is new in `all`, as far as the settings let
+    /// them through, and remembers `all` as seen. An alert seen before that is
+    /// not in `all` is over; if it comes back, it is new. That of a quota
+    /// window that was not read is not over, unless it is dismissed or snoozed.
+    ///
+    /// Only a quota threshold crossed from now on gets a banner:
+    /// - The first reading of a window announces nothing: it may have been
+    ///   past a threshold for days. 1.68: with an account too.
+    /// - A provider that could not be read has no alerts in this refresh. They
+    ///   are not over, and are not new when the next reading has them again.
+    /// - 1.68: they are new in the window's next period, also if nothing read it
+    ///   below the threshold in between (a Mac asleep, a closed app). It has
+    ///   begun when the last reset time read has passed and this reading's is
+    ///   later, by more than an hour: some are worked out from "time left" or
+    ///   from rounded text. One that moves on with every reading never passes
+    ///   while refreshes go on.
+    ///
+    /// `listsAccount`: `all` is the whole list of the account's other alerts.
+    /// The local route knows only this Mac's quotas, and keeps those as seen.
     ///
     /// `passed`: `AlertGenerator.passedQuotaAlertIDs`. A window's alert is for
     /// the highest threshold it is past, so the lower ones are recorded with
@@ -490,13 +518,22 @@ internal final class DataRefreshManager {
     /// that after a snooze an alert is new.
     ///
     /// 1.67: both or neither. An alert recorded as seen without its
-    /// banner would never get one. False: this refresh may not announce.
-    @discardableResult
+    /// banner would never get one, nor would a period that began.
     private func announce(
-        _ new: [AlertRecord], of all: [AlertRecord], passed: Set<String>, context: Context, callbacks: Callbacks,
-        forgets: (String) -> Bool
-    ) -> Bool {
-        guard callbacks.announcesAlerts() else { return false }
+        _ all: [AlertRecord], passed: Set<String>, suppressed: Set<String>, of providers: [ProviderUsage],
+        listsAccount: Bool, now: Date, context: Context, callbacks: Callbacks
+    ) {
+        guard callbacks.announcesAlerts() else { return }
+        let read = AlertGenerator.quotaReadings(of: providers, now: now)
+        var resets = UserDefaults.standard.dictionary(forKey: Self.quotaWindowResetsKey) as? [String: Double] ?? [:]
+        let over = Set(read.filter { prefix, reading in
+            guard let last = resets[prefix], last > 0, last <= now.timeIntervalSince1970, let next = reading.reset
+            else { return false }
+            return next.timeIntervalSince1970 > last + 3600
+        }.keys)
+        let new = unseen(all, over: over).filter { alert in
+            AlertGenerator.quotaWindowKey(ofAlertID: alert.id).map { resets[$0] != nil } ?? true
+        }
         if context.notificationsEnabled {
             for alert in new where AlertNotificationPolicy.shouldNotify(
                 alertType: alert.type,
@@ -505,6 +542,10 @@ internal final class DataRefreshManager {
             ) {
                 callbacks.sendNotification(alert)
             }
+        }
+        func forgets(_ id: String) -> Bool {
+            suppressed.contains(id)
+                || (AlertGenerator.quotaWindowKey(ofAlertID: id).map { read[$0] != nil } ?? listsAccount)
         }
         updatePreviousAlertIDs(previousAlertIDs.filter { !forgets($0) }.union(all.map(\.id)).union(passed))
         // Persist the suppression keys that are still ACTIVE in this
@@ -517,34 +558,18 @@ internal final class DataRefreshManager {
                     .compactMap { $0.suppression_key }
                     .filter { !$0.isEmpty })
         )
-        return true
+        for (prefix, reading) in read {
+            let last = resets[prefix] ?? 0
+            // A banner from a reading without a reset time, after the last
+            // known one has passed, was this period's. With the old time kept,
+            // the next reading that has one would bring a second.
+            let told = last <= now.timeIntervalSince1970 && new.contains { AlertGenerator.quotaWindowKey(ofAlertID: $0.id) == prefix }
+            resets[prefix] = reading.reset?.timeIntervalSince1970 ?? (told ? 0 : last)
+        }
+        UserDefaults.standard.set(resets, forKey: Self.quotaWindowResetsKey)
+        // 1.67's list of the windows read, without their reset times.
+        UserDefaults.standard.removeObject(forKey: "cli_pulse_local_quota_windows_v1")
     }
-
-    #if os(macOS)
-    private static let localQuotaWindowsKey = "cli_pulse_local_quota_windows_v1"
-
-    /// 1.67: the quota banners of a Mac that is signed out or not paired. Up
-    /// to 1.66 it only listed the alerts.
-    ///
-    /// Only a threshold crossed from now on gets one:
-    /// - The first reading of a window announces nothing: it may have been
-    ///   past a threshold for days.
-    /// - A provider that could not be read has no alerts in this refresh. They
-    ///   are not over, and are not new when the next reading has them again.
-    private func announceLocal(
-        _ alerts: [AlertRecord], passed: Set<String>, suppressed: Set<String>, of providers: [ProviderUsage],
-        context: Context, callbacks: Callbacks
-    ) {
-        let read = Set(providers.flatMap(AlertGenerator.quotaAlertPrefixes))
-        let known = Set(UserDefaults.standard.stringArray(forKey: Self.localQuotaWindowsKey) ?? [])
-        let new = unseen(alerts).filter { alert in known.contains { alert.id.hasPrefix($0) } }
-        guard announce(
-            new, of: alerts, passed: passed, context: context, callbacks: callbacks,
-            forgets: { id in suppressed.contains(id) || read.contains { id.hasPrefix($0) } }
-        ), !read.isSubset(of: known) else { return }
-        UserDefaults.standard.set(Array(known.union(read)), forKey: Self.localQuotaWindowsKey)
-    }
-    #endif
 
     #if os(macOS)
     private var helperSyncObserver: NSObjectProtocol?
@@ -1066,12 +1091,14 @@ internal final class DataRefreshManager {
             var augmentedAlerts = alertData
             let suppressedIDs = await callbacks.activeSuppressedAlertIDs()
             let thresholds = AlertThresholdsStore.load().asArray
+            let quotaNow = clock()
             let quotaAlertDicts = AlertGenerator.evaluateQuotaAlerts(
                 providers: costAdjustedProviders,
-                thresholds: thresholds
+                thresholds: thresholds,
+                now: quotaNow
             )
             let passedQuotaAlertIDs = AlertGenerator.passedQuotaAlertIDs(
-                providers: costAdjustedProviders, thresholds: thresholds
+                providers: costAdjustedProviders, thresholds: thresholds, now: quotaNow
             ).subtracting(suppressedIDs)
             let existingIDs = Set(alertData.map(\.id))
             for dict in quotaAlertDicts {
@@ -1082,7 +1109,6 @@ internal final class DataRefreshManager {
                 }
             }
 
-            let newAlerts = unseen(augmentedAlerts)
             // iter22 + iter23: drop stale/artifact cloud rows and
             // merge fresh local JSONL synthesized sessions so paired
             // macOS users see Codex/Claude activity even on the
@@ -1171,13 +1197,9 @@ internal final class DataRefreshManager {
                 )
             }
             #endif
-            let readQuotaWindows = Set(costAdjustedProviders.flatMap(AlertGenerator.quotaAlertPrefixes))
             announce(
-                newAlerts, of: augmentedAlerts, passed: passedQuotaAlertIDs, context: context, callbacks: callbacks,
-                forgets: { id in
-                    !id.hasPrefix("quota-") || suppressedIDs.contains(id)
-                        || readQuotaWindows.contains { id.hasPrefix($0) }
-                })
+                augmentedAlerts, passed: passedQuotaAlertIDs, suppressed: suppressedIDs, of: costAdjustedProviders,
+                listsAccount: true, now: quotaNow, context: context, callbacks: callbacks)
 
             // Evaluate budget alerts server-side as a structured best-effort
             // child. UI/loading still finish first, but the refresh cannot
@@ -1660,12 +1682,14 @@ internal final class DataRefreshManager {
         var alerts: [AlertRecord] = []
         let suppressedIDsLocal = await callbacks.activeSuppressedAlertIDs()
         let thresholds = AlertThresholdsStore.load().asArray
+        let quotaNow = clock()
         let quotaAlertDicts = AlertGenerator.evaluateQuotaAlerts(
             providers: providers,
-            thresholds: thresholds
+            thresholds: thresholds,
+            now: quotaNow
         )
         let passedQuotaAlertIDs = AlertGenerator.passedQuotaAlertIDs(
-            providers: providers, thresholds: thresholds
+            providers: providers, thresholds: thresholds, now: quotaNow
         ).subtracting(suppressedIDsLocal)
         for dict in quotaAlertDicts {
             if let rec = AlertGenerator.makeAlertRecord(from: dict),
@@ -1751,7 +1775,7 @@ internal final class DataRefreshManager {
 
         // v1.10.1 P2 fix (Gemini-caught): a brief local-mode detour must not
         // wipe the dedupe cache, or the NEXT cloud refresh re-fires every
-        // unresolved alert on cold launch or mode switch (`announceLocal`).
+        // unresolved alert on cold launch or mode switch (`listsAccount`).
         let runtime = localRuntime
         let uploaded = await withTaskGroup(
             of: LocalUpload.self,
@@ -1796,9 +1820,9 @@ internal final class DataRefreshManager {
                 }
             }
 
-            announceLocal(
-                alerts, passed: passedQuotaAlertIDs, suppressed: suppressedIDsLocal, of: providers, context: context,
-                callbacks: callbacks)
+            announce(
+                alerts, passed: passedQuotaAlertIDs, suppressed: suppressedIDsLocal, of: providers,
+                listsAccount: false, now: quotaNow, context: context, callbacks: callbacks)
             callbacks.applyPayload(payload)
             callbacks.afterRefresh()
             callbacks.setLoading(false)
@@ -3446,9 +3470,16 @@ extension AppState {
         }
         // Locally-generated alerts (id prefix `quota-`) don't exist server-side,
         // so `api.resolveAlert` would no-op and the alert would re-fire on the
-        // next quota evaluation. Persist a permanent local suppression instead.
+        // next quota evaluation. Persist a local suppression instead. 1.68: to
+        // the reset the alert names, for that is the period the user saw. It
+        // used to be 180 days, in which the limit was silent at that threshold.
         if alert.id.hasPrefix("quota-") {
-            suppressAlert(id: alert.id, until: .distantFuture)
+            let now = dataRefreshManager.clock()
+            suppressAlert(
+                id: alert.id,
+                until: AlertPresentation.quotaReset(of: alert)
+                    .map { AlertSuppression.end(ofPeriodThatResetsAt: $0, dismissedAt: now) } ?? .distantFuture,
+                now: now)
             if let idx = alerts.firstIndex(where: { $0.id == alert.id }) {
                 alerts.remove(at: idx)
             }
@@ -3495,7 +3526,8 @@ extension AppState {
             return
         }
         if alert.id.hasPrefix("quota-") {
-            suppressAlert(id: alert.id, until: Date().addingTimeInterval(Double(minutes) * 60))
+            let now = dataRefreshManager.clock()
+            suppressAlert(id: alert.id, until: now.addingTimeInterval(Double(minutes) * 60), now: now)
             if let idx = alerts.firstIndex(where: { $0.id == alert.id }) {
                 alerts.remove(at: idx)
             }
@@ -3512,7 +3544,7 @@ extension AppState {
     // MARK: - Local alert suppression helpers (v1.9.3, extended v1.9.7 P1-3)
 
     /// Persist a local-only suppression for an alert ID. `Date.distantFuture`
-    /// means "never reappear" (until threshold ratchets up, which makes a new ID).
+    /// means "until something ends it" (`bindResolvedQuotaAlerts`).
     /// v1.9.7 P1-3: records `dismissedAt = now` so distantFuture entries can
     /// be recycled after `permanentSuppressionRetentionDays`.
     public func suppressAlert(id: String, until: Date, now: Date = Date()) {
@@ -3535,6 +3567,16 @@ extension AppState {
         suppressedAlertIDs = result.kept
         if suppressedAlertIDs.count != before { saveSuppressedAlertIDs() }
         return result.active
+    }
+
+    /// 1.68: ties the quota alerts resolved for good to the period just read
+    /// (`AlertSuppression.bindingPermanent`), those of earlier versions among them.
+    private func bindResolvedQuotaAlerts(to providers: [ProviderUsage]) {
+        let bound = AlertSuppression.bindingPermanent(
+            suppressedAlertIDs, to: AlertGenerator.quotaReadings(of: providers, now: dataRefreshManager.clock()))
+        guard bound != suppressedAlertIDs else { return }
+        suppressedAlertIDs = bound
+        saveSuppressedAlertIDs()
     }
 
     public func saveSuppressedAlertIDs() {
@@ -4846,6 +4888,8 @@ extension AppState {
             applyPayload: { [weak self] payload in
                 guard let self else { return }
                 self.applyRefreshPayload(payload, startedAtScanGeneration: startedAtScan)
+                // The raw figures: those on screen are changed for display.
+                self.bindResolvedQuotaAlerts(to: payload.providers)
                 #if os(macOS)
                 // 1.67: from the raw figures, as the alerts, for the rows on
                 // screen. Not after a sign-out or "Not now" meanwhile.
@@ -4870,7 +4914,8 @@ extension AppState {
                 self?.lastError = message
             },
             activeSuppressedAlertIDs: { @MainActor [weak self] in
-                self?.activeSuppressedAlertIDs() ?? []
+                guard let self else { return [] }
+                return self.activeSuppressedAlertIDs(now: self.dataRefreshManager.clock())
             },
             setNeedsFolderAccess: setNeedsFolderAccess,
             setScanVerdict: setScanVerdict,

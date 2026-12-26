@@ -253,7 +253,8 @@ public enum AlertGenerator {
     ///
     /// - thresholds: percentage points at which to fire (default 50/80/95).
     /// - now: the alerts' `created_at`, the refresh that raised them. Demo
-    ///   passes its own refresh, which is a little before the present.
+    ///   passes its own refresh, which is a little before the present. 1.68: a
+    ///   window whose reset has passed by then has no alert (`currentWindows`).
     /// - Returns dictionaries shaped like the other alert generators (compatible
     ///   with `AlertRecord` decoding upstream).
     public static func evaluateQuotaAlerts(
@@ -267,7 +268,7 @@ public enum AlertGenerator {
         let sortedThresholds = thresholds.sorted(by: >) // highest first
 
         for provider in providers {
-            for tier in quotaWindows(of: provider) {
+            for tier in currentWindows(of: provider, now: date) {
                 // `QuotaPercent` is the rule the provider cards and the Watch
                 // read the same window with. It gives the numbers this alert
                 // always printed, so stored titles and messages do not change.
@@ -334,22 +335,52 @@ public enum AlertGenerator {
 
     /// 1.67: the ids of `evaluateQuotaAlerts` for every threshold a window is
     /// past. The alert itself is only the one of the highest.
-    static func passedQuotaAlertIDs(providers: [ProviderUsage], thresholds: [Int]) -> Set<String> {
+    static func passedQuotaAlertIDs(providers: [ProviderUsage], thresholds: [Int], now: Date) -> Set<String> {
         Set(thresholds
-            .flatMap { evaluateQuotaAlerts(providers: providers, thresholds: [$0]) }
+            .flatMap { evaluateQuotaAlerts(providers: providers, thresholds: [$0], now: now) }
             .compactMap { $0["id"] as? String })
     }
 
-    /// 1.67: how the ids of this provider's quota alerts begin, one for each
-    /// window it reports; the threshold follows.
-    static func quotaAlertPrefixes(_ provider: ProviderUsage) -> [String] {
-        let windows: [String]
-        if !provider.tiers.isEmpty {
-            windows = provider.tiers.filter { $0.quota > 0 }.map(\.name)
-        } else {
-            windows = (provider.quota ?? 0) > 0 && provider.remaining != nil ? ["Overall"] : []
+    /// 1.68: `quotaWindows` without those whose reset time has passed. Such a
+    /// row is an old reading, the last one the server got from a Mac that is
+    /// asleep: it says nothing about the period that has begun since. Not for
+    /// `QuotaResetNotices`, which looks at every window.
+    private static func currentWindows(of provider: ProviderUsage, now: Date) -> [QuotaWindow] {
+        quotaWindows(of: provider).filter { window in resetDate(window.reset).map { $0 > now } ?? true }
+    }
+
+    /// 1.68: a window's reset time, or nil without one: a vendor's own words
+    /// ("in 5 days"), and the epoch that some collectors make of a missing one.
+    static func resetDate(_ raw: String?) -> Date? {
+        raw.flatMap(sharedISO8601Parse).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+    }
+
+    /// 1.68: what `evaluateQuotaAlerts` reads of each window, by how the ids of
+    /// its alerts begin; the threshold follows. Of two windows with one name,
+    /// the fuller; of two as full, the one that resets last.
+    static func quotaReadings(of providers: [ProviderUsage], now: Date) -> [String: (used: Int, reset: Date?)] {
+        var readings: [String: (used: Int, reset: Date?)] = [:]
+        for provider in providers {
+            for window in currentWindows(of: provider, now: now) {
+                guard let used = QuotaPercent.usedAndLeft(quota: window.quota, remaining: window.remaining)?.used
+                else { continue }
+                let prefix = "quota-\(provider.provider)-\(window.name)-"
+                let reset = resetDate(window.reset)
+                if let other = readings[prefix],
+                   (other.used, other.reset ?? .distantPast) >= (used, reset ?? .distantPast) { continue }
+                readings[prefix] = (used, reset)
+            }
         }
-        return windows.map { "quota-\(provider.provider)-\($0)-" }
+        return readings
+    }
+
+    /// 1.68: the key in `quotaReadings` of the window a quota alert is about: its
+    /// id without the threshold. Not `hasPrefix`: a name may have a "-" too, and
+    /// "gpt-5" is not "gpt-5-codex". Nil for any other alert.
+    static func quotaWindowKey(ofAlertID id: String) -> String? {
+        guard id.hasPrefix("quota-"), let dash = id.lastIndex(of: "-"), Int(id[id.index(after: dash)...]) != nil
+        else { return nil }
+        return String(id[...dash])
     }
 
     /// Convert one of the dictionary alerts emitted above into an

@@ -12,10 +12,11 @@ public enum AlertSuppression {
     public static let legacyKey  = "cli_pulse_suppressed_alert_ids_v1"
     public static let currentKey = "cli_pulse_suppressed_alert_ids_v2"
 
-    /// Persistent "never reappear" suppressions (i.e. `Date.distantFuture`)
-    /// are recycled this long after the user dismissed them, so stale IDs
-    /// don't pile up forever in UserDefaults. Time-boxed snoozes expire
-    /// naturally via their `until` date and ignore this constant.
+    /// Permanent suppressions (i.e. `Date.distantFuture`) are recycled this
+    /// long after the user dismissed them, so stale IDs don't pile up forever
+    /// in UserDefaults. Time-boxed snoozes expire naturally via their `until`
+    /// date and ignore this constant. 1.68: a resolved quota alert is permanent
+    /// only while its limit has no reset time (`bindingPermanent`).
     public static let permanentRetentionDays: Double = 180
 
     public struct Entry: Equatable, Sendable {
@@ -26,12 +27,45 @@ public enum AlertSuppression {
             self.dismissedAt = dismissedAt
         }
         /// Heuristic: anything suppressed for more than 50 years is a
-        /// `Date.distantFuture` sentinel ("never reappear"). Those entries
+        /// `Date.distantFuture` sentinel ("permanent"). Those entries
         /// are recycled after `permanentRetentionDays` instead of their
         /// bogus far-future `until`.
         public var isPermanent: Bool {
             until.timeIntervalSince(dismissedAt) > 50 * 365 * 24 * 3600
         }
+    }
+
+    /// 1.68: until when a quota alert resolved at `dismissedAt` stays away: its
+    /// limit's reset. Five minutes more, because a muted alert is not kept as
+    /// seen: a mute that ends seconds before the provider's reset would bring a
+    /// banner for the period that is ending. A reset may be a yearly plan's;
+    /// not longer than a permanent entry lasts.
+    static func end(ofPeriodThatResetsAt reset: Date, dismissedAt: Date) -> Date {
+        min(reset.addingTimeInterval(5 * 60), dismissedAt.addingTimeInterval(permanentRetentionDays * 24 * 3600))
+    }
+
+    /// 1.68: `entries`, in which the permanent ones of quota alerts end with
+    /// what has been read of their limits (`AlertGenerator.quotaReadings`).
+    /// Permanent is what was resolved up to 1.67, which said nothing about a
+    /// period, and an alert without a reset time.
+    ///
+    /// Usage below the alert's threshold ends the entry now, a reset time ends
+    /// it then. Without either, or if the limit was not read, it stays.
+    static func bindingPermanent(
+        _ entries: [String: Entry], to readings: [String: (used: Int, reset: Date?)]
+    ) -> [String: Entry] {
+        var bound = entries
+        for (id, entry) in entries where entry.isPermanent {
+            guard let window = AlertGenerator.quotaWindowKey(ofAlertID: id), let threshold = Int(id.dropFirst(window.count)),
+                  let reading = readings[window] else { continue }
+            if reading.used < threshold {
+                bound[id] = nil
+            } else if let reset = reading.reset {
+                bound[id] = Entry(
+                    until: end(ofPeriodThatResetsAt: reset, dismissedAt: entry.dismissedAt), dismissedAt: entry.dismissedAt)
+            }
+        }
+        return bound
     }
 
     /// Pure prune logic — no `UserDefaults` or `AppState` instance needed.

@@ -340,6 +340,7 @@ final class QuotaResetNoticesTests: XCTestCase {
         "cli_pulse_notifications", "cli_pulse_session_quota_notifications", AlertThresholdsStore.key,
         LocalScanConsentStore.key, LocalScanConsentStore.v2Key, AppState.localModeEnabledKey,
         "cli_pulse_previous_alert_ids_v1", "cli_pulse_previous_alert_suppression_keys_v1", "cli_pulse_local_quota_windows_v1",
+        "cli_pulse_quota_window_resets_v1",
     ]
     private var savedDefaults: [(String, Any?)] = []
 
