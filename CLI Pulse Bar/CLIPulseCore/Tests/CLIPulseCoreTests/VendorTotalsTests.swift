@@ -98,11 +98,13 @@ final class VendorTotalsTests: XCTestCase {
         return AccountScopedCollectorResult(accountID: config.accountID, config: config, result: result)
     }
 
-    private nonisolated static func pass(_ results: [CollectorResult]) -> AccountCollectorPass {
+    private nonisolated static func pass(
+        _ results: [CollectorResult], unread: KeyValuePairs<ProviderKind, CollectorOutcome> = [:]
+    ) -> AccountCollectorPass {
         AccountCollectorPass(runs: results.map {
             let scoped = scoped($0)
             return AccountCollectorRun(config: scoped.config, outcome: .producedData, scopedResult: scoped)
-        })
+        } + unread.map { AccountCollectorRun(config: ProviderConfig(kind: $0), outcome: $1, scopedResult: nil) })
     }
 
     private nonisolated static func entry(
@@ -114,11 +116,11 @@ final class VendorTotalsTests: XCTestCase {
               inputTokens: input, cachedTokens: cached, outputTokens: output, costUSD: cost)
     }
 
-    /// One refresh whose collectors answered `results`, the helper's `helper`,
-    /// and what it published.
+    /// One refresh whose collectors answered `results`, or nothing for the
+    /// reason in `unread`, the helper's `helper`, and what it published.
     private func refresh(
-        signedIn: Bool, results: [CollectorResult], helper: [CollectorResult] = [],
-        log: [CostUsageScanResult.DailyEntry] = [],
+        signedIn: Bool, results: [CollectorResult], unread: KeyValuePairs<ProviderKind, CollectorOutcome> = [:],
+        helper: [CollectorResult] = [], log: [CostUsageScanResult.DailyEntry] = [],
         account: String = "[]", accountTotals: String = "{}"
     ) async throws -> DataRefreshManager.RefreshPayload {
         let config = URLSessionConfiguration.ephemeral
@@ -132,7 +134,7 @@ final class VendorTotalsTests: XCTestCase {
             _ = await api.installExternalAuthenticatedSession(
                 accessToken: "token", refreshToken: "refresh", userID: "user-a", transitionGeneration: 1)
         }
-        let pass = Self.pass(results)
+        let pass = Self.pass(results, unread: unread)
         let manager = DataRefreshManager(
             api: api, localRuntime: .outcomeTest(
                 costEntries: log, pass: pass,
@@ -692,6 +694,26 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(state.statusOnlyProviders, ["Volcano Engine", "Codebuff"])
         state.applySignedOutState()
         XCTAssertEqual(state.statusOnlyProviders, [])
+    }
+
+    /// A card kept for the reason it has no figures is this Mac's alone. One
+    /// whose usage is in this Mac's logs is not: that is sent, for each of the
+    /// 30 days.
+    func testACardKeptForItsReasonIsThisMacs() async throws {
+        let unread: KeyValuePairs<ProviderKind, CollectorOutcome> = [
+            .codex: .notReady(.loginExpired), .gemini: .notReady(.antigravityNotShown)]
+        let nothingRead = try await refresh(signedIn: true, results: [], unread: unread)
+        XCTAssertEqual(sources(nothingRead), ["Codex": .local, "Gemini": .local])
+        XCTAssertEqual(try quotasSent(), [])
+
+        for daysAgo in [0, 10] {
+            let logged = try await refresh(
+                signedIn: true, results: [], unread: unread, log: [Self.entry("Codex", daysAgo: daysAgo)])
+            XCTAssertEqual(sources(logged), ["Codex": .merged, "Gemini": .local], "\(daysAgo) days ago")
+        }
+        let known = try await refresh(
+            signedIn: true, results: [], unread: unread, account: #"[{"provider":"Codex","quota":100,"remaining":40}]"#)
+        XCTAssertEqual(sources(known), ["Codex": .api, "Gemini": .local])
     }
 
     /// What was measured first stands: a status is not put over it, and a

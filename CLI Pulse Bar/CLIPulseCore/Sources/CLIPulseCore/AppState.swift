@@ -2742,7 +2742,8 @@ public final class AppState: ObservableObject {
             } else if isLocalMode {
                 effectiveSource = .local
             } else if locallySupplementedProviders.contains(usage.provider) {
-                // 1.68: nothing on the card of a status alone is the account's.
+                // 1.68: nothing on the card of a status alone, or of a reason
+                // for no figures, is the account's.
                 effectiveSource = statusOnlyProviders.contains(usage.provider) ? .local : .merged
             } else {
                 effectiveSource = .api

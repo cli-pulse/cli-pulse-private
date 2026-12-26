@@ -81,7 +81,7 @@ internal final class DataRefreshManager {
         let alerts: [AlertRecord]
         let locallySupplementedProviders: Set<String>
         /// 1.68: those of them the account has no part in: a status alone is
-        /// never sent to it.
+        /// never sent to it, nor is the reason a card has no figures.
         var statusOnlyProviders: Set<String> = []
         let tierLimitWarning: String?
         let lastRefresh: Date
@@ -1052,10 +1052,12 @@ internal final class DataRefreshManager {
             let supplementedProviders = supplementedByCollectors.union(
                 Set(shownProviders.map(\.provider)).subtracting(resolvedProviders.map(\.provider))
             )
-            // Not with a limit or a balance read in the same pass: that is sent.
-            let statusOnlyProviders = supplementedByCollectors.subtracting(
-                localResults.filter { $0.dataKind != .statusOnly }.map(\.usage.provider)
-            )
+            // Also a card kept for the reason it has no figures. Not with a
+            // limit or a balance read in the same pass, nor with usage in this
+            // Mac's logs: those are sent.
+            let statusOnlyProviders = supplementedProviders
+                .subtracting(localResults.filter { $0.dataKind != .statusOnly }.map(\.usage.provider))
+                .subtracting(scanResult?.entries.map(\.provider) ?? [])
             // v1.9.3: bridge JSONL scan → per-provider cost/token fields.
             let costAdjustedProviders = Self.applyCostScan(to: shownProviders, scan: scanResult)
             #else
