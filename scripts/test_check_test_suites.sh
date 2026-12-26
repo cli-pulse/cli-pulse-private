@@ -69,6 +69,12 @@ XCTAssertTrue(source.contains(#"UserDefaults(suiteName: "BTests")"#))
 SWIFT
 expect_pass "the product's group, a name built on a suite's, a folder, comments and strings" --root "$T"
 
+new_tree; cat > "$T/$CORE/BTests.swift" <<'SWIFT'
+defaults = UserDefaults(suiteName: TestFiles.suite("BTests"))!
+func files() { let suite = "a-folder-\(UUID().uuidString)" }
+SWIFT
+expect_pass "a folder called suite, next to a call of TestFiles.suite(" --root "$T"
+
 # Rule 1: a literal after `suiteName:`.
 rejects "a literal with a UUID" 1 <<'SWIFT'
 defaults = UserDefaults(suiteName: "BTests-\(UUID().uuidString)")!
@@ -99,6 +105,18 @@ SWIFT
 rejects "a name with its type, passed after forName: only" 1 <<'SWIFT'
 let name: String = "BTests.\(UUID().uuidString)"
 defaults.removePersistentDomain(forName: name)
+SWIFT
+rejects "a property passed as Self.suite" 1 <<'SWIFT'
+static let suite = "BTests-\(UUID().uuidString)"
+defaults = UserDefaults(suiteName: Self.suite)!
+SWIFT
+rejects "a property passed as self.suite, after forName: only" 1 <<'SWIFT'
+private let suite = "BTests-\(UUID().uuidString)"
+defaults.removePersistentDomain(forName: self.suite)
+SWIFT
+rejects "a property passed with its class's name" 1 <<'SWIFT'
+static let suite = "BTests-\(UUID().uuidString)"
+defaults = UserDefaults(suiteName: BTests.suite)!
 SWIFT
 
 new_tree; printf 'let suite = "h-\\(UUID().uuidString)"\nlet store = UserDefaults(suiteName: suite)\n' >> "$T/$HELPER/HTests.swift"

@@ -13,11 +13,12 @@ WHAT FAILS, in the Swift tests of CLIPulseCore and HelperSwift:
      product's own group) and a name built on another one, "\\(suite).privacy",
      without a UUID of its own;
   2. a literal with a UUID that is assigned to a name the file passes after
-     `suiteName:` or `forName:`.
+     `suiteName:` or `forName:`, also as `Self.name` or `SomeTests.name`.
 Comments and the text of strings do not count, and line breaks do not matter.
 
-It does not see a name put together with `+` or passed on by a function. The
-last step of the core tests in swift-ci.yml looks for the files themselves.
+It does not see a name put together with `+`, a UUID kept in a variable first,
+or a name passed on by a function. The last step of the core tests in
+swift-ci.yml looks for the files themselves.
 
 Pure Python on purpose: repo-hygiene runs on Linux.
 
@@ -39,7 +40,8 @@ FOLDERS = ("CLI Pulse Bar/CLIPulseCore/Tests/CLIPulseCoreTests", "HelperSwift/Te
 HELPER = "TestFiles.swift"
 GROUP = '"group.yyh.CLI-Pulse"'
 
-PASSED = re.compile(r"\b(?:suiteName|forName):\s*([A-Za-z_]\w*)")
+# A property counts by its own name; TestFiles.suite( is a call, not a property.
+PASSED = re.compile(r"\b(?:suiteName|forName):\s*(?:(?:self|(?!TestFiles\b)[A-Z]\w*)\.)?([A-Za-z_]\w*)")
 AS_SUITE = re.compile(r"\bsuiteName:$")
 ASSIGNED = re.compile(r"\b([A-Za-z_]\w*)\s*(?::\s*String[!?]?)?\s*=$")
 
@@ -85,7 +87,8 @@ def main() -> int:
         for error in errors:
             print(f"  - {error}")
         print('\nA suite with a name of its own leaves a file in ~/Library/Preferences:\n'
-              'use TestFiles.suite("SomeTests").')
+              'use TestFiles.suite("SomeTests"). (TestFiles.swift is in CLIPulseCoreTests; a\n'
+              'HelperSwift test needs a copy of it.)')
         return 1
     print(f"test suites: OK, {named} names from TestFiles.suite().")
     return 0
