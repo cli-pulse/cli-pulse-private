@@ -37,7 +37,9 @@ It describes CLI Pulse 1.67.
       it by choosing a folder in macOS's own panel. The panel opens from
       Settings › Advanced › CLI Tool Access, from “Allow access to ~/.codex” on
       the Codex card (since 1.57) and, from 1.65, from “Finish setup” and from
-      “Choose Home Folder…” under “Last cloud upload” in Settings;
+      “Choose Home Folder…” under “Last cloud upload” in Settings, and, from
+      1.68, from “Choose .claude Folder…” on the Sessions tab and in
+      Settings › Notifications;
     * the **direct-download build** (from our website or GitHub, and the one
       Homebrew installs), which is not sandboxed and reads the files named in
       this document directly.
