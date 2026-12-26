@@ -258,4 +258,24 @@ final class ActiveProviderCountTests: XCTestCase {
         XCTAssertEqual(count([.claude: .ranButEmpty]), 0)
         XCTAssertEqual(count([.codex: .producedData]), 0, "another tool's collector")
     }
+
+    /// Any use of a limit counts, a cent of 50 dollars too. What is left of a
+    /// balance without a limit, or owed on it, is none.
+    func test_TheLeastUseOfALimitCounts() {
+        for (quota, remaining, counts) in [
+            (5_000_000, 4_999_000, 1), (100, 0, 1), (100, -20, 1), (100, 100, 0), (100, 140, 0),
+            (0, 0, 0), (0, 500, 0), (0, -5, 0), (100, nil, 0),
+        ] as [(Int, Int?, Int)] {
+            let row = ProviderUsage(
+                provider: "OpenRouter", today_usage: 0, week_usage: 0,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                quota: quota, remaining: remaining,
+                status_text: "", trend: [], recent_sessions: [], recent_errors: []
+            )
+            XCTAssertEqual(DataRefreshManager.activeProviderCount(
+                providers: [row], providerConfigs: freshDefaults(), collectorOutcomes: [.openRouter: .producedData]
+            ), counts, "\(String(describing: remaining)) of \(quota)")
+        }
+    }
 }

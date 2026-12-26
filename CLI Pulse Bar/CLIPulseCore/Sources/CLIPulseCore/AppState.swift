@@ -2413,14 +2413,15 @@ public final class AppState: ObservableObject {
 
         func used(_ kind: ProviderKind) -> (limit: Int, tokens: Int) {
             guard let row = usageByKind[kind.rawValue] else { return (0, 0) }
-            return (row.limitUsed, row.today_usage + row.week_usage)
+            return (Int((row.limitUsed * 100).rounded()), row.today_usage + row.week_usage)
         }
 
         // Sort enabled provider kinds by rank asc, then by usage
         // desc, then by `ProviderKind.allCases` index asc for a deterministic
-        // tiebreak. Usage is the used limit; the tokens decide only between
-        // tools whose limits say the same, or that have none in use. The two
-        // are not one scale: 90,000 tokens are not more than 12 %.
+        // tiebreak. Usage is the used share of a limit, in whole percents, as
+        // Claude, Codex and Gemini report theirs; the tokens decide only
+        // between tools whose limits say the same, or that have none in use.
+        // The two are not one scale: 90,000 tokens are not more than 12 %.
         let kindIndex: [ProviderKind: Int] = Dictionary(
             uniqueKeysWithValues: ProviderKind.allCases.enumerated().map { ($0.element, $0.offset) }
         )

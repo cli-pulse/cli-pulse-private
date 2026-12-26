@@ -564,15 +564,19 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
         return min(1.0, Double(used) / Double(quota))
     }
 
-    /// How much of its limits is used, in the limit's own unit: the largest of
-    /// the headline and the windows. 0 when none was read.
+    /// The share of a limit that is used, 0...1: the largest of the headline's
+    /// and the windows'. 0 when none was read. A share, because the vendors
+    /// count their limits in percent, cents or characters.
     ///
-    /// Zed's "Billing Cycle" window counts the days of the month, not use. Zed
-    /// is read only in the Developer ID build, which is always Pro, so the free
-    /// plan's order never sees it.
-    var limitUsed: Int {
-        let headline = quota.flatMap { q in remaining.map { q - $0 } } ?? 0
-        return max(0, ([headline] + tiers.map { $0.quota - $0.remaining }).max() ?? 0)
+    /// Two kinds of window measure no use: Zed's counts the days of the month,
+    /// and ElevenLabs' voice slots are full of voices that are only kept.
+    var limitUsed: Double {
+        func share(_ quota: Int, _ remaining: Int) -> Double {
+            quota > 0 ? min(1, max(0, Double(quota - remaining) / Double(quota))) : 0
+        }
+        let headline = quota.flatMap { q in remaining.map { share(q, $0) } } ?? 0
+        return tiers.filter { !["Billing Cycle", "Voice slots", "Professional voices"].contains($0.name) }
+            .map { share($0.quota, $0.remaining) }.reduce(headline, max)
     }
 
     public init(

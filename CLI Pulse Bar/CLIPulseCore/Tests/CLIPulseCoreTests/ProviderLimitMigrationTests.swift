@@ -324,10 +324,13 @@ final class ProviderLimitMigrationTests: XCTestCase {
         }
     }
 
-    /// 50 dollars bought, 19 used, in the collector's 100,000 units a dollar.
-    private static let openRouter = Tool(
-        kind: .openRouter, today: 1_900_000, week: 1_900_000,
-        tiers: [TierDTO(name: "Credits", quota: 5_000_000, remaining: 3_100_000)])
+    /// 50 dollars bought, 19 used, which is 38 %.
+    private static let openRouter = openRouter(used: 1_900_000)
+    /// In the collector's 100,000 units a dollar: a cent is 1,000.
+    private static func openRouter(used: Int) -> Tool {
+        Tool(kind: .openRouter, today: used, week: used,
+             tiers: [TierDTO(name: "Credits", quota: 5_000_000, remaining: 5_000_000 - used)])
+    }
     private static let claude = Tool.percent(.claude, session: 47, weekly: 30)
     private static let codex = Tool.percent(.codex, session: 20, weekly: 40)
     private static let gemini = Tool.percent(.gemini, session: 12, weekly: 12)
@@ -362,18 +365,68 @@ final class ProviderLimitMigrationTests: XCTestCase {
         }
     }
 
-    /// The largest window counts, in the limit's own unit. A pool that only
-    /// says what is left, and a total without a limit, are no use of a limit.
-    func testLimitUsedIsTheLargestWindow() {
-        XCTAssertEqual(Self.openRouter.row(cleared: true).limitUsed, 1_900_000)
-        XCTAssertEqual(Self.codex.row(cleared: true).limitUsed, 40, "the week's window, not the headline's 20")
-        func limitUsed(_ tiers: [TierDTO]) -> Int {
-            Tool(kind: .openRouter, today: 1_900_000, week: 1_900_000, tiers: tiers).row(cleared: true).limitUsed
+    /// The window used most counts, by its share. A pool that only says what is
+    /// left, and a total without a limit, are no use of a limit.
+    func testLimitUsedIsTheLargestShare() {
+        XCTAssertEqual(Self.openRouter.row(cleared: true).limitUsed, 0.38)
+        XCTAssertEqual(Self.codex.row(cleared: true).limitUsed, 0.4, "the week's window, not the headline's 20 %")
+        // The headline and one window.
+        func limitUsed(quota: Int?, remaining: Int?, _ window: TierDTO? = nil) -> Double {
+            ProviderUsage(
+                provider: "OpenRouter", today_usage: 0, week_usage: 0, estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "", cost_status_week: "", quota: quota, remaining: remaining,
+                tiers: window.map { [$0] } ?? [], status_text: "", trend: [], recent_sessions: [], recent_errors: []
+            ).limitUsed
         }
-        XCTAssertEqual(limitUsed([]), 0)
-        XCTAssertEqual(limitUsed([TierDTO(name: "Credits", quota: 0, remaining: 0)]), 0)
-        XCTAssertEqual(limitUsed([TierDTO(name: "Credits", quota: 0, remaining: 500)]), 0)
-        XCTAssertEqual(limitUsed([TierDTO(name: "Purchased", quota: 700, remaining: 700)]), 0)
+        let cases: [(quota: Int?, remaining: Int?, share: Double)] = [
+            (nil, nil, 0), (nil, 40, 0), (100, nil, 0), (100, 100, 0), (100, 40, 0.6),
+            // More left than the limit, and more used than it.
+            (100, 140, 0), (100, 0, 1), (100, -20, 1),
+            // No limit, only what is left of a balance, or owed.
+            (0, 0, 0), (0, 500, 0), (0, -5, 0),
+        ]
+        for (quota, remaining, share) in cases {
+            let what = "\(String(describing: remaining)) of \(String(describing: quota))"
+            XCTAssertEqual(limitUsed(quota: quota, remaining: remaining), share, what)
+            guard let quota, let remaining else { continue }
+            let window = TierDTO(name: "Credits", quota: quota, remaining: remaining)
+            XCTAssertEqual(limitUsed(quota: nil, remaining: nil, window), share, "window: \(what)")
+            XCTAssertEqual(limitUsed(quota: 100, remaining: 99, window), max(share, 0.01), "beside 1 %: \(what)")
+        }
+        // Days of the month, and voices that are kept.
+        let voices = ElevenLabsCollector().buildResult(.init(
+            tier: "free", characterCount: 500, characterLimit: 10_000,
+            voiceSlotsUsed: 3, professionalVoiceSlotsUsed: 1, voiceLimit: 3, professionalVoiceLimit: 1,
+            currentOverage: nil, status: "active", nextCharacterCountResetUnix: nil))
+        XCTAssertEqual(voices.usage.tiers.map(\.remaining), [9_500, 0, 0], "control: every slot is full")
+        XCTAssertEqual(voices.usage.limitUsed, 0.05)
+        XCTAssertEqual(limitUsed(quota: nil, remaining: nil, TierDTO(name: "Billing Cycle", quota: 100, remaining: 20)), 0)
+    }
+
+    /// A limit counts by its share, whatever its vendor counts it in. A cent of
+    /// 50 dollars, 1,000 units, stood before a percentage of 90, and so did a
+    /// dollar of 20 (Cursor counts cents) and 500 of 100,000 characters.
+    func testTheShareOfALimitDecidesNotItsUnit() throws {
+        let cursor = Tool(kind: .cursor, today: 100, week: 100,
+                          tiers: [TierDTO(name: "Plan", quota: 2_000, remaining: 1_900)])
+        let elevenLabs = Tool(kind: .elevenLabs, today: 500, week: 500,
+                              tiers: [TierDTO(name: "Characters", quota: 100_000, remaining: 99_500)])
+        let busy = [Tool.percent(.claude, session: 90, weekly: 30), .percent(.codex, session: 80, weekly: 10),
+                    .percent(.gemini, session: 75, weekly: 75)]
+        for small in [Self.openRouter(used: 1_000), cursor, elevenLabs] {
+            let result = try pruned((busy + [small]).map { $0.row(cleared: true) }, credentials: [small.kind])
+            XCTAssertEqual(result.kept, [.claude, .codex, .gemini], small.kind.rawValue)
+            XCTAssertEqual(result.switchedOff, 1, small.kind.rawValue)
+        }
+        // By its share OpenRouter stands where the percentages do: 14 % is more
+        // than Gemini's 12, and 10 % is less.
+        for (used, stays, goes) in [(700_000, ProviderKind.openRouter, ProviderKind.gemini),
+                                    (500_000, .gemini, .openRouter)] {
+            let tools = [Self.openRouter(used: used), Self.claude, Self.codex, Self.gemini]
+            let result = try pruned(tools.map { $0.row(cleared: true) }, credentials: [.openRouter])
+            XCTAssertTrue(result.kept.contains(stays), "\(used) units")
+            XCTAssertFalse(result.kept.contains(goes), "\(used) units")
+        }
     }
 
     /// Installed models are no use, so three tools are, and nothing is switched
@@ -421,6 +474,25 @@ final class ProviderLimitMigrationTests: XCTestCase {
             XCTAssertEqual(
                 try keptBesideTwoOthers(codex: (limit, 500_000), gemini: (limit, 90_000)), [.codex], "\(limit) %")
         }
+    }
+
+    /// Claude, Codex and Gemini report whole percents. A limit counted finer
+    /// says the same as theirs up to half a percent, and does not decide
+    /// against a tool with tokens by the rest.
+    func testLessThanAPercentIsNoDifference() throws {
+        func kept(cursorUsed: Int, geminiPercent: Int) throws -> Set<ProviderKind> {
+            let cursor = Tool(kind: .cursor, today: 0, week: 0,
+                              tiers: [TierDTO(name: "Plan", quota: 2_000, remaining: 2_000 - cursorUsed)])
+            var gemini = Tool.percent(.gemini, session: geminiPercent, weekly: geminiPercent).row(cleared: true)
+            gemini.week_usage = 90_000
+            return try pruned(
+                [cursor.row(cleared: true), gemini, Self.claude.row(cleared: true), Self.codex.row(cleared: true)],
+                credentials: [.cursor]).kept.subtracting([.claude, .codex])
+        }
+        XCTAssertEqual(try kept(cursorUsed: 240, geminiPercent: 12), [.gemini], "12 % both")
+        XCTAssertEqual(try kept(cursorUsed: 248, geminiPercent: 12), [.gemini], "12.4 %")
+        XCTAssertEqual(try kept(cursorUsed: 8, geminiPercent: 0), [.gemini], "0.4 % beside a limit that has just started again")
+        XCTAssertEqual(try kept(cursorUsed: 260, geminiPercent: 12), [.cursor], "13 %")
     }
 
     /// Unlike 1.67, which switched StepFun off here: its collector never wrote
