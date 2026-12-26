@@ -86,7 +86,9 @@ _REFRESH_TIMEOUT_SECS = 6
 # A refresh token works once. When a request leaves open whether it was used (a
 # timeout, a dropped connection, a 500), or refuses it, it is not sent to the
 # second endpoint, nor by the second resolve of the same session start. A later
-# start may try again: if the token was used, nothing more is lost.
+# start may try again: if the token was used, nothing more is lost. The same
+# goes for one that was just used and is still in the file, because the new one
+# could not be saved.
 _RESEND_AFTER_SECS = 60
 _sent: dict[str, Any] = {"token": None, "at": 0.0}
 
@@ -292,6 +294,7 @@ def refresh_claude_token(
                     # the prior refresh token (correct iff it wasn't rotated).
                     logger.debug("claude refresh returned no rotated refresh_token")
                 logger.debug("claude token refresh succeeded via %s", endpoint)
+                _sent.update(token=refresh_token, at=_now())
                 return data
             logger.debug("claude refresh via %s returned no usable token", endpoint)
             break

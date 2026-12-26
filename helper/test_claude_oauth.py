@@ -618,6 +618,7 @@ _TWO_STARTS = {
     "renewed for 200 seconds": ([_SHORT_PAIR, _NEW_PAIR], ["sk-ant-oat01-SHORT", _FRESH_AT], ["OLD", "SHORT"]),
     # The used one is still in the file.
     "disk full": ([_NEW_PAIR], [_FRESH_AT, _FRESH_AT], ["OLD"]),
+    "disk full, renewed for 200 seconds": ([_SHORT_PAIR, _NEW_PAIR], ["sk-ant-oat01-SHORT", None], ["OLD"]),
     "another login": ([_NEW_PAIR], [None, "sk-ant-oat01-OTHER"], ["OLD"]),
     "signed out": ([_NEW_PAIR], [None, None], ["OLD"]),
     "file gone": ([_NEW_PAIR], [None, None], ["OLD"]),
@@ -633,7 +634,7 @@ def test_a_second_start_does_not_send_the_refresh_token_the_first_one_used(
     _expired_file(creds_file, clock)
     lock = _WatchedLock()
     monkeypatch.setattr(co, "_refresh_lock", lock)
-    if case == "disk full":
+    if case.startswith("disk full"):
         monkeypatch.setattr(co.os, "replace", lambda *_a: (_ for _ in ()).throw(OSError("disk full")))
     endpoint = _Endpoint(*answers)
     second: list = []
