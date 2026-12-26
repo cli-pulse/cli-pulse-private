@@ -2642,6 +2642,10 @@ public actor APIClient {
     /// app's rows stay: it lists every session, the Companion one for each tool
     /// and project.
     ///
+    /// Only an app row whose id has the start (`local-<pid>-<start>`) counts.
+    /// Until 1.67 the app wrote `local-<pid>` and listed only the newest
+    /// processes, so a session open for hours has the Companion's row alone.
+    ///
     /// By `device`, the row's `device_id`, not its name: every Companion paired
     /// without a name is called "CLI Pulse Helper".
     static func withoutCompanionDoubles(
@@ -2657,7 +2661,8 @@ public actor APIClient {
             return live.contains { ours in
                 guard let own = ours.record.scanProcess, !own.byCompanion,
                       let ownStart = ours.record.startedDate else { return false }
-                return ours.device != theirs.device && own.pid == process.pid
+                return ours.record.id.split(separator: "-").count > 2
+                    && ours.device != theirs.device && own.pid == process.pid
                     && ours.record.provider == theirs.record.provider
                     && abs(ownStart.timeIntervalSince(start)) <= 3
             }

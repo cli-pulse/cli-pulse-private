@@ -41,6 +41,16 @@ final class CompanionDoublesTests: XCTestCase {
         XCTAssertEqual(ids([row("", "local-812-1799992800"), row("companion", "proc-812")]).count, 2, "a row of no known device")
     }
 
+    /// A Mac still on 1.67 uploads only its newest processes, as `local-<pid>`.
+    /// Its Companion's row was the only one of a session open for hours, and
+    /// went with the double.
+    func test_aMacStillOn167KeepsItsCompanionsRows() {
+        let companion = [row("companion", "proc-9001", started: 600), row("companion", "proc-812", provider: "Codex")]
+        XCTAssertEqual(ids([row("app", "local-9001", started: 600)] + companion), ["local-9001", "proc-9001", "proc-812"])
+        XCTAssertEqual(ids([row("app", "local-9001-1799999400", started: 600)] + companion), ["local-9001-1799999400"],
+                       "control: from 1.68 the app lists every session")
+    }
+
     /// Every Companion paired without a name is "CLI Pulse Helper".
     func test_anotherMacsCompanionKeepsItsRows() {
         XCTAssertEqual(ids([row("app", "local-812-1799992800"), row("companion", "proc-812"), row("other", "proc-77")]),
