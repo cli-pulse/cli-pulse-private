@@ -660,7 +660,7 @@ PLATFORM_LABEL = {"IOS": "iOS", "MAC_OS": "macOS"}
 # Mac build cannot offer them, so its What's New may not name them. A tripwire
 # for the obvious wording in each language, not a proof: a sentence can sell
 # the feature without these words, which is what review is for. Latin terms
-# match case-insensitively on word boundaries; the others as plain substrings.
+# match case-insensitively on word boundaries; the others anywhere in the text.
 DEVID_ONLY_TERMS_LATIN: tuple[str, ...] = (
     "Remote Control", "control remoto", "fan control", "fan speed", "fan boost",
     "ventilador", "Read Antigravity", "Leer los límites de Antigravity",
@@ -690,7 +690,8 @@ def _terms_in(text: str, latin: tuple[str, ...], localized: tuple[str, ...]) -> 
         pat = r"(?<![A-Za-z0-9_])" + re.escape(term).replace(r"\ ", r"\s+") + r"(?![A-Za-z0-9_])"
         if re.search(pat, text, flags=re.IGNORECASE):
             hits.append(term)
-    hits.extend(t for t in localized if t in text)
+    # Chinese and Japanese are written with and without a space beside Latin letters.
+    hits.extend(t for t in localized if re.search(re.escape(t).replace(r"\ ", r"\s*"), text))
     return hits
 
 

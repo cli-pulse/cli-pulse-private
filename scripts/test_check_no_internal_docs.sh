@@ -77,16 +77,17 @@ expect 0 "$OK" "the same heading outside docs/release-notes passes"
 for said in 'Start from private `main`.' '`origin` = private source repo' 'the private main branch' \
     'Integration branch in the **private** repo' 'Commit it in the private
 source repo.' '`origin` is private.' 'the private `cli-pulse-private` repo' \
-    'This repository is private.' 'the source repo is **private**'; do
+    'This repository is private.' 'the source repo is **private**' 'the repo is _private_'; do
     fixture; printf '# Guide\n%s\n' "$said" > "$CASE/BRANCHING.md"
     expect 1 "BRANCHING.md — says: " "\"$said\" in a guide fails"
 done
-for guide in AGENTS.md CLAUDE.md MERGE_AND_PUBLISH_RULES.md TASK_START_PROMPT.md 'CLI Pulse Bar/AGENTS.md'; do
+for guide in AGENTS.md CLAUDE.md MERGE_AND_PUBLISH_RULES.md TASK_START_PROMPT.md README.md 'CLI Pulse Bar/AGENTS.md'; do
     fixture; mkdir -p "$CASE/CLI Pulse Bar"; printf '从 private main 新开分支\n' > "$CASE/$guide"
     expect 1 "$guide — says: " "$guide is checked"
 done
 fixture; printf '%s\n' '`cli-pulse-private` (`origin`) is PUBLIC. Start from `main`.' \
-    'cli-pulse/cli-pulse-private main' 'no secret or private key' > "$CASE/AGENTS.md"
+    'cli-pulse/cli-pulse-private main' 'no secret or private key' \
+    'a private report' 'The domain is private.' > "$CASE/AGENTS.md"
 expect 0 "$OK" "the repository's name passes"
 
 echo "check_no_internal_docs: $pass passed, $fail failed"

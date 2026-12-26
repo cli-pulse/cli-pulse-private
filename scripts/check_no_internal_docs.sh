@@ -120,9 +120,10 @@ GUIDES=(
     'CLAUDE.md'
     'MERGE_AND_PUBLISH_RULES.md'
     'TASK_START_PROMPT.md'
+    'README.md'
     'CLI Pulse Bar/AGENTS.md'
 )
-CALLED_PRIVATE='(^|[^-[:alnum:]])private[ *`]+(main|source|repo|cli-pulse-private)|(origin|main|repo|repository|cli-pulse-private)[ *`]+is[ *`]+private'
+CALLED_PRIVATE='(^|[^-[:alnum:]])(private[ *_`]+(main|source|repo|repository|cli-pulse-private)|(origin|main|repo|repository|cli-pulse-private)[ *_`]+is[ *_`]+private)($|[^[:alnum:]])'
 
 # Paths that match a rule above but are deliberately public. Each needs a
 # comment saying why — an unexplained entry is how a gate rots into a no-op.

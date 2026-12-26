@@ -100,7 +100,8 @@ Supabase CI and Python Lint also run on a push, when their files changed.
 - After changing a pull request's base by hand, close and reopen it: a new base
   starts no run.
 - **Xcode.** CI uses the default Xcode of the `macos-15` image; the step "Show
-  Xcode" prints which. Local and store builds use Xcode 27.3, whose SDK is newer.
+  Xcode" prints which. Local and store builds use the Xcode installed on the
+  Mac, whose SDK is newer.
 
 ## The release PR: third-party notices
 
@@ -114,8 +115,8 @@ python3 scripts/generate_third_party_notices.py --checkouts <SourcePackages>/che
 ```
 
 with any resolved checkouts folder (`swift package resolve`'s or Xcode's).
-When a package pin in `CLIPulseCore/Package.resolved`, a folder under
-`CLIPulseCore/Sources/CLIPulseCore/Vendor/` or a bundled web asset's LICENSE
+When a package pin in `CLI Pulse Bar/CLIPulseCore/Package.resolved`, a folder under
+`CLI Pulse Bar/CLIPulseCore/Sources/CLIPulseCore/Vendor/` or a bundled web asset's LICENSE
 changed, it reports the file out of date: run it without `--check` and commit
 the result. A new dependency's license goes in by itself; give it a name and a
 line on what it is used for in the script's tables.
@@ -425,7 +426,8 @@ App Store listing or in the macOS What's New, override or not:
 - reading a provider's sign-in from your browsers (cookie source "Automatic"),
   and the Zed provider;
 - starting Claude Code to read its usage or to renew its sign-in;
-- the in-app updater, and the built-in Swift helper that starts sessions.
+- the in-app updater, the in-app terminal, and the built-in Swift helper that
+  starts sessions.
 
 `DEVID_ONLY_TERMS_*` in `scripts/appstore_listing.py` holds the obvious wording
 in each language. It is a tripwire, not a proof.
@@ -915,8 +917,7 @@ checkout.
 
 By default every checkout with the same packages shares that one directory,
 worktrees included, and also when they build at the same time: nothing holds a
-lock during the build, and neither `capture_ios_screenshots.sh` nor the QA build
-runs under `heavy.sh`. Each build rewrites the directory's `workspace-state.json`,
+lock during the build. Each build rewrites the directory's `workspace-state.json`,
 and two worktrees building on one directory at once has not been measured (only
 one after the other, 2026-10-15). When you build in several
 worktrees concurrently, give each checkout its own root, e.g.

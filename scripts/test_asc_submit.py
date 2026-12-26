@@ -497,7 +497,7 @@ try:
             check(f"{key} in {lproj} names a direct-download-only feature",
                   listing.devid_only_terms_in(text) != [], text)
     # The alert's title is not what a release text calls it.
-    for text in ("CPU alerts for sessions", "会话的 CPU 告警", "工作階段的 CPU 警示",
+    for text in ("CPU alerts for sessions", "会话的 CPU 告警", "会话的CPU告警", "工作階段的 CPU 警示",
                  "セッションの CPU アラート", "세션 CPU 알림", "la alerta de CPU", "alertas de CPU"):
         check(f"\"{text}\" names a direct-download-only feature",
               listing.devid_only_terms_in(text) != [], text)
