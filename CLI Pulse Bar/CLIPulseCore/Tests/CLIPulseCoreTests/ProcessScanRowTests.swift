@@ -1,7 +1,7 @@
 import XCTest
 @testable import CLIPulseCore
 
-/// Every session in the cloud is a process-scan row: `local-<pid>` from
+/// Every session in the cloud is a process-scan row: `local-<pid>-<start>` from
 /// LocalScanner (the Developer ID app's own scan and the LoginItem helper,
 /// which uploads it) and `proc-<pid>` from the Companion CLI and the desktop
 /// app. `hasProcessHeuristicMetrics` and the Sessions tab's tier tested for

@@ -733,7 +733,7 @@ final class ClaudeSignInRenewalProcess: ClaudeSignInRenewalChild {
         "--safe-mode",
         "--tools", "",
         "--strict-mcp-config",
-        "--settings", #"{"remoteControlAtStartup":false,"disableAllHooks":true}"#,
+        "--settings", ClaudeCLIPTYStrategy.ownCheckSettings,
     ]
 
     /// What the app's environment loses: every `ANTHROPIC_*` (an API key or

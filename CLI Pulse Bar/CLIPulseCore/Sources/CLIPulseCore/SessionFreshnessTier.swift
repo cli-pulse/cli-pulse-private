@@ -14,7 +14,7 @@ import Foundation
 ///     artifacts that should never appear in Sessions.
 ///
 /// Evidence axis:
-///   * Process-scan rows (`SessionRecord.isProcessScanRow`): `local-{pid}`
+///   * Process-scan rows (`SessionRecord.isProcessScanRow`): `local-{pid}-{start}`
 ///     from `LocalScanner` (the Developer ID app's own scan, and the
 ///     LoginItem helper's upload), `proc-{pid}` from the Companion CLI
 ///     (`helper/system_collector.py`'s ps-based `collect_sessions()`) and
@@ -114,7 +114,7 @@ public enum SessionFreshnessTierClassifier {
         let age = now.timeIntervalSince(lastActive)
         if age < 0 { return .hidden }    // future timestamp = bad clock data, drop
 
-        // Process-confirmed sessions: `local-<pid>` (LocalScanner) and
+        // Process-confirmed sessions: `local-<pid>-<start>` (LocalScanner) and
         // `proc-<pid>` (the Companion CLI, the desktop app). Testing one
         // prefix left the other "Recent activity" and out of "N running".
         if session.isProcessScanRow {

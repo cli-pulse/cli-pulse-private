@@ -7,6 +7,16 @@ final class LocalScannerTests: XCTestCase {
 
     private let scanner = LocalScanner.shared
 
+    private let liveSecret = LocalScanner.loadProjectHashSecret
+    override func setUp() {
+        super.setUp()
+        LocalScanner.loadProjectHashSecret = { Data(repeating: 7, count: 32) }
+    }
+    override func tearDown() {
+        LocalScanner.loadProjectHashSecret = liveSecret
+        super.tearDown()
+    }
+
     // MARK: - No match
 
     func testNoMatchReturnsNil() {
@@ -244,12 +254,82 @@ final class LocalScannerTests: XCTestCase {
 
     // MARK: - The whole scan, over one process
 
-    /// Runs `check` while the process list holds one real process, whose
-    /// command line names Claude.
+    /// Runs `check` while the process list holds one real process: `/bin/cat`,
+    /// started as `claude`, in `folder`.
     ///
-    /// It waits for the script's first output: `/bin/sh` starts by becoming
-    /// `bash`, and the kernel gives no command line while it does.
-    private func withOneClaudeProcess(_ check: (pid_t) throws -> Void) throws {
+    /// It waits until a byte comes back: the kernel gives no command line while
+    /// a program starts.
+    private func withOneClaudeProcess(in folder: URL? = nil, _ check: (pid_t) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clipulse-scan-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let link = directory.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/bin/cat")
+
+        let process = Process()
+        process.executableURL = link
+        process.currentDirectoryURL = folder
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        defer { process.terminate(); process.waitUntilExit() }
+        input.fileHandleForWriting.write(Data([10]))
+        XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 1).count, 1, "the process did not start")
+
+        let pid = process.processIdentifier
+        try withProcessList([pid]) { try check(pid) }
+    }
+
+    /// Runs `check` while the kernel's list is `pids`, reported as `count` of
+    /// them.
+    private func withProcessList(_ pids: [pid_t], count: Int32? = nil, _ check: () throws -> Void) rethrows {
+        let saved = LocalScanner.procListAllPidsImpl
+        defer { LocalScanner.procListAllPidsImpl = saved }
+        LocalScanner.procListAllPidsImpl = { buffer, _ in
+            for (index, pid) in pids.enumerated() { buffer?[index] = pid }
+            return (count ?? Int32(pids.count), 0)
+        }
+        try check()
+    }
+
+    private func kernelStart(of pid: pid_t) throws -> Int {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        XCTAssertEqual(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size), size)
+        return Int(info.pbi_start_tvsec)
+    }
+
+    /// `proc_listallpids` returns how many pids it wrote, newest first. It was
+    /// taken for bytes, so only the newest quarter was read and a session went
+    /// missing as soon as enough programs had started after it.
+    func testTheOldestProcessOfTheListIsFound() throws {
+        try withOneClaudeProcess { pid in
+            withProcessList([pid_t](repeating: getpid(), count: 7) + [pid]) {
+                XCTAssertEqual(scanner.scan().sessions.map(\.provider), ["Claude"], "the end of the list was not read")
+            }
+            // A list longer than the buffer is cut, never read past its end.
+            withProcessList([pid], count: 100_000) {
+                XCTAssertEqual(scanner.scan().sessions.count, 1)
+            }
+        }
+    }
+
+    /// The id is the process and its start: the account keeps an id's project
+    /// and provider, so another process given the same pid needs another id.
+    func testASessionsIdIsItsPidAndStartInEveryScan() throws {
+        try withOneClaudeProcess { pid in
+            let started = try kernelStart(of: pid)
+            // The first scan is often in the process's first second, in which
+            // `started_at` is a second early.
+            XCTAssertEqual(scanner.scan().sessions.map(\.id), ["local-\(pid)-\(started)"])
+            while Int(Date().timeIntervalSince1970) < started + 2 { Thread.sleep(forTimeInterval: 0.05) }
+            XCTAssertEqual(scanner.scan().sessions.map(\.id), ["local-\(pid)-\(started)"], "the next scan gave it another id")
+        }
+    }
+
+    func testAToolsNameInAnArgumentIsNoSession() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "echo; read line", "claude"]
@@ -259,15 +339,32 @@ final class LocalScannerTests: XCTestCase {
         try process.run()
         defer { process.terminate() }
         XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 1).count, 1, "the script did not start")
-
-        let saved = LocalScanner.procListAllPidsImpl
-        defer { LocalScanner.procListAllPidsImpl = saved }
-        let pid = process.processIdentifier
-        LocalScanner.procListAllPidsImpl = { buffer, _ in
-            buffer?.pointee = pid
-            return (Int32(MemoryLayout<pid_t>.size), 0)
+        withProcessList([process.processIdentifier]) {
+            XCTAssertEqual(scanner.listProcesses(nowEpoch: 2_000_000_000).map(\.arguments.last), ["claude"],
+                           "the process is not in the list; this test checks nothing")
+            XCTAssertEqual(scanner.scan().sessions.map(\.name), [])
         }
-        try check(pid)
+    }
+
+    /// What the grouping rests on: the parent, the start and the terminal. And
+    /// another user's process, here launchd, is none of ours.
+    func testTheKernelsAccountOfAProcess() throws {
+        try withOneClaudeProcess { pid in
+            let terminal = open("/dev/tty", O_RDONLY | O_NOCTTY)
+            defer { if terminal >= 0 { close(terminal) } }
+            let started = try kernelStart(of: pid)
+            try withProcessList([1, pid]) {
+                let rows = scanner.listProcesses(nowEpoch: started + 90)
+                XCTAssertEqual(rows.map(\.pid), [pid])
+                let row = try XCTUnwrap(rows.first)
+                XCTAssertEqual(row.ppid, getpid())
+                XCTAssertEqual(row.startedAt, started)
+                XCTAssertEqual(row.age, 90)
+                XCTAssertEqual(row.hasTerminal, terminal >= 0)
+                XCTAssertEqual(row.path, "/bin/cat")
+                XCTAssertEqual(row.arguments.map { ($0 as NSString).lastPathComponent }, ["claude"])
+            }
+        }
     }
 
     /// A session that has run a moment, without a cost, and a provider row that
@@ -278,7 +375,8 @@ final class LocalScannerTests: XCTestCase {
             let result = scanner.scan()
 
             let session = try XCTUnwrap(result.sessions.first, "the scan did not list the process")
-            XCTAssertEqual(session.id, "local-\(pid)")
+            XCTAssertTrue(session.id.hasPrefix("local-\(pid)-"), session.id)
+            XCTAssertEqual(session.name, "claude")
             XCTAssertEqual(session.provider, "Claude")
             XCTAssertEqual(session.total_usage, 500, "the floor; it has run a moment")
             XCTAssertEqual(session.estimated_cost, 0)
@@ -303,10 +401,7 @@ final class LocalScannerTests: XCTestCase {
     /// than a second must not move it, or the same process gets a second alert.
     func testAProcessKeepsItsStartHoweverLongTheScanTakes() throws {
         try withOneClaudeProcess { pid in
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-            XCTAssertEqual(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size), size)
-            let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
+            let started = Date(timeIntervalSince1970: TimeInterval(try kernelStart(of: pid)))
             let expected = [sharedISO8601Formatter.string(from: started)]
             // A process is taken to have run for at least a second.
             while Date().timeIntervalSince(started) < 1 { Thread.sleep(forTimeInterval: 0.05) }
@@ -473,6 +568,11 @@ final class LocalScannerTests: XCTestCase {
         LocalScanner.procListAllPidsImpl = { _, _ in (0, 0) }
         let result = scanner.scan()
         XCTAssertTrue(result.sessions.isEmpty)
+
+        // What the App Store sandbox's denial looks like: libproc gives a
+        // failure as 0 pids.
+        LocalScanner.procListAllPidsImpl = { _, _ in (0, EPERM) }
+        XCTAssertTrue(scanner.scan().isEmpty)
     }
 }
 

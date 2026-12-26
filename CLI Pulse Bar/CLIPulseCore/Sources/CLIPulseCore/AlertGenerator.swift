@@ -121,7 +121,7 @@ public enum AlertGenerator {
 
             // Rule 3: Session requests >= 400 (long-running)
             // Skips every process-scan row (`SessionRecord.isProcessScanRow`):
-            // LocalScanner's `local-<pid>` and the Companion CLI's
+            // LocalScanner's `local-<pid>-<start>` and the Companion CLI's
             // `proc-<pid>`. A scan row's `requests` is only its runtime / 45,
             // so any process open five hours reaches 400, Claude.app and
             // other GUI apps included. v1.16.1 meant to skip these rows
@@ -178,9 +178,7 @@ public enum AlertGenerator {
     }
 
     /// Whether `session` is at least `sessionCPUMinimumAge` old. One whose
-    /// `started_at` does not parse is not. A process whose start the scanner
-    /// could not read passes, with a made-up one, but it has no CPU figure that
-    /// raises an alert (`LocalScanner.ageAndCPU`).
+    /// `started_at` does not parse is not.
     private static func hasRunLongEnough(_ session: SessionRecord, now: Date) -> Bool {
         guard let started = sharedISO8601Parse(session.started_at) else { return false }
         return now.timeIntervalSince(started) >= sessionCPUMinimumAge

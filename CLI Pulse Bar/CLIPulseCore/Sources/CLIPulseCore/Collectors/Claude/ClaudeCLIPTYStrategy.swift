@@ -188,7 +188,7 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
     ///   used as usual. A Claude Code without it refuses the option and
     ///   exits, which reads as a failed probe.
     /// - `--allowed-tools ""`, `--strict-mcp-config`: no tools, no MCP server.
-    /// - `--settings {"remoteControlAtStartup":false,"disableAllHooks":true}`:
+    /// - `--settings` with `ownCheckSettings`:
     ///   no Claude Code Remote Control session for a start the user did not
     ///   make (CodexBar hit exactly that, steipete/CodexBar#3651), and no
     ///   hooks from managed settings. Passed as a flag, so the user's saved
@@ -198,8 +198,14 @@ public struct ClaudeCLIPTYStrategy: ClaudeSourceStrategy, Sendable {
         "--safe-mode",
         "--allowed-tools", "",
         "--strict-mcp-config",
-        "--settings", #"{"remoteControlAtStartup":false,"disableAllHooks":true}"#,
+        "--settings", ownCheckSettings,
     ]
+
+    /// The settings every `claude` that CLI Pulse starts for a check of its own
+    /// gets (this probe, `ClaudeSignInRenewal`, and the Companion CLI's probe in
+    /// helper/system_collector.py). `LocalScanner` knows such a process by it
+    /// and does not count it as a session.
+    static let ownCheckSettings = #"{"remoteControlAtStartup":false,"disableAllHooks":true}"#
 
     /// Prompts the PTY auto-responds to (matching CodexBar).
     /// Claude v2.x uses selection-style prompts; Enter confirms the default choice.

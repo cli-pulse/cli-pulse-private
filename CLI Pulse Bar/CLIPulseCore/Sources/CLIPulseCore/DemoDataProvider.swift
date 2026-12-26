@@ -147,7 +147,7 @@ internal enum DemoDataProvider {
         // sentences: they are data, shown as-is in every language, and the
         // session-CPU alert below repeats one inside its title. The LoginItem
         // helper's LocalScanner names a session by its executable
-        // (`prettyName`: the first argument's last path component, so
+        // (`programNames`: a file's name, never its path, so
         // "codex" and "claude"), and the desktop app's process scan, like the
         // Python helper's (`_pretty_name`), by its whole command line, up to
         // 48 characters: "gemini" for the Gemini CLI started as `gemini`.
@@ -189,7 +189,8 @@ internal enum DemoDataProvider {
         //
         // Every session is a process-scan row with its producer's id, as
         // every session in the cloud is: the MacBook Pro's rows come from
-        // the LoginItem helper (`local-<pid>`), lab-server-01's from the
+        // the LoginItem helper (`local-<pid>-<start>`; Demo's leave out the
+        // start, which moves with the clock), lab-server-01's from the
         // desktop app (`proc-<pid>`).
         // So each reads Running, with its provider and project for a title
         // (or "Gemini process", above)

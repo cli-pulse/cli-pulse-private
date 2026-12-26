@@ -697,7 +697,8 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
 
     // MARK: Process-scan rows
 
-    /// The id prefix of a row `LocalScanner` writes (`local-<pid>`): the
+    /// The id prefix of a row `LocalScanner` writes (`local-<pid>-<start>`,
+    /// until 1.67 `local-<pid>`): the
     /// Developer ID app's own scan, and the LoginItem helper's, which uploads
     /// its rows with these ids unchanged.
     public static let localScanIDPrefix = "local-"
