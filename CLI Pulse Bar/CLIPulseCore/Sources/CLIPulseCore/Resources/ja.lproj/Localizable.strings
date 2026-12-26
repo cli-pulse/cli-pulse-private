@@ -1793,7 +1793,7 @@
 "devices.anonymous" = "デバイス %d";
 "devices.hidden" = "非表示のデバイス";
 "projects.shown_of" = "%2$d 件のプロジェクトのうち上位 %1$d 件";
-"projects.help" = "各セッションを実行したフォルダごとに、この Mac のログから集計しています。\nこの一覧はアカウントに同期されません。";
+"projects.help" = "各セッションを実行したフォルダごとに（Claude Code や Codex のワークツリー、一時的なクローンは元のチェックアウトに数えます）、この Mac のログから集計しています。\nこの一覧はアカウントに同期されません。";
 "projects.unknown_help" = "これらのセッションのログには、どのフォルダで実行したかが記録されていません。";
 "projects.numbered_help" = "この Mac の全プロジェクトの中での順位で番号を付けているため、同じプロジェクトはどの一覧でも同じ番号です。";
 "projects.folder_blocked" = "%@ のプロジェクトは表示されていません。CLI Pulse がこの Mac でそのログフォルダにアクセスできないためです。";

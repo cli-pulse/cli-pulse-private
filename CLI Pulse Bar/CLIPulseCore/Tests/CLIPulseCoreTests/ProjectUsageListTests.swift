@@ -258,6 +258,21 @@ final class ProjectUsageListTests: XCTestCase {
         XCTAssertEqual(L10n.projects.numberedHelp, "按在这台 Mac 全部项目中的排名编号，因此同一个项目在每个列表中编号相同。")
     }
 
+    /// 1.68: a Claude Code worktree counts toward its checkout, as Codex's did,
+    /// while the help said that every folder has a line of its own. It names the
+    /// exceptions in the scan consent's own words, in every language.
+    func testTheHelpNamesTheFoldersCountedInTheirCheckout() throws {
+        for language in ["en", "es", "ja", "ko", "zh-Hans", "zh-Hant"] {
+            LocaleOverrideStore.shared.set(language)
+            let help = L10n.projects.help
+            let start = try XCTUnwrap(help.firstIndex { "(（".contains($0) }, "\(language): \(help)")
+            let end = try XCTUnwrap(help.lastIndex { ")）".contains($0) }, "\(language): \(help)")
+            let exceptions = String(help[start...end])
+            XCTAssertTrue(exceptions.contains("Claude Code") && exceptions.contains("Codex"), "\(language): \(exceptions)")
+            XCTAssertTrue(L10n.localScanConsent.derivedDetail.contains(exceptions), "\(language): \(exceptions)")
+        }
+    }
+
     /// The Overview card says what its tokens count (input + output, as the
     /// Cost Summary above it) and, while it shows costs, that they are
     /// estimates: sentences the app already says elsewhere.
