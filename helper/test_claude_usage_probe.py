@@ -164,22 +164,22 @@ class PlanLimitsResetTests(unittest.TestCase):
         result = _parse_claude_usage_output(PLAN_LIMITS_OUTPUT, self.NOW)
         self.assertEqual(
             [(t["name"], t["reset_time"], t["windowMinutes"]) for t in result["tiers"]],
-            [("5h Window", "2026-10-01T03:00:00+00:00", 300),
-             ("Weekly", "2026-10-06T21:00:00+00:00", 10080)])
-        self.assertEqual(result["reset_time"], "2026-10-01T03:00:00+00:00")
+            [("5h Window", "2026-10-01T03:00:00Z", 300),
+             ("Weekly", "2026-10-06T21:00:00Z", 10080)])
+        self.assertEqual(result["reset_time"], "2026-10-01T03:00:00Z")
 
     def test_a_reset_line_that_names_no_time_leaves_the_reset_out(self):
         # Not its text: the server's column is a timestamp. Nor the next reset
         # line's: that one belongs to the per-model week.
         output = PLAN_LIMITS_OUTPUT.replace("resets Oct 6 at 9pm (UTC)", "resets next Tuesday")
         result = _parse_claude_usage_output(output, self.NOW)
-        self.assertEqual([t["reset_time"] for t in result["tiers"]], ["2026-10-01T03:00:00+00:00", None])
+        self.assertEqual([t["reset_time"] for t in result["tiers"]], ["2026-10-01T03:00:00Z", None])
 
     def test_a_session_reset_that_has_passed_is_not_tomorrows(self):
         # Half an hour ago. Claude Code can still show it, from stored figures.
         output = PLAN_LIMITS_OUTPUT.replace("resets Oct 1 at 3am (UTC)", "resets 3am (UTC)")
         result = _parse_claude_usage_output(output, self.NOW + timedelta(hours=4, minutes=30))
-        self.assertEqual([t["reset_time"] for t in result["tiers"]], [None, "2026-10-06T21:00:00+00:00"])
+        self.assertEqual([t["reset_time"] for t in result["tiers"]], [None, "2026-10-06T21:00:00Z"])
 
 
 if __name__ == "__main__":

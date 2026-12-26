@@ -2207,7 +2207,12 @@ def _extract_reset_time(
             # Without a zone, `astimezone` takes the Mac's own.
             reset = local.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
             if reset > now:
-                return reset.isoformat() if reset <= now + window + timedelta(minutes=10) else None
+                if reset > now + window + timedelta(minutes=10):
+                    return None
+                # "Z" as the app writes it: the Android app reads a limit's
+                # reset with `Instant.parse`, and on older Android versions
+                # that takes no "+00:00".
+                return reset.strftime("%Y-%m-%dT%H:%M:%SZ")
     return None
 
 

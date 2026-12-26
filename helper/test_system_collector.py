@@ -312,18 +312,18 @@ class TestExtractResetTime(unittest.TestCase):
         """The table of the app's own reader, so that both send the same
         (ClaudeStrategyTests.testAResetLineOfTheUsageScreenBecomesATimestamp)."""
         self._reads([
-            ("Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7", WEEK, "2026-12-29T12:00:00+00:00"),
-            ("Resets Dec 29, 9pm (Asia/Tokyo)", WEEK, "2026-12-29T12:00:00+00:00"),
-            ("ResetsDec29at9pm(Asia/Tokyo)", WEEK, "2026-12-29T12:00:00+00:00"),
-            ("Resets Jan 1 at 8:59am (Asia/Tokyo)", WEEK, "2026-12-31T23:59:00+00:00"),
-            ("Resets Jan 1, 2027 at 9am (Asia/Tokyo)", WEEK, "2027-01-01T00:00:00+00:00"),
-            ("Resets 1am (America/New_York)", SESSION, "2026-12-25T06:00:00+00:00"),
-            ("Resets 12am (Asia/Tokyo)", WEEK, "2026-12-25T15:00:00+00:00"),
-            ("42% used · Resets 2:30pm (Asia/Tokyo)", SESSION, "2026-12-25T05:30:00+00:00"),
-            ("Resets 5:45pm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00+00:00"),
+            ("Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7", WEEK, "2026-12-29T12:00:00Z"),
+            ("Resets Dec 29, 9pm (Asia/Tokyo)", WEEK, "2026-12-29T12:00:00Z"),
+            ("ResetsDec29at9pm(Asia/Tokyo)", WEEK, "2026-12-29T12:00:00Z"),
+            ("Resets Jan 1 at 8:59am (Asia/Tokyo)", WEEK, "2026-12-31T23:59:00Z"),
+            ("Resets Jan 1, 2027 at 9am (Asia/Tokyo)", WEEK, "2027-01-01T00:00:00Z"),
+            ("Resets 1am (America/New_York)", SESSION, "2026-12-25T06:00:00Z"),
+            ("Resets 12am (Asia/Tokyo)", WEEK, "2026-12-25T15:00:00Z"),
+            ("42% used · Resets 2:30pm (Asia/Tokyo)", SESSION, "2026-12-25T05:30:00Z"),
+            ("Resets 5:45pm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00Z"),
             # Without a zone it knows, the Mac's own (04:45 in Berlin).
-            ("Resets 9am", SESSION, "2026-12-25T08:00:00+00:00"),
-            ("Resets 9am (Nowhere/Land)", SESSION, "2026-12-25T08:00:00+00:00"),
+            ("Resets 9am", SESSION, "2026-12-25T08:00:00Z"),
+            ("Resets 9am (Nowhere/Land)", SESSION, "2026-12-25T08:00:00Z"),
             # It has passed: not tomorrow's, nor next year's.
             ("Resets 12:44pm (Asia/Tokyo)", SESSION, None),
             ("Resets 12pm (Asia/Tokyo)", SESSION, None),
@@ -342,34 +342,34 @@ class TestExtractResetTime(unittest.TestCase):
         self._reads([
             # Was read as 45 hours.
             ("resets in 45m", SESSION, None),
-            ("Resets 5:45\u202fpm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00+00:00"),
+            ("Resets 5:45\u202fpm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00Z"),
             ("Resets 5:75pm (Asia/Tokyo)", SESSION, None),
             ("Resets Feb 30 at 9am (Asia/Tokyo)", WEEK, None),
             ("Resets Dec 29, 9999 at 9pm (Asia/Tokyo)", WEEK, None),
             ("Resets Dec 29, 2025 at 9pm (Asia/Tokyo)", WEEK, None),
             # Not a zone but a path, or a folder of zones: the Mac's own.
-            ("Resets 9am (../../etc/passwd)", SESSION, "2026-12-25T08:00:00+00:00"),
-            ("Resets 9am (/etc/passwd)", SESSION, "2026-12-25T08:00:00+00:00"),
-            ("Resets 9am (America)", SESSION, "2026-12-25T08:00:00+00:00"),
+            ("Resets 9am (../../etc/passwd)", SESSION, "2026-12-25T08:00:00Z"),
+            ("Resets 9am (/etc/passwd)", SESSION, "2026-12-25T08:00:00Z"),
+            ("Resets 9am (America)", SESSION, "2026-12-25T08:00:00Z"),
         ], now="2026-12-25T03:45:00+00:00")
         # Within ten minutes of the limit's length is still this one's.
         self._reads([
-            ("Resets 5:55pm (Asia/Tokyo)", SESSION, "2026-12-25T08:55:00+00:00"),
+            ("Resets 5:55pm (Asia/Tokyo)", SESSION, "2026-12-25T08:55:00Z"),
             ("Resets 5:56pm (Asia/Tokyo)", SESSION, None),
         ], now="2026-12-25T03:45:00+00:00")
 
     def test_a_leap_day_is_looked_for_in_the_right_year(self):
         line = "Resets Feb 29 at 9am (Asia/Tokyo)"
-        self._reads([(line, WEEK, "2028-02-29T00:00:00+00:00")], now="2028-02-25T03:45:00+00:00")
+        self._reads([(line, WEEK, "2028-02-29T00:00:00Z")], now="2028-02-25T03:45:00+00:00")
         self._reads([(line, WEEK, None)], now="2026-02-25T03:45:00+00:00")
 
     def test_daylight_saving(self):
         line = "Resets 1:30am (America/New_York)"
         # That night New York has 1:30 twice: at 05:30 and at 06:30 UTC.
-        self._reads([(line, SESSION, "2026-11-01T05:30:00+00:00")], now="2026-11-01T04:00:00+00:00")
-        self._reads([(line, SESSION, "2026-11-01T06:30:00+00:00")], now="2026-11-01T05:45:00+00:00")
+        self._reads([(line, SESSION, "2026-11-01T05:30:00Z")], now="2026-11-01T04:00:00+00:00")
+        self._reads([(line, SESSION, "2026-11-01T06:30:00Z")], now="2026-11-01T05:45:00+00:00")
         # The clocks go forward between now and then: 9am is 13:00 UTC, not 14:00.
-        self._reads([("Resets 9am (America/New_York)", WEEK, "2026-03-08T13:00:00+00:00")],
+        self._reads([("Resets 9am (America/New_York)", WEEK, "2026-03-08T13:00:00Z")],
                     now="2026-03-08T04:00:00+00:00")
 
     def test_without_a_zone_argument_it_is_the_macs_own(self):
@@ -378,7 +378,7 @@ class TestExtractResetTime(unittest.TestCase):
             "print(s._extract_reset_time('Resets 9am', d.timedelta(hours=5), "
             "now=d.datetime(2026, 12, 25, 3, 45, tzinfo=d.timezone.utc)))"
         )
-        self.assertEqual(self._python(code, TZ="Europe/Berlin"), "2026-12-25T08:00:00+00:00")
+        self.assertEqual(self._python(code, TZ="Europe/Berlin"), "2026-12-25T08:00:00Z")
 
     def test_zones_are_found_where_macos_keeps_them(self):
         """The packaged helper's Python looks in a folder of the Mac that built
