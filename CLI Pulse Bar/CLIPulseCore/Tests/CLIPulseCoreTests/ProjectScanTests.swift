@@ -8,7 +8,8 @@ import XCTest
 /// Codex: the folder is `session_meta.payload.cwd`; a log with none is
 /// "Unknown"; Codex worktrees and `/private/tmp` fold into the checkout they
 /// were made from when the logs alone can tell which (the same repository, by
-/// hash), and every other folder is a project of its own. Claude: the folder
+/// hash), a Claude Code worktree into the checkout it is in, and every other
+/// folder is a project of its own. Claude: the folder
 /// a transcript's `cwd` leads back to, for every transcript of the project
 /// directory, subagents and workflow runs included; the decoded directory
 /// name when none recorded one. Either way the projects add up to the scan's
@@ -172,8 +173,8 @@ final class ProjectScanTests: XCTestCase {
     }
 
     /// Codex worktrees and `/private/tmp` clones are copies of a checkout,
-    /// and count for it when they name its repository; any other folder,
-    /// another git worktree included, is a project of its own.
+    /// and count for it when they name its repository; any other folder, a
+    /// git worktree made by hand included, is a project of its own.
     func testTemporaryCopiesFoldIntoTheirCheckoutAndOtherWorktreesStayApart() throws {
         let repository = "https://x-access-token:s3cret-token@github.example/sample/demo-app.git"
         let other = "git@github.example:sample/lonely.git"
@@ -306,6 +307,40 @@ final class ProjectScanTests: XCTestCase {
                        "the checkout and the other folder of its name; no worktree line")
         let (scanRows, projectRows) = rows(result, "Claude")
         XCTAssertEqual(projectRows, scanRows)
+    }
+
+    /// Claude Code's worktrees are folders inside their checkout, each with a
+    /// project directory of its own under `~/.claude/projects/`. They count for
+    /// the checkout, for both providers. The cache keeps the folder as the
+    /// transcript recorded it: a later rule can count the same logs otherwise.
+    func testClaudeCodeWorktreesCountForTheCheckoutTheyAreIn() throws {
+        let checkout = "/Users/sample/Projects/demo-app"
+        let folders = [checkout, checkout + "/.claude/worktrees/fix-login", checkout + "/.claude/worktrees/new-icon"]
+        for (index, folder) in folders.enumerated() {
+            let dir = CostUsageScanner.claudeProjectDirectoryName(forPath: folder)
+            try claudeTranscript("\(dir)/session-\(index).jsonl", cwd: folder, output: 100)
+        }
+        try codexRollout("thread-1", cwd: checkout + "/.claude/worktrees/fix-login", tokens: (1_000, 0, 100))
+        let result = scan()
+
+        func all(_ result: CostUsageScanResult) -> [ProjectUsageRow] {
+            ProjectUsageRanking.rows(result.projects, basis: .eachOnce,
+                                     todayKey: CostUsageScanner.DayRange.dayKey(from: Date()))
+        }
+        XCTAssertEqual(all(result).map(\.project.path), [checkout])
+        XCTAssertEqual(all(result).map(\.project.name), ["demo-app"])
+        XCTAssertEqual(all(result).map(\.providers), [["Claude", "Codex"]])
+        XCTAssertEqual(all(result).map(\.tokens), [3 * (10 + 1_000 + 100) + 1_100])
+        for provider in ["Claude", "Codex"] {
+            let (scanRows, projectRows) = rows(result, provider)
+            XCTAssertFalse(scanRows.isEmpty, provider)
+            XCTAssertEqual(projectRows, scanRows, provider)
+        }
+
+        let cache = try JSONSerialization.jsonObject(with: Data(cacheText("claude").utf8)) as? [String: Any]
+        let kept = try XCTUnwrap(cache?["projectRoots"] as? [String: String])
+        XCTAssertEqual(kept.values.sorted(), folders, "the cache no longer has the folders as recorded")
+        XCTAssertEqual(all(scan()), all(result), "the second scan, from the cache, counts otherwise")
     }
 
     /// With no Codex log of the worktree, its name says which checkout it
