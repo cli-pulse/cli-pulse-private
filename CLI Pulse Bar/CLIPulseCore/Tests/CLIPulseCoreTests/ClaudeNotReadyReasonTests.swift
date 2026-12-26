@@ -76,8 +76,7 @@ final class ClaudeNotReadyReasonTests: XCTestCase {
         ownerDefaults = UserDefaults(suiteName: ownerSuite)!
         ProviderSharedCredentialOwner.defaults = ownerDefaults
         ProviderSharedCredentialOwner.synchronizeDefaults = { _ in true }
-        mutationLockPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(ownerSuite!).lock").path
+        mutationLockPath = TestFiles.folder + "/\(UUID().uuidString).lock"
         ProviderSharedCredentialOwner.mutationLock = GeminiCredentialMutationLock(lockFilePath: mutationLockPath)
 
         savedLocaleOverride = LocaleOverrideStore.shared.override

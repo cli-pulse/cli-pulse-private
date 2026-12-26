@@ -29,11 +29,7 @@ final class ProviderAccountManagementTests: XCTestCase {
             .synchronizeDefaults = { _ in true }
         #if os(macOS)
         ownerMutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(ownerSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

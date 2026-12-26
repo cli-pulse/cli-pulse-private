@@ -128,7 +128,7 @@ extension XCTestCase {
     func isolateSharedCredentialOwner() throws {
         let suite = "SharedCredentialOwner-\(UUID().uuidString)"
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let lockPath = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).lock").path
+        let lockPath = TestFiles.folder + "/\(UUID().uuidString).lock"
         let defaults = ProviderSharedCredentialOwner.defaults
         let synchronize = ProviderSharedCredentialOwner.synchronizeDefaults
         let lock = ProviderSharedCredentialOwner.mutationLock

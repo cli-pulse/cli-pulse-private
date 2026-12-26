@@ -25,11 +25,7 @@ final class ClaudeCollectorTests: XCTestCase {
         ProviderSharedCredentialOwner
             .synchronizeDefaults = { _ in true }
         ownerMutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(ownerSuiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalOwnerMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =

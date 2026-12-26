@@ -28,11 +28,7 @@ final class ProviderSharedCredentialOwnerTests: XCTestCase {
         testDefaults.removePersistentDomain(forName: suiteName)
         ProviderSharedCredentialOwner.defaults = testDefaults
         mutationLockPath =
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent(
-                    "\(suiteName!).lock"
-                )
-                .path
+            TestFiles.folder + "/\(UUID().uuidString).lock"
         originalMutationLock =
             ProviderSharedCredentialOwner.mutationLock
         ProviderSharedCredentialOwner.mutationLock =
