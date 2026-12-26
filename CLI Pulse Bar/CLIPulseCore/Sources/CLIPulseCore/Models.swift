@@ -565,6 +565,17 @@ public struct ProviderUsage: Codable, Identifiable, Sendable {
         return min(1.0, Double(used) / Double(quota))
     }
 
+    /// How much of its limits is used, in the limit's own unit: the largest of
+    /// the headline and the windows. 0 when none was read.
+    ///
+    /// Zed's "Billing Cycle" window counts the days of the month, not use. Zed
+    /// is read only in the Developer ID build, which is always Pro, so the free
+    /// plan's order never sees it.
+    var limitUsed: Int {
+        let headline = quota.flatMap { q in remaining.map { q - $0 } } ?? 0
+        return max(0, ([headline] + tiers.map { $0.quota - $0.remaining }).max() ?? 0)
+    }
+
     /// Whether `today_usage` / `week_usage` are tokens the provider's own
     /// collector counted, so that 0 is a count. A quota provider's are a
     /// percentage. A row without metadata comes from the process scan

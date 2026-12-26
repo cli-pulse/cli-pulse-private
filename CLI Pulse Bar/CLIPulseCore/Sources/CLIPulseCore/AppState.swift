@@ -2324,7 +2324,8 @@ public final class AppState: ObservableObject {
     /// would wrongly prune paid users on cold launch (Codex review 2026-04-23).
     ///
     /// Ranking (highest-priority first):
-    ///   1. Enabled configs with usage data today or this week.
+    ///   1. Enabled configs with usage data today or this week, or with a
+    ///      limit in use (`ProviderUsage.limitUsed`).
     ///   2. Enabled configs with credentials set (API key / cookie).
     ///   3. First three by `ProviderKind.allCases` order (claude/codex/gemini).
     ///
@@ -2400,7 +2401,7 @@ public final class AppState: ObservableObject {
 
         func rank(_ kind: ProviderKind) -> Int {
             if let u = usageByKind[kind.rawValue],
-               u.today_usage > 0 || u.week_usage > 0 {
+               u.today_usage > 0 || u.week_usage > 0 || u.limitUsed > 0 {
                 return 0  // tier 1 — recent usage
             }
             if enabledConfigs.contains(where: { $0.kind == kind && $0.hasCredentials }) {
@@ -2412,17 +2413,23 @@ public final class AppState: ObservableObject {
             return 3  // no signal
         }
 
+        func used(_ row: ProviderUsage) -> Int {
+            row.limitUsed > 0 ? row.limitUsed : row.today_usage + row.week_usage
+        }
+
         // Sort enabled provider kinds by rank asc, then by usage
         // desc, then by `ProviderKind.allCases` index asc for a deterministic
-        // tiebreak.
+        // tiebreak. Usage is the used limit, and tokens only where no limit is
+        // in use: tokens first would put every tool that counts them ahead of
+        // every tool that only has a limit.
         let kindIndex: [ProviderKind: Int] = Dictionary(
             uniqueKeysWithValues: ProviderKind.allCases.enumerated().map { ($0.element, $0.offset) }
         )
         let rankedKinds = Set(enabledConfigs.map(\.kind)).sorted { a, b in
             let ra = rank(a); let rb = rank(b)
             if ra != rb { return ra < rb }
-            let ua = usageByKind[a.rawValue].map { $0.today_usage + $0.week_usage } ?? 0
-            let ub = usageByKind[b.rawValue].map { $0.today_usage + $0.week_usage } ?? 0
+            let ua = usageByKind[a.rawValue].map(used) ?? 0
+            let ub = usageByKind[b.rawValue].map(used) ?? 0
             if ua != ub { return ua > ub }
             return (kindIndex[a] ?? .max) < (kindIndex[b] ?? .max)
         }
@@ -2473,8 +2480,8 @@ public final class AppState: ObservableObject {
     }
 
     /// Set of provider kinds that count as "active" for the migration
-    /// banner — server-side usage in current period OR enabled config
-    /// with credentials. Both branches additionally require the
+    /// banner — usage in the current period, a limit in use, OR an enabled
+    /// config with credentials. Both branches additionally require the
     /// corresponding `ProviderConfig` to be `isEnabled = true`.
     ///
     /// Why the `isEnabled` requirement on the usage branch (asymmetric
@@ -2521,6 +2528,7 @@ public final class AppState: ObservableObject {
                 || usage.week_usage > 0
                 || usage.estimated_cost_today > 0
                 || usage.estimated_cost_week > 0
+                || usage.limitUsed > 0
             guard hasUsage else { continue }
             guard let kind = ProviderKind(rawValue: usage.provider) else { continue }
             // Defensive: tier-disabled providers' stale server rows must

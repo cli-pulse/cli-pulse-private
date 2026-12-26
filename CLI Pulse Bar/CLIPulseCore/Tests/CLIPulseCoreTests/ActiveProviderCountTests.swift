@@ -235,4 +235,27 @@ final class ActiveProviderCountTests: XCTestCase {
         XCTAssertLessThanOrEqual(count, 3,
                                   "user's actual 2-provider setup must fit within free-tier 3-cap")
     }
+
+    // MARK: - 1.68: a limit in use
+
+    /// A row with a used limit and no tokens counts when this Mac's collector
+    /// read it. The same row without one is what another Mac left in the
+    /// account, and does not start to count and warn.
+    func test_UsedLimitCountsOnlyWhenThisMacsCollectorReadIt() {
+        let row = ProviderUsage(
+            provider: "Claude", today_usage: 0, week_usage: 0,
+            estimated_cost_today: 0, estimated_cost_week: 0,
+            cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+            quota: 100, remaining: 53,
+            status_text: "", trend: [], recent_sessions: [], recent_errors: []
+        )
+        func count(_ outcomes: [ProviderKind: CollectorOutcome]) -> Int {
+            DataRefreshManager.activeProviderCount(
+                providers: [row], providerConfigs: freshDefaults(), collectorOutcomes: outcomes)
+        }
+        XCTAssertEqual(count([.claude: .producedData]), 1)
+        XCTAssertEqual(count([:]), 0)
+        XCTAssertEqual(count([.claude: .ranButEmpty]), 0)
+        XCTAssertEqual(count([.codex: .producedData]), 0, "another tool's collector")
+    }
 }

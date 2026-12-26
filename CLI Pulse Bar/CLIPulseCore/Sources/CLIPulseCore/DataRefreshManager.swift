@@ -1066,7 +1066,8 @@ internal final class DataRefreshManager {
             let warning = Self.tierLimitWarning(
                 activeProviderCount: Self.activeProviderCount(
                     providers: context.providers,
-                    providerConfigs: context.providerConfigs
+                    providerConfigs: context.providerConfigs,
+                    collectorOutcomes: context.collectorOutcomes
                 ),
                 maxProviders: context.maxProviders,
                 currentTierName: context.currentTierName,
@@ -3063,7 +3064,10 @@ internal final class DataRefreshManager {
     /// "Active providers" for plan-limit gating purposes. Counts distinct
     /// `ProviderKind`s where any of:
     ///   (a) the server-reported `ProviderUsage` row shows non-zero usage
-    ///       this period (today_usage / week_usage / cost), OR
+    ///       this period (today_usage / week_usage / cost), or a limit in use
+    ///       that this Mac's own collector read (1.68: `collectorOutcomes`, of
+    ///       the refresh `providers` came from). Without that condition a row
+    ///       another Mac left in the account would start to count and warn, OR
     ///   (b) the local `ProviderConfig` is enabled AND has credentials
     ///       configured (apiKey or cookieSource).
     ///
@@ -3092,24 +3096,24 @@ internal final class DataRefreshManager {
     /// which is a different concern (Settings → Providers grid behaviour).
     nonisolated static func activeProviderCount(
         providers: [ProviderUsage],
-        providerConfigs: [ProviderConfig]
+        providerConfigs: [ProviderConfig],
+        collectorOutcomes: [ProviderKind: CollectorOutcome] = [:]
     ) -> Int {
         var active = Set<ProviderKind>()
 
         // (a) server-side rows with any usage signal in the current period.
         for usage in providers {
-            let hasUsage = usage.today_usage > 0
-                || usage.week_usage > 0
-                || usage.estimated_cost_today > 0
-                || usage.estimated_cost_week > 0
-            guard hasUsage else { continue }
             // Map raw provider string → canonical ProviderKind via Codable
             // raw-value lookup. Unknown strings drop out, and so do retired
             // providers' rows (an older build on another device can upload
             // them): a provider this build does not offer takes no plan slot.
-            if let kind = ProviderKind(rawValue: usage.provider), !kind.isRetired {
-                active.insert(kind)
-            }
+            guard let kind = ProviderKind(rawValue: usage.provider), !kind.isRetired else { continue }
+            let hasUsage = usage.today_usage > 0
+                || usage.week_usage > 0
+                || usage.estimated_cost_today > 0
+                || usage.estimated_cost_week > 0
+                || (usage.limitUsed > 0 && collectorOutcomes[kind] == .producedData)
+            if hasUsage { active.insert(kind) }
         }
 
         // (b) local configs the user actively configured credentials for —

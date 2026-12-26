@@ -291,6 +291,146 @@ final class ProviderLimitMigrationTests: XCTestCase {
         XCTAssertEqual(state.providerLimitMigrationCount, 0)
     }
 
+    // MARK: - 1.68: in use by the limit
+
+    /// One tool as its collector reads it: the figures 1.67 wrote into the
+    /// fields for tokens, and what is left of each limit.
+    private struct Tool {
+        let kind: ProviderKind
+        let today: Int
+        let week: Int
+        let tiers: [TierDTO]
+
+        static func percent(_ kind: ProviderKind, session: Int, weekly: Int) -> Tool {
+            Tool(kind: kind, today: session, week: weekly, tiers: [
+                TierDTO(name: "5h Window", quota: 100, remaining: 100 - session),
+                TierDTO(name: "Weekly", quota: 100, remaining: 100 - weekly),
+            ])
+        }
+
+        /// `cleared`: as the row is since 1.68, without the vendor's figure in
+        /// the fields for a day's and a week's tokens.
+        func row(cleared: Bool) -> ProviderUsage {
+            ProviderUsage(
+                provider: kind.rawValue,
+                today_usage: cleared ? 0 : today, week_usage: cleared ? 0 : week,
+                estimated_cost_today: 0, estimated_cost_week: 0,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable",
+                quota: tiers.first?.quota, remaining: tiers.first?.remaining,
+                tiers: tiers, status_text: "",
+                trend: [], recent_sessions: [], recent_errors: [],
+                metadata: nil
+            )
+        }
+    }
+
+    /// 50 dollars bought, 19 used, in the collector's 100,000 units a dollar.
+    private static let openRouter = Tool(
+        kind: .openRouter, today: 1_900_000, week: 1_900_000,
+        tiers: [TierDTO(name: "Credits", quota: 5_000_000, remaining: 3_100_000)])
+    private static let claude = Tool.percent(.claude, session: 47, weekly: 30)
+    private static let codex = Tool.percent(.codex, session: 20, weekly: 40)
+    private static let gemini = Tool.percent(.gemini, session: 12, weekly: 12)
+
+    /// The tools of `rows` a free plan leaves on, and how many it says it
+    /// switched off.
+    private func pruned(
+        _ rows: [ProviderUsage],
+        credentials: [ProviderKind] = []
+    ) throws -> (kept: Set<ProviderKind>, switchedOff: Int) {
+        let state = AppState()
+        guard state.subscriptionManager.maxProviders > 0 else {
+            throw XCTSkip("Paid tier — skipping")
+        }
+        for index in state.providerConfigs.indices where credentials.contains(state.providerConfigs[index].kind) {
+            state.providerConfigs[index].apiKey = "test-key"
+        }
+        state.providers = rows
+        state.migrateProviderLimitsIfNeeded()
+        let on = Set(state.providerConfigs.filter(\.isEnabled).map(\.kind))
+        return (on.intersection(rows.compactMap(\.providerKind)), state.providerLimitMigrationCount)
+    }
+
+    /// Who stays was noted from 1.67 with 1.67's rows. Clearing the vendor's
+    /// figures must not switch off another tool.
+    func testClearingAVendorsTotalSwitchesOffTheSameTool() throws {
+        for cleared in [false, true] {
+            let tools = [Self.gemini, Self.claude, Self.openRouter, Self.codex]
+            let result = try pruned(tools.map { $0.row(cleared: cleared) }, credentials: [.openRouter])
+            XCTAssertEqual(result.kept, [.openRouter, .claude, .codex], "cleared: \(cleared)")
+            XCTAssertEqual(result.switchedOff, 1, "cleared: \(cleared)")
+        }
+    }
+
+    /// The largest window counts, in the limit's own unit. A pool that only
+    /// says what is left, and a total without a limit, are no use of a limit.
+    func testLimitUsedIsTheLargestWindow() {
+        XCTAssertEqual(Self.openRouter.row(cleared: true).limitUsed, 1_900_000)
+        XCTAssertEqual(Self.codex.row(cleared: true).limitUsed, 40, "the week's window, not the headline's 20")
+        func limitUsed(_ tiers: [TierDTO]) -> Int {
+            Tool(kind: .openRouter, today: 1_900_000, week: 1_900_000, tiers: tiers).row(cleared: true).limitUsed
+        }
+        XCTAssertEqual(limitUsed([]), 0)
+        XCTAssertEqual(limitUsed([TierDTO(name: "Credits", quota: 0, remaining: 0)]), 0)
+        XCTAssertEqual(limitUsed([TierDTO(name: "Credits", quota: 0, remaining: 500)]), 0)
+        XCTAssertEqual(limitUsed([TierDTO(name: "Purchased", quota: 700, remaining: 700)]), 0)
+    }
+
+    /// Installed models are no use, so three tools are, and nothing is switched
+    /// off. 1.67 counted the models as a fourth tool and switched Ollama off.
+    func testInstalledModelsAreNoUse() throws {
+        let ollama = Tool(kind: .ollama, today: 2, week: 5, tiers: [])
+        let tools = [Self.claude, Self.codex, Self.gemini, ollama]
+        let result = try pruned(tools.map { $0.row(cleared: true) })
+        XCTAssertEqual(result.kept, [.claude, .codex, .gemini, .ollama])
+        XCTAssertEqual(result.switchedOff, 0)
+    }
+
+    /// Limits that have just started again leave the week's tokens as the sign
+    /// of use. Where a limit is in use it decides, not the tokens.
+    func testATokenCountDecidesOnlyWhereNoLimitIsUsed() throws {
+        var codex = Tool.percent(.codex, session: 0, weekly: 0).row(cleared: true)
+        codex.week_usage = 90_000
+        var gemini = Self.gemini.row(cleared: true)
+        gemini.week_usage = 500_000
+        let result = try pruned(
+            [gemini, Self.claude.row(cleared: true), codex, Self.openRouter.row(cleared: true)],
+            credentials: [.openRouter])
+        XCTAssertEqual(result.kept, [.openRouter, .codex, .claude])
+        XCTAssertEqual(result.switchedOff, 1)
+    }
+
+    /// Unlike 1.67, which switched StepFun off here: its collector never wrote
+    /// a figure into the fields for tokens, so it counted by its credentials
+    /// alone. A used limit is use, whichever collector read it, so the tool
+    /// whose limit is used least goes.
+    func testAUsedLimitCountsWhicheverCollectorReadIt() throws {
+        let stepFun = Tool(kind: .stepfun, today: 0, week: 0,
+                           tiers: [TierDTO(name: "5h Window", quota: 100, remaining: 70)])
+        let tools = [Self.claude, Self.codex, Self.gemini, stepFun]
+        let result = try pruned(tools.map { $0.row(cleared: true) }, credentials: [.stepfun])
+        XCTAssertEqual(result.kept, [.claude, .codex, .stepfun])
+        XCTAssertEqual(result.switchedOff, 1)
+    }
+
+    /// OpenRouter without bought credits has a total but no limit: its key
+    /// alone counts, behind three tools whose limits are in use.
+    func testATotalWithoutALimitRanksByItsCredentials() throws {
+        let unfunded = Tool(kind: .openRouter, today: 1_900_000, week: 1_900_000,
+                            tiers: [TierDTO(name: "Credits", quota: 0, remaining: 0)])
+        let tools = [unfunded, Self.claude, Self.codex, Self.gemini]
+        let result = try pruned(tools.map { $0.row(cleared: true) }, credentials: [.openRouter])
+        XCTAssertEqual(result.kept, [.claude, .codex, .gemini])
+        XCTAssertEqual(result.switchedOff, 1)
+    }
+
+    func testThreeToolsWithLimitsAndNoFourthCredentialSwitchNothingOff() throws {
+        let tools = [Self.claude, Self.codex, Self.gemini]
+        let result = try pruned(tools.map { $0.row(cleared: true) })
+        XCTAssertEqual(result.kept, [.claude, .codex, .gemini])
+        XCTAssertEqual(result.switchedOff, 0)
+    }
+
     // MARK: - Idempotency / dismiss
 
     /// After a real migration run, calling again is a no-op via the
