@@ -504,14 +504,14 @@ public enum CollectorRunner {
     ///
     /// Strict privacy mode first (v1.55). A collector that throws
     /// `StrictPrivacyModeSkipped` says so itself. One that threw a credential
-    /// error (`.auth`), or was refused without one (`.forbidden`), after Strict
-    /// privacy mode stopped a read in the same run (`strictPrivacySkips`, from
-    /// `StrictPrivacySkipLog`) failed for want of what it was not allowed to
-    /// read: "Authentication failed … its saved credential was rejected" would
-    /// be false, because no credential was sent, and the text for a refused
-    /// request would leave out the real reason. Any other failure keeps its own
-    /// category, so a network error in a run that also skipped a cookie still
-    /// reads as a network error.
+    /// error (`.auth`), or whose request was refused because it carried no
+    /// credential (`.forbidden`), after Strict privacy mode stopped a read in
+    /// the same run (`strictPrivacySkips`, from `StrictPrivacySkipLog`) failed
+    /// for want of what it was not allowed to read: "Authentication failed … its
+    /// saved credential was rejected" would be false, because no credential was
+    /// sent, and the text for a refused request would leave out the real reason.
+    /// Any other failure keeps its own category, so a network error in a run
+    /// that also skipped a cookie still reads as a network error.
     public static func failureOutcome(
         _ error: Error,
         strictPrivacySkips: [StrictPrivacySkip]
