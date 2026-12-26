@@ -665,12 +665,14 @@ DEVID_ONLY_TERMS_LATIN: tuple[str, ...] = (
     "Remote Control", "control remoto", "fan control", "fan speed", "fan boost",
     "ventilador", "Read Antigravity", "Leer los límites de Antigravity",
     "consuming high CPU", "consumiendo mucha CPU",
+    "CPU alert", "CPU alerts", "alerta de CPU", "alertas de CPU",
 )
 DEVID_ONLY_TERMS_LOCALIZED: tuple[str, ...] = (
     "远程控制", "远程操作", "遠端控制", "遠端操作", "リモート操作", "リモートコントロール",
     "원격 제어", "원격 조작", "风扇", "風扇", "ファンの回転", "ファン回転", "팬 속도", "팬 부스트",
     "读取 Antigravity 的限额", "讀取 Antigravity 的限額", "Antigravity の上限を読み取る", "Antigravity 한도 읽기",
     "占用大量 CPU", "佔用大量 CPU", "CPU を大量消費", "세션의 CPU 사용률",
+    "CPU 告警", "CPU 警示", "CPU アラート", "CPU 알림",
 )
 ZH_HANT_TERMS_REL = "scripts/zh_hant_terms.json"
 
