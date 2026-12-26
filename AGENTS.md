@@ -172,6 +172,12 @@ Developer ID DMG, run `scripts/check_keychain_quiet_read.sh` on an unlocked
 Mac. It asks a real keychain, with a throwaway item, whether a background read
 still shows no dialog on that macOS; CI cannot see one. It must exit 0.
 
+**Exit code 6 of `build-appstore.sh`** means that the build is finished, and
+uploaded with `--upload`, but its crash symbols are not in Sentry, so nobody can
+read a crash report of it. A script that calls it goes on after 6, and moves
+`SYMBOLS-NOT-SENT.txt` together with the archive. Run the command in that file
+from its folder, then delete the file; the next build does not start before.
+
 Four scripts write to App Store Connect, and the order matters. The listing and
 screenshot pushers write only to an editable version, and a submitted version
 is waiting for review and no longer editable, so the submission goes last. Each
@@ -343,7 +349,9 @@ DEV_ID_APP="Developer ID Application: <Name> (<TEAMID>)" \
 # Store section above), spctl --assess --type open (context:primary-signature) on
 # the DMG, the app against a requirement pinning bundle id AND team,
 # spctl --assess --type execute on the app, its version/build above the last
-# release's, and a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md).
+# release's, a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md), and no
+# SYMBOLS-NOT-SENT.txt in <dir>. If it is there (exit code 6), run the command
+# in it from <dir> and delete it. Do not build again: the DMG is finished.
 
 # 1. the release
 gh release create app-v1.54.0 --repo cli-pulse/cli-pulse-distrib --latest \
@@ -391,10 +399,14 @@ Homebrew is installed).
 
 ### Test builds
 
-- **A signed build sends its crash symbols to Sentry** and finalizes
-  `cli-pulse@<version>+<build>` there, also when nobody will get that build:
-  `build_devid_dmg.sh` for every signed build, `build-appstore.sh` also without
-  `--upload`.
+- **Build a test build with `--no-sentry`** (`build_devid_dmg.sh` and
+  `build-appstore.sh`). Otherwise Sentry gets a finished release
+  `cli-pulse@<version>+<build>` that nobody was given. The symbols stay in
+  `<output>/dSYMs` or in the `.xcarchive`. If that very build ships after all,
+  send them then with `scripts/send_crash_symbols.sh`: signing and notarizing do
+  not change what they match. `build_devid_dmg.sh` leaves the command in
+  `SYMBOLS-NOT-SENT.txt`, and its next build into that folder waits until you
+  have deleted the file.
 - **A test build with the version number of the installed app does not restart
   the two background helpers.** They go on running from the old copy. Stop them,
   or log out and in, before you judge what they do.
