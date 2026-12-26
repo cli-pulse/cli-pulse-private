@@ -1481,9 +1481,9 @@ final class SessionDigestIndexTests: XCTestCase {
     }
 
     /// The first asks for something and the second, whose status is the newer
-    /// one, is idle. Only the end of a turn makes the second the one that
-    /// speaks: another tool of the first's turn can end after it asked, and
-    /// `/compact` ends no turn.
+    /// one, is idle or shows a question. Only the end of a turn or a question
+    /// makes the second the one that speaks: another tool of the first's turn
+    /// can end after it asked, and `/compact` ends no turn.
     func test_which_last_event_lets_the_second_terminal_speak() async throws {
         let later = Int(Self.base.timeIntervalSince1970) + 33
         let menu = ["status": "waiting", "waitingFor": "dialog open"]

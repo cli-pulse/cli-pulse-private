@@ -212,6 +212,14 @@ final class SessionBannerPolicyTests: XCTestCase {
         }
     }
 
+    /// A session whose log is in both of Claude's folders has two cards with
+    /// one id, the newer first. The old one's wait does not end the new one's.
+    func testAnOlderCardOfTheSameSessionDoesNotHideANewWait() {
+        var policy = started()
+        let old = session(.finished), both = [session(.finished, since: 60), old]
+        XCTAssertEqual(banners(&policy, [(0, [old]), (3, [old]), (60, both), (63, both), (70, both)]), ["+a", "-a", "+a"])
+    }
+
     /// Nor does a wait in between that was over before it had a banner.
     func testAWaitNeverShownDoesNotMakeTheLastOneNew() {
         var policy = started()

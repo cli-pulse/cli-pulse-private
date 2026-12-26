@@ -105,16 +105,15 @@ struct SessionBannerPolicy {
         let over = shown.filter { id, wait in byID[id].map { !wait.isStill($0) } ?? true }.keys
         for id in over { shown[id] = nil }
         step.withdraw = over.sorted()
-        held = held.filter { id, entry in byID[id].map { !$0.isHeldBack && entry.wait.isStill($0) } ?? false }
+        // Not kept either once the session waits for an announced one again:
+        // its time would be `next` at every read, in the past.
+        held = held.filter { id, entry in
+            byID[id].map { !$0.isHeldBack && entry.wait.isStill($0) && !isAnnounced($0) } ?? false
+        }
 
         for (session, wait) in waiting {
             let id = session.id
-            // A newer wait may have been held for it until now: kept, its time
-            // would be `next` at every read, in the past.
-            if session.isHeldBack || announced[id]?[wait.reason]?.isStill(session) == true {
-                held[id] = nil
-                continue
-            }
+            if session.isHeldBack || isAnnounced(session) { continue }
             guard let until = held[id]?.until else {
                 held[id] = (wait, now.addingTimeInterval(Self.hold))
                 continue
@@ -136,6 +135,10 @@ struct SessionBannerPolicy {
         }
         step.next = held.values.map(\.until).min()
         return step
+    }
+
+    private func isAnnounced(_ session: Session) -> Bool {
+        session.reason.flatMap { announced[session.id]?[$0] }?.isStill(session) == true
     }
 }
 #endif
