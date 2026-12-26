@@ -852,6 +852,7 @@ extension AppState {
         // Review uses) draws that chart, and the Mac's tests run the iPhone's
         // Demo too (`DemoProviderCardHistoryTests`).
         dailyUsage = DemoDataProvider.providerCardHistory(providers: demo.providers)
+        costForecast = nil
         #if os(macOS)
         // v1.58: and Demo's Mac scans its logs, as a real one does, so the
         // Overview's Top Projects and the usage panel's Projects have this

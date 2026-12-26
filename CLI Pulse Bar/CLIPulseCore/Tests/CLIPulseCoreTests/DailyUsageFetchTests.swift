@@ -183,13 +183,15 @@ final class DailyUsageFetchTests: XCTestCase {
         }
     }
 
+    /// A message count, which the pet's ledger on this Mac does not take.
+    private static let messages =
+        #"[{"metric_date":"2026-10-14","provider":"Claude","model":"\#(ScanEntry.messageBucketModel)","#
+        + #""input_tokens":1,"cached_tokens":0,"output_tokens":0,"cost":0}]"#
+
     /// The rows of an account that was signed out of must not stand in the next
     /// one's figures, or in Demo's.
     @MainActor
     func test_daily_rows_that_outlive_their_session_are_dropped() async throws {
-        // A message count, which the pet's ledger on this Mac does not take.
-        let row = #"[{"metric_date":"2026-10-14","provider":"Claude","model":"\#(ScanEntry.messageBucketModel)","#
-            + #""input_tokens":1,"cached_tokens":0,"output_tokens":0,"cost":0}]"#
         let cases: [(name: String, switches: (@MainActor (AppState) -> Void)?)] = [
             ("control: nobody", nil),
             ("a sign-out", { $0.applySignedOutState() }),
@@ -202,13 +204,31 @@ final class DailyUsageFetchTests: XCTestCase {
             state.costForecast = try XCTUnwrap(CostForecastEngine.forecast(from: []))
             DailyUsageStubProtocol.handler = { _ in
                 DispatchQueue.main.sync { MainActor.assumeIsolated { switches?(state) } }
-                return (200, Data(row.utf8))
+                return (200, Data(Self.messages.utf8))
             }
             await state.refreshCostForecast()
             XCTAssertEqual(try dailyUsageReads().count, 1, name)
             XCTAssertEqual(state.dailyUsage.contains { $0.date == "2026-10-14" }, switches == nil, "\(name): the rows")
             XCTAssertEqual(state.dailyUsage.isEmpty, name == "a sign-out", name)
-            XCTAssertEqual(state.costForecast == nil, name == "a sign-out", "\(name): the forecast")
+            XCTAssertEqual(state.costForecast == nil, switches != nil, "\(name): the forecast")
+        }
+    }
+
+    /// A refresh orders its reads, and they start a moment later. A sign-out in
+    /// between leaves nothing to read, though the client still has the token.
+    @MainActor
+    func test_a_sign_out_before_the_reads_have_started_reads_nothing() async throws {
+        for signsOut in [false, true] {
+            DailyUsageStubProtocol.reset()
+            answerYieldRefresh(rollup: Self.rollup, daily: Self.messages)
+            let (state, clean) = state(api: await api(signedIn: true))
+            defer { clean() }
+            state.completeRefresh()
+            if signsOut { state.applySignedOutState() }
+            for read in state.readsAfterRefresh { await read.value }
+            XCTAssertEqual(DailyUsageStubProtocol.recordedRequests().isEmpty, signsOut, "signs out: \(signsOut)")
+            XCTAssertEqual(state.dailyUsage.isEmpty, signsOut, "signs out: \(signsOut)")
+            XCTAssertEqual(state.yieldScoreDailyRows.isEmpty, signsOut, "signs out: \(signsOut)")
         }
     }
 }

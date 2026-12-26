@@ -1186,11 +1186,12 @@ internal final class DataRefreshManager {
             // non-nil is insufficient: it may now belong to a different user.
             // Revalidate the exact lease that authorized this refresh before
             // any notification, persisted alert-dedupe state, or UI payload is
-            // committed.
+            // committed. The lease first: a sign-out can come while its answer
+            // is awaited, and the two checks after it see that.
             guard
+                await api.isAuthorizationLeaseCurrent(authorizationLease),
                 !Task.isCancelled,
-                callbacks.isAuthenticated(),
-                await api.isAuthorizationLeaseCurrent(authorizationLease)
+                callbacks.isAuthenticated()
             else {
                 callbacks.setLoading(false)
                 return Task.isCancelled ? .cancelled : .authorizationChanged
@@ -1749,10 +1750,11 @@ internal final class DataRefreshManager {
             return .cancelled
         }
         if context.isAuthenticated {
+            // The lease first, as in `refreshCloud`.
             guard
-                callbacks.isAuthenticated(),
                 let authorizationLease,
-                await api.isAuthorizationLeaseCurrent(authorizationLease)
+                await api.isAuthorizationLeaseCurrent(authorizationLease),
+                callbacks.isAuthenticated()
             else {
                 callbacks.setLoading(false)
                 return .authorizationChanged
@@ -4041,9 +4043,8 @@ extension AppState {
         guard runtimeEnvironment.capabilities.allowsWidgetPublishing else {
             return
         }
-        // 1.65: nothing for a signed-out app. A read that was out at the
-        // sign-out (`refreshCostForecast`) ends here after `clearWidgetData`,
-        // and Siri would read its zeros out as today's figures.
+        // 1.65: nothing for a signed-out app: after `clearWidgetData`, Siri
+        // would read its zeros out as today's figures.
         guard isAuthenticated || isLocalMode else { return }
         let data = widgetPayload()
 
@@ -4372,9 +4373,12 @@ extension AppState {
         updateCostSummary()
         applyCostSummaryToDashboard()
         publishWidgetData()
+        // A sign-out can come before these start. The client may still have
+        // that account's token then, so nothing is read.
+        let generation = sessionGeneration
         readsAfterRefresh = [
-            Task { await refreshCostForecast() },
-            Task { await refreshYieldScore() },
+            Task { if sessionGeneration == generation { await refreshCostForecast() } },
+            Task { if sessionGeneration == generation { await refreshYieldScore() } },
         ]
     }
 
