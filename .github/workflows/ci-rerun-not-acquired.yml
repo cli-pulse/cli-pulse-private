@@ -21,7 +21,7 @@ name: CI rerun (runner not acquired)
 
 on:
   workflow_run:
-    workflows: ["Swift CI", "Lint (warning-only)"]
+    workflows: ["Swift CI", "Lint (warning-only)", "Helper CI"]
     types: [completed]
 
 permissions: {}
