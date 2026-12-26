@@ -9,6 +9,9 @@ import XCTest
 /// The "claude" binary here is a shell script that prints whatever banner
 /// the test wants — the real CLI on the dev Mac is not logged in, so the
 /// positive path is exercised against the contract, not a recording.
+///
+/// `claudeTokenResolver: { nil }`: the default reads the Claude sign-in of the
+/// Mac the tests run on, and renews it when it has expired.
 final class RemoteControlDelegationTests: XCTestCase {
 
     private var tmp: URL!
@@ -81,7 +84,7 @@ final class RemoteControlDelegationTests: XCTestCase {
         broker.subscribe(sessionFilter: nil) { e in
             if (e["event"] as? String) == "session_remote_control" { lock.lock(); events.append(e); lock.unlock() }
         }
-        let manager = ManagedSessionManager(transport: PtyTransport(), broker: broker, providerRegistry: registry(claudePath: path))
+        let manager = ManagedSessionManager(transport: PtyTransport(), broker: broker, providerRegistry: registry(claudePath: path), claudeTokenResolver: { nil })
         let summary = try manager.startSession(provider: "claude", clientLabel: "t", claudeRemoteControl: true)
         defer { _ = manager.stopSession(summary.sessionId) }
 
@@ -101,7 +104,7 @@ final class RemoteControlDelegationTests: XCTestCase {
 
     func testRefusalBecomesUnavailableWithReason() throws {
         let path = try fakeClaude(printing: "Remote Control is disabled by your organization'\"'\"'s policy. Contact your organization admin for access.\\n")
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry(claudePath: path))
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry(claudePath: path), claudeTokenResolver: { nil })
         let summary = try manager.startSession(provider: "claude", clientLabel: "t", claudeRemoteControl: true)
         defer { _ = manager.stopSession(summary.sessionId) }
         let rc = waitForRemoteControl(manager, summary.sessionId)
@@ -114,7 +117,7 @@ final class RemoteControlDelegationTests: XCTestCase {
         // Negative control: the default must be OFF. A session started
         // without the flag never carries a transcript to Anthropic.
         let path = try fakeClaude(printing: "  see this session at \(url)\\n")
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry(claudePath: path))
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry(claudePath: path), claudeTokenResolver: { nil })
         let summary = try manager.startSession(provider: "claude", clientLabel: "t")
         defer { _ = manager.stopSession(summary.sessionId) }
         usleep(300_000)
@@ -141,7 +144,7 @@ final class RemoteControlDelegationTests: XCTestCase {
         let path = try fakeClaude(printing: "just a prompt ❯ \\n")
         var cfg = ManagedSessionManager.Config()
         cfg.remoteControlBannerDeadlineSeconds = 0.4
-        let manager = ManagedSessionManager(transport: PtyTransport(), config: cfg, providerRegistry: registry(claudePath: path))
+        let manager = ManagedSessionManager(transport: PtyTransport(), config: cfg, providerRegistry: registry(claudePath: path), claudeTokenResolver: { nil })
         let summary = try manager.startSession(provider: "claude", clientLabel: "t", claudeRemoteControl: true)
         defer { _ = manager.stopSession(summary.sessionId) }
         let rc = waitForRemoteControl(manager, summary.sessionId, timeout: 3)

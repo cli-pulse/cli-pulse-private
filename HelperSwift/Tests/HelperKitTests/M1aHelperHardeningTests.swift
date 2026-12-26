@@ -15,6 +15,9 @@ import Darwin
 ///     an `internal` spawn error indistinguishable from "claude missing";
 ///   * hello's `auth` looked at file presence, not at the OAuth object;
 ///   * the banner scanner kept trusting output after the user had typed.
+///
+/// Claude's settings, credentials and token come from the tests: the defaults read
+/// the sign-in of the Mac they run on, and renew it when it has expired.
 final class M1aHelperHardeningTests: XCTestCase {
 
     // MARK: - Approval expiry
@@ -246,6 +249,8 @@ final class M1aHelperHardeningTests: XCTestCase {
 
     private func startServer(manager: ManagedSessionManager?, credentials: URL? = nil) throws -> URL {
         let sock = dir.appendingPathComponent("clipulse-helper.sock")
+        let noSettings = dir.appendingPathComponent("no-settings.json")
+        let noCredentials = dir.appendingPathComponent("no-credentials.json")
         let s = LocalSessionServer(
             config: LocalSessionServer.Configuration(socketPath: sock),
             hooks: LocalSessionServer.Hooks(
@@ -254,7 +259,8 @@ final class M1aHelperHardeningTests: XCTestCase {
                 setLocalControlEnabled: { _ in },
                 sessionManager: manager,
                 listDetectedSessions: { [] },
-                claudeCredentialsPathOverride: { credentials }
+                claudeSettingsPathOverride: { noSettings },
+                claudeCredentialsPathOverride: { credentials ?? noCredentials }
             )
         )
         try s.start()
@@ -290,7 +296,7 @@ final class M1aHelperHardeningTests: XCTestCase {
             func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] { ["/bin/sh", "-c", "sleep 5"] }
             func supportsRemoteApproval() -> Bool { false }
         }
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper()]))
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper()]), claudeTokenResolver: { nil })
         let sock = try startServer(manager: manager)
         func start(_ params: [String: Any]) throws -> [String: Any] {
             try call(sock, ["id": "1", "method": "start_session", "auth_token": "T", "params": params])
@@ -320,7 +326,7 @@ final class M1aHelperHardeningTests: XCTestCase {
             func argv(extraEnv: [String: String], helperArgv0: String?) -> [String] { ["/bin/sh", "-c", "sleep 5"] }
             func supportsRemoteApproval() -> Bool { false }
         }
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper()]))
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: ProviderSpawnerRegistry(spawners: [Sleeper()]), claudeTokenResolver: { nil })
         defer { manager.shutdown() }
         let tmuxSock = dir.appendingPathComponent("t.sock").path
         let owner = TmuxTransport(socketPath: tmuxSock, tmuxBin: tmux)
@@ -372,7 +378,7 @@ final class M1aHelperHardeningTests: XCTestCase {
         let registry = ProviderSpawnerRegistry(spawners: [
             ClaudeSpawner(buildInlineSettings: nil, environment: ["CLI_PULSE_CLAUDE_ARGV0": script.path]),
         ])
-        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry)
+        let manager = ManagedSessionManager(transport: PtyTransport(), providerRegistry: registry, claudeTokenResolver: { nil })
         let s = try manager.startSession(provider: "claude", clientLabel: nil, claudeRemoteControl: true)
         defer { _ = manager.stopSession(s.sessionId) }
         usleep(200_000)

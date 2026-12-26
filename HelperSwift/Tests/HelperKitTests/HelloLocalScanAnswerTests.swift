@@ -65,11 +65,16 @@ final class HelloLocalScanAnswerTests: XCTestCase {
             )
             : nil
         self.manager = manager
+        // Two files that are not there: without them a "yes" reads Claude Code's own.
+        let noSettings = dir.appendingPathComponent("no-settings.json")
+        let noCredentials = dir.appendingPathComponent("no-credentials.json")
         let s = LocalSessionServer(
             config: LocalSessionServer.Configuration(socketPath: sock),
             hooks: LocalSessionServer.Hooks(
                 getAuthToken: { "T" },
-                sessionManager: manager
+                sessionManager: manager,
+                claudeSettingsPathOverride: { noSettings },
+                claudeCredentialsPathOverride: { noCredentials }
             )
         )
         try s.start()
