@@ -1,12 +1,17 @@
 """Tests for provider quota parsing and collection in system_collector.py."""
 from __future__ import annotations
+import os
 import re
+import subprocess
+import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from cli_pulse_helper import SUPPORTED_PROVIDERS
 from system_collector import (
     _parse_claude_api_response, _parse_claude_usage_output, _infer_claude_plan,
+    _extract_reset_time,
     _parse_gemini_quota_response, _load_gemini_project_id,
     _parse_codex_usage_response, collect_device_snapshot, collect_all,
     _detect_provider, _should_ignore_command, _deduplicate_sessions,
@@ -261,6 +266,134 @@ Current week (all models)
         self.assertEqual(result["tiers"][0]["remaining"], 42)
         # 25% used → remaining=75
         self.assertEqual(result["tiers"][1]["remaining"], 75)
+
+
+    def test_only_the_two_plan_limits_carry_a_length(self):
+        result = _parse_claude_usage_output("""Current session
+58% used
+
+Current week (all models)
+25% used
+
+Current week (Opus)
+10% used
+
+Current week (Sonnet only)
+5% used
+""")
+        self.assertEqual(
+            {t["name"]: t.get("windowMinutes") for t in result["tiers"]},
+            {"5h Window": 300, "Weekly": 10080, "Opus (Weekly)": None, "Sonnet (Weekly)": None})
+        api = _parse_claude_api_response({
+            "five_hour": {"utilization": 45}, "seven_day": {"utilization": 60},
+            "seven_day_opus": {"utilization": 75}, "seven_day_sonnet": {"utilization": 20},
+            "iguana_necktie": None, "seven_day_omelette": None,
+            "extra_usage": {"is_enabled": True, "monthly_limit": 10, "used_credits": 1},
+        })
+        self.assertEqual(
+            {t["name"]: t["windowMinutes"] for t in api["tiers"] if "windowMinutes" in t},
+            {"5h Window": 300, "Weekly": 10080})
+        self.assertEqual(len(api["tiers"]), 7)
+
+
+SESSION, WEEK = timedelta(hours=5), timedelta(days=7)
+
+
+class TestExtractResetTime(unittest.TestCase):
+    def _reads(self, cases, now: str):
+        for line, window, reset in cases:
+            with self.subTest(line):
+                self.assertEqual(
+                    _extract_reset_time(
+                        line, window, now=datetime.fromisoformat(now), zone=ZoneInfo("Europe/Berlin")),
+                    reset)
+
+    def test_a_reset_line_of_the_usage_screen_becomes_a_timestamp(self):
+        """The table of the app's own reader, so that both send the same
+        (ClaudeStrategyTests.testAResetLineOfTheUsageScreenBecomesATimestamp)."""
+        self._reads([
+            ("Resets Dec 29 at 9pm (Asia/Tokyo) · day 3 of 7", WEEK, "2026-12-29T12:00:00+00:00"),
+            ("Resets Dec 29, 9pm (Asia/Tokyo)", WEEK, "2026-12-29T12:00:00+00:00"),
+            ("ResetsDec29at9pm(Asia/Tokyo)", WEEK, "2026-12-29T12:00:00+00:00"),
+            ("Resets Jan 1 at 8:59am (Asia/Tokyo)", WEEK, "2026-12-31T23:59:00+00:00"),
+            ("Resets Jan 1, 2027 at 9am (Asia/Tokyo)", WEEK, "2027-01-01T00:00:00+00:00"),
+            ("Resets 1am (America/New_York)", SESSION, "2026-12-25T06:00:00+00:00"),
+            ("Resets 12am (Asia/Tokyo)", WEEK, "2026-12-25T15:00:00+00:00"),
+            ("42% used · Resets 2:30pm (Asia/Tokyo)", SESSION, "2026-12-25T05:30:00+00:00"),
+            ("Resets 5:45pm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00+00:00"),
+            # Without a zone it knows, the Mac's own (04:45 in Berlin).
+            ("Resets 9am", SESSION, "2026-12-25T08:00:00+00:00"),
+            ("Resets 9am (Nowhere/Land)", SESSION, "2026-12-25T08:00:00+00:00"),
+            # It has passed: not tomorrow's, nor next year's.
+            ("Resets 12:44pm (Asia/Tokyo)", SESSION, None),
+            ("Resets 12pm (Asia/Tokyo)", SESSION, None),
+            ("Resets Dec 25 at 12:44pm (Asia/Tokyo)", WEEK, None),
+            # Further away than the limit is long.
+            ("Resets 6:30pm (Asia/Tokyo)", SESSION, None),
+            ("Resets Mar 3 at 9pm (Asia/Tokyo)", WEEK, None),
+            ("Resets Dec 29 at 13pm (Asia/Tokyo)", WEEK, None),
+            ("Resets Foo 29 at 9pm (Asia/Tokyo)", WEEK, None),
+            ("Resets Monday 12:00 AM", WEEK, None),
+            ("Resets in 2 hours", SESSION, None),
+            ("run /limit-reset at a limit to use it", SESSION, None),
+        ], now="2026-12-25T03:45:00+00:00")  # 12:45 in Tokyo
+
+    def test_what_the_app_reader_has_no_case_for(self):
+        self._reads([
+            # Was read as 45 hours.
+            ("resets in 45m", SESSION, None),
+            ("Resets 5:45\u202fpm (Asia/Tokyo)", SESSION, "2026-12-25T08:45:00+00:00"),
+            ("Resets 5:75pm (Asia/Tokyo)", SESSION, None),
+            ("Resets Feb 30 at 9am (Asia/Tokyo)", WEEK, None),
+            ("Resets Dec 29, 9999 at 9pm (Asia/Tokyo)", WEEK, None),
+            ("Resets Dec 29, 2025 at 9pm (Asia/Tokyo)", WEEK, None),
+            # Not a zone but a path, or a folder of zones: the Mac's own.
+            ("Resets 9am (../../etc/passwd)", SESSION, "2026-12-25T08:00:00+00:00"),
+            ("Resets 9am (/etc/passwd)", SESSION, "2026-12-25T08:00:00+00:00"),
+            ("Resets 9am (America)", SESSION, "2026-12-25T08:00:00+00:00"),
+        ], now="2026-12-25T03:45:00+00:00")
+        # Within ten minutes of the limit's length is still this one's.
+        self._reads([
+            ("Resets 5:55pm (Asia/Tokyo)", SESSION, "2026-12-25T08:55:00+00:00"),
+            ("Resets 5:56pm (Asia/Tokyo)", SESSION, None),
+        ], now="2026-12-25T03:45:00+00:00")
+
+    def test_a_leap_day_is_looked_for_in_the_right_year(self):
+        line = "Resets Feb 29 at 9am (Asia/Tokyo)"
+        self._reads([(line, WEEK, "2028-02-29T00:00:00+00:00")], now="2028-02-25T03:45:00+00:00")
+        self._reads([(line, WEEK, None)], now="2026-02-25T03:45:00+00:00")
+
+    def test_daylight_saving(self):
+        line = "Resets 1:30am (America/New_York)"
+        # That night New York has 1:30 twice: at 05:30 and at 06:30 UTC.
+        self._reads([(line, SESSION, "2026-11-01T05:30:00+00:00")], now="2026-11-01T04:00:00+00:00")
+        self._reads([(line, SESSION, "2026-11-01T06:30:00+00:00")], now="2026-11-01T05:45:00+00:00")
+        # The clocks go forward between now and then: 9am is 13:00 UTC, not 14:00.
+        self._reads([("Resets 9am (America/New_York)", WEEK, "2026-03-08T13:00:00+00:00")],
+                    now="2026-03-08T04:00:00+00:00")
+
+    def test_without_a_zone_argument_it_is_the_macs_own(self):
+        code = (
+            "import datetime as d, system_collector as s; "
+            "print(s._extract_reset_time('Resets 9am', d.timedelta(hours=5), "
+            "now=d.datetime(2026, 12, 25, 3, 45, tzinfo=d.timezone.utc)))"
+        )
+        self.assertEqual(self._python(code, TZ="Europe/Berlin"), "2026-12-25T08:00:00+00:00")
+
+    def test_zones_are_found_where_macos_keeps_them(self):
+        """The packaged helper's Python looks in a folder of the Mac that built
+        it. The path is checked, not a zone: there, and wherever Python's
+        `tzdata` is installed, every zone is found without it."""
+        paths = self._python("import system_collector, zoneinfo; print(zoneinfo.TZPATH)",
+                             PYTHONTZPATH="/nonexistent")
+        self.assertIn("'/nonexistent'", paths)
+        self.assertIn("'/usr/share/zoneinfo'", paths)
+
+    def _python(self, code: str, **env: str) -> str:
+        return subprocess.run(
+            [sys.executable, "-c", code], cwd=Path(__file__).resolve().parent,
+            env={**os.environ, **env}, capture_output=True, text=True, check=True, timeout=60,
+        ).stdout.strip()
 
 
 class TestParseGeminiQuotaResponse(unittest.TestCase):

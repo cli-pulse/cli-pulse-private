@@ -19,9 +19,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid as _uuid
+import zoneinfo
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -31,6 +32,11 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+# The packaged helper's Python looks for time zones in a folder of the Mac that
+# built it, which other Macs do not have. macOS keeps its own here. Without it
+# they know no zone that a `claude /usage` line names.
+zoneinfo.reset_tzpath(to=[*zoneinfo.TZPATH, "/usr/share/zoneinfo"])
 
 # v1.16: bump for the Developer-ID notarized .pkg distribution channel.
 # Picker version gate (Models.DeviceRecord.supportsMultiCLIManagedSessions)
@@ -1270,11 +1276,25 @@ def _fetch_claude_cli(plan_type: str | None) -> dict | None:
     return None
 
 
-def _parse_claude_usage_output(output: str) -> dict | None:
+# How long Claude's two plan limits last, in minutes, sent as `windowMinutes`
+# (the key of the app's `TierDTO`, as on Codex's rows). A row without a length
+# is read as a week, which put the 5-hour bar's mark for an even pace in the
+# wrong place. The app itself sends none for "Weekly"; its readers take that
+# row for a week either way. No other row has one.
+_CLAUDE_WINDOW_MINUTES = {"5h Window": 300, "Weekly": 10080}
+
+
+def _add_claude_window_lengths(tiers: list[dict]) -> None:
+    for tier in tiers:
+        if tier["name"] in _CLAUDE_WINDOW_MINUTES:
+            tier["windowMinutes"] = _CLAUDE_WINDOW_MINUTES[tier["name"]]
+
+
+def _parse_claude_usage_output(output: str, now: datetime | None = None) -> dict | None:
     """Parse `claude /usage` CLI output into tier data.
 
     Uses quota=100 / remaining=100-percent model (percentage-based) to match
-    the OAuth API and the local Swift collector.
+    the OAuth API and the local Swift collector. `now` is for tests.
     """
     tiers = []
     lines = output.splitlines()
@@ -1310,10 +1330,11 @@ def _parse_claude_usage_output(output: str) -> dict | None:
                 if not any(t["name"] == name for t in tiers):
                     tiers.append({"name": name, "quota": 100, "remaining": max(0, 100 - used), "reset_time": None})
 
-        if section and "reset" in line.strip().lower():
-            reset = _extract_reset_time(line)
-            if reset:
-                reset_for_section[section] = reset
+        # The first reset line of a section is its limit's own, as for the
+        # percentages: a per-model week is in the "week" section too.
+        if section and section not in reset_for_section and "reset" in line.strip().lower():
+            window = timedelta(hours=5) if section == "session" else timedelta(days=7)
+            reset_for_section[section] = _extract_reset_time(line, window, now)
 
     # Attach reset times to matching tiers
     name_to_section = {"5h Window": "session", "Weekly": "week",
@@ -1325,6 +1346,7 @@ def _parse_claude_usage_output(output: str) -> dict | None:
 
     if not tiers:
         return None
+    _add_claude_window_lengths(tiers)
 
     primary = tiers[0]
     return {
@@ -1405,6 +1427,7 @@ def _parse_claude_api_response(data: dict, plan_type: str | None = None) -> dict
 
     if not tiers:
         return None
+    _add_claude_window_lengths(tiers)
 
     primary = tiers[0]
     return {
@@ -2123,14 +2146,64 @@ def _extract_percent(text: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _extract_reset_time(text: str) -> str | None:
-    """Extract reset time from text and convert to ISO timestamp."""
-    m = re.search(r"resets?\s+in\s+(\d+)h?\s*(\d+)?m?", text, re.IGNORECASE)
-    if m:
-        hours = int(m.group(1))
-        mins = int(m.group(2) or 0)
-        reset = datetime.now(timezone.utc) + timedelta(hours=hours, minutes=mins)
-        return reset.isoformat()
+# A reset line of `claude /usage` without its spaces, which can be missing: the
+# pattern of the app's `ClaudeCLIPTYStrategy.resetTimestamp`.
+_RESET_AT = re.compile(
+    r"resets?(?:at)?(?:([a-z]{3})[a-z]*(\d{1,2})(?:,(\d{4}))?(?:,|at))?"
+    r"(\d{1,2})(?::(\d{2}))?([ap])m(?:\(([^)]+)\))?",
+    re.IGNORECASE,
+)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def _extract_reset_time(
+    text: str, window: timedelta, now: datetime | None = None, zone: tzinfo | None = None,
+) -> str | None:
+    """The moment a reset line of `claude /usage` names, as ISO 8601 in UTC;
+    None when it names none.
+
+    A port of the app's `ClaudeCLIPTYStrategy.resetTimestamp`. Claude Code
+    writes "Resets 9pm (Asia/Tokyo)" or, a day or more ahead, "Resets Dec 29 at
+    9pm (Asia/Tokyo)". The line itself is never returned: the server's column is
+    a timestamp, and one value it cannot read fails the whole sync.
+
+    `window` is the limit's length: no reset is further away. Claude Code can
+    first draw figures it stored up to an hour ago, so "Resets 9pm" is still
+    there after 9pm, and would be tomorrow's. `zone` is the one meant by a line
+    that names none, or none we know; None is the Mac's own.
+    """
+    match = _RESET_AT.search("".join(text.split()))
+    if not match:
+        return None
+    month, day, year, hour, minute, half, zone_name = match.groups()
+    if not 1 <= int(hour) <= 12 or int(minute or 0) > 59:
+        return None
+    if month and month.lower() not in _MONTHS:
+        return None
+    if zone_name:
+        with suppress(KeyError, ValueError, OSError):
+            zone = zoneinfo.ZoneInfo(zone_name)
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(zone).replace(
+        hour=int(hour) % 12 + (12 if half.lower() == "p" else 0), minute=int(minute or 0),
+        second=0, microsecond=0, tzinfo=None,
+    )
+    if month:
+        days = []
+        for candidate in (today.year, today.year + 1):
+            if year and int(year) != candidate:
+                continue
+            with suppress(ValueError):  # no such day (Feb 30), or not that year
+                days.append(today.replace(
+                    year=candidate, month=_MONTHS.index(month.lower()) + 1, day=int(day)))
+    else:
+        days = [today, today + timedelta(days=1)]
+    for local in days:
+        for fold in (0, 1):  # the hour that comes twice when the clocks go back
+            # Without a zone, `astimezone` takes the Mac's own.
+            reset = local.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+            if reset > now:
+                return reset.isoformat() if reset <= now + window + timedelta(minutes=10) else None
     return None
 
 

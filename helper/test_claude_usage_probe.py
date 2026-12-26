@@ -13,6 +13,7 @@ import json
 import re
 import subprocess
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -33,12 +34,13 @@ FAKE_BINARY = "/opt/fake/bin/claude"
 # the per-model weekly line would otherwise overwrite the weekly bar, and the
 # usage-breakdown lines mention "sessions" next to a percentage, so they would
 # otherwise overwrite the 5-hour bar. Each of their percentages differs from
-# the plan limits so that the assertions below notice either mistake.
+# the plan limits so that the assertions below notice either mistake, and the
+# per-model line's reset differs from the weekly one for the same reason.
 PLAN_LIMITS_OUTPUT = """You are currently using your subscription to power your Claude Code usage
 
 Current session: 12% used · resets Oct 1 at 3am (UTC)
 Current week (all models): 40% used · resets Oct 6 at 9pm (UTC)
-Current week (Example Model): 25% used · resets Oct 6 at 9pm (UTC)
+Current week (Example Model): 25% used · resets Oct 5 at 7am (UTC)
 
 What's contributing to your limits usage?
 Last 24h · 1200 requests · 14 sessions
@@ -152,6 +154,32 @@ class FetchClaudeCliLaunchTests(unittest.TestCase):
         self.assertEqual(result["tiers"][0]["remaining"], 88)
         self.assertEqual(result["tiers"][1]["remaining"], 60)
         self.assertEqual(result["plan_type"], "Pro")
+
+
+class PlanLimitsResetTests(unittest.TestCase):
+
+    NOW = datetime(2026, 9, 30, 23, 0, tzinfo=timezone.utc)
+
+    def test_the_plan_limits_keep_their_own_reset_and_length(self):
+        result = _parse_claude_usage_output(PLAN_LIMITS_OUTPUT, self.NOW)
+        self.assertEqual(
+            [(t["name"], t["reset_time"], t["windowMinutes"]) for t in result["tiers"]],
+            [("5h Window", "2026-10-01T03:00:00+00:00", 300),
+             ("Weekly", "2026-10-06T21:00:00+00:00", 10080)])
+        self.assertEqual(result["reset_time"], "2026-10-01T03:00:00+00:00")
+
+    def test_a_reset_line_that_names_no_time_leaves_the_reset_out(self):
+        # Not its text: the server's column is a timestamp. Nor the next reset
+        # line's: that one belongs to the per-model week.
+        output = PLAN_LIMITS_OUTPUT.replace("resets Oct 6 at 9pm (UTC)", "resets next Tuesday")
+        result = _parse_claude_usage_output(output, self.NOW)
+        self.assertEqual([t["reset_time"] for t in result["tiers"]], ["2026-10-01T03:00:00+00:00", None])
+
+    def test_a_session_reset_that_has_passed_is_not_tomorrows(self):
+        # Half an hour ago. Claude Code can still show it, from stored figures.
+        output = PLAN_LIMITS_OUTPUT.replace("resets Oct 1 at 3am (UTC)", "resets 3am (UTC)")
+        result = _parse_claude_usage_output(output, self.NOW + timedelta(hours=4, minutes=30))
+        self.assertEqual([t["reset_time"] for t in result["tiers"]], [None, "2026-10-06T21:00:00+00:00"])
 
 
 if __name__ == "__main__":
