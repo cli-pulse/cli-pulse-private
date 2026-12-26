@@ -178,7 +178,6 @@ final class SessionBannerPolicyTests: XCTestCase {
         XCTAssertEqual(banners(&policy, [(60, next), (63, next)]), ["+a"])
     }
 
-    /// Nor does a wait in between that was over before it had a banner.
     /// A session open in two terminals: a turn ends in one, then the request
     /// left in the other is the session's wait again.
     func testAWaitThatComesBackAfterAnotherIsNotRepeated() {
@@ -190,8 +189,30 @@ final class SessionBannerPolicyTests: XCTestCase {
             ["+a", "-a", "+a", "-a"])
         let next = [session(.approval, since: 90)]
         XCTAssertEqual(banners(&policy, [(91, next), (94, next)]), ["+a"], "a request of its own")
+
+        // The same when the turn had no banner because the user saw it end.
+        var seen = started()
+        XCTAssertEqual(banners(&seen, [(0, request), (3, request)]), ["+a"])
+        XCTAssertEqual(read(&seen, turn, 31, onScreen: ["a"]).withdraw, ["a"])
+        XCTAssertEqual(read(&seen, turn, 34, onScreen: ["a"]), Policy.Step())
+        XCTAssertEqual(banners(&seen, [(60, request), (63, request)]), [])
     }
 
+    /// The second terminal asks as well and is closed before that was shown.
+    /// With a `next` in the past the caller would read again without end.
+    func testAnAnnouncedWaitThatComesBackLeavesNothingToShowLater() {
+        let request = [session(.approval)]
+        for turn in [[], [session(.finished, since: 30)]] {
+            var policy = started()
+            XCTAssertEqual(banners(&policy, [(0, request), (3, request)]), ["+a"])
+            if !turn.isEmpty { XCTAssertEqual(banners(&policy, [(31, turn), (34, turn)]), ["-a", "+a"]) }
+            XCTAssertEqual(read(&policy, [session(.approval, since: 60)], 60).next, at(60 + Policy.hold))
+            XCTAssertNil(read(&policy, request, 61).next)
+            XCTAssertEqual(read(&policy, request, 90), Policy.Step())
+        }
+    }
+
+    /// Nor does a wait in between that was over before it had a banner.
     func testAWaitNeverShownDoesNotMakeTheLastOneNew() {
         var policy = started()
         let finished = [session(.finished)]

@@ -109,7 +109,12 @@ struct SessionBannerPolicy {
 
         for (session, wait) in waiting {
             let id = session.id
-            if session.isHeldBack || announced[id]?[wait.reason]?.isStill(session) == true { continue }
+            // A newer wait may have been held for it until now: kept, its time
+            // would be `next` at every read, in the past.
+            if session.isHeldBack || announced[id]?[wait.reason]?.isStill(session) == true {
+                held[id] = nil
+                continue
+            }
             guard let until = held[id]?.until else {
                 held[id] = (wait, now.addingTimeInterval(Self.hold))
                 continue

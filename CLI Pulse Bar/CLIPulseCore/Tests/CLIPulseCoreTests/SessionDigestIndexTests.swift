@@ -1480,20 +1480,33 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(again.waitReason, .approval)
     }
 
-    /// Another tool of its turn has ended since. That is no turn of the second
-    /// terminal, whose status is newer than it.
-    func test_a_tool_result_after_a_request_does_not_hide_it() async throws {
+    /// The first asks for something and the second, whose status is the newer
+    /// one, is idle. Only the end of a turn makes the second the one that
+    /// speaks: another tool of the first's turn can end after it asked, and
+    /// `/compact` ends no turn.
+    func test_which_last_event_lets_the_second_terminal_speak() async throws {
         let later = Int(Self.base.timeIntervalSince1970) + 33
-        let (index, kernel) = try await seenFinished()
-        kernel.running = [101: processStart, 102: later]
-        try writeRecord(idleSince: 30, ["status": "waiting", "waitingFor": "permission prompt"])
-        try writeRecord(pid: 102, start: later, idleSince: 36)
-        try append(lines([C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 29), C.toolResult(at: 35)]),
-                   to: claudeLog("s-1"), at: 36)
-        await index.refresh(changed: [claudeLog("s-1").path])
-        let digest = try await digest("s-1", index)
-        XCTAssertEqual(digest.state, .needsYou)
-        XCTAssertEqual(digest.waitReason, .approval)
+        let menu = ["status": "waiting", "waitingFor": "dialog open"]
+        let cases: [(last: String, second: [String: Any], waits: SessionWaitReason)] = [
+            (C.assistant([C.text("Done.")], stop: "end_turn", at: 35), [:], .finished),
+            (C.assistant([C.toolUse("AskUserQuestion")], stop: "tool_use", at: 35), menu, .question),
+            (C.user("[Request interrupted by user]", at: 35), [:], .interrupted),
+            (C.assistant([C.text("no")], stop: "refusal", at: 35), [:], .error),
+            (C.toolResult(at: 35), [:], .approval),
+            (C.system("compact_boundary", at: 35), [:], .approval),
+        ]
+        for (last, second, waits) in cases {
+            let (index, kernel) = try await seenFinished()
+            kernel.running = [101: processStart, 102: later]
+            try writeRecord(idleSince: 30, ["status": "waiting", "waitingFor": "permission prompt"])
+            try writeRecord(pid: 102, start: later, idleSince: 36, second)
+            try append(lines([C.assistant([C.toolUse("Bash")], stop: "tool_use", at: 29), last]),
+                       to: claudeLog("s-1"), at: 36)
+            await index.refresh(changed: [claudeLog("s-1").path])
+            let digest = try await digest("s-1", index)
+            XCTAssertEqual(digest.waitReason, waits, last)
+            try removeRecord(102)
+        }
     }
 
     /// A terminal left at a prompt or a menu, or stopped at work, while the
