@@ -56,6 +56,10 @@ final class VendorTotalsTests: XCTestCase {
             membershipType: "pro", planUsedCents: 1_100, planLimitCents: 2_000, planRemainingCents: 900,
             onDemandUsedCents: onDemand, onDemandLimitCents: 5_000, billingCycleEnd: nil, totalPercentUsed: 55))
     }
+    /// On-demand use alone, without a limit of any kind.
+    private nonisolated static let cursorWithoutLimits = CursorCollector().buildResult(.init(
+        membershipType: "team", planUsedCents: 0, planLimitCents: 0, planRemainingCents: 0,
+        onDemandUsedCents: 1_234, onDemandLimitCents: nil, billingCycleEnd: nil, totalPercentUsed: nil))
     private nonisolated static let llmProxy = LLMProxyCollector.buildResult(.init(
         providerCount: 2, totalKeys: 3, activeKeys: 2, totalRequests: 1_500, totalTokens: 90_000,
         approxCostUSD: 2, minRemainingPercent: 40, nextResetAt: nil))
@@ -296,6 +300,43 @@ final class VendorTotalsTests: XCTestCase {
             "OpenRouter", "Kilo", "Perplexity", "Cursor", "Command Code", "AWS Bedrock", "Mistral", "OpenAI Admin",
         ])
         XCTAssertTrue(showsLine(Self.ollama.usage, showsCost: false))
+    }
+
+    /// The orange warning and VoiceOver say the same text, so an amount goes
+    /// from them as well.
+    func testTheWarningKeepsAnAmountToItselfWithoutTheCosts() throws {
+        // Cards without a bar, whose warning is an amount.
+        let billed = [
+            Self.cursorWithoutLimits, Self.perplexity(granted: 0, used: 0, balance: 0),
+            OpenRouterCollector().buildResult(credits: .init(totalCredits: 0, totalUsage: 3), keyInfo: nil),
+        ].map(\.usage)
+        XCTAssertEqual(billed.map(\.status_text), ["0% used · On-Demand: $12.34", "$0.00 balance", "$3.00/$0.00 used"])
+        for usage in billed {
+            XCTAssertTrue(usage.tiers.allSatisfy { $0.quota <= 0 } && (usage.quota ?? 0) <= 0, usage.provider)
+            XCTAssertTrue(ProviderCardUsage.warnsOfMissingQuota(
+                supportsQuota: usage.metadata?.supports_quota == true, collectorOutcome: .producedData), usage.provider)
+            XCTAssertTrue(ProviderCardUsage.maySayText(of: usage, showsCost: true), usage.provider)
+            XCTAssertFalse(ProviderCardUsage.maySayText(of: usage, showsCost: false), usage.provider)
+        }
+        // How to sign in, what runs, and a row without metadata stay.
+        for usage in [Self.claude().usage, Self.ollama.usage, row("5h 40% left", metadata: nil)] {
+            XCTAssertTrue(ProviderCardUsage.maySayText(of: usage, showsCost: false), usage.provider)
+        }
+
+        let card = try String(
+            contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("../CLI Pulse Bar/ProvidersTab.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(card.contains("""
+                                       !s.lowercased().contains("try `/usage`"),
+                                       ProviderCardUsage.maySayText(of: provider, showsCost: showCost) {
+                                        return L10n.providers.localizedStatusText(s)
+            """))
+        XCTAssertTrue(card.contains("""
+                    if ProviderCardUsage.maySayText(of: provider, showsCost: showCost) {
+                        parts.append(L10n.providers.localizedStatusText(provider.status_text))
+                    }
+            """))
     }
 
     /// Each amount stands with a word that says which it is.

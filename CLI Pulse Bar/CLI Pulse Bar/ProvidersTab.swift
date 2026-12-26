@@ -1329,7 +1329,8 @@ struct EnhancedProviderCard: View {
                         // branch returns an already-localized line, so
                         // `Text(detailText)` must not be wrapped again.
                         if !s.isEmpty && s != "Operational" &&
-                           !s.lowercased().contains("try `/usage`") {
+                           !s.lowercased().contains("try `/usage`"),
+                           ProviderCardUsage.maySayText(of: provider, showsCost: showCost) {
                             return L10n.providers.localizedStatusText(s)
                         }
                         return L10n.providers.quotaDataUnavailable
@@ -1459,7 +1460,9 @@ struct EnhancedProviderCard: View {
     private var accessibilitySummary: String {
         var parts: [String] = [provider.provider]
         parts.append(config.isEnabled ? L10n.common.enabled : L10n.common.disabled)
-        parts.append(L10n.providers.localizedStatusText(provider.status_text))
+        if ProviderCardUsage.maySayText(of: provider, showsCost: showCost) {
+            parts.append(L10n.providers.localizedStatusText(provider.status_text))
+        }
         if let quota = provider.quota, quota > 0 {
             let pct = QuotaPercent.usedAndLeft(usedFraction: provider.usagePercent).used
             parts.append(L10n.providers.percentUsed(pct))
