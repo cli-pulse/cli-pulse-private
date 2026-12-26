@@ -240,9 +240,10 @@ public enum QuotaBindingCap {
         let statusText: String
     }
 
-    /// The provider's single reading. For Codex and Claude it has always been
-    /// the session window's; while the cap holds, the provider cannot be used at
-    /// all, so the reading is exhausted whichever window it came from.
+    /// The provider's single reading. With a session window, which the cap
+    /// needs, it is that window's for Codex and for Claude; while the cap holds,
+    /// the provider cannot be used at all, so the reading is exhausted whichever
+    /// window it came from.
     private static func projectedHeadline(
         quota: Int?,
         remaining: Int?,
@@ -261,7 +262,7 @@ public enum QuotaBindingCap {
     }
 
     /// `CodexCollector` and `ClaudeResultBuilder` write "<n>% used" from the
-    /// session window. Any other status line is left alone.
+    /// headline's window. Any other status line is left alone.
     private static func isPercentUsedSentinel(_ raw: String) -> Bool {
         let suffix = "% used"
         guard raw.hasSuffix(suffix) else { return false }
