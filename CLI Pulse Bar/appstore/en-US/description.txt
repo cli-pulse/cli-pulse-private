@@ -35,3 +35,4 @@ Payment will be charged to your Apple Account at the confirmation of purchase. S
 
 Terms of Use: https://cli-pulse.github.io/cli-pulse/terms.html
 Privacy Policy: https://cli-pulse.github.io/cli-pulse/privacy.html
+
