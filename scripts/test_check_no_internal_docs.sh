@@ -62,14 +62,14 @@ for heading in '## Release gates' '## Shipping (each step needs a yes)' '### Bef
     fixture; note v1.68.0 '## New' "$heading"
     expect 1 "v1.68.0.md — release steps under the heading \"${heading##*# }\"" "\"$heading\" in v1.68.0.md fails"
 done
-fixture; note v1.64.0 '## Shipping'
-expect 1 "v1.64.0.md — release steps" "the rule starts at 1.64.0"
+fixture; note v1.63.0 '## Shipping'
+expect 1 "v1.63.0.md — release steps" "the rule starts at 1.63.0"
 fixture; note v2.0.0 '## Shipping'
-expect 1 "v2.0.0.md — release steps" "2.0.0 is not older than 1.64.0"
+expect 1 "v2.0.0.md — release steps" "2.0.0 is not older than 1.63.0"
 fixture; note next '## Shipping'
 expect 1 "next.md — release steps" "a note without a version in its name fails"
-fixture; note v1.63.4 '## This release PR' '## Shipping'
-expect 0 "$OK" "a note older than 1.64.0 passes"
+fixture; note v1.62.0 '## This release PR' '## Shipping'
+expect 0 "$OK" "a note older than 1.63.0 passes"
 fixture; printf '# Store\n## Shipping\n' > "$CASE/docs/store.md"
 expect 0 "$OK" "the same heading outside docs/release-notes passes"
 
