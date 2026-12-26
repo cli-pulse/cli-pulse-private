@@ -23,7 +23,8 @@ This module resolves a fresh access token by:
      the refresh token — and **persisting** the rotated credential back to
      the file atomically (temp + rename, 0600, preserving every other
      field), so the next spawn doesn't refresh again and the rotated
-     refresh token survives,
+     refresh token survives; if the file holds another login by then, or
+     none, it is left alone and the new token is dropped,
   4. returning the fresh access token for FD/env injection into the
      spawned child (``RemoteAgentManager._inject_provider_auth``).
 
@@ -114,9 +115,10 @@ def _min_left(source: str | None) -> int:
 _cache: dict[str, Any] = {"entry": None}
 # Serializes concurrent helper-thread refreshes. The refresh token is
 # single-use (the endpoint rotates it), so two threads refreshing the
-# same token would have one fail; the lock + a double-checked cache make
-# the loser return the freshly-cached token instead of attempting the
-# doomed refresh.
+# same token would have one fail. The stored login is read under the lock
+# too, after a second look at the cache: the loser returns the
+# freshly-cached token, or goes by what the file holds now, and never
+# sends the token the winner used.
 _refresh_lock = threading.Lock()
 
 
@@ -303,35 +305,39 @@ def refresh_claude_token(
     return None
 
 
-def _persist_refreshed_to_file(token_response: dict, sent_refresh: str) -> bool:
+def _login_changed(doc: dict | None, sent_refresh: str) -> bool:
+    """Whether the file, read as `doc`, holds another login than the one that
+    was refreshed, or none, or is gone. A file that is there and cannot be
+    read does not say so."""
+    if doc is None:
+        return not os.path.exists(_CREDENTIALS_FILE)
+    return _refresh_of(_oauth_of(doc) or {}) != sent_refresh
+
+
+def _persist_refreshed_to_file(token_response: dict, sent_refresh: str) -> bool | None:
     """Atomically write the refreshed credential back to the file,
     preserving every other field (incl. ``mcpOAuth`` and unknown keys)
     and the rotated refresh token. 0600. Written only while the file still
     holds `sent_refresh`, the refresh token this response was bought with:
-    anything else there is a newer login, or none. Best-effort — returns
-    False on any error (the in-memory token still drives the current spawn).
+    anything else there is a newer login, or none, and the result is None.
+    Best-effort — returns False on any error (the in-memory token still
+    drives the current spawn).
     """
     new_at = token_response.get("access_token")
     if not new_at:
         return False
     doc = _read_file_doc()
+    if _login_changed(doc, sent_refresh):
+        logger.debug("claude creds changed during the refresh — skipping writeback")
+        return None
     if doc is None:
-        # File missing/corrupt — don't fabricate one (we'd lose mcpOAuth
+        # File corrupt — don't fabricate one (we'd lose mcpOAuth
         # and could clobber a concurrent interactive-claude writeback).
         return False
-    # review M2: preserve the ORIGINAL top-level key (camelCase vs snake_case)
-    # so a snake_case file doesn't gain a divergent second key that then
-    # shadows future interactive-claude logins.
-    if isinstance(doc.get("claudeAiOauth"), dict):
-        oauth_key = "claudeAiOauth"
-    elif isinstance(doc.get("claude_ai_oauth"), dict):
-        oauth_key = "claude_ai_oauth"
-    else:
-        return False
-    o = doc[oauth_key]
-    if _refresh_of(o) != sent_refresh:
-        logger.debug("claude creds changed during the refresh — skipping writeback")
-        return True
+    # review M2: changed in place, which preserves the ORIGINAL top-level key
+    # (camelCase vs snake_case), so a snake_case file doesn't gain a divergent
+    # second key that then shadows future interactive-claude logins.
+    o = _oauth_of(doc)
     o["accessToken"] = new_at
     new_rt = token_response.get("refresh_token")
     if new_rt:
@@ -343,17 +349,7 @@ def _persist_refreshed_to_file(token_response: dict, sent_refresh: str) -> bool:
         # review M1: never KEEP the old (expired) expiresAt — that forces a
         # re-refresh loop that burns the just-rotated single-use token.
         o["expiresAt"] = int((_now() + _FALLBACK_EXPIRY_SECS) * 1000)
-    doc[oauth_key] = o
     try:
-        # review L1: re-read just before the atomic replace; if a concurrent
-        # interactive `claude` rotated the refresh token or signed out in the
-        # gap, DON'T clobber its fresher creds with our pre-rotation view.
-        # Best-effort cross-process guard (in-process is covered by
-        # `_refresh_lock`).
-        latest = _oauth_of(_read_file_doc())
-        if latest is None or _refresh_of(latest) != sent_refresh:
-            logger.debug("claude creds changed under us — skipping writeback")
-            return True
         d = os.path.dirname(_CREDENTIALS_FILE) or "."
         fd, tmp = tempfile.mkstemp(dir=d, prefix=".cred", suffix=".tmp")
         try:
@@ -361,15 +357,25 @@ def _persist_refreshed_to_file(token_response: dict, sent_refresh: str) -> bool:
                 json.dump(doc, f)
                 f.write("\n")
             os.chmod(tmp, 0o600)
+            # review L1: re-read just before the atomic replace; if a concurrent
+            # interactive `claude` rotated the refresh token or signed out in the
+            # gap, DON'T clobber its fresher creds with our pre-rotation view.
+            # Best-effort cross-process guard (in-process is covered by
+            # `_refresh_lock`).
+            latest = _read_file_doc()
+            if _login_changed(latest, sent_refresh):
+                logger.debug("claude creds changed under us — skipping writeback")
+                return None
+            if latest is None:
+                return False
             os.replace(tmp, _CREDENTIALS_FILE)
-        except BaseException:
+            return True
+        finally:
             try:
-                os.unlink(tmp)
+                os.unlink(tmp)  # gone already if it took the file's place
             except OSError:
                 pass
-            raise
-        return True
-    except Exception as exc:  # review L2: contract is "always returns bool"
+    except Exception as exc:  # review L2: contract is "never raises"
         logger.warning("claude credential writeback failed: %s", exc)
         return False
 
@@ -404,6 +410,10 @@ def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str
     session's own output says so. Returns the file's token when it is still
     valid or its expiry is unknown (best-effort / offline capability).
 
+    None as well when the login in the file changed or went away while it was
+    being refreshed: the new token belongs to the old one, so it is not kept,
+    and the next call reads the file again.
+
     The fast path is a process-local cache so repeated spawns within the
     token's validity window never touch the file or network on the
     single-writer executor thread.
@@ -411,6 +421,14 @@ def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str
     hit = _cache_hit()
     if hit:
         return hit
+    with _refresh_lock:
+        # Another thread may have just refreshed it.
+        return _cache_hit() or _resolve_stored_login(urlopen)
+
+
+def _resolve_stored_login(urlopen: Callable | None) -> str | None:
+    """The part of `resolve_fresh_claude_access_token` after a cache miss.
+    Called with `_refresh_lock` held."""
     oauth, source = read_claude_oauth()
     if oauth is None:
         logger.debug("no claude credential found for managed-session injection")
@@ -438,38 +456,34 @@ def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str
             )
             return None
         return access  # unknown expiry → best-effort
-    # A refresh is needed. Serialize concurrent helper-thread refreshes
-    # (the refresh token is single-use) and re-check the cache under the
-    # lock — another thread may have just refreshed it.
-    with _refresh_lock:
-        hit = _cache_hit()
-        if hit:
-            return hit
-        resp = refresh_claude_token(refresh, urlopen=urlopen)
-        if not resp:
-            if provably_expired:
-                logger.warning(
-                    "claude token expired and refresh failed — managed claude "
-                    "will not be auth-injected (network down or token revoked)"
-                )
-                return None
-            return access  # unknown expiry → best-effort
-        if not _persist_refreshed_to_file(resp, refresh):
+    resp = refresh_claude_token(refresh, urlopen=urlopen)
+    if not resp:
+        if provably_expired:
             logger.warning(
-                "claude token refreshed but credential writeback failed — the "
-                "rotated refresh token was NOT saved to disk; re-run "
-                "`claude /login` if the managed session later fails to auth"
+                "claude token expired and refresh failed — managed claude "
+                "will not be auth-injected (network down or token revoked)"
             )
-        new_token = resp.get("access_token") or access
-        expires_in = resp.get("expires_in")
-        expiry = (
-            _now() + expires_in
-            if isinstance(expires_in, (int, float)) and expires_in > 0
-            else _now() + _FALLBACK_EXPIRY_SECS
+            return None
+        return access  # unknown expiry → best-effort
+    saved = _persist_refreshed_to_file(resp, refresh)
+    if saved is None:
+        return None
+    if not saved:
+        logger.warning(
+            "claude token refreshed but credential writeback failed — the "
+            "rotated refresh token was NOT saved to disk; re-run "
+            "`claude /login` if the managed session later fails to auth"
         )
-        # review M1: ALWAYS cache after a successful refresh — even if persist
-        # failed or the response lacked expires_in — so the next spawn uses
-        # this token instead of re-refreshing and burning the just-rotated
-        # single-use refresh token.
-        _cache_token(new_token, expiry, source)
-        return new_token
+    new_token = resp.get("access_token") or access
+    expires_in = resp.get("expires_in")
+    expiry = (
+        _now() + expires_in
+        if isinstance(expires_in, (int, float)) and expires_in > 0
+        else _now() + _FALLBACK_EXPIRY_SECS
+    )
+    # review M1: ALWAYS cache after a successful refresh — even if persist
+    # failed or the response lacked expires_in — so the next spawn uses
+    # this token instead of re-refreshing and burning the just-rotated
+    # single-use refresh token.
+    _cache_token(new_token, expiry, source)
+    return new_token
