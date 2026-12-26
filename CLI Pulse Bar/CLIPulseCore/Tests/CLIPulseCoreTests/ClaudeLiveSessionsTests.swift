@@ -105,7 +105,7 @@ final class ClaudeLiveSessionsTests: XCTestCase {
 
     /// A second terminal that only opened the session does not hide what the
     /// first asks for or works on.
-    func test_two_processes_for_one_session_the_one_that_asks_is_first() throws {
+    func test_of_the_processes_of_one_session_those_that_ask_or_work_are_first() throws {
         let statuses: [(Int, String, [String: Any])] = [
             (601, "waiting", ["waitingFor": "permission prompt"]), (602, "busy", [:]),
             (603, "waiting", ["waitingFor": "dialog open"]), (604, "idle", [:]),
@@ -116,7 +116,7 @@ final class ClaudeLiveSessionsTests: XCTestCase {
             try write("\(pid).json", record(pid: pid, session: "s-a", status: status, extra: extra))
         }
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
-        XCTAssertEqual(live["s-a"]?.map(\.pid), [601, 602, 603, 604])
+        XCTAssertEqual(live["s-a"]?.map(\.pid), [602, 601, 603, 604])
     }
 
     func test_proc_start_is_read_in_utc() {

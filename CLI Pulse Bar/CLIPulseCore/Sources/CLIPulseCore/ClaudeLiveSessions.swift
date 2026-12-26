@@ -76,8 +76,8 @@ enum ClaudeLiveSessions {
 
     /// The live sessions in `folder`, by Claude session id. Two running
     /// processes can name one session (it was opened again while the first
-    /// still runs): one that asks for something comes first, then one that
-    /// works, and of two alike the one with the newer status.
+    /// still runs): one that asks for something or works comes before one that
+    /// does neither, and of two alike the one with the newer status.
     static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: [ClaudeLiveSession]] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
         var out: [String: [ClaudeLiveSession]] = [:]
@@ -98,7 +98,7 @@ enum ClaudeLiveSessions {
 
     private static func rank(_ status: ClaudeLiveStatus.Status) -> Int {
         switch status {
-        case .waiting(let text): return SessionWaitReason(claudeWaitingFor: text) != nil ? 3 : 1
+        case .waiting(let text): return SessionWaitReason(claudeWaitingFor: text) != nil ? 2 : 1
         case .busy: return 2
         case .idle, .other: return 0
         }

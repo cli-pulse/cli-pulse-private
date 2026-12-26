@@ -1518,16 +1518,28 @@ final class SessionDigestIndexTests: XCTestCase {
     /// Its record says that it works until its hooks have run.
     func test_a_second_terminal_whose_hooks_still_run_ended_the_turn() async throws {
         let later = Int(Self.base.timeIntervalSince1970) + 30
-        let (index, kernel) = try await seenFinished()
-        kernel.running = [101: processStart, 102: later]
-        try writeRecord(idleSince: 20, ["status": "waiting", "waitingFor": "permission prompt"])
-        try writeRecord(pid: 102, start: later, idleSince: 40, ["status": "busy"])
-        try await endNextTurn(index)
-        try writeRecord(pid: 102, start: later, idleSince: 47)
-        try await assertWaits(index, "its turn has ended")
-        kernel.running = [102: later]
-        try removeRecord()
-        try await assertWaits(index, "the first was closed")
+        // The first asks since before the second went to work, or since then.
+        for (asked, meanwhile) in [(20, SessionDigestState.working), (42, .needsYou)] {
+            let (index, kernel) = try await seenFinished()
+            kernel.running = [101: processStart, 102: later]
+            try writeRecord(idleSince: asked, ["status": "waiting", "waitingFor": "permission prompt"])
+            try writeRecord(pid: 102, start: later, idleSince: 40, ["status": "busy"])
+            try await endNextTurn(index)
+            let hooks = try await digest("s-1", index)
+            XCTAssertEqual(hooks.state, meanwhile, "\(asked): its hooks run")
+            try writeRecord(pid: 102, start: later, idleSince: 47)
+            try await assertWaits(index, "\(asked): its turn has ended")
+            // Not the old request again, or each turn would announce it anew.
+            try writeRecord(pid: 102, start: later, idleSince: 48, ["status": "busy"])
+            await index.refresh(changed: [])
+            let next = try await digest("s-1", index)
+            XCTAssertEqual(next.state, .working, "\(asked): its next turn")
+            try writeRecord(pid: 102, start: later, idleSince: 49)
+            kernel.running = [102: later]
+            try removeRecord()
+            try await assertWaits(index, "\(asked): the first was closed")
+            try removeRecord(102)
+        }
     }
 
     /// The turn was from before the first look: the terminal whose status
@@ -1585,6 +1597,22 @@ final class SessionDigestIndexTests: XCTestCase {
         for (name, index) in [("seen before", index), ("first look", new)] {
             try await assertWaits(index, "\(name): the terminal was closed, the app is there")
         }
+    }
+
+    /// The terminal was open too, but the app ended the turn.
+    func test_a_turn_of_the_app_is_not_that_of_a_terminal_opened_before_it() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished(["entrypoint": "claude-desktop"])
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(pid: 102, start: later, idleSince: 31)
+        try writeRecord(idleSince: 46, ["entrypoint": "claude-desktop"])
+        try await endNextTurn(index)
+        try await assertWaits(index, "in the app")
+        kernel.running = [102: later]
+        try removeRecord()
+        await index.refresh(changed: [])
+        let terminal = try await digest("s-1", index)
+        XCTAssertEqual(terminal.state, .idle, "the terminal ended no turn")
     }
 
     func test_a_process_seen_before_the_first_turn_is_that_turns() async throws {

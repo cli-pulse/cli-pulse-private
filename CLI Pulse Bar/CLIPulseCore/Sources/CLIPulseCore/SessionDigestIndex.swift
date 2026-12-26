@@ -954,12 +954,14 @@ enum SessionDigestScan {
             guard before?.hasLeft == false, current.isTerminal || !gone else { return nil }
             return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: gone, hasLeft: gone)
         }
-        // A terminal opened after the turn did not end it. Of the others it is
+        // A process opened after the turn did not end it. Of the others it is
         // the one whose status changed next, or one still at work: its hooks run.
+        // The app's turn is no terminal's.
         let at = lastEvent.map { min($0.at, latest) } ?? .distantPast
-        let able = running.filter { $0.isTerminal && Date(timeIntervalSince1970: TimeInterval($0.start)) <= at }
-        let asker = able.filter { $0.status.since >= at }.min { $0.status.since < $1.status.since }
-            ?? able.first { $0.status.status == .busy } ?? able.first
+        let able = running.filter { Date(timeIntervalSince1970: TimeInterval($0.start)) <= at }
+        let ended = able.filter { $0.status.since >= at }.min { $0.status.since < $1.status.since }
+            ?? able.first { $0.status.status == .busy } ?? able.first(where: \.isTerminal)
+        let asker = ended.flatMap { $0.isTerminal ? $0 : nil }
         return SeenProcess(process: asker ?? current, lastEvent: lastEvent, askerIsGone: asker == nil && current.isTerminal)
     }
 
