@@ -1,4 +1,4 @@
-A used-up week of Claude now reads 0% left, and Siri and the widgets speak of the right tool and the right share.
+A used-up week of Claude now reads 0% left, and Siri and the widgets give the right figure for the right tool.
 
 • Claude: while your weekly limit is used up, the app, the widgets, Siri and Apple Watch say 0% left until the week resets. Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
 • If you see your Mac's running sessions here: once CLI Pulse on the Mac is updated, those open for more than about an hour are no longer missing. The number of sessions can go up once. Nothing new was started.

@@ -1,6 +1,6 @@
 A used-up week of Claude now reads 0% left, your totals for today hold only what was used today, and quota warnings come again in every period.
 
-• Claude: while your weekly limit is used up, the card and the menu bar show 0% left and when the week resets. Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
+• Claude: while your weekly limit is used up, the card and the menu bar show 0% left until the week resets. Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
 • Totals for today and this week no longer include what a provider counts over a longer time: everything ever spent at OpenRouter, a billing cycle at Cursor and Perplexity, the month so far at Mistral, AWS Bedrock and OpenAI Admin. Your tokens and costs can be lower than before. The card now says the provider's own total in words, such as "$19.00/$50.00 used".
 • A quota warning can now come again in every period, also when your Mac slept while the limit reset. Resolve lasts until the limit resets. Before, it could hide a warning for 180 days.
 • Menu bar: in "Percent" and "Pace", the icon beside the number is now the provider's, so you can see whose number it is. While an alert is open, the warning triangle is shown as before.
