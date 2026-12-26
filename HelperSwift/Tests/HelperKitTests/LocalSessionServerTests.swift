@@ -14,6 +14,9 @@ final class LocalSessionServerTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // As the helper's main does: a reply to a client that has gone must be
+        // an error, not the end of the process.
+        signal(SIGPIPE, SIG_IGN)
         let parent = FileManager.default.fileExists(atPath: "/tmp") ? "/tmp" : NSTemporaryDirectory()
         sockDir = URL(fileURLWithPath: parent)
             .appendingPathComponent("clipulse-helper-tests-\(UUID().uuidString.prefix(8))")
@@ -29,7 +32,8 @@ final class LocalSessionServerTests: XCTestCase {
     private func makeServer(token: String = "T", enabled: Bool = true,
                             helperArgv0: String? = nil,
                             settingsPath: URL? = nil,
-                            codexSettingsPath: URL? = nil) throws -> LocalSessionServer {
+                            codexSettingsPath: URL? = nil,
+                            approvalRegistry: ApprovalRegistry? = nil) throws -> LocalSessionServer {
         let sockPath = sockDir.appendingPathComponent("clipulse-helper.sock")
         let enabledBox = AtomicBool()
         enabledBox.set(enabled)
@@ -40,6 +44,7 @@ final class LocalSessionServerTests: XCTestCase {
                 isLocalControlEnabled: { enabledBox.get() },
                 setLocalControlEnabled: { enabledBox.set($0) },
                 getHelperArgv0: { helperArgv0 },
+                approvalRegistry: approvalRegistry,
                 claudeSettingsPathOverride: { settingsPath },
                 codexSettingsPathOverride: { codexSettingsPath }
             )
@@ -54,10 +59,15 @@ final class LocalSessionServerTests: XCTestCase {
     }
 
     private func clientCall(_ body: [String: Any]) throws -> [String: Any] {
+        let fd = try connect()
+        defer { Darwin.close(fd) }
+        return try exchange(fd, body)
+    }
+
+    private func connect() throws -> Int32 {
         let sockPath = sockDir.appendingPathComponent("clipulse-helper.sock")
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(fd, 0)
-        defer { Darwin.close(fd) }
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let path = (sockPath.path as NSString).fileSystemRepresentation
@@ -71,10 +81,23 @@ final class LocalSessionServerTests: XCTestCase {
             }
         }
         if connectResult != 0 {
-            throw NSError(domain: "test.connect", code: Int(errno))
+            let code = Int(errno)
+            Darwin.close(fd)
+            throw NSError(domain: "test.connect", code: code)
         }
-        let bodyData = try JSONSerialization.data(withJSONObject: body, options: [])
-        try Framing.writeFrame(to: fd, body: bodyData)
+        return fd
+    }
+
+    private func exchange(_ fd: Int32, _ body: [String: Any]) throws -> [String: Any] {
+        try send(fd, body)
+        return try receive(fd)
+    }
+
+    private func send(_ fd: Int32, _ body: [String: Any]) throws {
+        try Framing.writeFrame(to: fd, body: try JSONSerialization.data(withJSONObject: body, options: []))
+    }
+
+    private func receive(_ fd: Int32) throws -> [String: Any] {
         guard let reply = try Framing.readFrame(from: fd) else {
             throw NSError(domain: "test.eof", code: 0)
         }
@@ -251,6 +274,106 @@ final class LocalSessionServerTests: XCTestCase {
         // start() must connect-probe (fails → stale), unlink, and bind cleanly.
         server = try makeServer(token: "T")
         XCTAssertTrue(FileManager.default.fileExists(atPath: sockPath.path))
+    }
+
+    // MARK: - a request ends with its hook's connection
+
+    /// A hook that asks: one connection, on which it creates its request and
+    /// then waits for the answer.
+    private func askingHook(_ registry: ApprovalRegistry) throws -> (fd: Int32, approvalId: String) {
+        registry.allowDescentSkip = true
+        let token = registry.registerSession("S")
+        let fd = try connect()
+        // A server that never answers fails the test instead of hanging it.
+        var limit = timeval(tv_sec: 10, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        let created = try exchange(fd, [
+            "id": "1", "method": "hook_create_approval",
+            "session_id": "S", "session_token": token,
+            "params": ["type": "Bash", "title": "ls", "ttl_seconds": 60.0],
+        ])
+        let id = try XCTUnwrap((created["result"] as? [String: Any])?["approval_id"] as? String, "\(created)")
+        try send(fd, [
+            "id": "2", "method": "hook_wait_decision",
+            "session_id": "S", "session_token": token,
+            "params": ["approval_id": id, "timeout_s": 60.0],
+        ])
+        return (fd, id)
+    }
+
+    private func isTrue(within seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            if Date() >= deadline { return false }
+            usleep(10_000)
+        }
+        return true
+    }
+
+    func testARequestEndsWhenItsHookEndsWhileWaiting() throws {
+        let registry = ApprovalRegistry()
+        server = try makeServer(approvalRegistry: registry)
+        let hook = try askingHook(registry)
+        usleep(300_000)     // the server is in its wait
+        XCTAssertEqual(registry.listPending().count, 1)
+        Darwin.close(hook.fd)
+        XCTAssertTrue(isTrue(within: 2) { registry.listPending().isEmpty },
+                      "the hook is gone, its request is still offered")
+
+        let late = try clientCall([
+            "id": "3", "method": "approve_action", "auth_token": "T",
+            "params": ["session_id": "S", "approval_id": hook.approvalId, "decision": "approve"],
+        ])
+        XCTAssertEqual((late["error"] as? [String: Any])?["code"] as? String, "approval_already_resolved")
+    }
+
+    func testARequestEndsWhenItsHookEndsRightAfterAsking() throws {
+        let registry = ApprovalRegistry()
+        server = try makeServer(approvalRegistry: registry)
+        let hook = try askingHook(registry)
+        Darwin.close(hook.fd)
+        XCTAssertTrue(isTrue(within: 2) { registry.listPending().isEmpty })
+    }
+
+    func testAHookThatStaysGetsItsAnswerAfterSeveralLooks() throws {
+        let registry = ApprovalRegistry()
+        server = try makeServer(approvalRegistry: registry)
+        let hook = try askingHook(registry)
+        defer { Darwin.close(hook.fd) }
+        usleep(3_000_000)
+        XCTAssertEqual(registry.listPending().count, 1, "an open connection must not end its request")
+        _ = try registry.decide(sessionId: "S", approvalId: hook.approvalId, decision: "approve")
+        let answer = try receive(hook.fd)
+        XCTAssertEqual((answer["result"] as? [String: Any])?["status"] as? String, "approved", "\(answer)")
+    }
+
+    /// Stopping the server ends a waiting request too, and leaves descriptors
+    /// alone that were opened since: the waiting thread still holds its own.
+    func testStopEndsAWaitingRequestAndClosesNobodyElsesDescriptor() throws {
+        let registry = ApprovalRegistry()
+        let stopped = try makeServer(approvalRegistry: registry)
+        let hook = try askingHook(registry)
+        defer { Darwin.close(hook.fd) }
+        usleep(300_000)     // the server is in its wait
+        stopped.stop()
+        // They get the lowest free numbers, a freed connection's among them.
+        let others = (0..<32).map { _ in Darwin.open("/dev/null", O_RDWR) }
+        defer { others.forEach { Darwin.close($0) } }
+        XCTAssertTrue(isTrue(within: 2) { registry.listPending().isEmpty })
+        usleep(200_000)     // its thread has ended
+        XCTAssertEqual(others.filter { fcntl($0, F_GETFD) == -1 }, [])
+    }
+
+    func testPeerHasClosedTakesNothingFromTheStream() throws {
+        var pair: [Int32] = [-1, -1]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair), 0)
+        defer { Darwin.close(pair[0]) }
+        XCTAssertFalse(LocalSessionServer.peerHasClosed(pair[0]), "nothing to read is not closed")
+        try Framing.writeFrame(to: pair[1], body: Data("{}".utf8))
+        XCTAssertFalse(LocalSessionServer.peerHasClosed(pair[0]))
+        XCTAssertEqual(try Framing.readFrame(from: pair[0]), Data("{}".utf8))
+        Darwin.close(pair[1])
+        XCTAssertTrue(LocalSessionServer.peerHasClosed(pair[0]))
     }
 
     // MARK: - #18c: install / uninstall_claude_hook verbs (re-activated)

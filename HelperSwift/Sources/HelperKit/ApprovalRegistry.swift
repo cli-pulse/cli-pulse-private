@@ -195,10 +195,17 @@ public final class ApprovalRegistry: @unchecked Sendable {
     ///
     /// Uses NSCondition for the wait — broadcast from the decide
     /// / cancel paths wakes every waiter for the row.
+    ///
+    /// `peerClosed` says whether the asking side has gone. It is asked at
+    /// once and then every second; the first yes cancels the row, which is
+    /// then returned: nobody is left to act on an answer. It is called with
+    /// the condition held, so it must not block or call this registry's
+    /// `decide`.
     public func waitForDecision(
         sessionId: String,
         approvalId: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        peerClosed: (() -> Bool)? = nil
     ) throws -> PendingApproval {
         // Reach into the store under lock to fetch / create the
         // condition variable + take an initial snapshot of the
@@ -256,17 +263,51 @@ public final class ApprovalRegistry: @unchecked Sendable {
             }
             lock.unlock()
 
+            if peerClosed?() == true {
+                if let row = cancelIfPending(sessionId: sessionId, approvalId: approvalId, condition: condition) {
+                    return row
+                }
+                // Decided or removed since the check above: that stands, and
+                // the next pass reads it.
+                continue
+            }
+
             let now = Date()
             if now >= deadline {
                 expireIfPastTTL(sessionId: sessionId, approvalId: approvalId)
                 throw RegistryError.waitTimeout
             }
-            // condition.wait(until:) returns false on timeout.
-            if !condition.wait(until: deadline) {
-                expireIfPastTTL(sessionId: sessionId, approvalId: approvalId)
-                throw RegistryError.waitTimeout
-            }
+            // Woken, or time for the next look: either way the top of the
+            // loop decides, and only `deadline` ends the wait without an
+            // answer.
+            _ = condition.wait(until: peerClosed == nil ? deadline : min(deadline, now.addingTimeInterval(1)))
         }
+    }
+
+    /// The asking side has gone: end the request now instead of leaving it to
+    /// its TTL. nil if the row is no longer pending. Called with `condition`
+    /// held and nested like `expireIfPastTTL`: condition, then `lock`. The row
+    /// stays in its bucket, so a late decision hears "already resolved".
+    private func cancelIfPending(
+        sessionId: String, approvalId: String, condition: NSCondition
+    ) -> PendingApproval? {
+        lock.lock()
+        guard var bucket = pendingBySession[sessionId], var row = bucket[approvalId],
+              row.status == .pending else {
+            lock.unlock(); return nil
+        }
+        row.status = .cancelled
+        row.decidedDecision = "cancelled"
+        row.decidedAtWall = Date().timeIntervalSince1970
+        row.decidedComment = "hook ended"
+        bucket[approvalId] = row
+        pendingBySession[sessionId] = bucket
+        lock.unlock()
+        // Wake other waiters here and give `flushCancellation` no condition:
+        // it would lock this one again, and NSCondition is not recursive.
+        condition.broadcast()
+        flushCancellation(CancellationEffects(cancelledCount: 1, resolvedRows: [row]))
+        return row
     }
 
     /// Remote-control M1a: when the hook's wait gives up and the row's

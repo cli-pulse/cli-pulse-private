@@ -185,6 +185,122 @@ final class ApprovalRegistryHookTests: XCTestCase {
         }
     }
 
+    // MARK: - the asking side goes away
+
+    /// The `approval_resolved` events of a registry, as subscribers see them.
+    private final class Resolutions: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen: [String] = []
+        init(_ broker: EventBroker) {
+            broker.subscribe(sessionFilter: nil) { [self] event in
+                guard event["event"] as? String == "approval_resolved" else { return }
+                lock.lock(); seen.append(event["status"] as? String ?? "?"); lock.unlock()
+            }
+        }
+        var statuses: [String] { lock.lock(); defer { lock.unlock() }; return seen }
+    }
+
+    private func pendingRow(_ r: ApprovalRegistry) throws -> PendingApproval {
+        _ = r.registerSession("S")
+        return try r.createPending(
+            sessionId: "S", kind: "Bash", title: "x", summary: "", toolMetadata: [:]
+        )
+    }
+
+    func testAPeerThatGoesAwayCancelsItsRequest() throws {
+        let broker = EventBroker()
+        let resolutions = Resolutions(broker)
+        let r = ApprovalRegistry(broker: broker)
+        let p = try pendingRow(r)
+        let gone = AtomicBool()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { gone.set(true) }
+
+        let started = Date()
+        let row = try r.waitForDecision(
+            sessionId: "S", approvalId: p.approvalId, timeout: 30, peerClosed: { gone.get() }
+        )
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertEqual(row.status, .cancelled)
+        XCTAssertTrue(r.listPending().isEmpty)
+
+        // A click that comes too late is told so, and changes nothing.
+        XCTAssertThrowsError(try r.decide(sessionId: "S", approvalId: p.approvalId, decision: "approve")) { err in
+            XCTAssertEqual(err as? ApprovalRegistry.RegistryError,
+                           .approvalAlreadyResolved(currentStatus: "cancelled"))
+        }
+        XCTAssertEqual(resolutions.statuses, ["cancelled"])
+    }
+
+    /// The decision arrives after the wait found the row pending and before
+    /// it acts on the closed connection: it stands, and is the only event.
+    func testADecisionJustBeforeTheCloseStands() throws {
+        let broker = EventBroker()
+        let resolutions = Resolutions(broker)
+        let r = ApprovalRegistry(broker: broker)
+        let p = try pendingRow(r)
+        let decided = expectation(description: "decide returned")
+
+        let row = try r.waitForDecision(
+            sessionId: "S", approvalId: p.approvalId, timeout: 30,
+            peerClosed: {
+                // On another thread: `decide` wakes this wait before it
+                // returns, which needs the condition held here.
+                DispatchQueue.global().async {
+                    _ = try? r.decide(sessionId: "S", approvalId: p.approvalId, decision: "approve")
+                    decided.fulfill()
+                }
+                while !r.listPending().isEmpty { usleep(1_000) }
+                return true
+            }
+        )
+        XCTAssertEqual(row.status, .approved)
+        wait(for: [decided], timeout: 5)
+        XCTAssertEqual(resolutions.statuses, ["approved"])
+    }
+
+    /// `decide` against the close, many times: one of them wins, the wait
+    /// returns the winner, one event says so, and nobody hangs.
+    func testDecideAgainstTheCloseHasOneWinnerAndNoDeadlock() throws {
+        for i in 0..<500 {
+            let broker = EventBroker()
+            let resolutions = Resolutions(broker)
+            let r = ApprovalRegistry(broker: broker)
+            let p = try pendingRow(r)
+
+            let waited = ResultBox<PendingApproval.Status>()
+            let accepted = ResultBox<Bool>()
+            let done = DispatchGroup()
+            DispatchQueue.global().async(group: done) {
+                if let row = try? r.waitForDecision(
+                    sessionId: "S", approvalId: p.approvalId, timeout: 30, peerClosed: { true }
+                ) { waited.set(row.status) }
+            }
+            DispatchQueue.global().async(group: done) {
+                let row = try? r.decide(sessionId: "S", approvalId: p.approvalId, decision: "approve")
+                accepted.set(row != nil)
+            }
+            guard done.wait(timeout: .now() + 5) == .success else {
+                return XCTFail("the wait or the decision hangs at iter \(i)")
+            }
+            let winner: PendingApproval.Status = accepted.get() == true ? .approved : .cancelled
+            XCTAssertEqual(waited.get(), winner, "iter \(i)")
+            XCTAssertEqual(resolutions.statuses, [winner.rawValue], "iter \(i)")
+        }
+    }
+
+    /// Looking every second must not end the wait of a peer that is there:
+    /// it lasts to its own timeout.
+    func testAPeerThatStaysWaitsToItsTimeout() throws {
+        let r = ApprovalRegistry()
+        let p = try pendingRow(r)
+        let started = Date()
+        XCTAssertThrowsError(try r.waitForDecision(
+            sessionId: "S", approvalId: p.approvalId, timeout: 1.5, peerClosed: { false }
+        )) { XCTAssertEqual($0 as? ApprovalRegistry.RegistryError, .waitTimeout) }
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 1.5)
+        XCTAssertEqual(r.listPending().count, 1, "its TTL has not passed")
+    }
+
     func testWaitForDecisionTimesOut() throws {
         let r = ApprovalRegistry()
         _ = r.registerSession("S")
