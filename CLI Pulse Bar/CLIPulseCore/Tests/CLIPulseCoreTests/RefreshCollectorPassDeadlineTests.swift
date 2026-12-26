@@ -161,9 +161,11 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
             if outcomes.isEmpty {
                 // Controls: nothing is known, so nothing is kept or left out.
                 XCTAssertEqual(payload.providers.map(\.remaining), cloud ? [2] : [], what)
+                XCTAssertEqual(payload.providers.map { $0.tiers.map(\.name) }, cloud ? [["5h Window"]] : [], what)
             } else {
                 XCTAssertEqual(payload.providers.map(\.provider), ["Codex"], what)
                 XCTAssertEqual(payload.providers.map(\.quota), [nil], what)
+                XCTAssertEqual(payload.providers.map { $0.tiers.map(\.name) }, [[]], what)
             }
             XCTAssertTrue(payload.alerts.isEmpty, "\(what): an alert about a limit that has reset")
             await gate.open()
