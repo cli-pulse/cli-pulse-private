@@ -33,8 +33,9 @@ struct AlertsTab: View {
 
     var body: some View {
         alertsContent
-            // Notification authorization is asked for here, and when a switch
-            // in Settings › Notifications is turned on
+            // Notification authorization is asked for here, when a switch in
+            // Settings › Notifications is turned on, and by "Allow
+            // Notifications…" there and on Overview
             // (`MacNotificationPermission.ask`). Opening Alerts is foreground
             // and unambiguously *about* the thing the notification would
             // carry. See `AppState.alertsTabDidAppear()` for why it is no

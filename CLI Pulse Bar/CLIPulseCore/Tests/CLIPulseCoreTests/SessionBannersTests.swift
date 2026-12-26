@@ -607,6 +607,182 @@ final class SessionBannersTests: XCTestCase {
         await feed.settle()
     }
 
+    /// Claude Code in a terminal, as its log, its record and the kernel show
+    /// it, with an index and a feed that read them by the real clock.
+    @MainActor
+    private final class Terminal {
+        private final class Kernel: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: [Int32: Int] = [:]
+            var running: [Int32: Int] {
+                get { lock.withLock { value } }
+                set { lock.withLock { value = newValue } }
+            }
+        }
+
+        let feed: SessionDigestFeed
+        private let kernel = Kernel()
+        private let log: URL
+        private let live: URL
+        private var process = (pid: 101, start: Int(Date().timeIntervalSince1970) - 3600)
+
+        init(folder: URL) throws {
+            let root = folder.appendingPathComponent("claude/projects"), live = folder.appendingPathComponent("claude/sessions")
+            log = root.appendingPathComponent("-work-example-shop/s-1.jsonl")
+            self.live = live
+            for folder in [live, log.deletingLastPathComponent()] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            try Data().write(to: log)
+            let sources = SessionDigestSources(claudeProjectsRoots: [root], codexSessionsRoots: [], codexSessionIndex: nil)
+            var settings = SessionDigestIndex.Settings(sources: sources, cacheDirectory: folder.appendingPathComponent("cache"))
+            settings.processStart = { [kernel] in kernel.running[$0] }
+            settings.parentName = { _ in nil }
+            let made = settings
+            feed = SessionDigestFeed(role: .owner, makeMonitor: {
+                SessionDigestMonitor(
+                    index: SessionDigestIndex(settings: made), sources: sources,
+                    timing: .init(throttle: 0.1, busyTick: 0.3, quietTick: 0.3, fullScanEvery: 600),
+                    isSandboxed: false, hasGrant: { _ in true })
+            })
+        }
+
+        /// The process as it runs now, with this status since now.
+        func record(_ status: String, name: String) throws {
+            kernel.running = [Int32(process.pid): process.start]
+            let procStart = DateFormatter()
+            procStart.locale = Locale(identifier: "en_US_POSIX")
+            procStart.timeZone = TimeZone(identifier: "UTC")
+            procStart.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+            let record: [String: Any] = [
+                "pid": process.pid, "sessionId": "s-1", "cwd": "/tmp/demo-project", "entrypoint": "cli", "kind": "interactive",
+                "procStart": procStart.string(from: Date(timeIntervalSince1970: TimeInterval(process.start))),
+                "name": name, "status": status, "statusUpdatedAt": Date().timeIntervalSince1970 * 1000,
+            ]
+            try JSONSerialization.data(withJSONObject: record)
+                .write(to: live.appendingPathComponent("\(process.pid).json"), options: .atomic)
+        }
+
+        func prompt() throws { try append(ClaudeLogDigestTests.user("go", at: 0)) }
+
+        func endTurn() throws {
+            try append(ClaudeLogDigestTests.assistant([ClaudeLogDigestTests.text("Done.")], stop: "end_turn", at: 0))
+        }
+
+        /// Dated now.
+        private func append(_ line: String) throws {
+            let now = ISO8601DateFormatter()
+            now.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let handle = try FileHandle(forWritingTo: log)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((line.replacingOccurrences(
+                of: ClaudeLogDigestTests.stamp(0), with: now.string(from: Date())) + "\n").utf8))
+            try handle.close()
+        }
+
+        /// The window is closed. The record can stay behind.
+        func close() { kernel.running = [:] }
+
+        /// `claude --resume` in a new window, a second or more after the turn.
+        func openAgain() throws {
+            process = (process.pid + 1, Int(Date().timeIntervalSince1970))
+            try record("idle", name: "opened again")
+        }
+    }
+
+    private func until(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 50_000_000) }
+        return condition()
+    }
+
+    /// The banners of `terminal`, whose first turn runs.
+    private func banners(of terminal: Terminal, state: AppState) async throws -> (RecordedNotices, SessionBanners) {
+        state.notificationsEnabled = true
+        state.isAuthenticated = true
+        try terminal.prompt()
+        try terminal.record("busy", name: "first")
+        let notices = RecordedNotices(), banners = SessionBanners()
+        banners.start(
+            state: state, feed: terminal.feed, store: SessionNotebookStore(directory: folder),
+            managed: ManagedApprovalBanners(), notices: notices)
+        terminal.feed.apply(.running)
+        let read = await until { terminal.feed.digests.first?.state == .working }
+        XCTAssertTrue(read)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        return (notices, banners)
+    }
+
+    /// 1.68: the banner of a finished turn goes with its terminal, and comes
+    /// again only for the next turn.
+    func testAClosedTerminalTakesItsBannerAway() async throws {
+        let saved = Self.switches.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
+        let state = MacNotificationRouterTests.inertState()
+        state.sessionWaitingNotifications = false
+        state.sessionFinishedNotifications = true
+        let terminal = try Terminal(folder: folder)
+        let (notices, banners) = try await banners(of: terminal, state: state)
+
+        try terminal.endTurn()
+        try terminal.record("idle", name: "first")
+        let shown = await until { !notices.up.isEmpty }
+        XCTAssertTrue(shown)
+        XCTAssertEqual(Array(notices.up.values), [.init(title: L10n.sessionBanner.finished("Claude"), body: "demo-project")])
+
+        terminal.close()
+        let gone = await until { notices.up.isEmpty }
+        XCTAssertTrue(gone, "nobody waits in a closed terminal")
+        XCTAssertEqual(terminal.feed.digests.first?.state, .idle)
+
+        try terminal.openAgain()
+        let opened = await until { terminal.feed.digests.first?.title == "opened again" }
+        XCTAssertTrue(opened)
+        // By then its project could have the next banner.
+        try await Task.sleep(nanoseconds: UInt64(SessionBannerPolicy.projectGap * 1_000_000_000))
+        XCTAssertEqual(terminal.feed.digests.first?.state, .idle)
+        XCTAssertEqual(notices.log.count, 2, "one shown, one taken away: \(notices.log)")
+
+        try terminal.prompt()
+        try terminal.endTurn()
+        try terminal.record("idle", name: "opened again")
+        let next = await until { !notices.up.isEmpty }
+        XCTAssertTrue(next, "its own turn has ended")
+        withExtendedLifetime(banners) { terminal.feed.apply(.stopped) }
+        await terminal.feed.settle()
+    }
+
+    /// The old turn is not a new wait for a switch turned on in between.
+    func testATerminalOpenedAgainAnnouncesNoOldTurn() async throws {
+        let saved = Self.switches.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
+        let state = MacNotificationRouterTests.inertState()
+        state.sessionWaitingNotifications = false
+        state.sessionFinishedNotifications = false
+        let terminal = try Terminal(folder: folder)
+        let (notices, banners) = try await banners(of: terminal, state: state)
+
+        try terminal.endTurn()
+        try terminal.record("idle", name: "first")
+        let waits = await until { terminal.feed.digests.first?.waitReason == .finished }
+        XCTAssertTrue(waits)
+        terminal.close()
+        let idle = await until { terminal.feed.digests.first?.state == .idle }
+        XCTAssertTrue(idle)
+        let asked = notices.asked
+        state.sessionFinishedNotifications = true
+        let looked = await until { notices.asked > asked }
+        XCTAssertTrue(looked)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+
+        try terminal.openAgain()
+        let opened = await until { terminal.feed.digests.first?.title == "opened again" }
+        XCTAssertTrue(opened)
+        try await Task.sleep(nanoseconds: UInt64((SessionBannerPolicy.hold + 1) * 1_000_000_000))
+        XCTAssertEqual(notices.log, [])
+        withExtendedLifetime(banners) { terminal.feed.apply(.stopped) }
+        await terminal.feed.settle()
+    }
+
     func testTheAppStartsThemAfterTheFeed() throws {
         let app = try String(
             contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

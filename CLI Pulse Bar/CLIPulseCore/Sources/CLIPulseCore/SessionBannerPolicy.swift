@@ -62,10 +62,12 @@ struct SessionBannerPolicy {
     /// Waits not shown yet, with the time they can be.
     private var held: [String: (wait: Wait, until: Date)] = [:]
     /// The last wait of each session that was shown, or passed over because
-    /// the user saw it. Kept after the session left the list.
-    private var announced: [String: Wait] = [:]
-    /// The sessions whose banner is up.
-    private var shown: Set<String> = []
+    /// the user saw it. Kept after the session left the list, and for each
+    /// reason: in a session open in two terminals, the request left in one
+    /// comes back after a turn that ended in the other.
+    private var announced: [String: [SessionWaitReason: Wait]] = [:]
+    /// The sessions whose banner is up, with the wait it is for.
+    private var shown: [String: Wait] = [:]
     private var lastBanner: [String: Date] = [:]
 
     /// A changed switch makes a new value, so what waits already when a switch
@@ -92,44 +94,51 @@ struct SessionBannerPolicy {
         let byID = Dictionary(waiting.map { ($0.session.id, $0.session) }, uniquingKeysWith: { first, _ in first })
         guard hasRead else {
             hasRead = true
-            for (session, wait) in waiting { announced[session.id] = wait }
-            shown = delivered.intersection(byID.keys)
+            for (session, wait) in waiting {
+                announced[session.id] = [wait.reason: wait]
+                if delivered.contains(session.id) { shown[session.id] = wait }
+            }
             step.withdraw = delivered.subtracting(byID.keys).sorted()
             return step
         }
 
-        let over = shown.filter { id in
-            guard let session = byID[id], let wait = announced[id] else { return true }
-            return !wait.isStill(session)
-        }
-        shown.subtract(over)
+        let over = shown.filter { id, wait in byID[id].map { !wait.isStill($0) } ?? true }.keys
+        for id in over { shown[id] = nil }
         step.withdraw = over.sorted()
-        held = held.filter { id, entry in byID[id].map { !$0.isHeldBack && entry.wait.isStill($0) } ?? false }
+        // Not kept either once the session waits for an announced one again:
+        // its time would be `next` at every read, in the past.
+        held = held.filter { id, entry in
+            byID[id].map { !$0.isHeldBack && entry.wait.isStill($0) && !isAnnounced($0) } ?? false
+        }
 
         for (session, wait) in waiting {
             let id = session.id
-            if session.isHeldBack || announced[id]?.isStill(session) == true { continue }
+            if session.isHeldBack || isAnnounced(session) { continue }
             guard let until = held[id]?.until else {
                 held[id] = (wait, now.addingTimeInterval(Self.hold))
                 continue
             }
             guard until <= now else { continue }
             if onScreen.contains(id) {
-                announced[id] = wait
+                announced[id, default: [:]][wait.reason] = wait
                 held[id] = nil
             } else if let last = lastBanner[session.project],
                       (0..<Self.projectGap).contains(now.timeIntervalSince(last)) {
                 held[id] = (wait, last.addingTimeInterval(Self.projectGap))
             } else {
-                announced[id] = wait
+                announced[id, default: [:]][wait.reason] = wait
                 held[id] = nil
-                shown.insert(id)
+                shown[id] = wait
                 lastBanner[session.project] = now
                 step.show.append(session)
             }
         }
         step.next = held.values.map(\.until).min()
         return step
+    }
+
+    private func isAnnounced(_ session: Session) -> Bool {
+        session.reason.flatMap { announced[session.id]?[$0] }?.isStill(session) == true
     }
 }
 #endif

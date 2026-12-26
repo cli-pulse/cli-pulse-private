@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "터미널 세션은 세션 노트가 켜져 있는 동안에만 확인합니다(설정 › 개인정보 보호).";
 "settings.notifications_denied" = "macOS에서 CLI Pulse 알림이 허용되어 있지 않습니다.";
 "settings.open_notification_settings" = "시스템 설정 열기";
+"settings.notifications_not_asked" = "CLI Pulse가 아직 알림을 보낼 수 없습니다(할당량이 얼마 남지 않았을 때 등). macOS가 아직 허용 여부를 묻지 않았습니다.";
+"settings.allow_notifications" = "알림 허용…";
 "settings.alert_notifications" = "알림 받기";
 "settings.session_quota_alerts" = "세션 할당량 알림";
 "settings.check_provider_status" = "공급자 상태 확인";
@@ -1363,6 +1365,8 @@
 "sessions.hook_install_help" = "헬퍼에게 ~/.claude/settings.json에 Claude의 PermissionRequest 훅을 설정하도록 요청합니다. 여러 번 실행해도 결과가 같으므로 다른 설정이 이미 있어도 안전하게 클릭할 수 있습니다.";
 "sessions.hook_copy_command" = "명령어 복사";
 "sessions.hook_copy_command_help" = "install_claude_hook 메서드를 제공하지 않는 이전 헬퍼를 사용하는 경우의 대체 방법입니다. 헬퍼가 있는 터미널에 붙여 넣으세요.";
+"sessions.claude_folder_needed" = "Claude Code의 승인 요청을 표시하려면 CLI Pulse가 .claude 폴더 전체에 접근할 수 있어야 합니다.";
+"sessions.claude_folder_choose" = ".claude 폴더 선택…";
 "sessions.local_fast_path_title" = "로컬 빠른 경로";
 "sessions.local_fast_path_on_detail" = "같은 기기의 세션은 로컬 헬퍼 소켓을 통해 처리되며 Supabase를 거치지 않습니다.";
 "sessions.local_fast_path_off_detail" = "기본값은 꺼짐입니다. 켜면 같은 기기의 관리형 세션을 클라우드 대신 로컬 헬퍼 소켓을 통해 시작하고 중지합니다.";

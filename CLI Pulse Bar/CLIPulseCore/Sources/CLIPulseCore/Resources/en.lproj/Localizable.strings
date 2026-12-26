@@ -159,6 +159,8 @@
 "settings.session_notifications_need_notebook" = "Sessions in a terminal are followed only while the session notebook is on (Settings › Privacy).";
 "settings.notifications_denied" = "macOS doesn't allow notifications from CLI Pulse.";
 "settings.open_notification_settings" = "Open System Settings";
+"settings.notifications_not_asked" = "CLI Pulse can't notify you yet, for example when a limit runs low: macOS hasn't asked for your permission.";
+"settings.allow_notifications" = "Allow Notifications…";
 "settings.alert_notifications" = "Alert notifications";
 "settings.session_quota_alerts" = "Session quota alerts";
 "settings.check_provider_status" = "Check provider status";
@@ -1448,6 +1450,8 @@ This switch used to also enable remote CLI sessions and remote permission approv
 "sessions.hook_install_help" = "Asks the helper to wire up Claude's PermissionRequest hook in ~/.claude/settings.json. Idempotent — safe to click even if some other settings are already in place.";
 "sessions.hook_copy_command" = "Copy command";
 "sessions.hook_copy_command_help" = "Fallback for users running an older helper that doesn't expose the install_claude_hook method. Paste into a terminal where the helper lives.";
+"sessions.claude_folder_needed" = "To show when Claude Code asks for approval, CLI Pulse needs access to the whole .claude folder.";
+"sessions.claude_folder_choose" = "Choose .claude Folder…";
 "sessions.local_fast_path_title" = "Local fast path";
 "sessions.local_fast_path_on_detail" = "Same-device sessions go through the local helper socket — no Supabase round-trip.";
 "sessions.local_fast_path_off_detail" = "Off by default. Turn on to spawn and stop same-device managed sessions through the local helper socket instead of the cloud.";

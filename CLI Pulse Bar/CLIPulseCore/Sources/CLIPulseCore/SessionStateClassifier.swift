@@ -105,7 +105,7 @@ public enum SessionStateClassifier {
     /// writes nothing for minutes; past this the process is most likely gone.
     public static let modelTurnLimit: TimeInterval = 30 * 60
     /// How long a finished turn, a question or an error is shown before the
-    /// session counts as idle.
+    /// session counts as idle, unless its terminal was closed.
     public static let waitingLimit: TimeInterval = 4 * 3600
     /// A session with no event for this long has ended.
     public static let endedAfter: TimeInterval = 24 * 3600
@@ -127,6 +127,11 @@ public enum SessionStateClassifier {
     ///     another tool) and nothing can be asked any more, so a turn that has
     ///     ended ends the run, unless a running process says otherwise. The
     ///     caller decides it (`SessionDigestIndex`).
+    ///   - askerIsGone: the terminal process that ended the last turn runs the
+    ///     session no more, so nobody waits for an answer there: a finished
+    ///     turn, a question, an interruption and an error are idle at once.
+    ///     The caller decides it, from a process it saw: `.gone` alone is also
+    ///     a session of another Mac.
     ///   - lastWrite: when the session's logs were last written: the state of
     ///     a session with no event at all, and the latest an event can be (a
     ///     corrupt or skewed timestamp in the future is read as this). It must
@@ -138,6 +143,7 @@ public enum SessionStateClassifier {
         subagentLast: Date?,
         process: SessionProcess,
         unattendedRun: Bool,
+        askerIsGone: Bool = false,
         lastWrite: Date,
         now: Date
     ) -> Result {
@@ -151,8 +157,9 @@ public enum SessionStateClassifier {
                 if let reason = SessionWaitReason(claudeWaitingFor: text) {
                     return Result(state: .needsYou, since: live.since, waitReason: reason)
                 }
-                // The log may still say what the record doesn't.
-                if let last, last.event == .askedUser {
+                // The log may still say what the record doesn't, unless that
+                // question was another process's.
+                if !askerIsGone, let last, last.event == .askedUser {
                     return Result(state: .needsYou, since: last.at, waitReason: .question)
                 }
                 return Result(state: .needsYou, since: live.since)
@@ -162,9 +169,11 @@ public enum SessionStateClassifier {
                 // decide. Otherwise the logs say what it is waiting for.
                 guard let last else { return Result(state: .idle, since: live.since) }
                 if last.at > live.since {
-                    return fromLog(last: last, subagentLast: subagentLast, processGone: false, finishedRun: false, now: now)
+                    return fromLog(
+                        last: last, subagentLast: subagentLast, processGone: false, finishedRun: false, askerIsGone: askerIsGone, now: now)
                 }
-                let settled = fromLog(last: last, subagentLast: nil, processGone: false, finishedRun: false, now: now)
+                let settled = fromLog(
+                    last: last, subagentLast: nil, processGone: false, finishedRun: false, askerIsGone: askerIsGone, now: now)
                 if settled.state == .working || settled.state == .toolOrApproval {
                     return Result(state: .idle, since: live.since)
                 }
@@ -181,7 +190,7 @@ public enum SessionStateClassifier {
         let gone = process == .gone
         return fromLog(
             last: last, subagentLast: gone ? nil : subagentLast, processGone: gone,
-            finishedRun: unattendedRun, now: now)
+            finishedRun: unattendedRun, askerIsGone: askerIsGone, now: now)
     }
 
     /// - Parameter processGone: no process runs the session, so only a fresh
@@ -191,7 +200,7 @@ public enum SessionStateClassifier {
     ///   speaks for, so a turn that has ended ends the run: nobody is waiting
     ///   to answer it.
     private static func fromLog(
-        last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, now: Date
+        last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, askerIsGone: Bool, now: Date
     ) -> Result {
         let age = now.timeIntervalSince(last.at)
         if age >= endedAfter {
@@ -204,9 +213,11 @@ public enum SessionStateClassifier {
         }
         switch last.event {
         case .failed:
+            if askerIsGone { return Result(state: .idle, since: last.at) }
             return waiting(.errored, reason: .error, at: last.at, age: age)
         case .turnEnded, .askedUser, .interrupted:
             if finishedRun { return Result(state: .ended, since: last.at) }
+            if askerIsGone { return Result(state: .idle, since: last.at) }
             let reason: SessionWaitReason = last.event == .turnEnded ? .finished
                 : last.event == .askedUser ? .question : .interrupted
             return waiting(.needsYou, reason: reason, at: last.at, age: age)

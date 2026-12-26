@@ -70,8 +70,111 @@ final class NotificationSettingsTests: XCTestCase {
         let asking = try member("private func asking(", of: rows)
         XCTAssertTrue(asking.contains("guard $0, state.notificationsEnabled else { return }"))
         XCTAssertTrue(asking.contains("MacNotificationPermission.ask()"))
-        XCTAssertEqual(rows.components(separatedBy: "MacNotificationPermission.ask()").count, 2)
-        XCTAssertTrue(rows.contains(".task(id: controlActiveState) { isAllowed = await MacNotificationPermission.current() }"))
+        for (rule, text) in [("state.notificationsEnabled && answer == .denied", "notificationsDenied"),
+                             ("state.offersToAsk(answer)", "notificationsNotAsked")] {
+            XCTAssertTrue(rows.contains("""
+                            if \(rule) {
+                                MissingPermissionLine(
+                                    text: L10n.settings.\(text), color: .orange,
+                """), text)
+        }
+        // Once more on the line that says macOS never asked, by its button.
+        XCTAssertEqual(rows.components(separatedBy: "MacNotificationPermission.ask()").count, 3)
+        XCTAssertTrue(rows.contains("action: { Task { answer = await MacNotificationPermission.ask() } })"))
+        XCTAssertTrue(rows.contains(".task(id: controlActiveState) { answer = await state.notificationAnswer() }"))
+    }
+
+    /// 1.68: Overview offers it too, and only its button asks.
+    func testOverviewAsksOnlyByItsButton() throws {
+        let overview = try source("OverviewTab.swift")
+        XCTAssertEqual(overview.components(separatedBy: "MacNotificationPermission.ask()").count, 2)
+        XCTAssertTrue(
+            overview.contains("action: { Task { notificationAnswer = await MacNotificationPermission.ask() } },"))
+        XCTAssertTrue(
+            overview.contains(".task(id: controlActiveState) { notificationAnswer = await state.notificationAnswer() }"))
+        XCTAssertTrue(overview.contains("if offersNotifications { notificationsLine }"))
+        let offers = try member("private var offersNotifications: Bool {", of: overview)
+        for part in ["state.offersToAsk(notificationAnswer)", "!notificationsDismissed",
+                     "providerState.providers.contains(where: AlertGenerator.hasLimitToWarnAbout)",
+                     "state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty",
+                     "!state.showLaunchAtLoginNotice"] {
+            XCTAssertTrue(offers.contains(part), part)
+        }
+    }
+
+    /// Overview offers it for a limit that can bring an alert, not for the full
+    /// quota that stands where nobody measured one.
+    func testOnlyAMeasuredLimitIsOneToWarnAbout() throws {
+        func codex(_ rest: String) throws -> ProviderUsage {
+            let usage = try CodexCollector.parseUsage(Data(#"{"plan_type": "plus", \#(rest)}"#.utf8))
+            return CodexCollector().buildResult(usage: usage, accountHadCredits: false).usage
+        }
+        func row(
+            _ name: String, quota: Int?, left: Int?, reset: String? = nil, cost: Double = 0, tiers: [TierDTO] = []
+        ) -> ProviderUsage {
+            ProviderUsage(
+                provider: name, today_usage: 0, week_usage: 0, estimated_cost_today: cost, estimated_cost_week: cost,
+                cost_status_today: "Unavailable", cost_status_week: "Unavailable", quota: quota, remaining: left,
+                reset_time: reset, tiers: tiers, status_text: "Operational", trend: [], recent_sessions: [],
+                recent_errors: [])
+        }
+        let reset = "2026-12-28T00:00:00Z"
+        let credits = #""credits": {"has_credits": true, "unlimited": false, "balance": "12.5"}"#
+        let window = #""rate_limit": {"primary_window": {"used_percent": 0, "limit_window_seconds": 604800}}"#
+        XCTAssertEqual(try codex(credits).tiers.map(\.name), ["Credits"])
+
+        let cases: [(String, ProviderUsage, Bool)] = [
+            ("no quota", row("Codex", quota: nil, left: nil), false),
+            ("a status alone", row("Cursor", quota: 100, left: 100), false),
+            ("Codex without a window", try codex(#""rate_limit": null"#), false),
+            ("the same with a cost from the logs", row("Codex", quota: 100, left: 100, cost: 1.5), false),
+            ("the same with credits", try codex(credits), false),
+            ("Codex with a full week", try codex(window), true),
+            ("a week and credits", try codex(window + ", " + credits), true),
+            ("a used quota without windows", row("Cursor", quota: 500, left: 400), true),
+            ("a full one that resets", row("Cursor", quota: 500, left: 500, reset: reset), true),
+            ("a headline nobody read, beside a week", row("Claude", quota: 100, left: 100, tiers: [
+                TierDTO(name: "Weekly", quota: 100, remaining: 30, reset_time: reset)]), true),
+            ("a window that never brings an alert", row("Claude", quota: 100, left: 60, tiers: [
+                TierDTO(name: "Daily Routines", quota: 15, remaining: 9, reset_time: reset)]), false),
+        ]
+        for (name, provider, isOne) in cases {
+            XCTAssertEqual(AlertGenerator.hasLimitToWarnAbout(provider), isOne, name)
+        }
+    }
+
+    /// Only a Mac that was never asked is asked. A test run has no centre to
+    /// ask, so nothing but the source shows it.
+    func testMacOSIsAskedWhenItNeverWas() throws {
+        let permission = try String(
+            contentsOf: Self.app.deletingLastPathComponent()
+                .appendingPathComponent("CLIPulseCore/Sources/CLIPulseCore/MacNotificationPermission.swift"),
+            encoding: .utf8)
+        XCTAssertEqual(permission.components(separatedBy: "if await current() == .neverAsked {").count, 2)
+        XCTAssertFalse(permission.contains("== nil"))
+    }
+
+    @MainActor
+    func testWhoIsOfferedTheQuestion() {
+        let state = MacNotificationRouterTests.inertState()
+        let was = (state.notificationsEnabled, state.isDemoMode)
+        defer { (state.notificationsEnabled, state.isDemoMode) = was }
+        for answer in [nil, .neverAsked, .denied, .allowed] as [MacNotificationPermission.Answer?] {
+            for isOn in [false, true] {
+                for (signedIn, localMode) in [(false, false), (false, true), (true, false)] {
+                    for demo in [false, true] {
+                        state.notificationsEnabled = isOn
+                        state.isAuthenticated = signedIn
+                        state.isLocalMode = localMode
+                        state.isDemoMode = demo
+                        XCTAssertEqual(
+                            state.offersToAsk(answer),
+                            answer == .neverAsked && isOn && (signedIn || localMode) && !demo,
+                            "\(String(describing: answer)), on \(isOn), signed in \(signedIn), local \(localMode), demo \(demo)")
+                    }
+                }
+            }
+        }
     }
 
     /// The Alerts tab asks too. The iPhone's sign-in rule is for its push
@@ -88,10 +191,10 @@ final class NotificationSettingsTests: XCTestCase {
 
     @MainActor
     func testOnlyADenialIsANo() async {
-        XCTAssertNil(MacNotificationPermission.allowed(.notDetermined))
-        XCTAssertEqual(MacNotificationPermission.allowed(.denied), false)
+        XCTAssertEqual(MacNotificationPermission.answer(.notDetermined), .neverAsked)
+        XCTAssertEqual(MacNotificationPermission.answer(.denied), .denied)
         for status in [UNAuthorizationStatus.authorized, .provisional] {
-            XCTAssertEqual(MacNotificationPermission.allowed(status), true)
+            XCTAssertEqual(MacNotificationPermission.answer(status), .allowed)
         }
         let answer = await MacNotificationPermission.ask()
         XCTAssertNil(answer, "a test run asks nobody")

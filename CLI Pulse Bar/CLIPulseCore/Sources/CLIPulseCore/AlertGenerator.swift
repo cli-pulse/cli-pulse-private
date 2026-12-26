@@ -333,6 +333,13 @@ public enum AlertGenerator {
         }
     }
 
+    /// 1.68: whether `provider` has a limit that can bring a quota alert. A full
+    /// quota that nobody measured is none (`hasQuotaReading`): a Codex account
+    /// without a window has one, with or without a credits balance beside it.
+    public static func hasLimitToWarnAbout(_ provider: ProviderUsage) -> Bool {
+        provider.tiers.isEmpty ? provider.hasQuotaReading : !quotaWindows(of: provider).isEmpty
+    }
+
     /// 1.67: the ids of `evaluateQuotaAlerts` for every threshold a window is
     /// past. The alert itself is only the one of the highest.
     static func passedQuotaAlertIDs(providers: [ProviderUsage], thresholds: [Int], now: Date) -> Set<String> {

@@ -7,8 +7,9 @@ public enum FolderRequest: Equatable, Sendable {
     case home
     /// `.claude` and `.codex` only: hidden files shown, several may be selected.
     case toolFolders
-    /// One folder: a row of Settings › Advanced › CLI Tool Access, or the
-    /// Codex card's link.
+    /// One folder: a row of Settings › Advanced › CLI Tool Access, the Codex
+    /// card's link, or "Choose .claude Folder…" on the Sessions tab and in
+    /// Settings › Notifications.
     case directory(BookmarkManager.KnownDirectory)
 }
 

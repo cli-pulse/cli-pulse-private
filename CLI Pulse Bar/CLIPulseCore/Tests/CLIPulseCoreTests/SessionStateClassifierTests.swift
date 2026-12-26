@@ -21,13 +21,13 @@ final class SessionStateClassifierTests: XCTestCase {
     private func result(
         _ event: SessionEvent?, ago seconds: TimeInterval = 0,
         subagent: TimeInterval? = nil, live: ClaudeLiveStatus? = nil, gone: Bool = false, unattended: Bool = false,
-        lastWrite: TimeInterval = 0
+        askerIsGone: Bool = false, lastWrite: TimeInterval = 0
     ) -> SessionStateClassifier.Result {
         SessionStateClassifier.classify(
             last: event.map { SessionEventAt($0, at: ago(seconds)) },
             subagentLast: subagent.map(ago),
             process: live.map { .running($0) } ?? (gone ? .gone : .unknown),
-            unattendedRun: unattended,
+            unattendedRun: unattended, askerIsGone: askerIsGone,
             lastWrite: ago(lastWrite), now: now)
     }
 
@@ -113,6 +113,10 @@ final class SessionStateClassifierTests: XCTestCase {
         // The live record's own word comes first.
         let live = ClaudeLiveStatus(status: .waiting(for: "permission prompt"), since: ago(30))
         XCTAssertEqual(result(.askedUser, ago: 60, live: live).waitReason, .approval)
+        // A menu in a terminal that opened the session after the one that asked was closed.
+        let menu = result(.askedUser, ago: 60, live: ClaudeLiveStatus(status: .waiting(for: "dialog open"), since: ago(30)), askerIsGone: true)
+        XCTAssertNil(menu.waitReason, "the old question is not asked again")
+        XCTAssertEqual(menu.since, ago(30))
     }
 
     func test_the_logs_last_event_gives_the_reason() {
@@ -210,6 +214,38 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(state(.turnEnded, ago: 60, live: busy, unattended: true), .working)
         let waiting = ClaudeLiveStatus(status: .waiting(for: nil), since: ago(30))
         XCTAssertEqual(state(.turnEnded, ago: 60, live: waiting, unattended: true), .needsYou)
+    }
+
+    /// 1.68: the terminal that ended the turn was closed, or the session was
+    /// opened again in another.
+    func test_with_its_terminal_closed_nothing_waits() {
+        let idle = ClaudeLiveStatus(status: .idle, since: ago(30))
+        let processes: [(String, ClaudeLiveStatus?, Bool)] = [("gone", nil, true), ("unknown", nil, false), ("opened again", idle, false)]
+        for (name, live, gone) in processes {
+            for event in [SessionEvent.turnEnded, .askedUser, .interrupted, .failed] {
+                let closed = result(event, ago: 60, live: live, gone: gone, askerIsGone: true)
+                XCTAssertEqual(closed.state, .idle, "\(event), \(name)")
+                XCTAssertEqual(closed.since, ago(60), "\(event), \(name): since the event, not since it was closed")
+                XCTAssertNil(closed.waitReason, "\(event), \(name)")
+                XCTAssertEqual(result(event, ago: 25 * 3600, live: live, gone: gone, askerIsGone: true).state, .ended, "\(event), \(name)")
+            }
+            // Only what waits for the user changes.
+            for event in [SessionEvent.toolCall, .userInput, .turnStarted, .toolResult, .compaction] {
+                for age in [5, 60, 3600] as [TimeInterval] {
+                    XCTAssertEqual(result(event, ago: age, live: live, gone: gone, askerIsGone: true),
+                                   result(event, ago: age, live: live, gone: gone), "\(event) \(age)s, \(name)")
+                }
+            }
+        }
+        XCTAssertEqual(result(.turnEnded, ago: 60, gone: true, unattended: true, askerIsGone: true).state, .ended, "an unattended run")
+        // A running process that works, or says it waits.
+        let busy = ClaudeLiveStatus(status: .busy, since: ago(30))
+        XCTAssertEqual(result(.turnEnded, ago: 60, live: busy, askerIsGone: true).state, .working)
+        let asks = ClaudeLiveStatus(status: .waiting(for: "permission prompt"), since: ago(30))
+        XCTAssertEqual(result(.turnEnded, ago: 60, live: asks, askerIsGone: true).waitReason, .approval)
+        // A terminal's status can be older than a turn that ended in another.
+        XCTAssertEqual(result(.turnEnded, ago: 10, live: idle).state, .needsYou)
+        XCTAssertEqual(result(.turnEnded, ago: 10, live: idle, askerIsGone: true).state, .idle)
     }
 
     func test_writes_after_the_last_event_are_not_activity() {

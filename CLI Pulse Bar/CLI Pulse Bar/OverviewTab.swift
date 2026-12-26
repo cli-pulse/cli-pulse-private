@@ -14,6 +14,11 @@ struct OverviewTab: View {
     /// v1.58: Top Projects names projects "Project N" with it on, and shows
     /// no path; since P1-6 the exports follow it too.
     @AppStorage(PersonalInfoMask.defaultsKey) private var hidePersonalInfo = false
+    /// 1.68: what macOS says about notifications (nil until it was looked up),
+    /// and "Not now" on the line that offers to have it ask.
+    @State private var notificationAnswer: MacNotificationPermission.Answer?
+    @AppStorage("cli_pulse_notifications_not_now") private var notificationsDismissed = false
+    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
@@ -84,6 +89,8 @@ struct OverviewTab: View {
                 if state.showLaunchAtLoginNotice {
                     launchAtLoginNotice
                 }
+
+                if offersNotifications { notificationsLine }
 
                 // Codex figures changed on this Mac, and why, with the date.
                 // Only for a Mac that had shown Codex figures counted the old
@@ -159,6 +166,29 @@ struct OverviewTab: View {
             }
             .padding(12)
         }
+        // Again when the popover comes back to the front, as in Settings.
+        .task(id: controlActiveState) { notificationAnswer = await state.notificationAnswer() }
+    }
+
+    // MARK: - Notifications
+
+    /// 1.68: only once there is a limit to warn about, and while neither
+    /// "Finish setup" nor the launch-at-login notice is there.
+    private var offersNotifications: Bool {
+        state.offersToAsk(notificationAnswer) && !notificationsDismissed
+            && providerState.providers.contains(where: AlertGenerator.hasLimitToWarnAbout)
+            && state.setupRows(on: .overview, privacy: privacy, settled: setup.settled).isEmpty
+            && !state.showLaunchAtLoginNotice
+    }
+
+    private var notificationsLine: some View {
+        MissingPermissionLine(
+            text: L10n.settings.notificationsNotAsked, button: L10n.settings.allowNotifications,
+            action: { Task { notificationAnswer = await MacNotificationPermission.ask() } },
+            onNotNow: { notificationsDismissed = true })
+            .padding(10)
+            .background(PulseTheme.accent.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: - Server Status

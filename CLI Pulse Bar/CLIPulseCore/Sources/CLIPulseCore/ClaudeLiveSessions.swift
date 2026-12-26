@@ -20,8 +20,11 @@ import Foundation
 ///
 /// Only `<digits>.json` files are opened, and only known keys are read. The
 /// same folder holds `<pid>.<hash>.key` files, which are never touched.
-struct ClaudeLiveSession: Equatable {
+struct ClaudeLiveSession: Equatable, Sendable {
     var pid: Int32
+    /// When the process started, in whole seconds since 1970. With the pid it
+    /// names one process.
+    var start: Int
     var sessionId: String
     var cwd: String?
     var entrypoint: String?
@@ -29,6 +32,10 @@ struct ClaudeLiveSession: Equatable {
     var hostSessionId: String?
     var name: String?
     var status: ClaudeLiveStatus
+
+    /// Runs in somebody's terminal window. Not a background session
+    /// (`claude --bg`), which waits on without a process.
+    var isTerminal: Bool { entrypoint == "cli" && (kind ?? "interactive") == "interactive" }
 }
 
 enum ClaudeLiveSessions {
@@ -67,10 +74,14 @@ enum ClaudeLiveSessions {
             .appendingPathComponent("sessions", isDirectory: true)
     }
 
-    /// The live sessions in `folder`, by Claude session id.
-    static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: ClaudeLiveSession] {
+    /// The live sessions in `folder`, by Claude session id. Two running
+    /// processes can name one session (it was opened again while the first
+    /// still runs): one that asks for something or works comes first, then one
+    /// with a menu open, then the rest; of two alike the one with the newer
+    /// status.
+    static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: [ClaudeLiveSession]] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
-        var out: [String: ClaudeLiveSession] = [:]
+        var out: [String: [ClaudeLiveSession]] = [:]
         // Sorted, so that the result never depends on the directory's order.
         for name in names.sorted() {
             guard name.hasSuffix(".json") else { continue }
@@ -81,12 +92,17 @@ enum ClaudeLiveSessions {
                   data.count < 64 * 1024,
                   let session = parse(data, pid: pid, processStart: processStart)
             else { continue }
-            // Two running processes can name one session (it was opened again
-            // while the first still runs): the newer status wins.
-            if let kept = out[session.sessionId], kept.status.since >= session.status.since { continue }
-            out[session.sessionId] = session
+            out[session.sessionId, default: []].append(session)
         }
-        return out
+        return out.mapValues { $0.sorted { (rank($0.status.status), $0.status.since) > (rank($1.status.status), $1.status.since) } }
+    }
+
+    private static func rank(_ status: ClaudeLiveStatus.Status) -> Int {
+        switch status {
+        case .waiting(let text): return SessionWaitReason(claudeWaitingFor: text) != nil ? 2 : 1
+        case .busy: return 2
+        case .idle, .other: return 0
+        }
     }
 
     static func parse(_ data: Data, pid: Int32, processStart: ProcessStart) -> ClaudeLiveSession? {
@@ -112,7 +128,7 @@ enum ClaudeLiveSessions {
         let host = SessionDigestText.field(object["hostSessionId"] as? String, max: SessionDigestText.idLimit)
             .flatMap { $0.hasPrefix("local_") ? $0 : nil }
         return ClaudeLiveSession(
-            pid: pid, sessionId: sessionId,
+            pid: pid, start: procStart, sessionId: sessionId,
             cwd: SessionDigestText.field(object["cwd"] as? String, max: SessionDigestText.pathLimit),
             entrypoint: SessionDigestText.field(object["entrypoint"] as? String, max: SessionDigestText.idLimit),
             kind: SessionDigestText.field(object["kind"] as? String, max: SessionDigestText.idLimit),
