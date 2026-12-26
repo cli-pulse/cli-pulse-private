@@ -50,13 +50,13 @@ struct WidgetData: Codable {
 
     static let preview = WidgetData(
         totalUsageToday: 245_000,
-        totalCostToday: 3.45,
+        totalCostToday: 3.05,
         activeSessions: 3,
         unresolvedAlerts: 1,
         providers: [
             WidgetProviderData(name: "Claude", usage: 120_000, quota: 500_000, costToday: 1.85, iconName: "brain.head.profile"),
             WidgetProviderData(name: "Codex", usage: 85_000, quota: 200_000, costToday: 1.20, iconName: "chevron.left.forwardslash.chevron.right"),
-            WidgetProviderData(name: "Gemini", usage: 40_000, quota: 300_000, costToday: 0.40, iconName: "sparkles"),
+            WidgetProviderData(name: "Gemini", usage: 40_000, quota: 300_000, costToday: 0, iconName: "sparkles", hasNoCost: true),
         ],
         lastUpdated: Date(),
     )

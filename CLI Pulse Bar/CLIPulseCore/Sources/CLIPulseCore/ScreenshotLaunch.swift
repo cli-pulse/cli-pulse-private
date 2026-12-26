@@ -40,7 +40,8 @@ import SwiftUI
 ///   capability off, no session restore, and an API client pointed at
 ///   `127.0.0.1:0`. A signed-in account on the same simulator is never read.
 /// - **No permission prompt.** The Alerts tab normally asks for notification
-///   permission when it appears; a capture never does (see `iOSAlertsTab`).
+///   permission when it appears; a capture never does (it is in
+///   Demo, see `AppState.mayAskToNotify`).
 /// - **READY means the screen is showing.** The line the script waits for is
 ///   printed only if `state.selectedTab` is the requested tab AND that tab's
 ///   screen reports itself on screen (`ShowsTab`, `ShownTabs`). The second
