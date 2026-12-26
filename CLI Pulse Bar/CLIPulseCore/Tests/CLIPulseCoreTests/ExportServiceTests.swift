@@ -178,6 +178,77 @@ final class ExportServiceTests: XCTestCase {
             providers: [], sessions: sessions, hidePersonalInfo: false, projectNumbers: .none)
     }
 
+    // MARK: - Saving where the panel says (1.68)
+
+    /// A folder of the test's own, removed after it.
+    private func ownFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ExportServiceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testAnExportIsSavedWhereThePanelSays() throws {
+        let folder = try ownFolder()
+        let exported = folder.appendingPathComponent("temporary.csv")
+        let content = ExportService.sessionsCSV(
+            sessions: [makeSession(name: "Größe, 你好")], hidePersonalInfo: false, projectNumbers: .none)
+        // The second time over a file that is there: the panel asked.
+        let destination = folder.appendingPathComponent("saved.csv")
+        for old in [nil, String(repeating: "old ", count: 1_000)] {
+            try old?.write(to: destination, atomically: true, encoding: .utf8)
+            try content.write(to: exported, atomically: true, encoding: .utf8)
+            try ExportService.save(exported, to: destination)
+            XCTAssertEqual(readFile(url: destination), content)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: exported.path), "the temporary file stayed")
+        }
+    }
+
+    /// The error the alert shows, never silence; and no temporary file stays.
+    func testAnExportThatCannotBeSavedThrows() throws {
+        let folder = try ownFolder()
+        XCTAssertThrowsError(try ExportService.save(nil, to: folder.appendingPathComponent("saved.csv"))) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteUnknown)
+        }
+        let exported = folder.appendingPathComponent("temporary.csv")
+        try "a,b\n".write(to: exported, atomically: true, encoding: .utf8)
+        let nowhere = folder.appendingPathComponent("no such folder/saved.csv")
+        XCTAssertThrowsError(try ExportService.save(exported, to: nowhere))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exported.path), "the temporary file stayed")
+    }
+
+    /// Each of the Mac's three CSVs goes through the one panel, none to a
+    /// folder of its own. Read from the source: a panel needs a person.
+    func testTheMacAsksWhereToSaveEachCSV() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("CLI Pulse Bar/OverviewTab.swift")
+        let code = try String(contentsOf: file, encoding: .utf8)
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.hasPrefix("//") }.joined(separator: " ")
+        for (name, title, export) in [
+            ("cli-pulse-cost-report", "exportCostReport", "exportCostReportCSV"),
+            ("cli-pulse-sessions", "exportSessions", "exportSessionsCSV"),
+            ("cli-pulse-providers", "exportProviders", "exportProviderSummaryCSV"),
+        ] {
+            XCTAssertTrue(code.contains(
+                "saveCSV(named: \"\(name)\", title: L10n.dashboard.\(title)) { ExportService.\(export)("), name)
+            XCTAssertEqual(code.components(separatedBy: "ExportService.\(export)(").count, 2, name)
+        }
+        let start = try XCTUnwrap(code.range(of: "private func saveCSV("))
+        let body = try XCTUnwrap(code[start.upperBound...].components(separatedBy: "#endif").first)
+        let steps = [
+            "NSSavePanel()", "guard panel.runModal() == .OK, let url = panel.url else { return }",
+            "try ExportService.save(export(), to: url)", "activateFileViewerSelecting([url])",
+            "NSAlert(error: error).runModal()",
+        ].map { body.range(of: $0)?.lowerBound }
+        XCTAssertFalse(steps.contains(nil), "\(steps)")
+        XCTAssertEqual(steps.compactMap { $0 }, steps.compactMap { $0 }.sorted(), "written before the panel's answer")
+        // This one and the PDF's.
+        XCTAssertEqual(code.components(separatedBy: "activateFileViewerSelecting(").count - 1, 2)
+    }
+
     // MARK: - exportProviderSummaryCSV
 
     func testExportProviderSummaryCSV_returnsURL() {
