@@ -1428,6 +1428,8 @@ final class SessionDigestIndexTests: XCTestCase {
         try writeRecord(pid: 102, start: later, idleSince: 31)
         let new = await started(settings(processStart: { kernel.running[$0] }))
         await new.refresh()
+        let first = try await digest("s-1", new)
+        XCTAssertEqual(first.state, .idle, "at the first look")
         for (name, index) in [("seen before", index), ("first look", new)] {
             try await assertIdle(index, "\(name): nothing typed in the terminal")
         }
@@ -1451,11 +1453,10 @@ final class SessionDigestIndexTests: XCTestCase {
             try append(lines(Array(finishedTurn.dropFirst())), to: claudeLog("s-1"), at: 4)
             if closed { kernel.running = [:] }
             await index.refresh()
-            if closed {
-                try await assertIdle(index, "closed right after its turn")
-            } else {
-                try await assertWaits(index, "its turn has ended")
-            }
+            // At the first look, or a banner could come up.
+            let ended = try await digest("s-1", index)
+            XCTAssertEqual(ended.state, closed ? .idle : .needsYou, "its turn has ended, closed \(closed)")
+            XCTAssertEqual(ended.waitReason, closed ? nil : .finished, "closed \(closed)")
         }
     }
 
