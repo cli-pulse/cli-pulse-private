@@ -249,6 +249,18 @@ public enum ExportService {
     }
     #endif
 
+    // MARK: - Save
+
+    /// 1.68: puts an exported CSV where the Mac's save panel said, and removes
+    /// the temporary file whatever happens. Throws what macOS says about a
+    /// place it cannot write to; nil is an export that could not write its
+    /// temporary file.
+    public static func save(_ exported: URL?, to destination: URL) throws {
+        guard let exported else { throw CocoaError(.fileWriteUnknown) }
+        defer { try? FileManager.default.removeItem(at: exported) }
+        try Data(contentsOf: exported).write(to: destination)
+    }
+
     // MARK: - Helpers
 
     private static func esc(_ value: String) -> String {

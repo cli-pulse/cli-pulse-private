@@ -50,13 +50,13 @@ struct WidgetData: Codable {
 
     static let preview = WidgetData(
         totalUsageToday: 245_000,
-        totalCostToday: 3.45,
+        totalCostToday: 3.05,
         activeSessions: 3,
         unresolvedAlerts: 1,
         providers: [
             WidgetProviderData(name: "Claude", usage: 120_000, quota: 500_000, costToday: 1.85, iconName: "brain.head.profile"),
             WidgetProviderData(name: "Codex", usage: 85_000, quota: 200_000, costToday: 1.20, iconName: "chevron.left.forwardslash.chevron.right"),
-            WidgetProviderData(name: "Gemini", usage: 40_000, quota: 300_000, costToday: 0.40, iconName: "sparkles"),
+            WidgetProviderData(name: "Gemini", usage: 40_000, quota: 300_000, costToday: 0, iconName: "sparkles", hasNoCost: true),
         ],
         lastUpdated: Date(),
     )
@@ -94,6 +94,10 @@ struct WidgetProviderData: Codable, Identifiable {
     /// its row all the same, for Siri; `WidgetStorage.load` leaves it out.
     /// Written by `PublishedWidgetProviderData`.
     var isSwitchedOff: Bool? = nil
+    /// 1.68: true when nothing counts a cost for the provider, so `costToday`
+    /// is a 0 nobody counted (`formattedCost`). Written by
+    /// `PublishedWidgetProviderData`.
+    var hasNoCost: Bool? = nil
 
     var id: String { name }
 
@@ -147,8 +151,11 @@ struct WidgetProviderData: Codable, Identifiable {
     var formattedUsage: String { TokenFormatter.format(usage) }
 
     /// Through the app's formatter, so a cost reads the same here as in the app:
-    /// separators, "<$0.01", and the display currency the payload carried.
-    var formattedCost: String { CostFormatter.format(costToday) }
+    /// separators, "<$0.01", and the display currency the payload carried. A
+    /// dash where the app's cards have one.
+    var formattedCost: String {
+        hasNoCost == true ? ProviderUsageDays.unknownCostText : CostFormatter.format(costToday)
+    }
 }
 
 // MARK: - App Group Storage

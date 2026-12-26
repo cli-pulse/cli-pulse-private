@@ -414,6 +414,55 @@ final class WidgetNoDataTests: XCTestCase {
         XCTAssertEqual(state.widgetPayload().providers.first?.quota, 100)
     }
 
+    /// 1.68: a tool nobody prices has the card's "—" in the large Overview
+    /// widget too (`ProviderUsage.hasCostSource`), and VoiceOver reads no cost
+    /// for it. Up to 1.67 the widget said "$0.00", in green.
+    func testACostNobodyCountsIsADashInTheLargeWidget() throws {
+        // Its settings are a file in a folder that goes with the test.
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WidgetNoDataTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let suite = folder.appendingPathComponent("settings").path
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let state = makeState(defaults: defaults)
+        // Each "Estimated", as the account marks every row, and $0 today.
+        state.providers = [row("Gemini"), row("Codex"), row("Claude"), row("Cursor", thirtyDays: 0.01)]
+        let payload = state.widgetPayload()
+        XCTAssertEqual(payload.providers.map(\.costToday), [0, 0, 0, 0], "control")
+
+        // Under the widget's key (`WidgetProviderData`, which SwiftPM does not build).
+        struct WidgetSide: Decodable {
+            struct Provider: Decodable { var name: String; var hasNoCost: Bool? }
+            var providers: [Provider]
+        }
+        let decoded = try JSONDecoder().decode(WidgetSide.self, from: JSONEncoder().encode(payload))
+        XCTAssertEqual(decoded.providers.filter { $0.hasNoCost == true }.map(\.name), ["Gemini"])
+        XCTAssertEqual(decoded.providers.filter { $0.hasNoCost == nil }.map(\.name).sorted(), ["Claude", "Codex", "Cursor"])
+
+        let model = try code("CLI Pulse Widgets/WidgetDataProvider.swift")
+        XCTAssertTrue(model.contains("var hasNoCost: Bool? = nil"), "the widget no longer reads hasNoCost")
+        XCTAssertEqual(try block("var formattedCost: String", in: model), [
+            "var formattedCost: String {",
+            "hasNoCost == true ? ProviderUsageDays.unknownCostText : CostFormatter.format(costToday)",
+            "}",
+        ])
+        let bars = try block("struct ProviderCountdownBars", in: code("CLI Pulse Widgets/UsageOverviewWidget.swift"))
+        let cost = try XCTUnwrap(bars.firstIndex(of: "Text(provider.formattedCost)"))
+        XCTAssertEqual(bars[cost + 2], ".foregroundStyle(provider.hasNoCost == true ? Color.secondary : Color.green)")
+        let spoken = try XCTUnwrap(bars.firstIndex(of: ".accessibilityLabel(compact || provider.hasNoCost == true"))
+        XCTAssertEqual(bars[spoken + 1], "? provider.name")
+        // The row on screen and its spoken label; no other widget says a provider's cost.
+        for (name, count) in [("UsageOverviewWidget", 2), ("ProviderUsageWidget", 0), ("LockScreenWidget", 0),
+                              ("WatchComplicationWidget", 0)] {
+            let reads = try code("CLI Pulse Widgets/\(name).swift").filter { $0.contains(".formattedCost") }
+            XCTAssertEqual(reads.count, count, "\(name): \(reads)")
+        }
+    }
+
     /// The widget's half. Only `load` reads the payload, so every widget
     /// follows; and the Smart Stack score is of the share the app measured, not
     /// of today's tokens over a percentage.
@@ -450,6 +499,10 @@ final class WidgetNoDataTests: XCTestCase {
         let suite = "WidgetNoDataTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return makeState(defaults: defaults)
+    }
+
+    private func makeState(defaults: UserDefaults) -> AppState {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(
                 infoDictionary: ["CFBundleIdentifier": "com.example.clipulse"], environment: [:]),

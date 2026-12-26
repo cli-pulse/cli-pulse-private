@@ -40,7 +40,7 @@ final class MacNotificationRouterTests: XCTestCase {
     }
 
     /// Nothing live: no helper, no Keychain, no network.
-    static func inertState() -> AppState {
+    static func inertState(defaults: UserDefaults? = nil) -> AppState {
         AppState(
             runtimeEnvironment: .init(
                 channel: .production, bundleIdentifier: "test.notification-router",
@@ -55,7 +55,7 @@ final class MacNotificationRouterTests: XCTestCase {
                     allowsCurrencyNetworkRefresh: false, allowsCloudSessionRestore: false,
                     allowsBackgroundActivityAssertion: false),
                 allowsProductionCloudEndpoints: false, shouldResetQAExperience: false),
-            defaults: UploadOutcomeTests.freshDefaults(),
+            defaults: defaults ?? UploadOutcomeTests.freshDefaults(),
             api: APIClient(supabaseURL: "https://stub.cli-pulse.test", supabaseAnonKey: "anon",
                            session: SessionRestoreStub.session()),
             performLaunchSetup: false)

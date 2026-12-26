@@ -481,9 +481,8 @@ public enum ProviderCardUsageBuilder {
     }
 
     /// Whether anything reports a cost for this provider: this Mac's logs
-    /// within the 30 days, the account's rows with a cost, a cost figure, or
-    /// a cost status other than "Unavailable" (what every quota-only
-    /// collector writes).
+    /// within the 30 days, the account's rows with a cost, or the provider's
+    /// own row (`ProviderUsage.hasCostSource`).
     static func reportsCost(
         usage: ProviderUsage?,
         localEntries: [CostUsageScanResult.DailyEntry],
@@ -492,12 +491,23 @@ public enum ProviderCardUsageBuilder {
     ) -> Bool {
         if localEntries.contains(where: { windows.contains($0.date, in: .thirtyDays) }) { return true }
         if cloudRows.contains(where: { $0.cost > 0 && windows.contains($0.date, in: .thirtyDays) }) { return true }
-        guard let usage else { return false }
-        if usage.estimated_cost_today > 0 || usage.estimated_cost_week > 0 || usage.estimated_cost_30_day > 0 {
-            return true
-        }
-        let silent: Set<String> = ["", "Unavailable"]
-        return !silent.contains(usage.cost_status_today) || !silent.contains(usage.cost_status_week)
+        return usage?.hasCostSource ?? false
+    }
+}
+
+public extension ProviderUsage {
+    /// 1.68: whether anything counts a cost for this provider. When nothing
+    /// does, no card shows "$0.00", which reads as free: the cost is "—", or
+    /// left out with the whole usage row on a Mac card that has no figure at
+    /// all. The account's row says "Estimated" for every provider, so with
+    /// every figure at zero that word counts only for the two priced from their
+    /// logs (`CostUsageScanner.logProviders`, which only the Mac has). Every
+    /// collector's row says "Unavailable" (`CollectorResult.withoutVendorTotals`).
+    var hasCostSource: Bool {
+        if estimated_cost_today > 0 || estimated_cost_week > 0 || estimated_cost_30_day > 0 { return true }
+        let silent: Set<String> = ["Claude", "Codex"].contains(provider)
+            ? ["", "Unavailable"] : ["", "Unavailable", "Estimated"]
+        return !silent.contains(cost_status_today) || !silent.contains(cost_status_week)
     }
 }
 
@@ -537,8 +547,8 @@ public struct ProviderCardAccountFigures: Sendable, Equatable {
         /// text): this provider's I/O when they are the rows', nothing for
         /// the summary's count.
         public let tokensHelp: String
-        /// Estimated cost in USD. nil when there are rows and nothing reports
-        /// a cost for the provider: "—", as on the Mac card.
+        /// Estimated cost in USD. nil when nothing reports a cost for the
+        /// provider: "—", as on the Mac card.
         public let cost: Double?
         /// The figure is the rows' I/O, not the summary's count.
         public let countsRows: Bool
@@ -561,8 +571,9 @@ public struct ProviderCardAccountFigures: Sendable, Equatable {
             windows: windows)
         guard card.account?.hasUsage == true else {
             rows = nil
-            today = Self.summaryFigure(tokens: provider.today_usage, cost: provider.estimated_cost_today)
-            week = Self.summaryFigure(tokens: provider.week_usage, cost: provider.estimated_cost_week)
+            let priced = provider.hasCostSource
+            today = Self.summaryFigure(tokens: provider.today_usage, cost: priced ? provider.estimated_cost_today : nil)
+            week = Self.summaryFigure(tokens: provider.week_usage, cost: priced ? provider.estimated_cost_week : nil)
             return
         }
         rows = card
@@ -587,7 +598,7 @@ public struct ProviderCardAccountFigures: Sendable, Equatable {
             tokensHelp: help, cost: cell.cost, countsRows: true)
     }
 
-    static func summaryFigure(tokens: Int, cost: Double) -> Figure {
+    static func summaryFigure(tokens: Int, cost: Double?) -> Figure {
         let text = CostFormatter.formatUsage(tokens)
         return Figure(tokensText: text, tokensValue: text, tokensHelp: "", cost: cost, countsRows: false)
     }

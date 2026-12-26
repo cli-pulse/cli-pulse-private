@@ -256,6 +256,89 @@ final class ProviderCardUsageTests: XCTestCase {
         XCTAssertEqual(scanned.thirtyDays.cost, 0.01)
     }
 
+    /// 1.68: the account's row says "Estimated" for every provider. For a tool
+    /// nobody prices that was a "$0.00" for Today and This Week, on a card that
+    /// has only a quota.
+    func testTheAccountsWordAloneIsNoCostSource() {
+        func card(_ usage: ProviderUsage, rows: [DailyUsage] = []) -> ProviderCardUsage {
+            ProviderCardUsageBuilder.build(
+                provider: usage.provider, usage: usage, scanEntries: [], cloudRows: rows, readsCloud: true,
+                windows: windows)
+        }
+        func figures(_ usage: ProviderUsage, rows: [DailyUsage] = []) -> ProviderCardAccountFigures {
+            ProviderCardAccountFigures(provider: usage, cloudRows: rows, windows: windows)
+        }
+        let quotaOnly = usage("Gemini")
+        XCTAssertNil(card(quotaOnly).today.cost)
+        XCTAssertNil(card(quotaOnly).week.cost)
+        // The Mac's card has no usage row at all then, the iPhone's a dash.
+        XCTAssertFalse(card(quotaOnly).hasAnyFigure)
+        XCTAssertNil(figures(quotaOnly).rows)
+        XCTAssertNil(figures(quotaOnly).today.cost)
+        XCTAssertNil(figures(quotaOnly).week.cost)
+
+        // Rows with tokens and no cost: the tokens, and a dash for the cost.
+        let rows = [row(0, "Gemini", model: "gemini-3-pro", io: 1_000, cost: 0)]
+        XCTAssertTrue(card(quotaOnly, rows: rows).hasAnyFigure)
+        XCTAssertEqual(card(quotaOnly, rows: rows).today.ioTokens, 1_000)
+        XCTAssertNil(card(quotaOnly, rows: rows).today.cost)
+        XCTAssertTrue(figures(quotaOnly, rows: rows).today.countsRows)
+        XCTAssertNil(figures(quotaOnly, rows: rows).today.cost)
+        XCTAssertNil(figures(quotaOnly, rows: rows).week.cost)
+
+        // A cost in any window is a source: its zero for today is a count.
+        let priced = usage("Gemini", thirty: 0.01)
+        XCTAssertEqual(card(priced).today.cost, 0)
+        XCTAssertEqual(figures(priced).today.cost, 0)
+        // So is a status that says the cost is known, though no row has one today.
+        XCTAssertEqual(card(usage("OpenRouter", status: "Exact")).today.cost, 0)
+        // A quiet Codex or Claude cost nothing.
+        for name in ["Codex", "Claude"] {
+            XCTAssertEqual(card(usage(name)).today.cost, 0, name)
+            XCTAssertEqual(figures(usage(name)).today.cost, 0, name)
+            XCTAssertEqual(figures(usage(name)).week.cost, 0, name)
+        }
+    }
+
+    #if os(macOS)
+    /// The two that are priced from their logs are named where the iPhone and
+    /// the Watch can read it; the scanner's own list is the Mac's.
+    func testTheProvidersPricedFromLogsAreTheScanners() {
+        for kind in ProviderKind.allCases {
+            XCTAssertEqual(
+                usage(kind.rawValue).hasCostSource, CostUsageScanner.logProviders.contains(kind), kind.rawValue)
+        }
+    }
+    #endif
+
+    /// The iPhone's badge ("Estimated") and the Watch's cost rows follow the
+    /// same rule. Read from the sources: `swift test` runs on the Mac.
+    func testTheIPhonesBadgeAndTheWatchFollowTheRule() throws {
+        func code(_ path: String) throws -> String {
+            let root = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent()
+            return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+                .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.hasPrefix("//") }.joined(separator: " ")
+        }
+        let phone = try code("CLI Pulse Bar iOS/iOSProvidersTab.swift")
+        XCTAssertTrue(phone.contains("if let costStatus, figure.cost != nil { CostStatusBadge(status: costStatus) }"))
+        XCTAssertEqual(phone.components(separatedBy: "CostStatusBadge(").count, 2)
+
+        let watch = try code("CLI Pulse Bar Watch/QuotaRingsView.swift")
+            .replacingOccurrences(of: "( ", with: "(").replacingOccurrences(of: " )", with: ")")
+        // The two details' Today, and one's This Week.
+        for (figure, count) in [("today", 2), ("week", 1)] {
+            let row = "value: provider.hasCostSource ? CostFormatter.format(provider.estimated_cost_\(figure)) : \"—\", "
+                + "icon: \"dollarsign.circle\", valueColor: provider.hasCostSource ? .green : .secondary"
+            XCTAssertEqual(watch.components(separatedBy: row).count - 1, count, figure)
+        }
+        // The one other place leaves a zero out.
+        XCTAssertTrue(watch.contains("if showCost && provider.estimated_cost_today > 0 {"))
+        XCTAssertEqual(watch.components(separatedBy: "CostFormatter.format(provider.estimated_cost_").count - 1, 4)
+    }
+
     func testABorrowedRateMarksOnlyTheWindowsItIsIn() {
         let u = ProviderCardUsageBuilder.build(
             provider: "Codex", usage: nil,

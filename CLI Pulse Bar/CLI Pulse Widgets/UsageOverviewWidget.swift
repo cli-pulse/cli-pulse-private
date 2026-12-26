@@ -322,13 +322,14 @@ struct ProviderCountdownBars: View {
                 if !compact {
                     Text(provider.formattedCost)
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.green)
+                        .foregroundStyle(provider.hasNoCost == true ? Color.secondary : Color.green)
                 }
             }
             // One element: the provider icon was read by its symbol name, and
-            // the large widget's "$1.25" did not say it is today's cost.
+            // the large widget's "$1.25" did not say it is today's cost. No cost
+            // (its "—") is left out.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(compact
+            .accessibilityLabel(compact || provider.hasNoCost == true
                 ? provider.name
                 : L10n.a11y.clauses([provider.name, L10n.a11y.costToday(provider.formattedCost)]))
             // The row labels are abbreviations ("5h", "Wk") sized for an 18pt

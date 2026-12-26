@@ -3744,12 +3744,15 @@ extension AppState {
     }
 
     /// The sign-in rule below is about the push token, which a Mac doesn't
-    /// have. A Mac in local mode has alerts of its own (1.67).
+    /// have. A Mac in local mode has alerts of its own (1.67). Demo is signed
+    /// in too, to sample data, and the system asks only once (1.68): that
+    /// question is for the account that comes after it.
     var mayAskToNotify: Bool {
+        guard !isDemoMode else { return false }
         #if os(macOS)
-        isAuthenticated || isLocalMode
+        return isAuthenticated || isLocalMode
         #else
-        isAuthenticated
+        return isAuthenticated
         #endif
     }
 
@@ -4126,7 +4129,8 @@ extension AppState {
                 // a headline quota (Codebuff's subscription week, a weekly-only
                 // Alibaba plan) gets its weekly bar only then.
                 hasWeeklyWindow: WatchRingMath.weeklyTier(provider) != nil,
-                isSwitchedOff: switchedOff.contains(provider.provider) ? true : nil
+                isSwitchedOff: switchedOff.contains(provider.provider) ? true : nil,
+                hasNoCost: provider.hasCostSource ? nil : true
             )
         }
 
@@ -5051,6 +5055,11 @@ struct PublishedWidgetProviderData: Codable, Equatable {
     /// leave it out (`WidgetStorage.load`); Siri still answers for it. Nil
     /// otherwise, so the key is absent. Key must match WidgetProviderData.
     var isSwitchedOff: Bool? = nil
+    /// 1.68: true when nothing counts a cost for the provider
+    /// (`ProviderUsage.hasCostSource`), so `costToday` is a 0 nobody counted:
+    /// the large Overview widget says "—". Nil otherwise, so the key is
+    /// absent. Key must match WidgetProviderData.
+    var hasNoCost: Bool? = nil
 }
 
 /// Mirror of the widget extension's `WidgetData`. Property names ARE the

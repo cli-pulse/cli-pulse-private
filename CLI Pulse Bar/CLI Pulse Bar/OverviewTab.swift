@@ -207,39 +207,33 @@ struct OverviewTab: View {
     private var exportMenu: some View {
         Menu {
             Button {
-                if let url = ExportService.exportCostReportCSV(
-                    dashboard: state.dashboard,
-                    counts: state.dashboardCounts(),
-                    providers: providerState.providers,
-                    sessions: state.sessions,
-                    hidePersonalInfo: hidePersonalInfo,
-                    projectNumbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo)
-                ) {
-                    #if os(macOS)
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                    #endif
+                saveCSV(named: "cli-pulse-cost-report", title: L10n.dashboard.exportCostReport) {
+                    ExportService.exportCostReportCSV(
+                        dashboard: state.dashboard,
+                        counts: state.dashboardCounts(),
+                        providers: providerState.providers,
+                        sessions: state.sessions,
+                        hidePersonalInfo: hidePersonalInfo,
+                        projectNumbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo)
+                    )
                 }
             } label: {
                 Label(L10n.dashboard.exportCostReport, systemImage: "doc.text")
             }
             Button {
-                if let url = ExportService.exportSessionsCSV(
-                    sessions: state.sessions,
-                    hidePersonalInfo: hidePersonalInfo,
-                    projectNumbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo)
-                ) {
-                    #if os(macOS)
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                    #endif
+                saveCSV(named: "cli-pulse-sessions", title: L10n.dashboard.exportSessions) {
+                    ExportService.exportSessionsCSV(
+                        sessions: state.sessions,
+                        hidePersonalInfo: hidePersonalInfo,
+                        projectNumbers: state.projectNameNumbers(hidePersonalInfo: hidePersonalInfo)
+                    )
                 }
             } label: {
                 Label(L10n.dashboard.exportSessions, systemImage: "list.bullet")
             }
             Button {
-                if let url = ExportService.exportProviderSummaryCSV(providers: providerState.providers) {
-                    #if os(macOS)
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                    #endif
+                saveCSV(named: "cli-pulse-providers", title: L10n.dashboard.exportProviders) {
+                    ExportService.exportProviderSummaryCSV(providers: providerState.providers)
                 }
             } label: {
                 Label(L10n.dashboard.exportProviders, systemImage: "chart.bar")
@@ -297,6 +291,29 @@ struct OverviewTab: View {
             destinationURL: url
         ) {
             NSWorkspace.shared.activateFileViewerSelecting([saved])
+        }
+        #endif
+    }
+
+    /// 1.68: a CSV goes where the user says, as the PDF does. Finder used to
+    /// open the temporary folder instead, on a name that starts with a UUID.
+    /// The file is written after the panel, so Cancel leaves nothing.
+    private func saveCSV(named name: String, title: String, export: () -> URL?) {
+        #if canImport(AppKit)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "\(name)-\(DayKey.string(from: Date(), in: .current)).csv"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.canCreateDirectories = true
+        panel.title = title
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            try ExportService.save(export(), to: url)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            NSAlert(error: error).runModal()
         }
         #endif
     }
