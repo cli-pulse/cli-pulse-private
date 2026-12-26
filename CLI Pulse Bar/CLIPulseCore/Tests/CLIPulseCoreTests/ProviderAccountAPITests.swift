@@ -1871,6 +1871,9 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
         UserDefaults.standard.removeObject(
             forKey: "cli_pulse_previous_alert_suppression_keys_v1"
         )
+        UserDefaults.standard.removeObject(
+            forKey: "cli_pulse_quota_window_resets_v1"
+        )
     }
 
     override func tearDown() {
@@ -1880,6 +1883,9 @@ final class DataRefreshManagerProviderAccountBoundaryTests: XCTestCase {
         )
         UserDefaults.standard.removeObject(
             forKey: "cli_pulse_previous_alert_suppression_keys_v1"
+        )
+        UserDefaults.standard.removeObject(
+            forKey: "cli_pulse_quota_window_resets_v1"
         )
         super.tearDown()
     }

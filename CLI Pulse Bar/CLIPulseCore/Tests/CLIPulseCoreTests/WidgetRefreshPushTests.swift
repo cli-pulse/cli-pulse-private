@@ -24,7 +24,7 @@ final class WidgetRefreshPushTests: XCTestCase {
     private static let touchedDefaults = [
         LocalScanConsentStore.key,
         "cli_pulse_previous_alert_ids_v1", "cli_pulse_previous_alert_suppression_keys_v1",
-        "cli_pulse_notifications",
+        "cli_pulse_quota_window_resets_v1", "cli_pulse_notifications",
     ]
     private var savedDefaults: [(String, Any?)] = []
     private var written = Written()
