@@ -465,7 +465,7 @@
 "dashboard.subscriptions" = "订阅";
 "dashboard.subscription_utilization" = "订阅使用率";
 "dashboard.total_monthly" = "月度合计";
-"dashboard.no_enabled_with_data" = "今天还没有统计到 token 或费用";
+"dashboard.no_enabled_with_data" = "今天没有可按服务商列出的内容";
 
 /* ── 设置补充 (i18n sweep) ── */
 "settings.show_cost_summary" = "显示费用概览";

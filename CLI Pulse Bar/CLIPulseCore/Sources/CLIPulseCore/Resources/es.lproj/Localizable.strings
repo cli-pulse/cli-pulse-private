@@ -1050,7 +1050,7 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "dashboard.subscriptions" = "Suscripciones";
 "dashboard.subscription_utilization" = "Utilización de suscripciones";
 "dashboard.total_monthly" = "Total mensual";
-"dashboard.no_enabled_with_data" = "Hoy aún no se han contado tokens ni costos";
+"dashboard.no_enabled_with_data" = "Hoy no hay nada que mostrar por proveedor";
 "settings.show_cost_summary" = "Mostrar resumen de costos";
 "settings.show_cost_summary_hint" = "Mostrar estimaciones de gasto de hoy y de 30 días";
 "settings.auto_poll_status" = "Consultar automáticamente las páginas de estado de los proveedores";

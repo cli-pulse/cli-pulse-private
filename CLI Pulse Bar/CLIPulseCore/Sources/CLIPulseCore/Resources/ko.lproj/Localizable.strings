@@ -1037,7 +1037,7 @@
 "dashboard.subscriptions" = "구독";
 "dashboard.subscription_utilization" = "구독 사용률";
 "dashboard.total_monthly" = "월 총액";
-"dashboard.no_enabled_with_data" = "오늘 집계된 토큰이나 비용이 없습니다";
+"dashboard.no_enabled_with_data" = "오늘은 공급자별로 표시할 항목이 없습니다";
 "settings.show_cost_summary" = "비용 요약 표시";
 "settings.show_cost_summary_hint" = "오늘 및 30일 지출 추정치 표시";
 "settings.auto_poll_status" = "공급자 상태 페이지 자동 확인";
