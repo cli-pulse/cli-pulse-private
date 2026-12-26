@@ -590,13 +590,58 @@ def test_codex_spawn_off_plan_does_not_scrub(monkeypatch):
 
 def test_no_auth_injection_when_resolver_returns_none():
     """Resolver present but yields no token (no creds) → spawn proceeds
-    with no injection (pre-existing 401 behaviour, not a crash)."""
+    with no injection (claude uses its own sign-in, not a crash)."""
     mgr, transport, _log = _make_manager(claude_token_resolver=lambda: None)
     start = _spawn_claude_and_get_start(mgr, transport)
     env = start["env"]
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
     assert "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" not in env
     assert start["pass_fds"] == ()
+
+
+def test_an_expired_keychain_login_is_left_to_claude(tmp_path, monkeypatch):
+    """The production resolver, with a login only in the keychain that has
+    expired: the session starts, nothing is handed over, and no request
+    spends the refresh token claude needs to renew it itself."""
+    import claude_oauth
+    sent: list = []
+
+    class _NewPair:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "access_token": "sk-ant-oat01-NEW", "refresh_token": "sk-ant-ort01-NEW",
+                "expires_in": 28800,
+            }).encode()
+
+    def _open(req, timeout=10):
+        sent.append(req)
+        return _NewPair()
+
+    creds = tmp_path / ".credentials.json"
+    monkeypatch.setattr(claude_oauth, "_CREDENTIALS_FILE", str(creds))
+    monkeypatch.setattr(claude_oauth, "_read_keychain_oauth", lambda: {
+        "accessToken": "sk-ant-oat01-KC", "refreshToken": "sk-ant-ort01-KCR", "expiresAt": 1_700_000_000_000,
+    })
+    monkeypatch.setattr(claude_oauth.urllib.request, "urlopen", _open)
+    claude_oauth._reset_cache_for_testing()
+    try:
+        mgr, transport, _log = _make_manager(
+            claude_token_resolver=claude_oauth.resolve_fresh_claude_access_token,
+        )
+        start = _spawn_claude_and_get_start(mgr, transport)
+    finally:
+        claude_oauth._reset_cache_for_testing()
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in start["env"]
+    assert "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" not in start["env"]
+    assert start["pass_fds"] == ()
+    assert sent == []
+    assert not creds.exists()
 
 
 def test_resolver_exception_does_not_break_spawn():
