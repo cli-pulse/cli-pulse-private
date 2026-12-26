@@ -9,7 +9,7 @@ struct WidgetData: Codable {
     let totalCostToday: Double
     let activeSessions: Int
     let unresolvedAlerts: Int
-    let providers: [WidgetProviderData]
+    var providers: [WidgetProviderData]
     let lastUpdated: Date
     /// v1.30 — iOS home-screen + lock-screen widgets are a Pro perk. The
     /// host app writes the resolved entitlement here; those widgets render a
@@ -30,7 +30,9 @@ struct WidgetData: Codable {
     var activeSessionLastActiveAt: [Date]? = nil
 
     /// 1.65: the provider a ring or gauge draws the share of: the first with a
-    /// quota (`WidgetProviderData.hasQuota`). Nil when none has one.
+    /// quota (`WidgetProviderData.hasQuota`). Nil when none has one. Since 1.68
+    /// the app puts the one used most first, by the menu bar's rule
+    /// (`AppState.widgetPayload`).
     var gaugeProvider: WidgetProviderData? { providers.first(where: \.hasQuota) }
 
     /// The provider a widget about one provider names: the gauge's, else the
@@ -88,6 +90,10 @@ struct WidgetProviderData: Codable, Identifiable {
     /// that window's share and not the headline's (nil: the payload predates
     /// the field). Written by `PublishedWidgetProviderData`.
     var hasWeeklyWindow: Bool? = nil
+    /// 1.68: true when the provider is switched off in the app. The app sends
+    /// its row all the same, for Siri; `WidgetStorage.load` leaves it out.
+    /// Written by `PublishedWidgetProviderData`.
+    var isSwitchedOff: Bool? = nil
 
     var id: String { name }
 
@@ -161,9 +167,10 @@ enum WidgetStorage {
     static func load() -> WidgetData {
         guard let defaults = UserDefaults(suiteName: suiteName),
               let data = defaults.data(forKey: dataKey),
-              let decoded = try? JSONDecoder().decode(WidgetData.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(WidgetData.self, from: data) else {
             return .empty
         }
+        decoded.providers.removeAll { $0.isSwitchedOff == true }
         // Every widget in this process renders the payload loaded here, so the
         // shared converter that `CostFormatter` uses takes its currency.
         CurrencyConverter.shared.adopt(currencyCode: decoded.displayCurrency, rate: decoded.fxRate)
@@ -222,22 +229,18 @@ struct CLIPulseEntry: TimelineEntry {
     }
 
     // v1.21 D6: relevance scoring for iOS 17+ Smart Stack. The widget rises
-    // in the stack when (a) there are unresolved alerts, or (b) the highest-
-    // usage provider is approaching its quota cap. Score scales linearly with
-    // both signals; WidgetKit normalises across all widgets so absolute
-    // magnitude matters less than direction.
+    // in the stack when (a) there are unresolved alerts, or (b) the provider
+    // with the highest share used is approaching its quota cap. Score scales
+    // linearly with both signals: 5 per open alert, and 0 up to 70% used to 9
+    // at 100%. WidgetKit normalises across all widgets so absolute magnitude
+    // matters less than direction.
     var relevance: TimelineEntryRelevance? {
         let alertWeight = Float(data.unresolvedAlerts) * 5.0
-        let topUsageRatio: Float = {
-            // Only consider providers with a positive quota (self-hosted /
-            // Ollama-style providers carry `quota = nil` and shouldn't
-            // contribute to the score).
-            let ratios: [Float] = data.providers.compactMap { p in
-                guard let q = p.quota, q > 0 else { return nil }
-                return Float(p.usage) / Float(q)
-            }
-            return ratios.max() ?? 0
-        }()
+        // Only providers with a positive quota (self-hosted / Ollama-style
+        // providers carry `quota = nil` and shouldn't contribute to the score).
+        // The share the app measured: up to 1.67 this divided today's tokens by
+        // a quota in percent, and every day of use was urgent.
+        let topUsageRatio = data.providers.filter(\.hasQuota).map { Float($0.usagePercent) }.max() ?? 0
         let usageWeight = max(0, (topUsageRatio - 0.7)) * 30.0  // ramps once >70% of quota
         return TimelineEntryRelevance(score: alertWeight + usageWeight)
     }
@@ -275,6 +278,7 @@ struct SingleProviderTimelineProvider: TimelineProvider {
         let data = WidgetStorage.load()
         // 1.65: the first provider with a quota, so the gauge has a share to
         // draw; the first provider, drawn without one, when none has a quota.
+        // The app puts the one used most first (`WidgetData.gaugeProvider`).
         let entry = SingleProviderEntry(date: Date(), provider: data.shownProvider, isPro: data.isPro)
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))

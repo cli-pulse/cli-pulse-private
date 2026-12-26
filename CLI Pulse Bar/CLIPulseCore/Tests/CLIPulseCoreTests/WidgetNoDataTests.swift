@@ -103,7 +103,7 @@ final class WidgetNoDataTests: XCTestCase {
         ])
 
         let small = try block("private var smallView", in: code("CLI Pulse Widgets/UsageOverviewWidget.swift"))
-        let number = try XCTUnwrap(small.firstIndex(of: #"Text("\(usedPercent)")"#))
+        let number = try XCTUnwrap(small.firstIndex(of: #"Text("\(usedPercent)%")"#))
         let condition = try XCTUnwrap(small.firstIndex(of: "if let gaugeProvider, let usedPercent {"))
         let otherwise = try XCTUnwrap(small[number...].firstIndex(of: "} else {"))
         XCTAssertTrue(condition < number, "the number is drawn without a provider")
@@ -140,8 +140,9 @@ final class WidgetNoDataTests: XCTestCase {
         let state = makeState()
         state.providers = [scanned, measured]
         let payload = state.widgetPayload()
-        XCTAssertEqual(payload.providers.map(\.name), ["Codex", "Claude"])
-        let codex = try XCTUnwrap(payload.providers.first)
+        // The one with a share to draw comes first (1.68).
+        XCTAssertEqual(payload.providers.map(\.name), ["Claude", "Codex"])
+        let codex = try XCTUnwrap(payload.providers.last)
         XCTAssertEqual(codex.usage, 1_200)
         XCTAssertNil(codex.quota)
         // `ProviderUsage.usagePercent` without a quota: a 0 nobody measured,
@@ -151,7 +152,7 @@ final class WidgetNoDataTests: XCTestCase {
         // which only a payload from before the field has.
         XCTAssertEqual(codex.hasWeeklyWindow, false)
         XCTAssertNil(codex.sessionPercent)
-        XCTAssertEqual(payload.providers.last?.quota, 100)
+        XCTAssertEqual(payload.providers.first?.quota, 100)
 
         // Under the widget's keys (`WidgetProviderData`, which SwiftPM does not
         // build): no quota, so `hasQuota` is false and the gauge goes to Claude.
@@ -160,10 +161,10 @@ final class WidgetNoDataTests: XCTestCase {
             var providers: [Provider]
         }
         let decoded = try JSONDecoder().decode(WidgetSide.self, from: JSONEncoder().encode(payload))
-        XCTAssertEqual(decoded.providers.map(\.name), ["Codex", "Claude"])
-        XCTAssertEqual(decoded.providers.first?.usage, 1_200)
-        XCTAssertNil(decoded.providers.first?.quota)
-        XCTAssertEqual(decoded.providers.last?.quota, 100)
+        XCTAssertEqual(decoded.providers.map(\.name), ["Claude", "Codex"])
+        XCTAssertEqual(decoded.providers.last?.usage, 1_200)
+        XCTAssertNil(decoded.providers.last?.quota)
+        XCTAssertEqual(decoded.providers.first?.quota, 100)
     }
 
     /// 1.65: a provider can measure a window and no headline quota: Codebuff's
@@ -327,6 +328,120 @@ final class WidgetNoDataTests: XCTestCase {
         return (reads, unguarded)
     }
 
+    // MARK: - Which provider, and which are left out
+
+    /// A quota partly used unless `left` says otherwise, and what was spent.
+    private func row(_ name: String, left: Int = 60, week: Double = 0, thirtyDays: Double = 0,
+                     tiers: [TierDTO] = []) -> ProviderUsage {
+        ProviderUsage(
+            provider: name, today_usage: 100, week_usage: 700, estimated_cost_today: 0, estimated_cost_week: week,
+            estimated_cost_30_day: thirtyDays, cost_status_today: "Estimated", cost_status_week: "Estimated",
+            quota: 100, remaining: left, tiers: tiers,
+            status_text: "", trend: [], recent_sessions: [], recent_errors: [])
+    }
+
+    private func setEnabled(_ kind: ProviderKind, _ isEnabled: Bool, in state: AppState) {
+        for index in state.providerConfigs.indices where state.providerConfigs[index].kind == kind {
+            state.providerConfigs[index].isEnabled = isEnabled
+        }
+    }
+
+    /// 1.68: the first row is the one a widget about one provider shows. Up to
+    /// 1.67 only the first ten were sent, in the order they came.
+    func testTheProviderUsedMostIsFirstAndNoneIsCut() {
+        let state = makeState()
+        let names = ProviderKind.offered.prefix(12).map(\.rawValue)
+        XCTAssertEqual(names.count, 12)
+        state.providers = names.enumerated().map { index, name in
+            row(name, left: 10, week: index == 11 ? 80 : 1, thirtyDays: index == 11 ? 300 : 5)
+        }
+        state.updateCostSummary()
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), [names[11]] + names.prefix(11))
+        XCTAssertTrue(state.widgetPayload().providers.allSatisfy { $0.isSwitchedOff == nil })
+    }
+
+    /// 1.68: a provider switched off is sent with a flag, for Siri, and is not
+    /// the first while another is on.
+    func testAProviderSwitchedOffIsSentWithAFlag() {
+        let state = makeState()
+        state.providers = [row("Codex", week: 80, thirtyDays: 300), row("Claude", week: 10, thirtyDays: 40)]
+        state.updateCostSummary()
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), ["Codex", "Claude"], "control")
+
+        setEnabled(.codex, false, in: state)
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), ["Claude", "Codex"])
+        XCTAssertEqual(state.widgetPayload().providers.map(\.isSwitchedOff), [nil, true])
+
+        // All off: the widgets have none left, Siri has them all.
+        setEnabled(.claude, false, in: state)
+        XCTAssertEqual(state.widgetPayload().providers.map(\.isSwitchedOff), [true, true])
+    }
+
+    /// A saved list of accounts gains no provider that came with a later
+    /// version, and has no switch for it. Nobody switched that one off.
+    func testAProviderWithoutASwitchIsNotSwitchedOff() {
+        let state = makeState()
+        state.providers = [row("Codex", week: 30, thirtyDays: 100), row("Claude", week: 10, thirtyDays: 40),
+                           row("Grok", week: 80, thirtyDays: 300)]
+        state.providerConfigs.removeAll { $0.kind == .grok }
+        setEnabled(.codex, false, in: state)
+        state.updateCostSummary()
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), ["Grok", "Codex", "Claude"])
+        XCTAssertEqual(state.widgetPayload().providers.map(\.isSwitchedOff), [nil, true, nil])
+    }
+
+    /// 1.68: 100 of 100 that no window backs is a limit that could not be read
+    /// (`hasQuotaReading`). The widgets drew it as 0% used. A full window is a
+    /// reading, and the windows measured beside such a limit stay.
+    func testALimitThatWasNotReadIsSentAsNone() throws {
+        let state = makeState()
+        let sonnetOnly = TierDTO(name: "Sonnet only", quota: 100, remaining: 30, reset_time: nil)
+        let week = TierDTO(name: "Weekly", quota: 100, remaining: 30, reset_time: nil)
+        state.providers = [row("Claude", left: 100, week: 80, thirtyDays: 300, tiers: [sonnetOnly, week]), row("Codex")]
+        state.updateCostSummary()
+        let payload = state.widgetPayload().providers
+        XCTAssertEqual(payload.map(\.name), ["Codex", "Claude"], "one with a share to draw comes first")
+        let claude = try XCTUnwrap(payload.last)
+        XCTAssertNil(claude.quota)
+        XCTAssertEqual(claude.usage, 100)
+        XCTAssertEqual(claude.hasWeeklyWindow, true)
+        XCTAssertEqual(try XCTUnwrap(claude.weeklyPercent), 0.7, accuracy: 1e-9)
+
+        let fiveHours = TierDTO(name: "5h Window", quota: 100, remaining: 100, reset_time: nil, role: .primary)
+        state.providers = [row("Claude", left: 100, week: 80, thirtyDays: 300, tiers: [fiveHours]), row("Codex")]
+        state.updateCostSummary()
+        XCTAssertEqual(state.widgetPayload().providers.map(\.name), ["Claude", "Codex"])
+        XCTAssertEqual(state.widgetPayload().providers.first?.quota, 100)
+    }
+
+    /// The widget's half. Only `load` reads the payload, so every widget
+    /// follows; and the Smart Stack score is of the share the app measured, not
+    /// of today's tokens over a percentage.
+    func testTheWidgetsLeaveOutAProviderSwitchedOffAndScoreTheShare() throws {
+        let file = try code("CLI Pulse Widgets/WidgetDataProvider.swift")
+        XCTAssertTrue(file.contains("var isSwitchedOff: Bool? = nil"), "the widget no longer reads isSwitchedOff")
+        let load = try block("static func load() -> WidgetData {", in: file)
+        let drop = try XCTUnwrap(load.firstIndex(of: "decoded.providers.removeAll { $0.isSwitchedOff == true }"),
+                                 "the widgets show a provider that is switched off")
+        XCTAssertLessThan(drop, try XCTUnwrap(load.firstIndex(of: "return decoded")))
+        XCTAssertEqual(file.filter { $0.contains("decode(WidgetData.self") }.count, 1)
+
+        let score = try block("var relevance: TimelineEntryRelevance?", in: file)
+        XCTAssertTrue(score.contains(
+            #"let topUsageRatio = data.providers.filter(\.hasQuota).map { Float($0.usagePercent) }.max() ?? 0"#), "\(score)")
+        XCTAssertFalse(score.contains { $0.contains(".usage)") }, "\(score)")
+    }
+
+    /// 1.68: the two rings say that they show the share used, as the Mac's menu
+    /// bar shows the same provider's share that is left.
+    func testTheRingsSayUsed() throws {
+        for name in ["UsageOverviewWidget", "ProviderUsageWidget"] {
+            let lines = try code("CLI Pulse Widgets/\(name).swift")
+            let number = try XCTUnwrap(lines.firstIndex(of: #"Text("\(usedPercent)%")"#), name)
+            XCTAssertEqual(lines[number + 2], "Text(L10n.widget.used)", name)
+        }
+    }
+
     // MARK: - Signing out, and leaving Demo
 
     /// Not the app's bundle, so quarantined: nothing is written to the real
@@ -344,8 +459,8 @@ final class WidgetNoDataTests: XCTestCase {
         return state
     }
 
-    /// A quota nobody measured ("100 of 100" from a helper up to 1.64) would be
-    /// a gauge at 0%, and Siri's "100 left".
+    /// A quota nobody measured ("100 of 100" from a helper up to 1.64) comes
+    /// without usage: a widget would list a tool with nothing to show.
     func testAQuotaNobodyMeasuredIsNotPublished() {
         func row(_ name: String, remaining: Int) -> ProviderUsage {
             ProviderUsage(

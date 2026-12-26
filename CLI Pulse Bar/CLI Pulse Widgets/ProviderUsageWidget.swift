@@ -79,9 +79,12 @@ struct ProviderUsageWidgetView: View {
                             .foregroundStyle(WidgetTheme.providerColor(provider.name))
                         Text("\(usedPercent)%")
                             .font(.system(size: 15, weight: .bold, design: .rounded))
+                        Text(L10n.widget.used)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
                     }
                     // One element that says whose share this is and that it is
-                    // USED. The "used" word below belongs to the token count.
+                    // USED. The "used" under the name belongs to the token count.
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L10n.a11y.percentUsed(provider.name, usedPercent))
                 } else {

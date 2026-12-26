@@ -416,6 +416,43 @@ final class WidgetRefreshPushTests: XCTestCase {
         }
     }
 
+    // MARK: - A provider switched off
+
+    /// 1.68: the widgets lose a provider when it is switched off, not at the
+    /// next refresh. Before the first refresh of a launch nothing is written:
+    /// it would be zeros over the last figures.
+    func test_a_provider_switched_off_leaves_the_widgets_at_once() async throws {
+        struct WidgetSide: Decodable {
+            struct Provider: Decodable { var name: String; var usage: Int; var isSwitchedOff: Bool? }
+            var providers: [Provider]
+        }
+        func isOn(_ state: AppState) -> Bool { state.enabledProviderNames.contains("Claude") }
+
+        let early = await makeState()
+        XCTAssertTrue(isOn(early), "control")
+        early.setProviderEnabled(.claude, isEnabled: false)
+        XCTAssertFalse(isOn(early), "control: it is off")
+        await Self.widgetWritesEnd()
+        XCTAssertEqual(written.entries.count, 0)
+
+        let state = await makeState()
+        await state.refreshAll()
+        await Self.launchEnds(state)
+        for read in state.readsAfterRefresh { await read.value }
+        await Self.widgetWritesEnd()
+        let before = written.entries.count
+        XCTAssertGreaterThan(before, 0, "control: the refresh was written")
+
+        state.setProviderEnabled(.claude, isEnabled: false)
+        XCTAssertFalse(isOn(state), "control: it is off")
+        await Self.widgetWritesEnd()
+        XCTAssertEqual(written.entries.count, before + 1)
+        let last = try JSONDecoder().decode(WidgetSide.self, from: XCTUnwrap(XCTUnwrap(written.entries.last)))
+        XCTAssertEqual(last.providers.map(\.name), ["Claude"], "Siri still answers for it")
+        XCTAssertEqual(last.providers.map(\.isSwitchedOff), [true])
+        XCTAssertEqual(last.providers.first?.usage, 1200)
+    }
+
     // MARK: - The app target
 
     /// SwiftPM does not build the iPhone app, and no other check reads these keys.

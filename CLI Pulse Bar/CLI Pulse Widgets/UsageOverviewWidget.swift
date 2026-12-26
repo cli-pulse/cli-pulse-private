@@ -72,11 +72,13 @@ struct UsageOverviewWidgetView: View {
                         .frame(width: 60, height: 60)
                         .rotationEffect(.degrees(-90))
 
+                    // 1.68: "used" on screen too: the Mac's menu bar shows the
+                    // same provider's share that is left.
                     VStack(spacing: 0) {
-                        Text("\(usedPercent)")
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
-                        Text("%")
-                            .font(.system(size: 9, weight: .medium))
+                        Text("\(usedPercent)%")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                        Text(L10n.widget.used)
+                            .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
                 } else {
@@ -86,7 +88,7 @@ struct UsageOverviewWidgetView: View {
                 }
             }
             // One element that says whose share this is and that it is
-            // USED — the number and its "%" are separate Texts, and the
+            // USED — the number and "used" are separate Texts, and the
             // medium widget's bars count the other way (what is left).
             // With no quota it names the provider and no share; with no
             // provider it says "No data".

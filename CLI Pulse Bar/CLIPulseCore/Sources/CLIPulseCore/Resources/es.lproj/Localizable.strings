@@ -1913,8 +1913,8 @@ Este ajuste también activaba antes las sesiones de CLI remotas y las aprobacion
 "intents.open_alerts" = "%d alertas abiertas";
 "intents.open_alerts_one" = "%d alerta abierta";
 "intents.provider_not_configured" = "%@ no está configurado en CLI Pulse.";
-"intents.provider_quota_left" = "%1$@: quedan %2$@, un %3$d%% del total.";
-"intents.provider_usage_no_quota" = "%1$@: %2$@ usados hoy, sin cuota configurada.";
+"intents.provider_quota_left" = "%1$@: queda un %2$d%%.";
+"intents.provider_usage_no_quota" = "%1$@: %2$@ usados hoy, sin datos de cuota.";
 "intents.sentence_end" = ".";
 "intents.status_today" = "Hoy: %1$@ tokens, gasto de %2$@";
 

@@ -17,18 +17,12 @@ enum CLIPulseIntentCache {
         let quota: Int?
         let costToday: Double
         let iconName: String
+        /// The share used, 0...1 (`PublishedWidgetProviderData.percent`). Not to
+        /// be worked out here: `usage` is today's tokens and `quota` mostly a
+        /// percentage.
+        var percent: Double? = nil
 
         var id: String { name }
-
-        var remaining: Int? {
-            guard let quota else { return nil }
-            return max(0, quota - usage)
-        }
-
-        var usagePercent: Double {
-            guard let quota, quota > 0 else { return 0 }
-            return min(1.0, Double(usage) / Double(quota))
-        }
     }
 
     struct Snapshot: Codable {
