@@ -18,7 +18,8 @@ final class CostSummaryFallbackTests: XCTestCase {
         today: Int = 0,
         todayCost: Double = 0,
         weekCost: Double = 0,
-        thirtyDayCost: Double = 0
+        thirtyDayCost: Double = 0,
+        status: String = "Estimated"
     ) -> ProviderUsage {
         ProviderUsage(
             provider: name,
@@ -26,8 +27,8 @@ final class CostSummaryFallbackTests: XCTestCase {
             estimated_cost_today: todayCost,
             estimated_cost_week: weekCost,
             estimated_cost_30_day: thirtyDayCost,
-            cost_status_today: "Estimated",
-            cost_status_week: "Estimated",
+            cost_status_today: status,
+            cost_status_week: status,
             quota: nil, remaining: nil,
             plan_type: plan,
             reset_time: nil,
@@ -148,7 +149,7 @@ final class CostSummaryFallbackTests: XCTestCase {
             usage("Codex",  plan: "Pro", today: 3_400, todayCost: 1.5),
         ]
         state.costUsageScanResult = nil
-        state.dashboard = DashboardSummary(
+        state.dashboardAsRead = DashboardSummary(
             total_usage_today: 0,
             total_estimated_cost_today: 0,
             cost_status: "Estimated",
@@ -176,7 +177,9 @@ final class CostSummaryFallbackTests: XCTestCase {
         XCTAssertEqual(byName["Codex"]?.estimated_cost ?? 0, 1.5, accuracy: 0.001)
     }
 
-    func testCompleteRefreshPreservesExistingProviderBreakdown() {
+    /// 1.68: it runs again when more has been counted, so rows built before
+    /// do not stay: $1.23 stood under a tile of $9.90.
+    func testCompleteRefreshReplacesTheRowsBuiltBefore() {
         let state = AppState()
         state.providerConfigs = [ProviderConfig(kind: .claude, isEnabled: true)]
         state.providers = [usage("Claude", plan: "Pro", today: 99, todayCost: 9.9)]
@@ -186,7 +189,7 @@ final class CostSummaryFallbackTests: XCTestCase {
             provider: "Claude", usage: 42, estimated_cost: 1.23,
             cost_status: "Exact", remaining: nil
         )
-        state.dashboard = DashboardSummary(
+        state.dashboardAsRead = DashboardSummary(
             total_usage_today: 0,
             total_estimated_cost_today: 0,
             cost_status: "Estimated",
@@ -200,9 +203,22 @@ final class CostSummaryFallbackTests: XCTestCase {
         state.completeRefresh()
 
         XCTAssertEqual(state.dashboard?.provider_breakdown.count, 1)
-        XCTAssertEqual(state.dashboard?.provider_breakdown.first?.usage, 42,
-                       "existing non-empty provider_breakdown must survive the rebuild")
-        XCTAssertEqual(state.dashboard?.provider_breakdown.first?.estimated_cost ?? 0, 1.23,
+        XCTAssertEqual(state.dashboard?.provider_breakdown.first?.usage, 99)
+        XCTAssertEqual(state.dashboard?.provider_breakdown.first?.estimated_cost ?? 0, 9.9,
                        accuracy: 0.001)
+        XCTAssertEqual(state.dashboard?.total_estimated_cost_today ?? 0, 9.9, accuracy: 0.001)
+
+        // Beside a log scan: a cost that more was counted for is an estimate,
+        // and one that is the row's own stays what the row says.
+        state.providers = [usage("Codex", todayCost: 1, status: "Exact"), usage("Cursor", todayCost: 2, status: "Exact")]
+        state.costUsageScanResult = CostUsageScanResult(entries: [
+            .init(date: DateRange.ymd(Date()), provider: "Codex", model: "x",
+                  inputTokens: 10, cachedTokens: 0, outputTokens: 1, costUSD: 3),
+        ])
+        state.updateCostSummary()
+        state.applyCostSummaryToDashboard()
+        XCTAssertEqual(state.dashboard?.provider_breakdown.map(\.estimated_cost), [3, 2])
+        XCTAssertEqual(state.dashboard?.provider_breakdown.map(\.cost_status), ["Estimated", "Exact"])
+        XCTAssertEqual(state.dashboard?.total_estimated_cost_today ?? 0, 5, accuracy: 0.001)
     }
 }

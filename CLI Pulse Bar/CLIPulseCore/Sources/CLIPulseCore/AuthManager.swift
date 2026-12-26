@@ -1565,7 +1565,7 @@ extension AppState {
         userId = ""
         userName = ""
         userEmail = ""
-        dashboard = nil
+        dashboardAsRead = nil
         providers = []
         providerAccounts = []
         sessions = []

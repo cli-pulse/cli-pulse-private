@@ -3411,19 +3411,16 @@ extension AppState {
         } else {
             locallySupplementedProviders.formUnion(added.map(\.provider))
         }
-        let dash = dashboard ?? Self.emptyLocalDashboard
-        dashboard = Self.rebuilt(
+        let dash = dashboardAsRead ?? Self.emptyLocalDashboard
+        // `applyCostSummaryToDashboard` follows: it builds the breakdown from
+        // the rows, and takes today's totals from the Cost Summary.
+        dashboardAsRead = Self.rebuilt(
             dash,
-            usageToday: dash.total_usage_today,
+            // The rows', which keep this scan's tokens after one that finds nothing.
+            usageToday: providers.reduce(0) { $0 + $1.today_usage },
             costToday: dash.total_estimated_cost_today,
             costStatus: dash.cost_status,
-            // Empty is left empty: `applyCostSummaryToDashboard` then builds it
-            // from every row, and takes today's totals from the Cost Summary.
-            breakdown: dash.provider_breakdown.isEmpty ? [] : dash.provider_breakdown + added.map {
-                ProviderBreakdown(provider: $0.provider, usage: $0.today_usage,
-                                  estimated_cost: $0.estimated_cost_today,
-                                  cost_status: $0.cost_status_today, remaining: $0.remaining)
-            },
+            breakdown: dash.provider_breakdown,
             // Asked again: "No AI tools detected" beside logs that were just
             // read is false.
             risk_signals: DashboardRiskSignals.local(
@@ -4322,7 +4319,7 @@ extension AppState {
             ? costUsageScanResult ?? CostUsageScanResult(entries: [])
             : nil
         #endif
-        dashboard = payload.dashboard
+        dashboardAsRead = payload.dashboard
         // The UI's copy: an exhausted weekly window of Codex or Claude reads
         // through to the 5-hour window and to the provider's headline
         // (`QuotaBindingCap`).
@@ -4371,49 +4368,43 @@ extension AppState {
     /// provider), so the top cards, the Cost Summary, the Providers tab's
     /// cost bar and each provider card show one Today.
     func applyCostSummaryToDashboard() {
-        if let dash = dashboard {
+        if let dash = dashboardAsRead {
             let summaryTodayCost = costSummary.todayTotal
             let summaryTodayTokens = costSummary.todayTokens
-            // v1.10.7: when the cloud dashboard ships an empty
-            // `provider_breakdown` (today's Supabase `dashboard_summary` RPC
-            // does not populate it), synthesise it from the per-provider
-            // `providers` array so iOS/cloud-only clients can render the
-            // Overview "Provider Usage" card. Runs independently of the
-            // local-today rebuild below; both paths share `rebuiltBreakdown`.
-            let rows = dash.provider_breakdown.isEmpty
-                ? providers.map {
-                    ProviderBreakdown(
-                        provider: $0.provider,
-                        usage: $0.today_usage,
-                        estimated_cost: $0.estimated_cost_today,
-                        cost_status: $0.cost_status_today,
-                        remaining: $0.remaining
-                    )
-                }
-                : dash.provider_breakdown
-            // 1.68: the card's tokens, which the tile above adds up. The
-            // account's own count holds Claude's cache, so a row whose card has
-            // no tokens yet has none either (`providerUsageDetail` draws "—").
-            // Also for rows already built: this runs again when the account's
-            // daily rows arrive. With nothing counted the tile is the
-            // account's, and so are the rows.
-            let rebuiltBreakdown = rows.map { row in
-                guard summaryTodayTokens > 0 else { return row }
-                var row = row
-                row.usage = costSummary.todayTokensByProvider[row.provider] ?? 0
-                return row
-            }
-            let breakdownChanged = rebuiltBreakdown.count != dash.provider_breakdown.count
-            if summaryTodayCost > 0 || summaryTodayTokens > 0 || breakdownChanged {
-                dashboard = Self.rebuilt(
-                    dash,
-                    usageToday: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
-                    costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
-                    costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
-                    breakdown: rebuiltBreakdown,
-                    risk_signals: dash.risk_signals
+            // v1.10.7: from the per-provider `providers` array, so that
+            // iOS/cloud-only clients can render the Overview "Provider Usage"
+            // card: the cloud dashboard ships an empty `provider_breakdown`
+            // (today's Supabase `dashboard_summary` RPC does not populate it).
+            //
+            // 1.68: with the card's tokens and cost, which the two tiles above
+            // add up. The account's own count holds Claude's cache, so a row
+            // whose card has no tokens yet has none either
+            // (`providerUsageDetail` draws "—"). Built anew each time: this
+            // runs again when the account's daily rows arrive or a scan comes
+            // late. A figure nothing has counted is the account's on the tile,
+            // and so it is in the rows.
+            let rows = providers.map { provider in
+                let cost = summaryTodayCost > 0
+                    ? costSummary.todayByProvider.first { $0.provider == provider.provider }?.cost ?? 0
+                    : provider.estimated_cost_today
+                return ProviderBreakdown(
+                    provider: provider.provider,
+                    usage: summaryTodayTokens > 0
+                        ? costSummary.todayTokensByProvider[provider.provider] ?? 0
+                        : provider.today_usage,
+                    estimated_cost: cost,
+                    cost_status: cost > provider.estimated_cost_today ? "Estimated" : provider.cost_status_today,
+                    remaining: provider.remaining
                 )
             }
+            dashboard = Self.rebuilt(
+                dash,
+                usageToday: summaryTodayTokens > 0 ? summaryTodayTokens : dash.total_usage_today,
+                costToday: summaryTodayCost > 0 ? summaryTodayCost : dash.total_estimated_cost_today,
+                costStatus: summaryTodayCost > 0 ? "Estimated" : dash.cost_status,
+                breakdown: rows,
+                risk_signals: dash.risk_signals
+            )
         }
     }
 

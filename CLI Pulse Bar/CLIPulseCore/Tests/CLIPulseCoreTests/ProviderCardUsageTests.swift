@@ -670,7 +670,7 @@ final class ProviderCardTodayAgreesTests: XCTestCase {
         state.costUsageScanResult = scan
         state.dailyUsage = rows
         state.providers = [cloudProvider("Codex", today: accountToday, week: accountWeek, thirty: account30, scan: scan)]
-        state.dashboard = dashboard(today: accountToday, tokens: 1)
+        state.dashboardAsRead = dashboard(today: accountToday, tokens: 1)
         state.updateCostSummary()
         state.applyCostSummaryToDashboard()
         // The card, built the way `EnhancedProviderCard.cardUsage` builds it.

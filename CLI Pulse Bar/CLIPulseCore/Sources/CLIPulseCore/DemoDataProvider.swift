@@ -865,7 +865,7 @@ extension AppState {
     }
 
     func applyDemoData(_ demoData: DemoData) {
-        dashboard = demoData.dashboard
+        dashboardAsRead = demoData.dashboard
         providers = demoData.providers
         sessions = demoData.sessions
         devices = demoData.devices

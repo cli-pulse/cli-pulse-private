@@ -106,9 +106,11 @@ final class VendorTotalsTests: XCTestCase {
     }
 
     private nonisolated static func entry(
-        _ provider: String = "Claude", input: Int = 3_000, cached: Int = 0, output: Int = 200, cost: Double = 1.5
+        _ provider: String = "Claude", input: Int = 3_000, cached: Int = 0, output: Int = 200, cost: Double = 1.5,
+        daysAgo: Int = 0
     ) -> CostUsageScanResult.DailyEntry {
-        .init(date: DateRange.ymd(Date()), provider: provider, model: "claude-sonnet-4-5",
+        .init(date: DateRange.ymd(Date().addingTimeInterval(-86_400 * Double(daysAgo))),
+              provider: provider, model: "claude-sonnet-4-5",
               inputTokens: input, cachedTokens: cached, outputTokens: output, costUSD: cost)
     }
 
@@ -116,7 +118,8 @@ final class VendorTotalsTests: XCTestCase {
     /// and what it published.
     private func refresh(
         signedIn: Bool, results: [CollectorResult], helper: [CollectorResult] = [],
-        log: [CostUsageScanResult.DailyEntry] = [], account: String = "[]"
+        log: [CostUsageScanResult.DailyEntry] = [],
+        account: String = "[]", accountTotals: String = "{}"
     ) async throws -> DataRefreshManager.RefreshPayload {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UploadOutcomeStubProtocol.self]
@@ -124,7 +127,7 @@ final class VendorTotalsTests: XCTestCase {
             supabaseURL: "https://vendor-totals.test", supabaseAnonKey: "anon",
             session: URLSession(configuration: config), providerAccountFlags: .init(readV2: false, writeV2: false))
         if signedIn {
-            RefreshUploadOutcomeTests.answerCloudReads(providerSummary: account)
+            RefreshUploadOutcomeTests.answerCloudReads(dashboardSummary: accountTotals, providerSummary: account)
             _ = await api.beginExternalAuthorizationTransition(generation: 1)
             _ = await api.installExternalAuthenticatedSession(
                 accessToken: "token", refreshToken: "refresh", userID: "user-a", transitionGeneration: 1)
@@ -161,18 +164,26 @@ final class VendorTotalsTests: XCTestCase {
     }
 
     /// The Overview and the cards as `AppState` makes them from a refresh. The
-    /// runtime is quarantined: no widget data, no network.
-    private func screen(_ payload: DataRefreshManager.RefreshPayload, signedIn: Bool) -> AppState {
+    /// runtime is quarantined and the API has no user: no widget data, no
+    /// network. `dailyUsage`: the account's daily rows of an earlier refresh.
+    private func screen(
+        _ payload: DataRefreshManager.RefreshPayload, signedIn: Bool, dailyUsage: [DailyUsage] = []
+    ) -> AppState {
         let state = AppState(
             runtimeEnvironment: .resolveForTesting(infoDictionary: [:], environment: [:]),
             defaults: UploadOutcomeTests.freshDefaults(), performLaunchSetup: false)
         state.isAuthenticated = signedIn
-        state.providers = payload.providers
-        state.dashboard = payload.dashboard
-        state.costUsageScanResult = payload.costUsageScanResult
-        state.updateCostSummary()
-        state.applyCostSummaryToDashboard()
+        state.dailyUsage = dailyUsage
+        state.applyRefreshPayload(payload)
+        state.completeRefresh()
         return state
+    }
+
+    private nonisolated static func day(
+        _ provider: String = "Claude", input: Int = 5_000, cached: Int = 56_000, output: Int = 1_000, cost: Double = 1.8
+    ) -> DailyUsage {
+        DailyUsage(date: DateRange.ymd(Date()), provider: provider, model: "claude-sonnet-4-5",
+                   inputTokens: input, cachedTokens: cached, outputTokens: output, cost: cost)
     }
 
     // MARK: - The entrance
@@ -494,10 +505,7 @@ final class VendorTotalsTests: XCTestCase {
         }
         try check(3_200, "from this Mac's logs")
         // Another Mac's tokens arrive with the account's daily rows.
-        state.adoptFetchedDailyUsage([
-            DailyUsage(date: DateRange.ymd(Date()), provider: "Claude", model: "claude-sonnet-4-5",
-                       inputTokens: 5_000, cachedTokens: 55_000, outputTokens: 1_000, cost: 1.8),
-        ])
+        state.adoptFetchedDailyUsage([Self.day()])
         try check(6_000, "with the account's daily rows")
     }
 
@@ -531,16 +539,12 @@ final class VendorTotalsTests: XCTestCase {
             XCTAssertEqual(dashboard.total_usage_today, 1_000 + (claude ?? 0), when)
             XCTAssertEqual(dashboard.provider_breakdown.reduce(0) { $0 + $1.usage }, dashboard.total_usage_today, when)
         }
-        func day(input: Int, output: Int) -> [DailyUsage] {
-            [DailyUsage(date: DateRange.ymd(Date()), provider: "Claude", model: "claude-sonnet-4-5",
-                        inputTokens: input, cachedTokens: 56_000, outputTokens: output, cost: 1.8)]
-        }
         try check(nil, "the daily rows are not here yet")
         state.adoptFetchedDailyUsage(nil)
         try check(nil, "the daily rows could not be read")
-        state.adoptFetchedDailyUsage(day(input: 0, output: 0))
+        state.adoptFetchedDailyUsage([Self.day(input: 0, output: 0)])
         try check(nil, "only cached tokens")
-        state.adoptFetchedDailyUsage(day(input: 5_000, output: 1_000))
+        state.adoptFetchedDailyUsage([Self.day()])
         try check(6_000, "with the account's daily rows")
 
         // Nothing counted on this Mac: the tile is the account's, and the rows.
@@ -550,14 +554,83 @@ final class VendorTotalsTests: XCTestCase {
         XCTAssertEqual(dashboard.total_usage_today, uncounted.dashboard.total_usage_today)
     }
 
+    /// The rows as the Overview draws them, and that they add up to the two
+    /// figures above them.
+    private func drawnRows(_ state: AppState, _ when: String) throws -> [String] {
+        let dashboard = try XCTUnwrap(state.dashboard)
+        let rows = dashboard.provider_breakdown
+        XCTAssertEqual(rows.reduce(0) { $0 + $1.usage }, dashboard.total_usage_today, when)
+        XCTAssertEqual(rows.reduce(0) { $0 + $1.estimated_cost }, dashboard.total_estimated_cost_today, accuracy: 1e-9, when)
+        let ranked = OverviewFormatters.rankedProviderBreakdown(rows, enabledNames: Set(rows.map(\.provider)))
+        return ranked.map {
+            let bar = Int((OverviewFormatters.providerUsageBarFraction($0, in: ranked) * 100).rounded())
+            return "\($0.provider) \(OverviewFormatters.providerUsageDetail($0)) | \($0.cost_status) \(bar)%"
+        }
+    }
+
+    /// Another Mac's Claude, of which the account's summary has nothing yet or
+    /// does not even have a row: tokens and cost come with the daily rows. The
+    /// row had the tokens only, "6K · $0.00" under a tile with its $1.80.
+    func testARowHasTheCostOfItsCardWhenTheDailyRowsArrive() async throws {
+        let codex = #"{"provider":"Codex","today_usage":1000,"total_usage":1000,"estimated_cost_today":0.45,"estimated_cost":0.45}"#
+        for claude in [#"{"provider":"Claude","today_usage":0,"total_usage":0},"#, ""] {
+            let payload = try await refresh(
+                signedIn: true, results: [Self.claude(), Self.openRouter],
+                log: [Self.entry("Codex", input: 900, output: 100, cost: 0.45)], account: "[\(claude)\(codex)]")
+            let state = screen(payload, signedIn: true)
+            XCTAssertEqual(try drawnRows(state, "first"), ["Codex 1K · $0.45 | Estimated 100%"])
+            state.adoptFetchedDailyUsage([Self.day(), Self.day("Codex", input: 900, cached: 0, output: 100, cost: 0.45)])
+            XCTAssertEqual(
+                try drawnRows(state, "with the daily rows"),
+                ["Claude 6K · $1.80 | Estimated 100%", "Codex 1K · $0.45 | Estimated 25%"])
+            // A card without a cost of its own leaves its row as it was.
+            let other = try XCTUnwrap(state.dashboard?.provider_breakdown.first { $0.provider == "OpenRouter" })
+            XCTAssertEqual(other.estimated_cost, 0)
+            XCTAssertEqual(other.cost_status, "Unavailable")
+        }
+    }
+
+    /// The tile and the rows start from what the refresh brought each time: the
+    /// daily rows it began with were an earlier one's, and are gone now.
+    func testNothingCountedAnyMoreShowsTheAccountsFiguresAgain() async throws {
+        let payload = try await refresh(
+            signedIn: true, results: [Self.claude()], log: [Self.entry("Codex", daysAgo: 3)],
+            account: #"""
+            [{"provider":"Claude","today_usage":62000,"total_usage":62000,"estimated_cost_today":1.8,"estimated_cost":1.8},
+             {"provider":"Codex","today_usage":0,"total_usage":3200,"estimated_cost_today":0,"estimated_cost":1.5}]
+            """#, accountTotals: #"{"today_usage":62000,"today_cost":1.8}"#)
+        let state = screen(payload, signedIn: true, dailyUsage: [
+            Self.day("Codex", input: 900, cached: 0, output: 100, cost: 0.45)])
+        XCTAssertEqual(
+            try drawnRows(state, "with the earlier daily rows"),
+            ["Claude — · $1.80 | Estimated 100%", "Codex 1K · $0.45 | Estimated 25%"])
+
+        // The refresh's own read of them, which finds none.
+        for read in state.readsAfterRefresh { await read.value }
+        XCTAssertEqual(state.dailyUsage.count, 0, "control: they were read again")
+        XCTAssertEqual(try drawnRows(state, "without"), ["Claude 62K · $1.80 | Estimated 100%"])
+        XCTAssertEqual(state.dashboard?.total_usage_today, 62_000)
+
+        // Nor do they come back: daily rows that were still being read arrive
+        // after Demo was entered, or after the sign-out.
+        let demo = DemoDataProvider.generate()
+        state.applyDemoData(demo)
+        XCTAssertEqual(state.dashboard?.active_sessions, demo.dashboard.active_sessions)
+        state.adoptFetchedDailyUsage([])
+        XCTAssertEqual(state.dashboard?.active_sessions, demo.dashboard.active_sessions, "Demo's")
+        state.applySignedOutState()
+        XCTAssertNil(state.dashboard)
+        state.adoptFetchedDailyUsage([])
+        XCTAssertNil(state.dashboard, "signed out")
+    }
+
     // MARK: - Cards for a status alone
 
     /// The source each card of a signed-in Mac names.
     private func sources(_ payload: DataRefreshManager.RefreshPayload) -> [String: SourceType] {
-        let state = screen(payload, signedIn: true)
-        state.applyRefreshPayload(payload)
-        state.buildProviderDetails()
-        return Dictionary(uniqueKeysWithValues: state.providerDetails.map { ($0.provider.provider, $0.sourceType) })
+        Dictionary(uniqueKeysWithValues: screen(payload, signedIn: true).providerDetails.map {
+            ($0.provider.provider, $0.sourceType)
+        })
     }
 
     /// Signed in and paired, a tool that only reports a status had no card.
@@ -616,7 +689,6 @@ final class VendorTotalsTests: XCTestCase {
 
         // The next account's cards are not this one's.
         let state = screen(first, signedIn: true)
-        state.applyRefreshPayload(first)
         XCTAssertEqual(state.statusOnlyProviders, ["Volcano Engine", "Codebuff"])
         state.applySignedOutState()
         XCTAssertEqual(state.statusOnlyProviders, [])

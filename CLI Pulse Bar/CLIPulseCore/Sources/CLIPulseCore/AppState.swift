@@ -83,6 +83,13 @@ public final class AppState: ObservableObject {
 
     // MARK: - Data
     @Published public var dashboard: DashboardSummary?
+    /// 1.68: `dashboard` as a refresh, a scan or Demo brought it. What is
+    /// counted for today goes over it more than once in a refresh
+    /// (`applyCostSummaryToDashboard`), each time from here, so that a figure
+    /// nothing counts any more does not stay.
+    var dashboardAsRead: DashboardSummary? {
+        didSet { dashboard = dashboardAsRead }
+    }
     @Published public var sessions: [SessionRecord] = []
     @Published public var devices: [DeviceRecord] = []
     /// 1.61 (B5): this Mac's host name, which names its own session rows, and

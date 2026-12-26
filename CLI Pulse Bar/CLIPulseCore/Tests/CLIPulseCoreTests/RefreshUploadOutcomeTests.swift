@@ -462,13 +462,15 @@ final class RefreshUploadOutcomeTests: XCTestCase {
     /// The five reads and the budget evaluation of the cloud route, all
     /// answered, except `failing`.
     static func answerCloudReads(
-        failing: String? = nil, status: Int = 500, providerSummary: String = "[]", accountSummary: String = "[]"
+        failing: String? = nil, status: Int = 500, dashboardSummary: String = "{}",
+        providerSummary: String = "[]", accountSummary: String = "[]"
     ) {
         UploadOutcomeStubProtocol.respond { request in
             let path = request.url?.path ?? ""
             if path == failing { return .status(status, #"{"message":"boom"}"#) }
             switch path {
-            case "/auth/v1/health", "/rest/v1/rpc/dashboard_summary": return .status(200, "{}")
+            case "/auth/v1/health": return .status(200, "{}")
+            case "/rest/v1/rpc/dashboard_summary": return .status(200, dashboardSummary)
             case "/rest/v1/rpc/evaluate_budget_alerts": return .status(200, #"{"alerts_created":0}"#)
             case "/rest/v1/rpc/provider_summary": return .status(200, providerSummary)
             case "/rest/v1/rpc/provider_account_summary": return .status(200, accountSummary)
