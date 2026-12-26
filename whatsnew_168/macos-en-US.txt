@@ -1,0 +1,12 @@
+A used-up week of Claude now reads 0% left, your totals for today hold only what was used today, and quota warnings come again in every period.
+
+• Claude: while your weekly limit is used up, the card and the menu bar show 0% left and when the week resets. Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
+• Totals for today and this week no longer include what a provider counts over a longer time: everything ever spent at OpenRouter, a billing cycle at Cursor and Perplexity, the month so far at Mistral, AWS Bedrock and OpenAI Admin. Your tokens and costs can be lower than before. The card now says the provider's own total in words, such as "$19.00/$50.00 used".
+• A quota warning can now come again in every period, also when your Mac slept while the limit reset. Resolve lasts until the limit resets. Before, it could hide a warning for 180 days.
+• Menu bar: in "Percent" and "Pace", the icon beside the number is now the provider's, so you can see whose number it is. While an alert is open, the warning triangle is shown as before.
+• Session Notebook: a Claude Code session whose terminal you closed no longer waits for you, and its notification goes away. The card and its resume command stay. For this, CLI Pulse needs access to your whole .claude folder.
+• With access to Claude Code's logs alone, CLI Pulse cannot see when Claude Code asks for approval. Sessions and Settings now say so, with a button to choose the .claude folder.
+• If macOS has not asked you yet whether CLI Pulse may notify you, Settings and Overview now say so, with a button that makes it ask.
+• The three CSV exports now ask where to save the file, as the PDF report does.
+• Where CLI Pulse does not count what a tool costs, such as Gemini, its card no longer says "$0.00", and Subscription Utilization no longer lists a plan such as Cursor as 0% utilized.
+• When a provider refuses a request, the card of most providers you connect with a key now names the possible causes instead of only asking you to connect again. Projects counts Claude Code's worktrees for the checkout they belong to.
