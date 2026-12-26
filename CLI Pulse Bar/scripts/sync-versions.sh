@@ -257,7 +257,10 @@ build_and_upload_ios() {
     # full xcodebuild + upload trail (debugging breaks otherwise).
     echo "$build_output"
 
-    if [[ "$build_exit_code" -ne 0 ]]; then
+    if [[ "$build_exit_code" -eq 6 ]]; then
+        log "WARNING: iOS $version is uploaded, but its crash symbols were not sent to Sentry."
+        log "  The next build does not start before they are: see SYMBOLS-NOT-SENT.txt in build/appstore."
+    elif [[ "$build_exit_code" -ne 0 ]]; then
         log "ERROR: build-appstore.sh ios --upload failed (exit $build_exit_code)"
         # Closed-train detection (Gap 2): ASC returns these when we try
         # to upload to a version that's already approved or in review.

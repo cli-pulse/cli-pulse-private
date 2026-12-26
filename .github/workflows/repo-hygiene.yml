@@ -112,6 +112,10 @@ jobs:
       # and the PR most likely to touch PRIVACY.md is a docs-only one.
       - run: bash scripts/check_privacy_version.sh
       - run: bash scripts/test_check_privacy_version.sh
+      # The same for the price tables: each names the release it was last
+      # compared with the vendor's page for, so that no release forgets to look.
+      - run: bash scripts/check_prices_version.sh
+      - run: bash scripts/test_check_prices_version.sh
       # 1.63: the apps and CLIPulseCore's tests must resolve the same
       # sentry-cocoa, or the crash-report scrubber's tests run against an SDK
       # the apps do not ship (1.62: 9.12.1 vs 9.11.0). Here for the same reason
@@ -207,6 +211,10 @@ jobs:
       # the release, latest.json and the tap back; offline, from fixtures.
       - run: bash scripts/test_update_cask.sh
       - run: bash scripts/test_check_release_surfaces.sh
+      # The scripts that build a release and send its crash symbols to Sentry,
+      # with stand-ins for Xcode, sentry-cli and the signing tools. Until 1.67
+      # symbols that were not sent were one warning line, with exit code 0.
+      - run: bash scripts/test_send_crash_symbols.sh
       # The version drift gate (swift-ci.yml runs the gate itself), and that
       # running it in a full clone leaves the clone's history whole.
       - run: bash scripts/test_check_versions.sh

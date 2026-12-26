@@ -5,6 +5,8 @@
 // taken at upstream commit 25bba9b7, 2026-09-28)
 // (https://github.com/steipete/CodexBar).
 //
+// Prices compared with the vendor's page for CLI Pulse 1.67 on 2026-12-23.
+//
 // Not verbatim:
 //   * Rows are `Rates` values in one table instead of upstream's
 //     `CodexPricing` initialisers and its `gpt56Pricing` helper. The numbers

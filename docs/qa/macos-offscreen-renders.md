@@ -240,6 +240,10 @@ confirmation alerts and the pet naming sheet (they need a window on screen),
 Settings' Companion CLI section (hidden in QA) and pairing section (needs a
 real sign-in), and the remote-control card when the build does not offer it.
 
+The Claude and Gemini symbols in Settings › Display come out white, in light and
+dark. This has not been checked in the running app: look there before you report
+it.
+
 ## The store set: the Mac App Store screenshots
 
 `--set store` (the app's `-CLIPulseRenderSet store`) draws the raw material of

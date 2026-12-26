@@ -121,6 +121,42 @@ changed, it reports the file out of date: run it without `--check` and commit
 the result. A new dependency's license goes in by itself; give it a name and a
 line on what it is used for in the script's tables.
 
+## The release PR: prices
+
+The cost estimates use two tables in `CLIPulseCore`: `ClaudePricingTable.swift`
+and `CodexPricingTable.swift`. Each names the version it was last compared for,
+and `scripts/check_prices_version.sh` (Repo Hygiene, every PR) fails until that
+is the major.minor of the release. In the release PR of a new major.minor,
+compare them with the vendors' pages:
+
+```bash
+curl -fsS https://platform.claude.com/docs/en/about-claude/pricing.md | grep -E '^(\||#{2,4} |\*<sup)'
+curl -fsS https://developers.openai.com/api/docs/pricing.md | grep -E '^(\||#{2,4} |\*<sup)'
+```
+
+- **Claude:** "Model pricing" (its columns are in the table's order) and "Fast
+  mode pricing". "Long context pricing" is text: read it on the page.
+- **OpenAI:** "Standard", "Fast" and "Ultrafast". The columns are input, output,
+  cached input, cache write for 30 minutes and for 12 hours, then the same five
+  for long context. A promotion and its end date are a sentence below a table:
+  read that on the page.
+- If a command prints nothing, the page moved: open it in a browser.
+- A model that Claude Code or Codex can use and the table does not have gets a
+  row. A changed price gets a new row from its date, and the old one stays for
+  the days before it (`superseded`).
+- After a change, raise the version of the stored costs, once per release:
+  `costUsageCachePricingVersion` for Claude, `costUsageCodexCacheRulesVersion`
+  for Codex (`CostUsageCache.swift`). Take the next number that neither of the
+  two has used, add its line to the history there, and update the tests that pin
+  them: `CostUsageCacheIOTests`, `ClaudePricingTableTests` and
+  `CodexTokenAccountingTests`.
+- Compare the plan prices in `SubscriptionPricing.swift` by eye, in a browser:
+  https://claude.com/pricing and https://openai.com/chatgpt/pricing.
+
+Then set the line `Prices compared with the vendor's page for CLI Pulse X.Y on
+YYYY-MM-DD.` in both tables, also when no price changed. A patch release changes
+nothing.
+
 ## Releasing a version to the App Store — the order
 
 **The version bump PR sets the policy's version.** Moving MARKETING_VERSION to
@@ -135,6 +171,15 @@ hosted page, cli-pulse/cli-pulse `docs/privacy.html`, change on release day.
 Developer ID DMG, run `scripts/check_keychain_quiet_read.sh` on an unlocked
 Mac. It asks a real keychain, with a throwaway item, whether a background read
 still shows no dialog on that macOS; CI cannot see one. It must exit 0.
+
+**Exit code 6 of `build-appstore.sh`** means that the build is finished, and
+uploaded with `--upload`, but its crash symbols are not in Sentry, so nobody can
+read a crash report of it. A script that calls it goes on after 6, and moves
+`SYMBOLS-NOT-SENT.txt` together with the archive into a new folder, one for each
+run: the command names the archive by its file name, and a second note in the
+same folder would replace the first. Run the command in that file from its
+folder, then delete the file. While it is in `build/appstore`, the next build
+does not start.
 
 Four scripts write to App Store Connect, and the order matters. The listing and
 screenshot pushers write only to an editable version, and a submitted version
@@ -307,7 +352,10 @@ DEV_ID_APP="Developer ID Application: <Name> (<TEAMID>)" \
 # Store section above), spctl --assess --type open (context:primary-signature) on
 # the DMG, the app against a requirement pinning bundle id AND team,
 # spctl --assess --type execute on the app, its version/build above the last
-# release's, and a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md).
+# release's, a launch smoke test (docs/DEVID_TERMINAL_SMOKE.md), and no
+# SYMBOLS-NOT-SENT.txt in <dir>. If it is there (exit code 6, or a build made
+# with --no-sentry), run the command in it from <dir> and delete it. Do not
+# build again: the DMG is finished.
 
 # 1. the release
 gh release create app-v1.54.0 --repo cli-pulse/cli-pulse-distrib --latest \
@@ -355,10 +403,14 @@ Homebrew is installed).
 
 ### Test builds
 
-- **A signed build sends its crash symbols to Sentry** and finalizes
-  `cli-pulse@<version>+<build>` there, also when nobody will get that build:
-  `build_devid_dmg.sh` for every signed build, `build-appstore.sh` also without
-  `--upload`.
+- **Build a test build with `--no-sentry`** (`build_devid_dmg.sh` and
+  `build-appstore.sh`). Otherwise Sentry gets a finished release
+  `cli-pulse@<version>+<build>` that nobody was given. The symbols stay in
+  `<output>/dSYMs` or in the `.xcarchive`. If that very build ships after all,
+  send them then with `scripts/send_crash_symbols.sh`: signing and notarizing do
+  not change what they match. `build_devid_dmg.sh` leaves the command in
+  `SYMBOLS-NOT-SENT.txt`, and its next build into that folder waits until you
+  have deleted the file.
 - **A test build with the version number of the installed app does not restart
   the two background helpers.** They go on running from the old copy. Stop them,
   or log out and in, before you judge what they do.
@@ -925,8 +977,8 @@ worktrees concurrently, give each checkout its own root, e.g.
 or rename the directory (its `workspace-state.json` holds absolute paths), and
 delete it only when no build is using it. `CLIPULSE_SPM_DIR=off` turns it off;
 CI is unchanged.
-Signed and release builds (`build-appstore.sh`, `build_signed_app.sh`,
-`build-release.sh`, the Developer ID DMG) stay cold and do not use it.
+Signed and release builds (`build-appstore.sh`, `build_signed_app.sh`, the
+Developer ID DMG) stay cold and do not use it.
 
 For `swift test`, agents add `--disable-index-store`. Worktrees that test one at
 a time may share one `--scratch-path`: measured 2026-10-15, a second worktree's

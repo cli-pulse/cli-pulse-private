@@ -9,7 +9,8 @@ name: DEVID DMG ship
 #
 # Triggers:
 #   - workflow_dispatch (manual): build only; user inspects the
-#     uploaded artifact before promoting.
+#     uploaded artifact before promoting. Its crash symbols stay in the
+#     artifact and do not go to Sentry, unless the run publishes the build.
 #   - push tag `app-v*` (e.g. app-v1.20.0): build + upload to
 #     cli-pulse-distrib release matching the tag.
 #
@@ -29,6 +30,9 @@ name: DEVID DMG ship
 #   DISTRIB_REPO_PAT               — GitHub PAT with `repo` scope for
 #                                    cli-pulse/cli-pulse-distrib pushes
 #                                    (only needed for upload-on-tag path)
+#   SENTRY_AUTH_TOKEN              — Sentry org token (scope: Source Map Upload
+#                                    + Release Creation), for the crash symbols
+#                                    of a build that is published
 
 on:
   workflow_dispatch:
@@ -53,6 +57,11 @@ jobs:
     name: Build + notarize Developer ID DMG
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      # Is this build published? Then its crash symbols go to Sentry. The two
+      # conditions are those of the two publishing steps below (a manual run on
+      # an app-v tag publishes too).
+      SEND: ${{ startsWith(github.ref, 'refs/tags/app-v') || inputs.promote_to_latest == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
@@ -93,14 +102,17 @@ jobs:
           security list-keychains -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           security find-identity -v -p codesigning "$KEYCHAIN"
 
-      - name: Install sentry-cli (for dSYM upload)
-        # build_devid_dmg.sh Step 2b uploads dSYMs to Sentry so v1.34+ DEVID
-        # production crashes symbolicate. The runner has no sentry-cli by
-        # default, so the upload silently skipped ("sentry-cli not installed").
-        # Best-effort: `|| true` keeps a brew hiccup from failing a release
-        # build — the dSYM upload is non-blocking, and without the
-        # SENTRY_AUTH_TOKEN secret it skips cleanly anyway.
-        run: brew install getsentry/tools/sentry-cli || true
+      - name: Install sentry-cli (for the crash symbols)
+        # The runner has no sentry-cli. This used to be `|| true`, and a DMG
+        # could ship without its symbols and nothing but a line in the log.
+        # Now a build that will be published stops here when sentry-cli or the
+        # SENTRY_AUTH_TOKEN secret is missing, before tmux and the app are built.
+        if: env.SEND == 'true'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          brew install getsentry/tools/sentry-cli
+          ./scripts/send_crash_symbols.sh --check
 
       - name: Build the bundled tmux
         # `build_devid_dmg.sh` step 3 refuses to build a distributable without
@@ -133,9 +145,6 @@ jobs:
           APPLE_NOTARY_USER: ${{ secrets.APPLE_NOTARY_USER }}
           APPLE_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Set the SENTRY_AUTH_TOKEN repo secret to enable dSYM upload (org
-          # scope: Source Map Upload + Release Creation). Absent => Step 2b
-          # skips gracefully (build_devid_dmg.sh load_sentry_auth_token).
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           set -o pipefail
@@ -143,7 +152,16 @@ jobs:
             echo "::error::DEV_ID_APP secret not set"; exit 1
           fi
           mkdir -p build/devid-dmg
-          ./scripts/build_devid_dmg.sh --output-dir "$PWD/build/devid-dmg" --arch arm64
+          no_sentry=""
+          [ "$SEND" = "true" ] || no_sentry="--no-sentry"
+          rc=0
+          ./scripts/build_devid_dmg.sh --output-dir "$PWD/build/devid-dmg" --arch arm64 $no_sentry || rc=$?
+          # 6: the DMG is finished, only Sentry did not take the symbols.
+          if [ "$rc" -eq 6 ]; then
+            echo "::warning::The crash symbols were not sent to Sentry. They and the command are in this run's artifact (kept for 30 days)."
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
 
       - name: List outputs
         run: ls -la build/devid-dmg
