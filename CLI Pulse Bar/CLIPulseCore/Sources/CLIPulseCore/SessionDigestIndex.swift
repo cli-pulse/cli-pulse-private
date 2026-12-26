@@ -140,7 +140,7 @@ actor SessionDigestIndex {
     private var codexNames: SessionDigestScan.CodexNames?
     /// The process that ran each Claude session last (by its log's key), as
     /// far as this run of CLI Pulse saw one. In memory only.
-    private var processes: [String: ClaudeLiveSession] = [:]
+    private var processes: [String: SessionDigestScan.SeenProcess] = [:]
     /// Folders whose grant was taken back (`canonicalKey`): nothing under
     /// them is read.
     private var forgotten: Set<String> = []
@@ -427,12 +427,23 @@ enum SessionDigestScan {
         fileprivate var codexByCanonicalPath: [String: String]
     }
 
+    /// The process a Claude session's last event was seen with.
+    struct SeenProcess: Equatable, Sendable {
+        var process: ClaudeLiveSession
+        /// As its log dates it.
+        var lastEvent: SessionEventAt?
+        /// Nobody waits for an answer to `lastEvent` any more: the terminal
+        /// that ended that turn left the session. Opened again in a terminal,
+        /// it stays so until the next event.
+        var askerIsGone: Bool
+    }
+
     struct Input: Sendable {
         var settings: SessionDigestIndex.Settings
         var files: [String: SessionDigestFile]
         var codexNames: CodexNames?
         /// The process each Claude session was last seen in, by its log's key.
-        var processes: [String: ClaudeLiveSession] = [:]
+        var processes: [String: SeenProcess] = [:]
         var forgotten: Set<String> = []
         /// With `changed`: only those paths are looked at.
         var listing: Listing?
@@ -444,7 +455,7 @@ enum SessionDigestScan {
         var listing: Listing
         var codexNames: CodexNames?
         /// `Input.processes` for the logs found, with what this scan saw.
-        var processes: [String: ClaudeLiveSession]
+        var processes: [String: SeenProcess]
         var digests: [SessionDigest]
         var stats: SessionDigestScanStats
     }
@@ -814,12 +825,12 @@ enum SessionDigestScan {
 
     private static func claudeDigests(
         _ logs: [ClaudeLog], files: [String: SessionDigestFile], lastWrite: [String: Date],
-        processes: [String: ClaudeLiveSession], settings: SessionDigestIndex.Settings, now: Date
-    ) -> (digests: [SessionDigest], processes: [String: ClaudeLiveSession]) {
+        processes: [String: SeenProcess], settings: SessionDigestIndex.Settings, now: Date
+    ) -> (digests: [SessionDigest], processes: [String: SeenProcess]) {
         // The live records of each projects folder's processes, when their
         // folder can be listed: a session with no record there has no
         // process. Otherwise nothing is known.
-        var live: [URL: [String: ClaudeLiveSession]] = [:]
+        var live: [URL: [String: [ClaudeLiveSession]]] = [:]
         for root in Set(logs.map(\.root)) {
             let folder = SessionDigestSources.claudeLiveFolder(forProjectsRoot: root)
             guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil else { continue }
@@ -827,7 +838,7 @@ enum SessionDigestScan {
         }
 
         var digests: [SessionDigest] = []
-        var seen: [String: ClaudeLiveSession] = [:]
+        var seen: [String: SeenProcess] = [:]
         var heads: [ClaudeLogHead?] = []
         for log in logs {
             guard let file = files[log.path] else { continue }
@@ -845,7 +856,7 @@ enum SessionDigestScan {
                 let clamped = min(at, stamp.modified)
                 subagentLast = max(subagentLast ?? clamped, clamped)
             }
-            let liveSession = live[log.root]?[log.sessionId]
+            let liveSession = live[log.root]?[log.sessionId]?.first
             let process: SessionProcess = liveSession.map { .running($0.status) } ?? (live[log.root] != nil ? .gone : .unknown)
             // Unattended: started by automation, no sign of a person in what
             // was read (`lastPrompt`: a prompt they typed, or the
@@ -857,25 +868,12 @@ enum SessionDigestScan {
             // started. Reading back to the newest prompt instead would read
             // about 1 MB of each automated log.
             let unattended = head?.startedBy == .automation && digest.lastPrompt == nil && process == .gone
-            // A terminal that was closed waits for nobody. Only a process seen
-            // running this session on this Mac tells: no record at all is also
-            // a log synced from another Mac. The kernel says whether it still
-            // runs: a killed one leaves its record behind.
-            let askerIsGone: Bool
-            seen[log.key] = liveSession ?? processes[log.key]
-            if let liveSession {
-                // Opened again: the last turn is from before this process.
-                askerIsGone = liveSession.isTerminal
-                    && digest.lastEvent.map { $0.at < Date(timeIntervalSince1970: TimeInterval(liveSession.start)) } == true
-            } else if let last = processes[log.key], last.isTerminal {
-                askerIsGone = settings.processStart(last.pid) != last.start
-                    || live[log.root]?.values.contains { $0.pid == last.pid } == true
-            } else {
-                askerIsGone = false
-            }
+            seen[log.key] = seenProcess(
+                log.sessionId, lastEvent: digest.lastEvent, latest: min(written, now), before: processes[log.key],
+                live: live[log.root] ?? [:], processStart: settings.processStart)
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process,
-                unattendedRun: unattended, askerIsGone: askerIsGone, lastWrite: written, now: now)
+                unattendedRun: unattended, askerIsGone: seen[log.key]?.askerIsGone ?? false, lastWrite: written, now: now)
 
             var title: String?
             var titleSource: SessionDigest.TitleSource?
@@ -915,6 +913,46 @@ enum SessionDigestScan {
             heads.append(head)
         }
         return (mergeContinuations(digests, heads: heads, directories: logs.filter { files[$0.path] != nil }.map(\.directory)), seen)
+    }
+
+    /// The process that runs a session, or ran it when it was last looked at,
+    /// and whether anybody still waits there for an answer to its last event.
+    ///
+    /// A terminal that was closed waits for nobody. Only a process seen
+    /// running this session on this Mac tells: no record at all is also a log
+    /// synced from another Mac. The kernel says whether it still runs: a
+    /// killed one leaves its record behind. In the Claude app, in an editor
+    /// and in the background a session waits on without its process.
+    ///
+    /// - Parameters:
+    ///   - latest: the latest an event can be, as in `classify`.
+    ///   - live: the live records beside the session's projects folder.
+    private static func seenProcess(
+        _ sessionId: String, lastEvent: SessionEventAt?, latest: Date, before: SeenProcess?,
+        live: [String: [ClaudeLiveSession]], processStart: ClaudeLiveSessions.ProcessStart
+    ) -> SeenProcess? {
+        let running = live[sessionId] ?? []
+        guard let current = running.first ?? before?.process else { return nil }
+        func left(_ process: ClaudeLiveSession) -> Bool {
+            processStart(process.pid) != process.start
+                || live.contains { id, others in id != sessionId && others.contains { $0.pid == process.pid } }
+        }
+        if let before, before.lastEvent == lastEvent {
+            // Still in its terminal, whoever else opened the session.
+            if before.process.isTerminal, !before.askerIsGone, !left(before.process) { return before }
+            // It left. A terminal that runs the session now ended no turn yet.
+            return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal)
+        }
+        if running.isEmpty {
+            return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: current.isTerminal && left(current))
+        }
+        // A terminal opened after the turn did not end it.
+        let asker = running.first { process in
+            process.isTerminal && lastEvent.map {
+                min($0.at, latest) >= Date(timeIntervalSince1970: TimeInterval(process.start))
+            } == true
+        }
+        return SeenProcess(process: asker ?? current, lastEvent: lastEvent, askerIsGone: asker == nil && current.isTerminal)
     }
 
     /// The time of a subagent log's last event, read from its tail.

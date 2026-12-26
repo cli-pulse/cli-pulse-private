@@ -239,8 +239,9 @@ final class SessionStateClassifierTests: XCTestCase {
         XCTAssertEqual(result(.turnEnded, ago: 60, live: busy, askerIsGone: true).state, .working)
         let asks = ClaudeLiveStatus(status: .waiting(for: "permission prompt"), since: ago(30))
         XCTAssertEqual(result(.turnEnded, ago: 60, live: asks, askerIsGone: true).waitReason, .approval)
-        // An event newer than the status: the status has not caught up.
-        XCTAssertEqual(result(.turnEnded, ago: 10, live: idle, askerIsGone: true).state, .needsYou)
+        // A terminal's status can be older than a turn that ended in another.
+        XCTAssertEqual(result(.turnEnded, ago: 10, live: idle).state, .needsYou)
+        XCTAssertEqual(result(.turnEnded, ago: 10, live: idle, askerIsGone: true).state, .idle)
     }
 
     func test_writes_after_the_last_event_are_not_activity() {

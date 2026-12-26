@@ -168,7 +168,8 @@ public enum SessionStateClassifier {
                 // decide. Otherwise the logs say what it is waiting for.
                 guard let last else { return Result(state: .idle, since: live.since) }
                 if last.at > live.since {
-                    return fromLog(last: last, subagentLast: subagentLast, processGone: false, finishedRun: false, now: now)
+                    return fromLog(
+                        last: last, subagentLast: subagentLast, processGone: false, finishedRun: false, askerIsGone: askerIsGone, now: now)
                 }
                 let settled = fromLog(
                     last: last, subagentLast: nil, processGone: false, finishedRun: false, askerIsGone: askerIsGone, now: now)
@@ -198,7 +199,7 @@ public enum SessionStateClassifier {
     ///   speaks for, so a turn that has ended ends the run: nobody is waiting
     ///   to answer it.
     private static func fromLog(
-        last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, askerIsGone: Bool = false, now: Date
+        last: SessionEventAt, subagentLast: Date?, processGone: Bool, finishedRun: Bool, askerIsGone: Bool, now: Date
     ) -> Result {
         let age = now.timeIntervalSince(last.at)
         if age >= endedAfter {

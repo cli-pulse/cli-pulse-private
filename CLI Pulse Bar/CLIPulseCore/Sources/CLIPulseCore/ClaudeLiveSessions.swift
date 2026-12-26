@@ -74,10 +74,12 @@ enum ClaudeLiveSessions {
             .appendingPathComponent("sessions", isDirectory: true)
     }
 
-    /// The live sessions in `folder`, by Claude session id.
-    static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: ClaudeLiveSession] {
+    /// The live sessions in `folder`, by Claude session id. Two running
+    /// processes can name one session (it was opened again while the first
+    /// still runs): the one with the newer status is the first.
+    static func read(folder: URL = defaultFolder(), processStart: ProcessStart = systemProcessStart) -> [String: [ClaudeLiveSession]] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
-        var out: [String: ClaudeLiveSession] = [:]
+        var out: [String: [ClaudeLiveSession]] = [:]
         // Sorted, so that the result never depends on the directory's order.
         for name in names.sorted() {
             guard name.hasSuffix(".json") else { continue }
@@ -88,12 +90,9 @@ enum ClaudeLiveSessions {
                   data.count < 64 * 1024,
                   let session = parse(data, pid: pid, processStart: processStart)
             else { continue }
-            // Two running processes can name one session (it was opened again
-            // while the first still runs): the newer status wins.
-            if let kept = out[session.sessionId], kept.status.since >= session.status.since { continue }
-            out[session.sessionId] = session
+            out[session.sessionId, default: []].append(session)
         }
-        return out
+        return out.mapValues { $0.sorted { $0.status.since > $1.status.since } }
     }
 
     static func parse(_ data: Data, pid: Int32, processStart: ProcessStart) -> ClaudeLiveSession? {

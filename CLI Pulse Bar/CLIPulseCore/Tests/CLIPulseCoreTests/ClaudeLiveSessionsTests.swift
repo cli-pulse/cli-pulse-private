@@ -42,12 +42,12 @@ final class ClaudeLiveSessionsTests: XCTestCase {
         try write("103.json", record(pid: 103, session: "s-idle", status: "idle"))
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
         XCTAssertEqual(live.count, 3)
-        XCTAssertEqual(live["s-busy"]?.status.status, .busy)
-        XCTAssertEqual(live["s-wait"]?.status.status, .waiting(for: "dialog open"))
-        XCTAssertEqual(live["s-idle"]?.status.status, .idle)
-        XCTAssertEqual(live["s-busy"]?.status.since, Date(timeIntervalSince1970: 1_796_663_500))
-        XCTAssertEqual(live["s-busy"]?.hostSessionId, "local_0000-demo")
-        XCTAssertEqual(live["s-busy"]?.name, "demo session")
+        XCTAssertEqual(live["s-busy"]?.first?.status.status, .busy)
+        XCTAssertEqual(live["s-wait"]?.first?.status.status, .waiting(for: "dialog open"))
+        XCTAssertEqual(live["s-idle"]?.first?.status.status, .idle)
+        XCTAssertEqual(live["s-busy"]?.first?.status.since, Date(timeIntervalSince1970: 1_796_663_500))
+        XCTAssertEqual(live["s-busy"]?.first?.hostSessionId, "local_0000-demo")
+        XCTAssertEqual(live["s-busy"]?.first?.name, "demo session")
     }
 
     func test_a_file_whose_process_is_gone_or_another_one_is_ignored() throws {
@@ -76,7 +76,7 @@ final class ClaudeLiveSessionsTests: XCTestCase {
     func test_a_host_id_is_kept_only_in_the_desktop_apps_form() throws {
         try write("401.json", record(pid: 401, session: "s-x", status: "idle", extra: ["hostSessionId": "something-else"]))
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
-        XCTAssertNil(live["s-x"]?.hostSessionId)
+        XCTAssertNil(live["s-x"]?.first?.hostSessionId)
     }
 
     func test_what_a_process_says_is_kept_short() throws {
@@ -85,22 +85,22 @@ final class ClaudeLiveSessionsTests: XCTestCase {
                                      extra: ["waitingFor": long, "cwd": "/" + String(repeating: "d", count: 2000)]))
         try write("502.json", record(pid: 502, session: "s-odd", status: String(repeating: "x", count: 500)))
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
-        guard case .waiting(let reason)? = live["s-long"]?.status.status else { return XCTFail("waiting") }
+        guard case .waiting(let reason)? = live["s-long"]?.first?.status.status else { return XCTFail("waiting") }
         XCTAssertLessThanOrEqual(reason?.count ?? .max, SessionDigest.titleLimit)
-        XCTAssertNil(live["s-long"]?.cwd, "a path longer than PATH_MAX is not kept")
-        guard case .other(let odd)? = live["s-odd"]?.status.status else { return XCTFail("other") }
+        XCTAssertNil(live["s-long"]?.first?.cwd, "a path longer than PATH_MAX is not kept")
+        guard case .other(let odd)? = live["s-odd"]?.first?.status.status else { return XCTFail("other") }
         XCTAssertLessThanOrEqual(odd.count, 40)
     }
 
-    func test_two_processes_for_one_session_the_newer_status_wins() throws {
+    func test_two_processes_for_one_session_the_newer_status_is_first() throws {
         // Either order of pid, so the directory's order cannot decide.
         try write("601.json", record(pid: 601, session: "s-a", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
         try write("602.json", record(pid: 602, session: "s-a", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
         try write("603.json", record(pid: 603, session: "s-b", status: "idle", extra: ["statusUpdatedAt": 1_796_663_600_000]))
         try write("604.json", record(pid: 604, session: "s-b", status: "busy", extra: ["statusUpdatedAt": 1_796_663_500_000]))
         let live = ClaudeLiveSessions.read(folder: folder, processStart: { _ in self.started })
-        XCTAssertEqual(live["s-a"]?.pid, 602)
-        XCTAssertEqual(live["s-b"]?.pid, 603)
+        XCTAssertEqual(live["s-a"]?.map(\.pid), [602, 601])
+        XCTAssertEqual(live["s-b"]?.map(\.pid), [603, 604])
     }
 
     func test_proc_start_is_read_in_utc() {
