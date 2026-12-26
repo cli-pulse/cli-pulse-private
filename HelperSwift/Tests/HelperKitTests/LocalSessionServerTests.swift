@@ -388,8 +388,11 @@ final class LocalSessionServerTests: XCTestCase {
             defer { Darwin.close(client) }
             unlink(path.path)       // `stop` has no file to remove and is quicker
             released?.stop()
+            weak var inUse = released
             released = nil
             XCTAssertTrue(isTrue(within: 10) { LocalSessionServer.peerHasClosed(client) }, "still open, round \(i)")
+            // Its threads have ended too, so that they do not add up.
+            XCTAssertTrue(isTrue(within: 10) { inUse == nil }, "still running, round \(i)")
         }
         DispatchQueue.concurrentPerform(iterations: 500) { i in
             do { try round(i) } catch { XCTFail("round \(i): \(error)") }
@@ -412,6 +415,11 @@ final class LocalSessionServerTests: XCTestCase {
             // Taken in turn, so an answer here says the one before is taken.
             XCTAssertEqual(try clientCall(ping)["ok"] as? Bool, true)
         }
+        // Every connection's thread keeps the server until it has replied.
+        weak var inUse = server
+        server?.stop()
+        server = nil
+        XCTAssertTrue(isTrue(within: 10) { inUse == nil })
         XCTAssertEqual(sigpipes, 0)
     }
 
