@@ -475,10 +475,10 @@ internal final class DataRefreshManager {
     /// group until the group ages out of the feed. This prevents
     /// "I know I'm working on this project, stop telling me" spam.
     ///
-    /// `over`: how the ids of the quota windows begin that have started again.
+    /// `over`: the quota windows that have started again (`quotaWindowKey`).
     /// What was seen of them was about the period before.
     private func unseen(_ alerts: [AlertRecord], over: Set<String>) -> [AlertRecord] {
-        func isOver(_ id: String) -> Bool { over.contains { id.hasPrefix($0) } }
+        func isOver(_ id: String) -> Bool { AlertGenerator.quotaWindowKey(ofAlertID: id).map(over.contains) ?? false }
         let seen = previousAlertIDs.filter { !isOver($0) }
         var seenSuppressionThisCycle = previousSuppressionKeys.filter { !isOver($0) }
         return alerts.filter { alert in
@@ -532,7 +532,7 @@ internal final class DataRefreshManager {
             return next.timeIntervalSince1970 > last + 3600
         }.keys)
         let new = unseen(all, over: over).filter { alert in
-            !alert.id.hasPrefix("quota-") || resets.keys.contains { alert.id.hasPrefix($0) }
+            AlertGenerator.quotaWindowKey(ofAlertID: alert.id).map { resets[$0] != nil } ?? true
         }
         if context.notificationsEnabled {
             for alert in new where AlertNotificationPolicy.shouldNotify(
@@ -544,8 +544,8 @@ internal final class DataRefreshManager {
             }
         }
         func forgets(_ id: String) -> Bool {
-            suppressed.contains(id) || read.keys.contains { id.hasPrefix($0) }
-                || (listsAccount && !id.hasPrefix("quota-"))
+            suppressed.contains(id)
+                || (AlertGenerator.quotaWindowKey(ofAlertID: id).map { read[$0] != nil } ?? listsAccount)
         }
         updatePreviousAlertIDs(previousAlertIDs.filter { !forgets($0) }.union(all.map(\.id)).union(passed))
         // Persist the suppression keys that are still ACTIVE in this
@@ -563,7 +563,7 @@ internal final class DataRefreshManager {
             // A banner from a reading without a reset time, after the last
             // known one has passed, was this period's. With the old time kept,
             // the next reading that has one would bring a second.
-            let told = last <= now.timeIntervalSince1970 && new.contains { $0.id.hasPrefix(prefix) }
+            let told = last <= now.timeIntervalSince1970 && new.contains { AlertGenerator.quotaWindowKey(ofAlertID: $0.id) == prefix }
             resets[prefix] = reading.reset?.timeIntervalSince1970 ?? (told ? 0 : last)
         }
         UserDefaults.standard.set(resets, forKey: Self.quotaWindowResetsKey)

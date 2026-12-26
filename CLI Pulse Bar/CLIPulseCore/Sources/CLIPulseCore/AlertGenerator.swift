@@ -357,7 +357,7 @@ public enum AlertGenerator {
 
     /// 1.68: what `evaluateQuotaAlerts` reads of each window, by how the ids of
     /// its alerts begin; the threshold follows. Of two windows with one name,
-    /// the fuller.
+    /// the fuller; of two as full, the one that resets last.
     static func quotaReadings(of providers: [ProviderUsage], now: Date) -> [String: (used: Int, reset: Date?)] {
         var readings: [String: (used: Int, reset: Date?)] = [:]
         for provider in providers {
@@ -365,11 +365,22 @@ public enum AlertGenerator {
                 guard let used = QuotaPercent.usedAndLeft(quota: window.quota, remaining: window.remaining)?.used
                 else { continue }
                 let prefix = "quota-\(provider.provider)-\(window.name)-"
-                if let other = readings[prefix], other.used >= used { continue }
-                readings[prefix] = (used, resetDate(window.reset))
+                let reset = resetDate(window.reset)
+                if let other = readings[prefix],
+                   (other.used, other.reset ?? .distantPast) >= (used, reset ?? .distantPast) { continue }
+                readings[prefix] = (used, reset)
             }
         }
         return readings
+    }
+
+    /// 1.68: the key in `quotaReadings` of the window a quota alert is about: its
+    /// id without the threshold. Not `hasPrefix`: a name may have a "-" too, and
+    /// "gpt-5" is not "gpt-5-codex". Nil for any other alert.
+    static func quotaWindowKey(ofAlertID id: String) -> String? {
+        guard id.hasPrefix("quota-"), let dash = id.lastIndex(of: "-"), Int(id[id.index(after: dash)...]) != nil
+        else { return nil }
+        return String(id[...dash])
     }
 
     /// Convert one of the dictionary alerts emitted above into an

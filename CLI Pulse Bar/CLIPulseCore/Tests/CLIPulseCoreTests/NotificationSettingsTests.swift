@@ -599,6 +599,58 @@ final class NotificationSettingsTests: XCTestCase {
         }
     }
 
+    /// Gemini's models, say: the alerts of "flash-lite" begin as those of "flash".
+    @MainActor
+    func testALimitIsNotTheOneItsNameBeginsWith() async {
+        typealias Limit = (used: Int, reset: Double?)
+        let courses: [(name: String, steps: [(at: Double, flash: Limit?, lite: Limit?, banners: [String])])] = [
+            ("a new period of one", [
+                (0, (50, 2), (50, 10), []),
+                (0, (85, 2), (85, 10), ["flash-80", "flash-lite-80"]),
+                (4, (85, 5), (85, 10), ["flash-80"]),
+                (6, (50, 9), (85, 10), []),
+            ]),
+            ("the first reading of the other", [
+                (0, (50, 2), nil, []),
+                (1, (50, 2), (85, 10), []),
+            ]),
+            ("the other is not read for a while", [
+                (0, (50, 5), (50, 10), []),
+                (1, (50, 5), (85, 10), ["flash-lite-80"]),
+                (2, (50, 5), nil, []),
+                (3, (50, 5), (85, 10), []),
+            ]),
+            ("a banner of the other while one has no reset time", [
+                (0, (50, 2), (50, 10), []),
+                (0, (85, 2), (50, 10), ["flash-80"]),
+                (3, (85, nil), (85, 10), ["flash-lite-80"]),
+                (4, (85, 7), (85, 10), ["flash-80"]),
+            ]),
+        ]
+        for (name, steps) in courses {
+            for account in ["", Self.account] {
+                for relaunched in [false, true] {
+                    setUpAgain()
+                    let mac = LocalMac(account: account)
+                    let start = mac.now
+                    for (number, step) in steps.enumerated() {
+                        if relaunched { mac.restart() }
+                        mac.now = start.addingTimeInterval(step.at * 3600)
+                        let limits = ["Claude/flash": step.flash, "Claude/flash-lite": step.lite].compactMapValues { $0 }
+                        let shown = await mac.refresh(
+                            limits.mapValues(\.used),
+                            resets: limits.compactMapValues { limit in
+                                limit.reset.map { sharedISO8601Formatter.string(from: start.addingTimeInterval($0 * 3600)) }
+                            })
+                        XCTAssertEqual(
+                            shown, step.banners.map { "quota-Claude-\($0)" },
+                            "\(name), step \(number + 1), account \(!account.isEmpty), relaunched \(relaunched)")
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor
     func testAMovedResetIsNoNewPeriod() async {
         for minutes in [-1.0 / 60, 1.0 / 60, -5, 5, 59] {
@@ -819,7 +871,7 @@ final class NotificationSettingsTests: XCTestCase {
             XCTAssertEqual(prefixes.count, count)
             let ids = AlertGenerator.evaluateQuotaAlerts(providers: [row]).compactMap { $0["id"] as? String }
             XCTAssertEqual(ids.count, count)
-            for id in ids { XCTAssertEqual(prefixes.filter { id.hasPrefix($0) }.count, 1, id) }
+            XCTAssertEqual(Set(ids.compactMap(AlertGenerator.quotaWindowKey)), Set(prefixes))
         }
         // Two windows of one name: the fuller, and only from a current reading.
         let now = Date()
@@ -833,6 +885,18 @@ final class NotificationSettingsTests: XCTestCase {
                 AlertGenerator.quotaReadings(of: [provider(tiers)], now: now)["quota-OpenRouter-Weekly-"])
             XCTAssertEqual(reading.used, 90)
             XCTAssertEqual(reading.reset, sharedISO8601Parse(soon))
+        }
+        // As full as each other: the one that has a reset time, and the last.
+        let later = sharedISO8601Formatter.string(from: now.addingTimeInterval(7200))
+        let even = [nil, later, soon].map { TierDTO(name: "Weekly", quota: 100, remaining: 10, reset_time: $0) }
+        for tiers in [even, even.reversed()] {
+            XCTAssertEqual(
+                AlertGenerator.quotaReadings(of: [provider(tiers)], now: now)["quota-OpenRouter-Weekly-"]?.reset,
+                sharedISO8601Parse(later))
+        }
+        // No limit's alert.
+        for id in ["quota-Claude", "quota-Claude-Weekly", "session-1", "cpu-80"] {
+            XCTAssertNil(AlertGenerator.quotaWindowKey(ofAlertID: id), id)
         }
     }
 }

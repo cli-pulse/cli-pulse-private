@@ -55,10 +55,9 @@ public enum AlertSuppression {
         _ entries: [String: Entry], to readings: [String: (used: Int, reset: Date?)]
     ) -> [String: Entry] {
         var bound = entries
-        for (id, entry) in entries where entry.isPermanent && id.hasPrefix("quota-") {
-            // "quota-<provider>-<limit>-<threshold>"; a name may have a "-" too.
-            guard let dash = id.lastIndex(of: "-"), let threshold = Int(id[id.index(after: dash)...]),
-                  let reading = readings[String(id[...dash])] else { continue }
+        for (id, entry) in entries where entry.isPermanent {
+            guard let window = AlertGenerator.quotaWindowKey(ofAlertID: id), let threshold = Int(id.dropFirst(window.count)),
+                  let reading = readings[window] else { continue }
             if reading.used < threshold {
                 bound[id] = nil
             } else if let reset = reading.reset {
