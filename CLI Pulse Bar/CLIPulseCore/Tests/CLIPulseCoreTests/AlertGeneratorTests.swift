@@ -206,10 +206,10 @@ final class AlertGeneratorTests: XCTestCase {
     // MARK: - generate(): long-run session rule
 
     /// A session the way `LocalScanner.scan()` writes it, the only kind the
-    /// LoginItem helper passes: `local-<pid>`, a request per 45 s of runtime,
+    /// LoginItem helper passes: `local-<pid>-<start>`, a request per 45 s of runtime,
     /// so five hours is 400.
     private func makeLocalScannerSession(
-        id: String = "\(LocalScanner.sessionIDPrefix)4242", hours: Int = 5
+        id: String = "\(LocalScanner.sessionIDPrefix)4242-1776661200", hours: Int = 5
     ) -> SessionRecord {
         let runtime = hours * 3600
         return SessionRecord(
@@ -248,7 +248,7 @@ final class AlertGeneratorTests: XCTestCase {
     func testLongRunAlertSkipsALocalScannerSession() {
         let snap = DeviceMetrics.Snapshot(cpuUsage: 10, memoryUsage: 40)
         let scanned = makeLocalScannerSession()
-        XCTAssertEqual(scanned.id, "local-4242", "LocalScanner's ids changed; recheck the rule's skip")
+        XCTAssertEqual(scanned.id, "local-4242-1776661200", "LocalScanner's ids changed; recheck the rule's skip")
         XCTAssertEqual(scanned.requests, 400, "the session is not at the threshold; this test checks less than it says")
 
         let alerts = AlertGenerator.generate(device: snap, sessions: [scanned])

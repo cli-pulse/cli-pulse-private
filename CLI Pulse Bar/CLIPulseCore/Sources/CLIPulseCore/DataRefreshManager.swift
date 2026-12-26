@@ -70,6 +70,9 @@ internal final class DataRefreshManager {
         /// and without it a card kept for its reason (`keepsTheCard`) would go
         /// for that refresh.
         var collectorOutcomes: [ProviderKind: CollectorOutcome] = [:]
+        /// 1.68: the name this Mac's helper was paired under, which its rows in
+        /// the account carry. Nil when it is not paired, and not on a Mac.
+        var pairedDeviceName: String? = nil
     }
 
     struct RefreshPayload {
@@ -1141,6 +1144,7 @@ internal final class DataRefreshManager {
                 cloudSessions: sessionData,
                 candidates: costScanData.activeSessionCandidates,
                 deviceName: deviceName,
+                pairedName: context.pairedDeviceName,
                 now: now
             )
             let mergedSessions = resolution.merged
@@ -2554,13 +2558,25 @@ internal final class DataRefreshManager {
     /// don't lie about activity. The result is always the concrete session list to
     /// display; callers should also use `.isEmpty` to gate the "No AI tools detected"
     /// risk signal.
+    ///
+    /// 1.68: a scan row whose log is known has the log's figures, as on a paired
+    /// Mac. A log that no process was found for has no row beside the scan's.
     nonisolated static func resolveLocalSessions(
         scannerSessions: [SessionRecord],
         scanResult: CostUsageScanResult,
         deviceName: String,
         now: Date
     ) -> [SessionRecord] {
-        if !scannerSessions.isEmpty { return scannerSessions }
+        if !scannerSessions.isEmpty {
+            let rows = SessionFreshnessFilter.oneRowForEachSession(
+                cloudFresh: scannerSessions,
+                mainLogs: CostUsageScanner.synthesizeSessions(
+                    candidates: scanResult.activeSessionCandidates.filter { !$0.isSubagent },
+                    now: now, deviceName: deviceName),
+                subagentLogs: [],
+                thisMac: Set(scannerSessions.map(\.device_name)))
+            return rows.cloud + rows.local.filter(\.isConfirmedLogRow)
+        }
         guard !scanResult.activeSessionCandidates.isEmpty else { return [] }
         return CostUsageScanner.synthesizeSessions(
             candidates: scanResult.activeSessionCandidates,
@@ -4860,7 +4876,12 @@ extension AppState {
     }
 
     func refreshContext() -> DataRefreshManager.Context {
-        DataRefreshManager.Context(
+        #if os(macOS)
+        let pairedDeviceName = HelperConfig.recordedDevice(runtimeEnvironment: runtimeEnvironment)?.name
+        #else
+        let pairedDeviceName: String? = nil
+        #endif
+        return DataRefreshManager.Context(
             isAuthenticated: isAuthenticated,
             isDemoMode: isDemoMode,
             isPaired: isPaired,
@@ -4883,7 +4904,8 @@ extension AppState {
             isLocalMode: isLocalMode,
             localScanConsent: localScanConsent,
             localScanConsentV2: localScanConsentV2,
-            collectorOutcomes: collectorOutcomes
+            collectorOutcomes: collectorOutcomes,
+            pairedDeviceName: pairedDeviceName
         )
     }
 

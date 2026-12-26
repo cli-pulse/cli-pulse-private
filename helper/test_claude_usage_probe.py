@@ -101,7 +101,8 @@ class ClaudeUsageProbeArgumentsTests(unittest.TestCase):
         # should turn off the same thing. If the app's setting changes (a
         # renamed key, say), this fails until the helper follows.
         text = APP_PROBE_SOURCE.read_text(encoding="utf-8")
-        match = re.search(r'"--settings",\s*#"(.*?)"#', text)
+        self.assertRegex(text, r'"--settings",\s*ownCheckSettings\b')
+        match = re.search(r'ownCheckSettings = #"(.*?)"#', text)
         self.assertIsNotNone(
             match, f"no --settings value found in {APP_PROBE_SOURCE.name}",
         )

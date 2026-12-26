@@ -96,8 +96,10 @@ final class ClaudeProjectAttributionTests: XCTestCase {
         try writeTranscript("\(appDir)/\(session)/subagents/agent-a1.jsonl", cwd: appCwd)
         try writeTranscript(
             "\(appDir)/\(session)/subagents/workflows/wf-7f3a/agent-b2.jsonl", cwd: appCwd)
-        let names = Set(scanCandidates().map(\.projectName))
-        XCTAssertEqual(names, ["my-app"])
+        let candidates = scanCandidates()
+        XCTAssertEqual(Set(candidates.map(\.projectName)), ["my-app"])
+        XCTAssertEqual(candidates.count, 3)
+        XCTAssertEqual(candidates.filter { !$0.isSubagent }.map(\.sessionId), [session], "the two subagents are not told apart")
     }
 
     // MARK: - Where the label comes from

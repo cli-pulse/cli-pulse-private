@@ -67,7 +67,7 @@ final class SessionFreshnessTierTests: XCTestCase {
 
     func test_local_scanner_session_is_classified_like_a_proc_one() {
         // LocalScanner's rows (the Developer ID app and the LoginItem
-        // helper) are `local-<pid>`. They read "Recent activity" while
+        // helper) are `local-<pid>-<start>`. They read "Recent activity" while
         // the classifier tested for `proc-` alone.
         let now = referenceNow
         XCTAssertEqual(C.classify(make(id: "local-12345", ageSeconds: 30, now: now), now: now), .activeProcess)

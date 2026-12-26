@@ -7,6 +7,16 @@ final class LocalScannerTests: XCTestCase {
 
     private let scanner = LocalScanner.shared
 
+    private let liveSecret = LocalScanner.loadProjectHashSecret
+    override func setUp() {
+        super.setUp()
+        LocalScanner.loadProjectHashSecret = { Data(repeating: 7, count: 32) }
+    }
+    override func tearDown() {
+        LocalScanner.loadProjectHashSecret = liveSecret
+        super.tearDown()
+    }
+
     // MARK: - No match
 
     func testNoMatchReturnsNil() {
@@ -155,21 +165,16 @@ final class LocalScannerTests: XCTestCase {
     /// Claude Code / Codex CLI / Gemini CLI etc. often run as
     /// `/usr/local/bin/node /path/to/tool.js …`. Historical `proc_pidpath`
     /// returned only `/usr/local/bin/node`, which matched nothing and left
-    /// `public.sessions` empty on Supabase. With the argv-concatenated
-    /// command string, the `\bclaude\b` / `\bcodex\b` patterns inside the
-    /// script path must now match.
-    func testNodeLaunchedCodexMatches() {
-        let cmd = "/usr/local/bin/node /Users/jason/.claude/plugins/cache/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs serve"
-        let result = scanner.detectProvider(cmd)
-        XCTAssertEqual(result?.0, "Codex")
-        XCTAssertEqual(result?.1, "high")
+    /// `public.sessions` empty on Supabase. The script names the tool, but not
+    /// the folders it is in: a plugin's broker is no session.
+    private func provider(ofNodeScript script: String) -> String? {
+        let names = LocalScanner.programNames(path: "/usr/local/bin/node", arguments: ["node", script, "serve"])
+        return scanner.detectProvider(names.joined(separator: " "))?.0
     }
 
     func testNodeLaunchedClaudeCodeMatches() {
-        let cmd = "/opt/homebrew/bin/node /Users/jason/.claude/local/node_modules/@anthropic-ai/claude-code/cli.js --print"
-        let result = scanner.detectProvider(cmd)
-        XCTAssertEqual(result?.0, "Claude")
-        XCTAssertEqual(result?.1, "high")
+        XCTAssertEqual(provider(ofNodeScript: "/Users/tester/.claude/local/node_modules/@anthropic-ai/claude-code/cli.js"), "Claude")
+        XCTAssertNil(provider(ofNodeScript: "/Users/tester/.claude/plugins/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs"))
     }
 
     // MARK: - processArgs(pid:)
@@ -216,17 +221,16 @@ final class LocalScannerTests: XCTestCase {
         XCTAssertEqual(seconds, expected, accuracy: expected * 0.1)
     }
 
-    /// A process whose start the kernel did not give is listed as a minute old,
-    /// and that minute must not be taken for its age: its CPU time is its whole
-    /// life's. And as the made-up start moves with every scan, the alert would
-    /// come back each time under another id.
+    /// `ageAndCPU` takes a process without a start for a minute old
+    /// (`listProcesses` leaves such a process out since 1.68), and that minute
+    /// must not be taken for its age: its CPU time is its whole life's.
     func testAProcessOfUnknownAgeRaisesNoCPUAlert() {
         let now = 1_800_000_000
         // At least an hour on each core.
         let cpuTime = UInt64(ProcessInfo.processInfo.processorCount) * 3_600_000_000_000
         func alerts(startedAt: Int?) -> [String] {
             let (age, cpu) = LocalScanner.ageAndCPU(startedAt: startedAt, now: now, cpuTime: cpuTime)
-            XCTAssertEqual(age, 60, "what its row shows")
+            XCTAssertEqual(age, 60)
             let session = SessionRecord(
                 id: "local-4242", name: "claude", provider: "Claude", project: "demo", device_name: "mac",
                 started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(now - age))),
@@ -244,12 +248,95 @@ final class LocalScannerTests: XCTestCase {
 
     // MARK: - The whole scan, over one process
 
-    /// Runs `check` while the process list holds one real process, whose
-    /// command line names Claude.
+    /// Runs `check` while the process list holds one real process: `/bin/cat`,
+    /// started as `claude`, in `folder`.
     ///
-    /// It waits for the script's first output: `/bin/sh` starts by becoming
-    /// `bash`, and the kernel gives no command line while it does.
-    private func withOneClaudeProcess(_ check: (pid_t) throws -> Void) throws {
+    /// It waits until a byte comes back: the kernel gives no command line while
+    /// a program starts.
+    private func withOneClaudeProcess(in folder: URL? = nil, _ check: (pid_t) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clipulse-scan-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let link = directory.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/bin/cat")
+
+        let process = Process()
+        process.executableURL = link
+        process.currentDirectoryURL = folder
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        defer { process.terminate(); process.waitUntilExit() }
+        input.fileHandleForWriting.write(Data([10]))
+        XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 1).count, 1, "the process did not start")
+
+        let pid = process.processIdentifier
+        try withProcessList([pid]) { try check(pid) }
+    }
+
+    /// Runs `check` while the kernel's list is `pids`, reported as `count` of
+    /// them.
+    private func withProcessList(_ pids: [pid_t], count: Int32? = nil, _ check: () throws -> Void) rethrows {
+        let saved = LocalScanner.procListAllPidsImpl
+        defer { LocalScanner.procListAllPidsImpl = saved }
+        LocalScanner.procListAllPidsImpl = { buffer, _ in
+            for (index, pid) in pids.enumerated() { buffer?[index] = pid }
+            return (count ?? Int32(pids.count), 0)
+        }
+        try check()
+    }
+
+    private func kernelStart(of pid: pid_t) throws -> Int {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        XCTAssertEqual(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size), size)
+        return Int(info.pbi_start_tvsec)
+    }
+
+    /// `proc_listallpids` returns how many pids it wrote, newest first. It was
+    /// taken for bytes, so only the newest quarter was read and a session went
+    /// missing as soon as enough programs had started after it.
+    func testTheOldestProcessOfTheListIsFound() throws {
+        try withOneClaudeProcess { pid in
+            withProcessList([pid_t](repeating: getpid(), count: 7) + [pid]) {
+                XCTAssertEqual(scanner.scan().sessions.map(\.provider), ["Claude"], "the end of the list was not read")
+            }
+            // A list longer than the buffer is cut, never read past its end.
+            withProcessList([pid], count: 100_000) {
+                XCTAssertEqual(scanner.scan().sessions.count, 1)
+            }
+        }
+    }
+
+    /// An update removes the file of a program that goes on running. The kernel
+    /// then has no path for it, but still the one it was started by.
+    func testASessionWhoseProgramWasRemovedIsFound() throws {
+        let saved = LocalScanner.procPidPathImpl
+        defer { LocalScanner.procPidPathImpl = saved }
+        try withOneClaudeProcess { _ in
+            LocalScanner.procPidPathImpl = { _, _, _ in 0 }
+            XCTAssertEqual(scanner.scan().sessions.map(\.provider), ["Claude"])
+            let path = try XCTUnwrap(scanner.listProcesses(nowEpoch: 2_000_000_000).first?.path)
+            XCTAssertTrue(path.hasPrefix("/") && path.hasSuffix("/claude"), path)
+        }
+    }
+
+    /// The id is the process and its start: the account keeps an id's project
+    /// and provider, so another process given the same pid needs another id.
+    func testASessionsIdIsItsPidAndStartInEveryScan() throws {
+        try withOneClaudeProcess { pid in
+            let started = try kernelStart(of: pid)
+            // The first scan is often in the process's first second, in which
+            // `started_at` is a second early.
+            XCTAssertEqual(scanner.scan().sessions.map(\.id), ["local-\(pid)-\(started)"])
+            while Int(Date().timeIntervalSince1970) < started + 2 { Thread.sleep(forTimeInterval: 0.05) }
+            XCTAssertEqual(scanner.scan().sessions.map(\.id), ["local-\(pid)-\(started)"], "the next scan gave it another id")
+        }
+    }
+
+    func testAToolsNameInAnArgumentIsNoSession() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "echo; read line", "claude"]
@@ -259,15 +346,32 @@ final class LocalScannerTests: XCTestCase {
         try process.run()
         defer { process.terminate() }
         XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 1).count, 1, "the script did not start")
-
-        let saved = LocalScanner.procListAllPidsImpl
-        defer { LocalScanner.procListAllPidsImpl = saved }
-        let pid = process.processIdentifier
-        LocalScanner.procListAllPidsImpl = { buffer, _ in
-            buffer?.pointee = pid
-            return (Int32(MemoryLayout<pid_t>.size), 0)
+        withProcessList([process.processIdentifier]) {
+            XCTAssertEqual(scanner.listProcesses(nowEpoch: 2_000_000_000).map(\.arguments.last), ["claude"],
+                           "the process is not in the list; this test checks nothing")
+            XCTAssertEqual(scanner.scan().sessions.map(\.name), [])
         }
-        try check(pid)
+    }
+
+    /// What the grouping rests on: the parent, the start and the terminal. And
+    /// another user's process, here launchd, is none of ours.
+    func testTheKernelsAccountOfAProcess() throws {
+        try withOneClaudeProcess { pid in
+            let terminal = open("/dev/tty", O_RDONLY | O_NOCTTY)
+            defer { if terminal >= 0 { close(terminal) } }
+            let started = try kernelStart(of: pid)
+            try withProcessList([1, pid]) {
+                let rows = scanner.listProcesses(nowEpoch: started + 90)
+                XCTAssertEqual(rows.map(\.pid), [pid])
+                let row = try XCTUnwrap(rows.first)
+                XCTAssertEqual(row.ppid, getpid())
+                XCTAssertEqual(row.startedAt, started)
+                XCTAssertEqual(row.age, 90)
+                XCTAssertEqual(row.hasTerminal, terminal >= 0)
+                XCTAssertEqual(row.path, "/bin/cat")
+                XCTAssertEqual(row.arguments.map { ($0 as NSString).lastPathComponent }, ["claude"])
+            }
+        }
     }
 
     /// A session that has run a moment, without a cost, and a provider row that
@@ -278,7 +382,8 @@ final class LocalScannerTests: XCTestCase {
             let result = scanner.scan()
 
             let session = try XCTUnwrap(result.sessions.first, "the scan did not list the process")
-            XCTAssertEqual(session.id, "local-\(pid)")
+            XCTAssertTrue(session.id.hasPrefix("local-\(pid)-"), session.id)
+            XCTAssertEqual(session.name, "claude")
             XCTAssertEqual(session.provider, "Claude")
             XCTAssertEqual(session.total_usage, 500, "the floor; it has run a moment")
             XCTAssertEqual(session.estimated_cost, 0)
@@ -303,10 +408,7 @@ final class LocalScannerTests: XCTestCase {
     /// than a second must not move it, or the same process gets a second alert.
     func testAProcessKeepsItsStartHoweverLongTheScanTakes() throws {
         try withOneClaudeProcess { pid in
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-            XCTAssertEqual(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size), size)
-            let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
+            let started = Date(timeIntervalSince1970: TimeInterval(try kernelStart(of: pid)))
             let expected = [sharedISO8601Formatter.string(from: started)]
             // A process is taken to have run for at least a second.
             while Date().timeIntervalSince(started) < 1 { Thread.sleep(forTimeInterval: 0.05) }
@@ -321,109 +423,61 @@ final class LocalScannerTests: XCTestCase {
         }
     }
 
-    // MARK: - LocalScanner rough-edges (2026-04-25 iter1)
+    // MARK: - A session's project
 
-    /// The Claude desktop app installs a Chrome native-messaging host bridge
-    /// whose argv contains the literal string "Claude" plus the Chrome
-    /// extension id. The provider regex `\bclaude\b` would otherwise create a
-    /// zombie "Claude" session for the bridge — `shouldIgnore` must catch it.
-    func testChromeNativeHostBridgeIgnored() {
-        let nativeHostCommand =
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper " +
-            "--type=utility " +
-            "/Applications/Claude.app/Contents/Resources/nativehost/chrome-native-host " +
-            "fcoeoabgfenejglbffodgkkbkcdhcgfn"
-        XCTAssertTrue(
-            scanner.shouldIgnore(nativeHostCommand),
-            "Claude Chrome native-host bridge must be ignored"
-        )
-
-        let bundleIdForm = "node /opt/homebrew/Cellar/com.anthropic.claude.nativehost/host.js"
-        XCTAssertTrue(
-            scanner.shouldIgnore(bundleIdForm),
-            "com.anthropic.claude.nativehost bundle id must be ignored"
-        )
-
-        let appPathForm = "/Applications/Claude.app/Contents/Helpers/nativehost arg"
-        XCTAssertTrue(
-            scanner.shouldIgnore(appPathForm),
-            "Claude.app/.../nativehost path form must be ignored"
-        )
+    /// The session `scan()` gives of a process that runs in `folder`.
+    private func session(runningIn folder: URL) throws -> SessionRecord {
+        var found: SessionRecord?
+        try withOneClaudeProcess(in: folder) { _ in found = scanner.scan().sessions.first }
+        return try XCTUnwrap(found)
     }
 
-    /// Real `claude` CLI invocations from inside `Claude.app/Contents/Resources`
-    /// must NOT be swept up by the native-host ignore rules. We deliberately
-    /// scoped the patterns to `nativehost` / extension id to avoid this.
-    func testClaudeCLIInsideAppBundleStillCounted() {
-        let cliCommand = "/Applications/Claude.app/Contents/Resources/cli/claude --project /Users/jason/work"
-        XCTAssertFalse(
-            scanner.shouldIgnore(cliCommand),
-            "claude CLI bundled with the desktop app must NOT be ignored"
-        )
+    /// A session's project is the folder it runs in, and its hash that of the
+    /// repository around it.
+    func testASessionsProjectIsTheFolderItRunsIn() throws {
+        let repository = FileManager.default.temporaryDirectory.appendingPathComponent("shop-\(UUID().uuidString)")
+        let app = repository.appendingPathComponent("web app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+
+        let plain = try session(runningIn: app)
+        XCTAssertEqual(plain.project, "web app")
+        XCTAssertNil(plain.project_hash)
+
+        try FileManager.default.createDirectory(at: repository.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let hash = UserSecret.projectHash(secret: Data(repeating: 7, count: 32), absolutePath: repository.path)
+        for (folder, name) in [(repository, repository.lastPathComponent), (app, "web app")] {
+            let session = try session(runningIn: folder)
+            XCTAssertEqual(session.project, name)
+            XCTAssertEqual(session.project_hash, hash)
+        }
     }
 
-    /// Node-launched broker scripts often live in a version directory
-    /// (e.g. `…/codex/1.0.1/scripts/app-server-broker.mjs`). The label must
-    /// not be the version dir, the `scripts` dir, or the `.mjs` filename.
-    func testGuessProjectRejectsVersionDirAndScriptLeaf() {
-        let cmd = "node /Users/jason/.claude/plugins/cache/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs --port 9000"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "1.0.1")
-        XCTAssertNotEqual(label, "scripts")
-        XCTAssertNotEqual(label, "app-server-broker.mjs")
-        // `codex` is the first acceptable basename when walking up past
-        // version + reserved-name dirs. (`openai-codex` would also pass, but
-        // the leaf-walk only goes two hops; this asserts what the algorithm
-        // currently produces, not the only label that would be acceptable.)
-        XCTAssertNotEqual(label, "unknown", "should find SOME human-friendly label, got 'unknown'")
+    /// The home folder's name is the user's account name: it is not sent as a
+    /// project.
+    func testASessionInTheHomeFolderHasNoProject() throws {
+        for folder in [NSHomeDirectory(), "/"] {
+            let session = try session(runningIn: URL(fileURLWithPath: folder))
+            XCTAssertEqual(session.project, SessionRecord.scanRowUnknownProject, folder)
+            XCTAssertNil(session.project_hash)
+        }
+        XCTAssertEqual(LocalScanner.project(ofFolder: "/Users/tester/", home: "/Users/tester"), "unknown")
+        XCTAssertEqual(LocalScanner.project(ofFolder: "/Users/tester/shop", home: "/Users/tester"), "shop")
     }
 
-    /// `broker.pid` is a runtime sidecar — the project label must reject it
-    /// outright via the suffix list (`.pid`).
-    func testGuessProjectRejectsPidSidecar() {
-        let cmd = "/usr/local/bin/codex /Users/jason/.codex/broker.pid"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "broker.pid")
-        XCTAssertNotEqual(label, ".codex", "hidden dotdir must not be the label either")
-    }
+    /// The nearest marker names the root; the home folder's own (a
+    /// repository of dotfiles) and those above it do not.
+    func testTheProjectRootIsTheNearestMarkerBelowTheHomeFolder() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("clipulse-test-home-\(UUID().uuidString)")
+        let cli = home.appendingPathComponent("shop/packages/cli")
+        try FileManager.default.createDirectory(at: cli, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
 
-    /// When `guessProjectRoot` finds a repo marker, the call site uses that
-    /// directory's basename as the project label. This is a behavioural test
-    /// using a tmp directory containing `.git`.
-    func testRepoMarkerBasenameIsPreferred() throws {
-        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("clipulse-test-repo-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmpRoot) }
-
-        let gitMarker = tmpRoot.appendingPathComponent(".git")
-        try FileManager.default.createDirectory(at: gitMarker, withIntermediateDirectories: true)
-
-        // Plant a node script under the tmp repo and verify guessProjectRoot
-        // walks up to it.
-        let scriptDir = tmpRoot.appendingPathComponent("packages/cli")
-        try FileManager.default.createDirectory(at: scriptDir, withIntermediateDirectories: true)
-        let scriptPath = scriptDir.appendingPathComponent("entry.js").path
-
-        let cmd = "node \(scriptPath)"
-        let root = scanner.guessProjectRoot(cmd)
-        XCTAssertEqual(root, tmpRoot.path, "guessProjectRoot must return the dir containing .git")
-        XCTAssertEqual(
-            (root.map { ($0 as NSString).lastPathComponent }) ?? "",
-            tmpRoot.lastPathComponent,
-            "basename of the repo root is the preferred project label"
-        )
-    }
-
-    /// `/Applications/Claude.app/Contents/MacOS/Claude` is an app bundle
-    /// dead-end — Claude/MacOS/Contents are reserved infra names and must
-    /// not become the project label. Falls through to `unknown`.
-    func testGuessProjectRejectsAppBundleLeaf() {
-        let cmd = "/Applications/Claude.app/Contents/MacOS/Claude"
-        let label = scanner.guessProject(cmd)
-        XCTAssertNotEqual(label, "Claude")
-        XCTAssertNotEqual(label, "MacOS")
-        XCTAssertNotEqual(label, "Contents")
-        XCTAssertEqual(label, "unknown", "Claude.app is a dead-end for project labelling")
+        XCTAssertNil(scanner.guessProjectRoot(cli.path, home: home.path))
+        XCTAssertEqual(scanner.guessProjectRoot(cli.path, home: "/Users/tester"), home.path, "control: another home")
+        try Data().write(to: home.appendingPathComponent("shop/package.json"))
+        XCTAssertEqual(scanner.guessProjectRoot(cli.path, home: home.path), home.appendingPathComponent("shop").path)
     }
 
     // MARK: - proc_listallpids classification (sandbox-denied / no-visible-pids)
@@ -473,6 +527,11 @@ final class LocalScannerTests: XCTestCase {
         LocalScanner.procListAllPidsImpl = { _, _ in (0, 0) }
         let result = scanner.scan()
         XCTAssertTrue(result.sessions.isEmpty)
+
+        // What the App Store sandbox's denial looks like: libproc gives a
+        // failure as 0 pids.
+        LocalScanner.procListAllPidsImpl = { _, _ in (0, EPERM) }
+        XCTAssertTrue(scanner.scan().isEmpty)
     }
 }
 

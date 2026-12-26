@@ -98,6 +98,7 @@ public struct CostUsageScanResult: Sendable {
         public let totalTokens: Int       // input + output (matches "I/O tokens" UI)
         public let totalCost: Double
         public let messageCount: Int      // assistant-message count for Claude; 0 for Codex
+        public let isSubagent: Bool       // a log of work its session gave away, not the session's own
 
         public init(
             provider: String,
@@ -108,7 +109,8 @@ public struct CostUsageScanResult: Sendable {
             lastModified: Date,
             totalTokens: Int,
             totalCost: Double,
-            messageCount: Int
+            messageCount: Int,
+            isSubagent: Bool = false
         ) {
             self.provider = provider
             self.filePath = filePath
@@ -119,6 +121,7 @@ public struct CostUsageScanResult: Sendable {
             self.totalTokens = totalTokens
             self.totalCost = totalCost
             self.messageCount = messageCount
+            self.isSubagent = isSubagent
         }
     }
 
@@ -2755,7 +2758,8 @@ public enum CostUsageScanner {
                     lastModified: mtime,
                     totalTokens: totals.input + totals.output,
                     totalCost: cost,
-                    messageCount: 0
+                    messageCount: 0,
+                    isSubagent: usage?.codex?.isSubagent == true
                 ))
             }
         }
@@ -2872,7 +2876,8 @@ public enum CostUsageScanner {
                     lastModified: mtime,
                     totalTokens: totals.input + totals.output,
                     totalCost: totals.cost,
-                    messageCount: totals.messages
+                    messageCount: totals.messages,
+                    isSubagent: path.contains("/subagents/")
                 ))
             }
         }
@@ -3013,7 +3018,8 @@ public enum CostUsageScanner {
     /// Convert active-session candidates into `SessionRecord`s that the
     /// dashboard / Sessions tab can render. Used by `DataRefreshManager`
     /// when `LocalScanner.shared.scan()` returns no sessions because
-    /// `proc_listallpids` was denied by the App Store sandbox.
+    /// `proc_listallpids` was denied by the App Store sandbox, and for the
+    /// figures of the sessions it does return.
     ///
     /// Dedup rule: keep at most one candidate per `(provider, sessionId)`,
     /// or per `(provider, filePath)` when `sessionId` is nil. Within a

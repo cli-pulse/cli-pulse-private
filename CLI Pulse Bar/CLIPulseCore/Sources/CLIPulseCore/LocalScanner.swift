@@ -5,8 +5,8 @@ import os
 
 /// Scans local processes to detect running AI coding tools.
 ///
-/// This is **process-detection only** — it finds running processes whose command
-/// lines match known AI tool patterns.  It does NOT perform provider-native
+/// This is **process-detection only** — it finds the running processes that are
+/// a known AI tool.  It does NOT perform provider-native
 /// collection (no real quota, remaining, tiers, or reset times).  All
 /// `ProviderUsage` instances produced here have `quota=nil` and `remaining=nil`.
 ///
@@ -20,8 +20,11 @@ import os
 public final class LocalScanner: @unchecked Sendable {
     public static let shared = LocalScanner()
 
-    /// Every session `scan()` returns has this prefix and its pid as its id
-    /// (`local-<pid>`). It is `SessionRecord.localScanIDPrefix`, which the
+    /// Every session `scan()` returns has this prefix, its pid and its start in
+    /// whole seconds as its id (`local-<pid>-<start>`; until 1.67 without the
+    /// start). The account keeps an id's project, provider and start as they
+    /// first came, so a pid that is given out again must not bring back an old
+    /// id. The prefix is `SessionRecord.localScanIDPrefix`, which the
     /// iPhone and iPad need as well (they read these rows from the cloud), so
     /// it lives there; `SessionRecord.isProcessScanRow` is how the alert rule,
     /// the Sessions tab's tier and its hidden figures tell a scan row from
@@ -36,6 +39,10 @@ public final class LocalScanner: @unchecked Sendable {
     // Patterns for process-based detection of running AI coding tools.
     // NOTE: This is process scanning only — it detects running processes, not
     // provider-native quota/usage data. All results have quota=nil, remaining=nil.
+    //
+    // They are matched against what a process itself is (`programNames`). Until
+    // 1.67 it was the whole command line, so an editor, `grep claude` or a
+    // server with "claude" in a path counted as a session.
     //
     // Order matters: more-specific patterns must come before less-specific ones
     // for the same keyword.
@@ -88,24 +95,22 @@ public final class LocalScanner: @unchecked Sendable {
         ("Volcano Engine", #"\bvecli\b|\bvolcengine\b|\bdoubao\b|\bvolcano[\s_-]?engine\b|\bark\b.*\bvolc"#, "high"),
     ]
 
+    /// Matched against the same names: a pattern for an argument or a folder
+    /// finds nothing here (`isToolProcess` looks at those).
     private static let ignoredPatterns: [String] = [
         #"crashpad"#,
-        #"--type=renderer"#,
-        #"--type=gpu-process"#,
-        #"--utility-sub-type"#,
         #"codex helper"#,
         #"electron framework"#,
-        #"\.vscode-server"#,
-        #"--ms-enable-electron"#,
-        #"node_modules/\.bin"#,
-        // The Claude desktop app installs a Chrome native-messaging host bridge
-        // whose argv contains the literal "Claude" plus the Chrome extension id.
-        // Our `\bclaude\b` provider regex would otherwise create a zombie
-        // "Claude" session for the bridge — it's not a coding CLI.
+        // The Claude desktop app's bridge to Chrome is not a coding CLI.
         #"chrome-native-host"#,
-        #"fcoeoabgfenejglbffodgkkbkcdhcgfn"#,
         #"com\.anthropic\.claude\.nativehost"#,
-        #"Claude\.app/Contents/.*/nativehost"#,
+        // Programs that carry a tool's name and are no session: MCP servers,
+        // Codex's Computer Use, the brokers its editor plugins start, and an
+        // editor's language server (`copilot-language-server`).
+        #"\bmcp\b"#,
+        #"codex computer use"#,
+        #"app-server-(broker|launcher)"#,
+        #"language[-_]server"#,
     ]
 
     private static let confidenceRank: [String: Int] = ["high": 3, "medium": 2, "low": 1]
@@ -128,7 +133,7 @@ public final class LocalScanner: @unchecked Sendable {
 
     /// Override only in unit tests. Receives the buffer + bufsize that
     /// `listProcesses()` was about to hand to `proc_listallpids`; returns
-    /// `(bytesWritten, errno)` to feed back into the classification logic.
+    /// `(number of pids, errno)` to feed back into the classification logic.
     /// Production callers always go through `defaultProcListAllPids`.
     nonisolated(unsafe) static var procListAllPidsImpl: (UnsafeMutablePointer<pid_t>?, Int32) -> (Int32, Int32) =
         LocalScanner.defaultProcListAllPids
@@ -137,9 +142,17 @@ public final class LocalScanner: @unchecked Sendable {
         _ buffer: UnsafeMutablePointer<pid_t>?,
         _ bufSize: Int32
     ) -> (Int32, Int32) {
-        let written = proc_listallpids(buffer, bufSize)
-        return (written, errno)
+        let pidCount = proc_listallpids(buffer, bufSize)
+        return (pidCount, errno)
     }
+
+    /// Override only in unit tests. The kernel's path of a running program: its
+    /// length, 0 when there is none.
+    nonisolated(unsafe) static var procPidPathImpl: (pid_t, UnsafeMutablePointer<CChar>, UInt32) -> Int32 =
+        { proc_pidpath($0, $1, $2) }
+
+    /// Override only in unit tests, which must not read the Keychain.
+    nonisolated(unsafe) static var loadProjectHashSecret: () -> Data? = { try? UserSecret.loadOrCreate() }
 
     // MARK: - Sandbox denial logging (once per process)
 
@@ -182,63 +195,35 @@ public final class LocalScanner: @unchecked Sendable {
         // the same in every scan: an alert's id is made from it
         // (`AlertGenerator.alertSessionIDSuffix`).
         let scannedAt = Int(Date().timeIntervalSince1970)
-        let rows = listProcesses(nowEpoch: scannedAt)
+        let found = Self.sessions(in: listProcesses(nowEpoch: scannedAt))
         var sessions: [SessionRecord] = []
         var sessionCPU: [String: Double] = [:]
         var providerSessions: [String: Int] = [:]
         let now = sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt)))
         let hostName = ProcessInfo.processInfo.hostName
 
-        // Track best match per PID to deduplicate
-        var bestByPID: [String: (provider: String, confidence: String, row: ProcessRow)] = [:]
-
-        for row in rows {
-            guard !shouldIgnore(row.command) else { continue }
-            guard let (provider, confidence) = detectProvider(row.command) else { continue }
-
-            if let existing = bestByPID[row.pid] {
-                let existingRank = Self.confidenceRank[existing.confidence] ?? 0
-                let newRank = Self.confidenceRank[confidence] ?? 0
-                if newRank > existingRank {
-                    bestByPID[row.pid] = (provider, confidence, row)
-                }
-            } else {
-                bestByPID[row.pid] = (provider, confidence, row)
-            }
-        }
-
         // Load the per-device secret only when a detected session could use
         // it. Empty/denied process scans must not touch Keychain at all.
-        let secret: Data? = bestByPID.isEmpty
-            ? nil
-            : (try? UserSecret.loadOrCreate())
+        let secret: Data? = found.isEmpty ? nil : Self.loadProjectHashSecret()
 
-        for (pid, match) in bestByPID {
-            let row = match.row
-            let elapsed = elapsedToSeconds(row.etime)
-            let cpu = Double(row.pcpu) ?? 0
+        for (root, members) in found {
+            let names = Self.programNames(path: root.path, arguments: root.arguments)
+            guard let (provider, confidence) = detectProvider(names.joined(separator: " ")) else { continue }
+            let elapsed = max(1, root.age)
+            let cpu = Self.cpu(of: members, root: root)
             let usage = max(500, Int(Double(elapsed) * 1.5))
-            // Prefer the basename of the discovered project root when a repo
-            // marker (.git/package.json/...) was found nearby — that's strictly
-            // a better label than what `guessProject` can derive from argv
-            // alone, especially for node-launched CLIs whose argv is full of
-            // version dirs and runtime sidecars. Fall back to argv-based
-            // inference when no marker is present.
-            let projectRoot: String? = guessProjectRoot(row.command)
-            let project: String = projectRoot
-                .map { ($0 as NSString).lastPathComponent }
-                .flatMap { $0.isEmpty ? nil : $0 }
-                ?? guessProject(row.command)
+            let folder = Self.workingFolder(of: root.pid)
+            let projectRoot = folder.flatMap { guessProjectRoot($0) }
             let projectHash: String? = {
                 guard let secret, let root = projectRoot else { return nil }
                 return UserSecret.projectHash(secret: secret, absolutePath: root)
             }()
 
             let session = SessionRecord(
-                id: "\(Self.sessionIDPrefix)\(pid)",
-                name: prettyName(row.command),
-                provider: match.provider,
-                project: project,
+                id: "\(Self.sessionIDPrefix)\(root.pid)-\(root.startedAt)",
+                name: names.first { detectProvider($0) != nil }.map { String($0.prefix(30)) } ?? provider,
+                provider: provider,
+                project: Self.project(ofFolder: folder),
                 device_name: hostName,
                 started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(scannedAt - elapsed))),
                 last_active_at: now,
@@ -248,13 +233,13 @@ public final class LocalScanner: @unchecked Sendable {
                 cost_status: "normal",
                 requests: max(1, elapsed / 45),
                 error_count: 0,
-                collection_confidence: match.confidence,
+                collection_confidence: confidence,
                 project_hash: projectHash
             )
             sessions.append(session)
             sessionCPU[session.id] = cpu
 
-            providerSessions[match.provider, default: 0] += 1
+            providerSessions[provider, default: 0] += 1
         }
 
         let providers = providerSessions.map { (name, count) in
@@ -291,12 +276,19 @@ public final class LocalScanner: @unchecked Sendable {
 
     // MARK: - Process listing
 
-    private struct ProcessRow {
-        let pid: String
-        let pcpu: String
-        let pmem: String
-        let etime: String
-        let command: String
+    /// One of this user's processes, as the kernel describes it.
+    struct ProcessRow {
+        let pid: pid_t
+        let ppid: pid_t
+        /// The kernel's start of it, in whole seconds.
+        let startedAt: Int
+        /// Whether it has a controlling terminal.
+        let hasTerminal: Bool
+        let path: String
+        let arguments: [String]
+        /// `ageAndCPU`, at the time of the scan.
+        let age: Int
+        let cpu: Double
     }
 
     /// Lists running processes via libproc (in-process, no subprocess fork).
@@ -307,8 +299,8 @@ public final class LocalScanner: @unchecked Sendable {
     /// entirely and works in unsandboxed dev builds.
     ///
     /// **Sandbox caveat**: in the App Store sandbox profile, `proc_listallpids`
-    /// can return `< 0` with `errno = EPERM/EACCES` (call denied) or `0`
-    /// (no visible pids). Both are handled by returning an empty list here;
+    /// returns `0` with `errno = EPERM` (call denied): libproc gives every
+    /// failure as 0 pids. That, and a negative count, give an empty list here;
     /// callers should fall back to `CostUsageScanner.activeSessionCandidates`
     /// for evidence of recently-active AI sessions.
     ///
@@ -316,16 +308,18 @@ public final class LocalScanner: @unchecked Sendable {
     /// (Claude Code, Codex CLI, Gemini CLI, …) run as
     /// `/usr/local/bin/node /path/to/tool.js` — the executable is `node`, so
     /// pattern-matching on the path alone misses them. We additionally read
-    /// `KERN_PROCARGS2` via sysctl to get argv[0..n] and match on the full
-    /// command line, which is what the original `ps`-based scanner saw.
-    private func listProcesses(nowEpoch: Int) -> [ProcessRow] {
+    /// `KERN_PROCARGS2` via sysctl to get argv[0..n], for the name the program
+    /// was started by and for its script (`programNames`).
+    ///
+    /// Only this user's processes: `proc_pidinfo` gives nothing of another's.
+    /// `internal` so tests can read a row.
+    func listProcesses(nowEpoch: Int) -> [ProcessRow] {
         var pidBuf = [pid_t](repeating: 0, count: 8192)
         let bufSize = Int32(pidBuf.count * MemoryLayout<pid_t>.size)
-        let (bytesWritten, errnoCode) = Self.procListAllPidsImpl(&pidBuf, bufSize)
-        if bytesWritten < 0 {
-            // App Store sandbox typically returns EPERM/EACCES here. Log once
-            // at info so the user-visible Console isn't spammed every refresh
-            // tick (5–30 s cadence) with the same denial.
+        let (pidCount, errnoCode) = Self.procListAllPidsImpl(&pidBuf, bufSize)
+        if pidCount < 0 {
+            // Log a denial once at info so the user-visible Console isn't
+            // spammed every refresh tick (5–30 s cadence) with the same denial.
             if errnoCode == EPERM || errnoCode == EACCES {
                 Self.logSandboxDeniedOnce(errno: errnoCode)
             } else {
@@ -333,63 +327,60 @@ public final class LocalScanner: @unchecked Sendable {
             }
             return []
         }
-        if bytesWritten == 0 {
-            // The kernel returned successfully with an empty pid set. Common
-            // in MAS sandbox profiles that filter the result to "your own
-            // processes only". Treat as no-data, not error.
+        if pidCount == 0 {
+            // What the App Store sandbox's denial looks like, and an empty pid
+            // set. Treat as no-data, not error.
             Self.logNoVisiblePidsOnce()
             return []
         }
-        let count = Int(bytesWritten) / MemoryLayout<pid_t>.size
+        // The call returns how many pids it wrote, newest process first. Until
+        // 1.67 this took it for bytes and read the newest quarter of the list,
+        // so a session went missing once enough programs had started after it.
+        let count = min(Int(pidCount), pidBuf.count)
         var rows: [ProcessRow] = []
         rows.reserveCapacity(count)
 
         var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        var argumentBuf = Self.argumentBuffer()
         for i in 0..<count {
             let pid = pidBuf[i]
             guard pid > 0 else { continue }
-
-            pathBuf.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress, 0, Int(MAXPATHLEN)) }
-            let pathLen = proc_pidpath(pid, &pathBuf, UInt32(MAXPATHLEN))
-            guard pathLen > 0 else { continue }
-            let path = String(cString: pathBuf)
-            guard !path.isEmpty else { continue }
-
-            // Append argv so interpreters like `node`/`python` still show
-            // the script name we need to pattern-match on. Silent on
-            // failure — we just fall back to the path alone.
-            let fullCommand: String = {
-                guard let args = Self.processArgs(pid: pid), !args.isEmpty else {
-                    return path
-                }
-                // `path` is the canonical executable; argv[0] is how the
-                // caller invoked it (often a wrapper/symlink name like
-                // `claude`). Keep both so either can match a pattern.
-                let argvStr = args.joined(separator: " ")
-                return "\(path) \(argvStr)"
-            }()
 
             var bsd = proc_bsdinfo()
             let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.stride)
             let bsdRead = withUnsafeMutablePointer(to: &bsd) { ptr -> Int32 in
                 proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ptr, bsdSize)
             }
+            guard bsdRead == bsdSize, bsd.pbi_uid == getuid() else { continue }
+
+            pathBuf.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress, 0, Int(MAXPATHLEN)) }
+            let pathLen = Self.procPidPathImpl(pid, &pathBuf, UInt32(MAXPATHLEN))
+            // Nil while the program is still starting: its path decides.
+            let started = Self.processArgs(pid: pid, buffer: &argumentBuf)
+            // The kernel has no path for a program whose file an update removed
+            // while it runs: then it is the one the program was started by.
+            let path = pathLen > 0 ? String(cString: pathBuf) : started?.program ?? ""
+            guard !path.isEmpty else { continue }
 
             var taskInfo = proc_taskinfo()
             let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)
             let taskRead = withUnsafeMutablePointer(to: &taskInfo) { ptr -> Int32 in
                 proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ptr, taskSize)
             }
-            let (etime, pcpu) = Self.ageAndCPU(
-                startedAt: bsdRead == bsdSize ? Int(bsd.pbi_start_tvsec) : nil, now: nowEpoch,
+            let startedAt = Int(bsd.pbi_start_tvsec)
+            let (age, cpu) = Self.ageAndCPU(
+                startedAt: startedAt, now: nowEpoch,
                 cpuTime: taskRead == taskSize ? taskInfo.pti_total_user + taskInfo.pti_total_system : nil)
 
             rows.append(ProcessRow(
-                pid: "\(pid)",
-                pcpu: String(format: "%.1f", pcpu),
-                pmem: "0.0",
-                etime: Self.formatEtime(etime),
-                command: fullCommand
+                pid: pid,
+                ppid: pid_t(bitPattern: bsd.pbi_ppid),
+                startedAt: startedAt,
+                hasTerminal: bsd.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0,
+                path: path,
+                arguments: started?.arguments ?? [],
+                age: age,
+                cpu: cpu
             ))
         }
         Self.scanLogger.info("libproc enumeration: \(count) pids, \(rows.count) rows")
@@ -402,9 +393,10 @@ public final class LocalScanner: @unchecked Sendable {
     /// normalizes by core count before threshold comparison.
     ///
     /// `startedAt` and `cpuTime` (Mach time units) are nil when the kernel did
-    /// not give them. A process without a start is listed as a minute old, but
-    /// its CPU time is not divided by that minute. The figure without a start or
-    /// a CPU time is 1%, which raises no alert.
+    /// not give them. A process without a start (since 1.68 `listProcesses`
+    /// leaves it out) counts as a minute old, but its CPU time is not divided by
+    /// that minute. The figure without a start or a CPU time is 1%, which raises
+    /// no alert.
     static func ageAndCPU(startedAt: Int?, now: Int, cpuTime: UInt64?) -> (etime: Int, pcpu: Double) {
         let etime = startedAt.map { max(0, now - $0) } ?? 60
         var pcpu = 1.0
@@ -445,17 +437,29 @@ public final class LocalScanner: @unchecked Sendable {
     /// We return `argv[0..argc-1]`. Returns nil on sysctl failure (which
     /// happens for processes owned by other users — expected in sandbox).
     nonisolated static func processArgs(pid: pid_t) -> [String]? {
-        // Query the kernel's buffer size limit first.
+        var buffer = argumentBuffer()
+        return processArgs(pid: pid, buffer: &buffer)?.arguments
+    }
+
+    /// A buffer for the longest argument list the kernel allows (1 MB), empty
+    /// when it does not say. One serves a whole scan.
+    private nonisolated static func argumentBuffer() -> [CChar] {
         var argMax: Int32 = 0
         var argMaxSize = MemoryLayout<Int32>.size
         var argMaxMib: [Int32] = [CTL_KERN, KERN_ARGMAX]
         if sysctl(&argMaxMib, 2, &argMax, &argMaxSize, nil, 0) != 0 || argMax <= 0 {
-            return nil
+            return []
         }
+        return [CChar](repeating: 0, count: Int(argMax))
+    }
 
+    /// `argv`, and the `exec_path` before it: the path the program was started
+    /// by, which stays when its file is gone.
+    private nonisolated static func processArgs(
+        pid: pid_t, buffer: inout [CChar]
+    ) -> (program: String, arguments: [String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = Int(argMax)
-        var buffer = [CChar](repeating: 0, count: size)
+        var size = buffer.count
         let result = buffer.withUnsafeMutableBufferPointer { ptr -> Int32 in
             guard let base = ptr.baseAddress else { return -1 }
             return sysctl(&mib, 3, UnsafeMutableRawPointer(base), &size, nil, 0)
@@ -471,15 +475,15 @@ public final class LocalScanner: @unchecked Sendable {
                 argcBytes.copyMemory(from: UnsafeRawBufferPointer(rebasing: bufBytes.prefix(4)))
             }
         }
-        guard argc > 0 else { return [] }
 
-        // Walk past exec_path + padding, then collect `argc` strings.
+        // Read exec_path, walk past the padding, then collect `argc` strings.
         var cursor = MemoryLayout<Int32>.size
-
-        // Skip the exec_path C-string.
         while cursor < size, buffer[cursor] != 0 {
             cursor += 1
         }
+        let program = String(
+            decoding: buffer[MemoryLayout<Int32>.size..<cursor].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        guard argc > 0 else { return (program, []) }
         // Skip trailing NULs between exec_path and argv[0].
         while cursor < size, buffer[cursor] == 0 {
             cursor += 1
@@ -509,21 +513,144 @@ public final class LocalScanner: @unchecked Sendable {
                 cursor += 1
             }
         }
-        return args
+        return (program, args)
     }
 
-    private static func formatEtime(_ seconds: Int) -> String {
-        let days = seconds / 86400
-        let hours = (seconds % 86400) / 3600
-        let minutes = (seconds % 3600) / 60
-        let secs = seconds % 60
-        if days > 0 {
-            return String(format: "%d-%02d:%02d:%02d", days, hours, minutes, secs)
+    // MARK: - What a process is
+
+    private static let interpreterRegex = try? NSRegularExpression(
+        pattern: #"^(node|bun|deno|ruby|python[\d.]*)$"#, options: .caseInsensitive)
+
+    private static func fileName(_ path: String) -> String {
+        (path as NSString).lastPathComponent
+    }
+
+    /// Where an interpreter's script stands in its arguments: the first that is
+    /// no option. Nil for any other program, and for code given on the command
+    /// line.
+    private static func scriptIndex(path: String, arguments: [String]) -> Int? {
+        let program = fileName(path)
+        guard interpreterRegex?.firstMatch(
+            in: program, range: NSRange(program.startIndex..., in: program)) != nil else { return nil }
+        for (index, argument) in arguments.enumerated().dropFirst() where !argument.isEmpty {
+            if ["-c", "-e", "--eval", "-p"].contains(argument) { return nil }
+            if !argument.hasPrefix("-") { return index }
         }
-        if hours > 0 {
-            return String(format: "%02d:%02d:%02d", hours, minutes, secs)
+        return nil
+    }
+
+    /// The package a script under `node_modules` belongs to (`@openai/codex`),
+    /// or the command (`.bin/codex`).
+    private static func packageName(ofScript script: String) -> String? {
+        guard let modules = script.range(of: "/node_modules/", options: .backwards) else { return nil }
+        let parts = script[modules.upperBound...].split(separator: "/").map(String.init)
+        if parts.first == ".bin" { return parts.dropFirst().first }
+        return parts.prefix(parts.first?.hasPrefix("@") == true ? 2 : 1).joined(separator: "/")
+    }
+
+    /// What a process itself is, not what its command line mentions: its
+    /// program's file name, the name it was started by, and for an interpreter
+    /// its script's.
+    static func programNames(path: String, arguments: [String]) -> [String] {
+        var names = [fileName(path)]
+        if let startedAs = arguments.first { names.append(fileName(startedAs)) }
+        var files = [path]
+        if let index = scriptIndex(path: path, arguments: arguments) {
+            let script = arguments[index]
+            names.append(packageName(ofScript: script) ?? fileName(script))
+            files.append(script)
         }
-        return String(format: "%02d:%02d", minutes, secs)
+        // `claude/versions/2.1.0` is a program, `cursor-agent/versions/1/node`
+        // runs one: the folder has the tool's name.
+        for file in files {
+            guard let versions = file.range(of: "/versions/", options: .backwards) else { continue }
+            names.append(fileName(String(file[..<versions.lowerBound])))
+        }
+        // Ollama runs a loaded model in a program of llama.cpp's.
+        if names[0] == "llama-server", ([path] + arguments).contains(where: { $0.lowercased().contains("ollama") }) {
+            names.append("ollama")
+        }
+        var seen: Set<String> = []
+        return names.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// First arguments that make a tool's own program something else than a
+    /// session: Claude Code's bridge to Chrome, its background service
+    /// (whose `--bg-…` helpers are left out too), and an MCP server.
+    private static let noSessionArguments: Set<String> = ["--chrome-native-host", "daemon", "mcp", "mcp-server"]
+
+    /// Whether a process is an AI tool at work. A desktop app that is only open
+    /// is none, and neither are its parts; its own command-line tool is one, in
+    /// a terminal, and so is a model Ollama's app has loaded.
+    static func isToolProcess(_ row: ProcessRow, home: String = NSHomeDirectory()) -> Bool {
+        if row.arguments.contains(where: {
+            // A child of an Electron app, or a check CLI Pulse itself makes.
+            $0.hasPrefix("--type=") || $0 == ClaudeCLIPTYStrategy.ownCheckSettings
+        }) { return false }
+
+        let program = fileName(row.path)
+        let script = scriptIndex(path: row.path, arguments: row.arguments) ?? 0
+        let first = row.arguments.dropFirst(script + 1).first ?? ""
+        if noSessionArguments.contains(first) || first.hasPrefix("--bg-") { return false }
+        // `ollama launch claude`, and the menu that `ollama` alone opens, wait
+        // for the tool they start: the session is that tool's. One that no
+        // pattern knows (`ollama launch pi`) leaves it with Ollama.
+        if program == "ollama" {
+            let launched = row.arguments.dropFirst(2).first ?? ""
+            let knowsLaunched = launched.isEmpty || launched.hasPrefix("-") || shared.detectProvider(launched) != nil
+            if row.arguments.count == 1 || (first == "launch" && knowsLaunched) { return false }
+        }
+
+        let isInApp = row.path.contains(".app/Contents/")
+            && (row.path.hasPrefix("/Applications/") || row.path.hasPrefix(home + "/Applications/"))
+        let isLoadedModel = program == "llama-server" || (program == "ollama" && first == "runner")
+        if isInApp, !row.hasTerminal, !isLoadedModel { return false }
+
+        let names = programNames(path: row.path, arguments: row.arguments).joined(separator: " ")
+        return shared.detectProvider(names) != nil && !shared.shouldIgnore(names)
+    }
+
+    // MARK: - Sessions
+
+    /// At most this many sessions of one Mac. Every device reads the account's
+    /// 50 newest rows, of all its Macs together.
+    static let maximumSessions = 40
+
+    /// The sessions in a process list: each tool process with no tool process
+    /// above it, and the ones below it, which are part of it. The topmost lives
+    /// as long as its session, so the session keeps its id in every scan. The
+    /// oldest first, and the oldest kept, so that a new one moves no other.
+    static func sessions(in rows: [ProcessRow]) -> [(root: ProcessRow, members: [ProcessRow])] {
+        let byPID = Dictionary(rows.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        let tools = byPID.values.filter { isToolProcess($0) }
+        let toolPIDs = Set(tools.map(\.pid))
+        var members: [pid_t: [ProcessRow]] = [:]
+        for tool in tools {
+            var root = tool
+            var process = tool
+            // Through shells, `node`, `tmux` and the like. A parent younger than
+            // its child is another program that was given the parent's pid.
+            for _ in 0..<64 {
+                guard let parent = byPID[process.ppid], parent.startedAt <= process.startedAt else { break }
+                process = parent
+                if toolPIDs.contains(parent.pid) { root = parent }
+            }
+            members[root.pid, default: []].append(tool)
+        }
+        let sessions = members.compactMap { pid, members in byPID[pid].map { (root: $0, members: members) } }
+        return Array(sessions
+            .sorted { ($0.root.startedAt, $0.root.pid) < ($1.root.startedAt, $1.root.pid) }
+            .prefix(maximumSessions))
+    }
+
+    /// A session's CPU figure: the sum of its processes', as the alert says how
+    /// much of the Mac the session uses. One younger than the alert's minute is
+    /// left out, since its average is that of its start.
+    static func cpu(of members: [ProcessRow], root: ProcessRow) -> Double {
+        let settled = members.filter { TimeInterval($0.age) >= AlertGenerator.sessionCPUMinimumAge }
+        guard !settled.isEmpty else { return root.cpu }
+        let wholeMac = Double(max(ProcessInfo.processInfo.processorCount, 1) * 100)
+        return min(settled.reduce(0) { $0 + $1.cpu }, wholeMac)
     }
 
     // MARK: - Detection
@@ -558,152 +685,54 @@ public final class LocalScanner: @unchecked Sendable {
         return false
     }
 
-    private func elapsedToSeconds(_ etime: String) -> Int {
-        // Format: [[DD-]HH:]MM:SS
-        let parts = etime.replacingOccurrences(of: "-", with: ":").split(separator: ":").map(String.init)
-        var seconds = 0
-        let nums = parts.compactMap { Int($0) }
-        switch nums.count {
-        case 4: seconds = nums[0] * 86400 + nums[1] * 3600 + nums[2] * 60 + nums[3]
-        case 3: seconds = nums[0] * 3600 + nums[1] * 60 + nums[2]
-        case 2: seconds = nums[0] * 60 + nums[1]
-        case 1: seconds = nums[0]
-        default: break
+    // MARK: - Project
+
+    static let homeFolder = (NSHomeDirectory() as NSString).resolvingSymlinksInPath
+
+    /// The folder a process runs in, or nil when the kernel does not give it.
+    private static func workingFolder(of pid: pid_t) -> String? {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        return withUnsafeBytes(of: info.pvi_cdir.vip_path) { bytes in
+            bytes.baseAddress.map { String(cString: $0.assumingMemoryBound(to: CChar.self)) }
         }
-        return max(1, seconds)
     }
 
-    /// Pure version strings like `1.0.1`, `v2.3.4-beta` — never useful as a
-    /// project label. Caches the regex object across scans.
-    private static let versionDirRegex = try? NSRegularExpression(
-        pattern: #"^v?\d+(\.\d+)+[a-z0-9\-]*$"#,
-        options: .caseInsensitive
-    )
-
-    /// Sidecar/runtime files we never want as a project label.
-    private static let sidecarSuffixes: [String] = [
-        ".pid", ".sock", ".lock", ".log", ".tmp", ".cache", ".db", ".sqlite",
-        ".json", ".yaml", ".yml", ".toml", ".plist",
-        ".mjs", ".cjs", ".js", ".ts", ".py", ".rb", ".go", ".rs", ".sh",
-        ".env", ".pem", ".key", ".crt", ".p12", ".keychain",
-    ]
-
-    /// Reserved infrastructure / build / framework directory names. A user repo
-    /// is unlikely to be one of these, so they make a poor project label.
-    private static let reservedNames: Set<String> = [
-        "bin", "sbin", "lib", "libexec", "share", "etc", "var", "tmp",
-        "Contents", "Resources", "MacOS", "Frameworks", "PlugIns", "Helpers",
-        "node_modules", "dist", "build", "out", "target",
-        ".git", ".claude", ".codex", ".cache", ".config", ".local", ".npm",
-        "scripts",
-    ]
-
-    /// Walk argv right-to-left and return the first basename that survives a
-    /// strict allow rule. Walks up the path components inside each argv token
-    /// until the user-root anchor (`/Users` / `/home`) is reached, then moves
-    /// to the next argv token. Used only as a fallback when `guessProjectRoot`
-    /// did not find a repo marker — a marker-derived basename always wins.
-    /// `internal` so unit tests can drive it directly.
-    func guessProject(_ command: String) -> String {
-        let parts = command.split(separator: " ").map(String.init)
-
-        for part in parts.reversed() {
-            guard part.contains("/"),
-                  !part.hasPrefix("-"),
-                  !part.hasPrefix("/usr"),
-                  !part.hasPrefix("/bin"),
-                  !part.hasPrefix("/opt") else { continue }
-
-            // Path entirely inside an .app bundle is a dead end — system or
-            // third-party app internals are never a useful project label.
-            // Skip the whole argv token and try the next one.
-            if part.range(of: #"\.app(/|$)"#, options: .regularExpression) != nil { continue }
-
-            let pathComponents = part.split(separator: "/").map(String.init)
-            // Walk leaf → root, stopping at the user-root anchors so we don't
-            // ever emit `/Users` or `/home` as a label. Returns the first
-            // segment that satisfies `isAcceptableProjectName`.
-            for component in pathComponents.reversed() {
-                if component.isEmpty { continue }
-                if component == "Users" || component == "home" { break }
-                if isAcceptableProjectName(component) {
-                    return component
-                }
-            }
+    /// The project of a session that runs in `folder`: the folder's name, by
+    /// the rule the session's log row follows, so that the two rows of one
+    /// session agree. The home folder has none to show: its name is the user's.
+    /// Until 1.67 the project was guessed from the command line.
+    static func project(ofFolder folder: String?, home: String = homeFolder) -> String {
+        guard let folder, (folder as NSString).standardizingPath != home else {
+            return SessionRecord.scanRowUnknownProject
         }
-        return SessionRecord.scanRowUnknownProject
+        return CostUsageScanner.projectLabelFromCodexMeta(folder) ?? SessionRecord.scanRowUnknownProject
     }
 
-    /// Allow rule for a project label. Returns true only when the name is
-    /// plausibly a human-chosen project directory.
-    private func isAcceptableProjectName(_ name: String) -> Bool {
-        guard !name.isEmpty else { return false }
-
-        // Hidden dotfiles / dot-dirs that aren't repo names.
-        if name.hasPrefix(".") { return false }
-
-        // Existing secret/token/key filter — keep it.
-        let lower = name.lowercased()
-        if lower.contains("token") || lower.contains("secret") || lower.contains("key") {
-            return false
-        }
-
-        // Pure version strings.
-        if let regex = Self.versionDirRegex {
-            let range = NSRange(name.startIndex..<name.endIndex, in: name)
-            if regex.firstMatch(in: name, options: [], range: range) != nil {
-                return false
-            }
-        }
-
-        // Sidecar / runtime / source-file extensions.
-        for suffix in Self.sidecarSuffixes where lower.hasSuffix(suffix) {
-            return false
-        }
-
-        // Reserved infrastructure / build / framework names. The reservedNames
-        // set is small; the cost of an isolated false-negative for a user repo
-        // literally called e.g. "scripts" is mitigated by `guessProjectRoot`
-        // taking precedence whenever a `.git` marker is present nearby.
-        if Self.reservedNames.contains(name) { return false }
-
-        return true
-    }
-
-    /// Best-effort absolute project root path inferred from command's path arguments.
+    /// Best-effort absolute project root path of the folder a session runs in.
     /// Used only to compute project_hash (HMAC) before discarding — never transmitted.
-    /// Walks up looking for a marker file; returns nil if no project structure is found.
+    /// Walks up looking for a marker file, as far as the home folder; returns
+    /// nil if no project structure is found.
     private static let projectMarkers = [".git", "package.json", "Cargo.toml", "pyproject.toml", "go.mod", "pom.xml", "Gemfile"]
-    /// `internal` so the repo-marker test can assert the basename it returns.
-    func guessProjectRoot(_ command: String) -> String? {
-        let parts = command.split(separator: " ").map(String.init)
+    /// `internal` so the repo-marker test can assert the folder it returns.
+    func guessProjectRoot(_ folder: String, home: String = homeFolder) -> String? {
+        var dir = (folder as NSString).standardizingPath
+        // Only under common user roots: no network or external volume.
+        guard ["/Users/", "/home/", "/opt/", "/var/"].contains(where: { dir.hasPrefix($0) }) else { return nil }
         let fm = FileManager.default
-        for part in parts {
-            // Look for absolute paths under common user roots
-            guard part.hasPrefix("/Users/") || part.hasPrefix("/home/") || part.hasPrefix("/opt/") || part.hasPrefix("/var/") else { continue }
-            var dir = (part as NSString).standardizingPath
-            // Walk up looking for a project marker
-            while dir.count > 1 && dir != "/" && dir != "/Users" && dir != "/home" {
-                for marker in Self.projectMarkers {
-                    let markerPath = (dir as NSString).appendingPathComponent(marker)
-                    if fm.fileExists(atPath: markerPath) {
-                        return dir
-                    }
+        while dir.count > 1 && dir != home && dir != "/Users" && dir != "/home" {
+            for marker in Self.projectMarkers {
+                let markerPath = (dir as NSString).appendingPathComponent(marker)
+                if fm.fileExists(atPath: markerPath) {
+                    return dir
                 }
-                let parent = (dir as NSString).deletingLastPathComponent
-                if parent == dir { break }
-                dir = parent
             }
+            let parent = (dir as NSString).deletingLastPathComponent
+            if parent == dir { break }
+            dir = parent
         }
         return nil
-    }
-
-    private func prettyName(_ command: String) -> String {
-        let parts = command.split(separator: " ").map(String.init)
-        guard let first = parts.first else { return command }
-        let basename = (first as NSString).lastPathComponent
-        if basename.count > 30 { return String(basename.prefix(30)) }
-        return basename
     }
 }
 

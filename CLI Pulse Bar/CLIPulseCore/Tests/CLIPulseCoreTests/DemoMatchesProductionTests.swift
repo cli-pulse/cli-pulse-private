@@ -397,7 +397,7 @@ final class DemoMatchesProductionTests: XCTestCase {
     }
 
     /// Every session in the cloud is a process-scan row, with its producer's
-    /// id: `local-<pid>` from the LoginItem helper (LocalScanner) on a Mac,
+    /// id: `local-<pid>-<start>` from the LoginItem helper (LocalScanner) on a Mac,
     /// `proc-<pid>` from the Companion CLI on a Mac and from the desktop app
     /// off one. Such a row reads Running while its producer rewrites it and is
     /// hidden after, never Recent, and the Sessions tab hides its usage, cost
@@ -429,7 +429,8 @@ final class DemoMatchesProductionTests: XCTestCase {
         let repoRoot = Self.appSourceRoot.deletingLastPathComponent()
         let scanner = Self.codeOnly(try String(
             contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/LocalScanner.swift"), encoding: .utf8))
-        XCTAssertTrue(scanner.contains(#"id: "\(Self.sessionIDPrefix)\(pid)","#), "LocalScanner names its rows another way")
+        XCTAssertTrue(scanner.contains(#"id: "\(Self.sessionIDPrefix)\(root.pid)-\(root.startedAt)","#),
+                      "LocalScanner names its rows another way")
         XCTAssertTrue(scanner.contains("static let sessionIDPrefix = SessionRecord.localScanIDPrefix"),
                       "LocalScanner's prefix is no longer the shared one")
         let daemon = Self.codeOnly(try String(
@@ -594,7 +595,7 @@ final class DemoMatchesProductionTests: XCTestCase {
         let scanner = Self.codeOnly(try String(
             contentsOf: Self.coreRoot.appendingPathComponent("Sources/CLIPulseCore/LocalScanner.swift"),
             encoding: .utf8))
-        XCTAssertTrue(scanner.contains(#"id: "\(Self.sessionIDPrefix)\(pid)","#),
+        XCTAssertTrue(scanner.contains(#"id: "\(Self.sessionIDPrefix)\(root.pid)-\(root.startedAt)","#),
                       "LocalScanner no longer names its rows with the prefix the long-running rule skips")
     }
 

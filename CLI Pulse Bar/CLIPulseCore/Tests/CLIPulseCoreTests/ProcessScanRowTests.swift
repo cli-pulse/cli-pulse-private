@@ -1,7 +1,7 @@
 import XCTest
 @testable import CLIPulseCore
 
-/// Every session in the cloud is a process-scan row: `local-<pid>` from
+/// Every session in the cloud is a process-scan row: `local-<pid>-<start>` from
 /// LocalScanner (the Developer ID app's own scan and the LoginItem helper,
 /// which uploads it) and `proc-<pid>` from the Companion CLI and the desktop
 /// app. `hasProcessHeuristicMetrics` and the Sessions tab's tier tested for
@@ -106,7 +106,7 @@ final class ProcessScanRowTests: XCTestCase {
             XCTAssertEqual(row("jsonl-claude-abc").displayName, "claude", "a log row keeps its name")
         }
         #if os(macOS)
-        XCTAssertEqual(LocalScanner.shared.guessProject("claude"), SessionRecord.scanRowUnknownProject,
+        XCTAssertEqual(LocalScanner.project(ofFolder: nil), SessionRecord.scanRowUnknownProject,
                        "LocalScanner writes another placeholder for no project")
         #endif
     }

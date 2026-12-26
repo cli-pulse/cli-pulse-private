@@ -697,7 +697,8 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
 
     // MARK: Process-scan rows
 
-    /// The id prefix of a row `LocalScanner` writes (`local-<pid>`): the
+    /// The id prefix of a row `LocalScanner` writes (`local-<pid>-<start>`,
+    /// until 1.67 `local-<pid>`): the
     /// Developer ID app's own scan, and the LoginItem helper's, which uploads
     /// its rows with these ids unchanged.
     public static let localScanIDPrefix = "local-"
@@ -722,8 +723,24 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
         Self.isProcessScanID(id)
     }
 
-    /// The project `LocalScanner.guessProject` writes when a command line
-    /// names none. Stored as written; `displayName` does not show it.
+    /// The process a scan row is about, and whether the Companion CLI or the
+    /// desktop app wrote it, not LocalScanner.
+    var scanProcess: (pid: Int, byCompanion: Bool)? {
+        guard isProcessScanRow else { return nil }
+        let parts = id.split(separator: "-")   // local-<pid>-<start>, proc-<pid>
+        guard parts.count > 1, let pid = Int(parts[1]) else { return nil }
+        return (pid, "\(parts[0])-" == Self.companionScanIDPrefix)
+    }
+
+    /// 1.68: whether this is a log's row that the process scan of the same Mac
+    /// confirmed (`SessionFreshnessFilter.oneRowForEachSession`). Nothing else
+    /// gives a log's row this confidence, and no producer uploads one.
+    var isConfirmedLogRow: Bool {
+        id.hasPrefix("jsonl-") && confidence == .high
+    }
+
+    /// The project `LocalScanner.project(ofFolder:)` writes when the folder a
+    /// session runs in names none. Stored as written; `displayName` does not show it.
     static let scanRowUnknownProject = "unknown"
 
     /// The project the Companion CLI (`_guess_project`, helper/system_collector.py)
@@ -795,7 +812,7 @@ public struct SessionRecord: Codable, Identifiable, Sendable, Hashable {
 
     /// Display name for the Sessions panel row. Process-scan rows have
     /// `name` = the command line truncated (the Companion CLI, 48 chars) or
-    /// its executable's name (LocalScanner), which surfaces unfriendly
+    /// its program's name (LocalScanner), which surfaces unfriendly
     /// strings like `/Users/<you>/Library/Application Support/C...`
     /// or `./Codex Computer Use.app/Contents/Shar...`. Replace with
     /// "{provider} · {project}" when we have provider info, falling
