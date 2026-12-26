@@ -136,8 +136,9 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
     }
 
     /// 1.67: a refresh without its pass goes by what the last pass said. The
-    /// card of a Codex that waits for its sign-in stays, and the limits of its
-    /// last good read that have reset since raise no alert.
+    /// card of a Codex that waits for its sign-in stays, without the limits of
+    /// its last good read that have reset since. 1.68: those raise no alert on
+    /// any card.
     func testAWaitingCodexKeepsItsCardWithoutThePass() async throws {
         let configs = [ProviderConfig(kind: .codex)]
         let reset = sharedISO8601Formatter.string(from: Date().addingTimeInterval(-3600))
@@ -160,12 +161,11 @@ final class RefreshCollectorPassDeadlineTests: XCTestCase {
             if outcomes.isEmpty {
                 // Controls: nothing is known, so nothing is kept or left out.
                 XCTAssertEqual(payload.providers.map(\.remaining), cloud ? [2] : [], what)
-                XCTAssertEqual(payload.alerts.isEmpty, !cloud, what)
             } else {
                 XCTAssertEqual(payload.providers.map(\.provider), ["Codex"], what)
                 XCTAssertEqual(payload.providers.map(\.quota), [nil], what)
-                XCTAssertTrue(payload.alerts.isEmpty, "\(what): an alert about a limit that has reset")
             }
+            XCTAssertTrue(payload.alerts.isEmpty, "\(what): an alert about a limit that has reset")
             await gate.open()
         }
     }
