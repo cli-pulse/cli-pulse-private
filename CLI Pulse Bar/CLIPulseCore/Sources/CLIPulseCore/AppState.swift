@@ -2420,7 +2420,7 @@ public final class AppState: ObservableObject {
 
         func used(_ kind: ProviderKind) -> (limit: Int, tokens: Int) {
             guard let row = usageByKind[kind.rawValue] else { return (0, 0) }
-            return (Int((row.limitUsed * 100).rounded()), row.today_usage + row.week_usage)
+            return (QuotaPercent.usedAndLeft(usedFraction: row.limitUsed).used, row.today_usage + row.week_usage)
         }
 
         // Sort enabled provider kinds by rank asc, then by usage
