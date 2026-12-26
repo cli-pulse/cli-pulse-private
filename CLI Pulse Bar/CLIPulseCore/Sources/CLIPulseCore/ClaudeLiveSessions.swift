@@ -20,8 +20,11 @@ import Foundation
 ///
 /// Only `<digits>.json` files are opened, and only known keys are read. The
 /// same folder holds `<pid>.<hash>.key` files, which are never touched.
-struct ClaudeLiveSession: Equatable {
+struct ClaudeLiveSession: Equatable, Sendable {
     var pid: Int32
+    /// When the process started, in whole seconds since 1970. With the pid it
+    /// names one process.
+    var start: Int
     var sessionId: String
     var cwd: String?
     var entrypoint: String?
@@ -29,6 +32,10 @@ struct ClaudeLiveSession: Equatable {
     var hostSessionId: String?
     var name: String?
     var status: ClaudeLiveStatus
+
+    /// Runs in somebody's terminal window. Not a background session
+    /// (`claude --bg`), which waits on without a process.
+    var isTerminal: Bool { entrypoint == "cli" && (kind ?? "interactive") == "interactive" }
 }
 
 enum ClaudeLiveSessions {
@@ -112,7 +119,7 @@ enum ClaudeLiveSessions {
         let host = SessionDigestText.field(object["hostSessionId"] as? String, max: SessionDigestText.idLimit)
             .flatMap { $0.hasPrefix("local_") ? $0 : nil }
         return ClaudeLiveSession(
-            pid: pid, sessionId: sessionId,
+            pid: pid, start: procStart, sessionId: sessionId,
             cwd: SessionDigestText.field(object["cwd"] as? String, max: SessionDigestText.pathLimit),
             entrypoint: SessionDigestText.field(object["entrypoint"] as? String, max: SessionDigestText.idLimit),
             kind: SessionDigestText.field(object["kind"] as? String, max: SessionDigestText.idLimit),

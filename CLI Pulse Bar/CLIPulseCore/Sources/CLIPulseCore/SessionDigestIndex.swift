@@ -138,6 +138,9 @@ actor SessionDigestIndex {
     private(set) var lastScanStats = SessionDigestScanStats()
     private var files: [String: SessionDigestFile] = [:]
     private var codexNames: SessionDigestScan.CodexNames?
+    /// The process that ran each Claude session last (by its log's key), as
+    /// far as this run of CLI Pulse saw one. In memory only.
+    private var processes: [String: ClaudeLiveSession] = [:]
     /// Folders whose grant was taken back (`canonicalKey`): nothing under
     /// them is read.
     private var forgotten: Set<String> = []
@@ -232,8 +235,8 @@ actor SessionDigestIndex {
             pendingFull = false
             pendingChanged = []
             let started = generation
-            let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, forgotten: forgotten,
-                                                listing: full ? nil : listing, changed: full ? nil : changed)
+            let input = SessionDigestScan.Input(settings: settings, files: files, codexNames: codexNames, processes: processes,
+                                                forgotten: forgotten, listing: full ? nil : listing, changed: full ? nil : changed)
             let scan = Task.detached(priority: .utility) { SessionDigestScan.run(input) }
             self.scan = scan
             let output = await scan.value
@@ -255,6 +258,7 @@ actor SessionDigestIndex {
             }
             listing = output.listing
             codexNames = output.codexNames
+            processes = output.processes
             lastScanStats = output.stats
             let first = !scanned
             scanned = true
@@ -283,6 +287,7 @@ actor SessionDigestIndex {
         files = [:]
         listing = nil
         codexNames = nil
+        processes = [:]
         unsaved = false
         savedAt = nil
         scanned = false
@@ -426,6 +431,8 @@ enum SessionDigestScan {
         var settings: SessionDigestIndex.Settings
         var files: [String: SessionDigestFile]
         var codexNames: CodexNames?
+        /// The process each Claude session was last seen in, by its log's key.
+        var processes: [String: ClaudeLiveSession] = [:]
         var forgotten: Set<String> = []
         /// With `changed`: only those paths are looked at.
         var listing: Listing?
@@ -436,6 +443,8 @@ enum SessionDigestScan {
         var files: [String: SessionDigestFile]
         var listing: Listing
         var codexNames: CodexNames?
+        /// `Input.processes` for the logs found, with what this scan saw.
+        var processes: [String: ClaudeLiveSession]
         var digests: [SessionDigest]
         var stats: SessionDigestScanStats
     }
@@ -566,7 +575,8 @@ enum SessionDigestScan {
         }
 
         guard !Task.isCancelled else {
-            return Output(files: files, listing: Listing(claude: [], codex: [], codexByCanonicalPath: [:]), digests: [], stats: stats)
+            return Output(files: files, listing: Listing(claude: [], codex: [], codexByCanonicalPath: [:]),
+                          processes: input.processes, digests: [], stats: stats)
         }
 
         var codexNames: CodexNames?
@@ -579,7 +589,8 @@ enum SessionDigestScan {
             }
         }
 
-        var digests = claudeDigests(claudeLogs, files: files, lastWrite: lastWrite, settings: settings, now: now)
+        var (digests, processes) = claudeDigests(
+            claudeLogs, files: files, lastWrite: lastWrite, processes: input.processes, settings: settings, now: now)
         digests += codexDigests(codexPaths.sorted(), files: files, lastWrite: lastWrite,
                                 names: codexNames?.names ?? [:], now: now)
         digests.sort { ($0.lastActivity, $1.key) > ($1.lastActivity, $0.key) }
@@ -598,7 +609,7 @@ enum SessionDigestScan {
             for path in codexPaths { codexByCanonicalPath[canonicalPath(path)] = path }
         }
         let listing = Listing(claude: claudeLogs, codex: codexPaths, codexByCanonicalPath: codexByCanonicalPath)
-        return Output(files: files, listing: listing, codexNames: codexNames, digests: kept, stats: stats)
+        return Output(files: files, listing: listing, codexNames: codexNames, processes: processes, digests: kept, stats: stats)
     }
 
     // MARK: - Reading a file
@@ -803,8 +814,8 @@ enum SessionDigestScan {
 
     private static func claudeDigests(
         _ logs: [ClaudeLog], files: [String: SessionDigestFile], lastWrite: [String: Date],
-        settings: SessionDigestIndex.Settings, now: Date
-    ) -> [SessionDigest] {
+        processes: [String: ClaudeLiveSession], settings: SessionDigestIndex.Settings, now: Date
+    ) -> (digests: [SessionDigest], processes: [String: ClaudeLiveSession]) {
         // The live records of each projects folder's processes, when their
         // folder can be listed: a session with no record there has no
         // process. Otherwise nothing is known.
@@ -816,6 +827,7 @@ enum SessionDigestScan {
         }
 
         var digests: [SessionDigest] = []
+        var seen: [String: ClaudeLiveSession] = [:]
         var heads: [ClaudeLogHead?] = []
         for log in logs {
             guard let file = files[log.path] else { continue }
@@ -845,9 +857,25 @@ enum SessionDigestScan {
             // started. Reading back to the newest prompt instead would read
             // about 1 MB of each automated log.
             let unattended = head?.startedBy == .automation && digest.lastPrompt == nil && process == .gone
+            // A terminal that was closed waits for nobody. Only a process seen
+            // running this session on this Mac tells: no record at all is also
+            // a log synced from another Mac. The kernel says whether it still
+            // runs: a killed one leaves its record behind.
+            let askerIsGone: Bool
+            seen[log.key] = liveSession ?? processes[log.key]
+            if let liveSession {
+                // Opened again: the last turn is from before this process.
+                askerIsGone = liveSession.isTerminal
+                    && digest.lastEvent.map { $0.at < Date(timeIntervalSince1970: TimeInterval(liveSession.start)) } == true
+            } else if let last = processes[log.key], last.isTerminal {
+                askerIsGone = settings.processStart(last.pid) != last.start
+                    || live[log.root]?.values.contains { $0.pid == last.pid } == true
+            } else {
+                askerIsGone = false
+            }
             let result = SessionStateClassifier.classify(
                 last: digest.lastEvent, subagentLast: subagentLast, process: process,
-                unattendedRun: unattended, lastWrite: written, now: now)
+                unattendedRun: unattended, askerIsGone: askerIsGone, lastWrite: written, now: now)
 
             var title: String?
             var titleSource: SessionDigest.TitleSource?
@@ -886,7 +914,7 @@ enum SessionDigestScan {
                 logPaths: [log.path]))
             heads.append(head)
         }
-        return mergeContinuations(digests, heads: heads, directories: logs.filter { files[$0.path] != nil }.map(\.directory))
+        return (mergeContinuations(digests, heads: heads, directories: logs.filter { files[$0.path] != nil }.map(\.directory)), seen)
     }
 
     /// The time of a subagent log's last event, read from its tail.

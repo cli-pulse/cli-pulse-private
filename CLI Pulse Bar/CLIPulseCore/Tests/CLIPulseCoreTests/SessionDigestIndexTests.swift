@@ -1141,6 +1141,246 @@ final class SessionDigestIndexTests: XCTestCase {
         XCTAssertEqual(v22.first?.state, .idle, "the subagent went quiet too")
     }
 
+    // MARK: - A closed terminal (1.68)
+
+    /// The processes that run now, by pid, with their start. The test changes
+    /// it between two scans.
+    private final class Kernel: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: [Int32: Int]
+        init(_ value: [Int32: Int]) { self.value = value }
+        var running: [Int32: Int] {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+
+    /// "Mon Dec  7 17:10:26 2026", before `finishedTurn`.
+    private let processStart = 1_796_663_426
+
+    /// Claude Code's record for a process, idle since the end of
+    /// `finishedTurn`. `start`: seconds since 1970.
+    private func writeRecord(
+        pid: Int = 101, session: String = "s-1", start: Int = 1_796_663_426, idleSince second: Int = 5,
+        _ more: [String: Any?] = [:], in folder: URL? = nil
+    ) throws {
+        let procStart = DateFormatter()
+        procStart.locale = Locale(identifier: "en_US_POSIX")
+        procStart.timeZone = TimeZone(identifier: "UTC")
+        procStart.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        var record: [String: Any] = [
+            "pid": pid, "sessionId": session, "cwd": "/tmp/demo-project",
+            "procStart": procStart.string(from: Date(timeIntervalSince1970: TimeInterval(start))),
+            "entrypoint": "cli", "kind": "interactive", "status": "idle",
+            "statusUpdatedAt": Int(Self.base.addingTimeInterval(TimeInterval(second)).timeIntervalSince1970 * 1000),
+        ]
+        for (key, value) in more { record[key] = value }
+        try JSONSerialization.data(withJSONObject: record)
+            .write(to: (folder ?? liveFolder).appendingPathComponent("\(pid).json"))
+    }
+
+    private func removeRecord(_ pid: Int = 101) throws {
+        try FileManager.default.removeItem(at: liveFolder.appendingPathComponent("\(pid).json"))
+    }
+
+    /// `finishedTurn` in "s-1" a minute ago, looked at once with its process
+    /// `more` running. The states change after that with an empty refresh, as
+    /// on the monitor's timer.
+    private func seenFinished(_ more: [String: Any?] = [:]) async throws -> (SessionDigestIndex, Kernel) {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        try writeRecord(more)
+        let kernel = Kernel([101: processStart])
+        let index = await started(settings(processStart: { kernel.running[$0] }))
+        await index.refresh()
+        let first = try await digest("s-1", index)
+        XCTAssertEqual(first.state, .needsYou, "its process runs")
+        XCTAssertEqual(first.waitReason, .finished)
+        return (index, kernel)
+    }
+
+    private func digest(_ session: String, _ index: SessionDigestIndex) async throws -> SessionDigest {
+        let digests = await index.digests
+        return try XCTUnwrap(digests.first { $0.sessionId == session })
+    }
+
+    private func assertIdle(_ index: SessionDigestIndex, _ message: String, line: UInt = #line) async throws {
+        await index.refresh(changed: [])
+        let digest = try await digest("s-1", index)
+        XCTAssertEqual(digest.state, .idle, message, line: line)
+        XCTAssertEqual(digest.stateSince, Self.base.addingTimeInterval(4), message, line: line)
+        XCTAssertNil(digest.waitReason, message, line: line)
+        XCTAssertEqual(digest.lastAssistantText, "Fixed it.", "the card keeps its last exchange", line: line)
+    }
+
+    private func assertWaits(_ index: SessionDigestIndex, _ message: String, line: UInt = #line) async throws {
+        await index.refresh(changed: [])
+        let digest = try await digest("s-1", index)
+        XCTAssertEqual(digest.state, .needsYou, message, line: line)
+        XCTAssertEqual(digest.waitReason, .finished, message, line: line)
+    }
+
+    func test_a_closed_terminal_no_longer_waits() async throws {
+        let (index, kernel) = try await seenFinished()
+        try await assertWaits(index, "nothing changed")
+        kernel.running = [:]
+        try await assertIdle(index, "killed: its record is left behind")
+        try removeRecord()
+        try await assertIdle(index, "closed: its record is gone too")
+        await index.refresh()
+        try await assertIdle(index, "after a full scan")
+    }
+
+    func test_a_pid_somebody_else_has_now_is_a_closed_terminal() async throws {
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [101: processStart + 3600]
+        try await assertIdle(index, "the pid was reused")
+    }
+
+    func test_a_terminal_that_runs_another_session_now_left_this_one() async throws {
+        let (index, _) = try await seenFinished()
+        try write(lines([C.user("something else", at: 20)]), to: claudeLog("s-2"), at: 20)
+        try writeRecord(session: "s-2", idleSince: 19)
+        await index.refresh()
+        try await assertIdle(index, "`/clear` or `/resume` in the same terminal")
+    }
+
+    func test_a_terminal_that_still_runs_waits_whatever_its_record_says() async throws {
+        let (index, kernel) = try await seenFinished()
+        try Data("{\"pid\": 1".utf8).write(to: liveFolder.appendingPathComponent("101.json"))
+        try await assertWaits(index, "its record is being rewritten")
+        // The grant taken back: the folder cannot be listed.
+        try FileManager.default.removeItem(at: liveFolder)
+        try await assertWaits(index, "the records cannot be read")
+        kernel.running = [:]
+        try await assertIdle(index, "the kernel still says when it ends")
+    }
+
+    func test_a_session_no_process_was_seen_for_waits_as_before() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        // Of another Mac: the record is synced, its process is not here.
+        try writeRecord()
+        let index = await started(settings())
+        await index.refresh()
+        try await assertWaits(index, "a record whose process does not run here")
+        try removeRecord()
+        try await assertWaits(index, "no record")
+        clock.now = Self.base.addingTimeInterval(4 + SessionStateClassifier.waitingLimit)
+        await index.refresh(changed: [])
+        let later = try await digest("s-1", index)
+        XCTAssertEqual(later.state, .idle)
+        XCTAssertEqual(later.stateSince, clock.now, "after four hours")
+    }
+
+    /// The Claude app and editors end processes of sessions that can still be
+    /// answered, and a background session has no terminal to close.
+    func test_only_a_terminals_process_ends_the_wait() async throws {
+        let others: [(String, [String: Any?])] = [
+            ("the Claude app", ["entrypoint": "claude-desktop"]), ("an editor", ["entrypoint": "claude-vscode"]),
+            ("an unknown one", ["entrypoint": nil]),
+            ("in the background", ["kind": "bg"]), ("a daemon's", ["kind": "daemon-worker"]),
+        ]
+        for (name, record) in others {
+            let (index, kernel) = try await seenFinished(record)
+            kernel.running = [:]
+            try await assertWaits(index, "\(name), gone")
+            // Started again by itself.
+            kernel.running = [101: processStart + 86_400]
+            try writeRecord(start: processStart + 86_400, record)
+            try await assertWaits(index, "\(name), started again")
+        }
+        let (index, kernel) = try await seenFinished(["kind": nil])
+        kernel.running = [:]
+        try await assertIdle(index, "a record that does not say its kind is a terminal's")
+    }
+
+    func test_a_session_opened_again_waits_only_after_its_next_turn() async throws {
+        let again = Int(Self.base.timeIntervalSince1970) + 30
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [102: again]
+        try removeRecord()
+        try writeRecord(pid: 102, start: again, idleSince: 31)
+        try await assertIdle(index, "`claude --resume`, nothing typed yet")
+
+        try append(lines([C.user("and the tests", at: 40), C.assistant([C.text("Added.")], stop: "end_turn", at: 45)]),
+                   to: claudeLog("s-1"), at: 45)
+        try writeRecord(pid: 102, start: again, idleSince: 46)
+        await index.refresh(changed: [claudeLog("s-1").path])
+        try await assertWaits(index, "its own turn has ended")
+        kernel.running = [:]
+        await index.refresh(changed: [])
+        let closed = try await digest("s-1", index)
+        XCTAssertEqual(closed.state, .idle, "closed as well")
+
+        // Never seen before it was opened again.
+        kernel.running = [102: again]
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        try writeRecord(pid: 102, start: again, idleSince: 31)
+        let new = await started(settings(processStart: { kernel.running[$0] }))
+        await new.refresh()
+        try await assertIdle(new, "the turn is from before this process")
+    }
+
+    func test_a_turn_in_the_second_its_process_started_is_its_own() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        let start = Int(Self.base.timeIntervalSince1970) + 4
+        try writeRecord(start: start)
+        let index = await started(settings(processStart: { $0 == 101 ? start : nil }))
+        await index.refresh()
+        try await assertWaits(index, "whole seconds, rounded down")
+    }
+
+    /// The Claude app ends its process later.
+    func test_a_terminal_session_opened_in_the_app_waits_again() async throws {
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [102: processStart + 60]
+        try removeRecord()
+        try writeRecord(pid: 102, start: processStart + 60, ["entrypoint": "claude-desktop"])
+        try await assertWaits(index, "the app runs it")
+        kernel.running = [:]
+        try removeRecord(102)
+        try await assertWaits(index, "the last process seen was the app's")
+    }
+
+    func test_clearing_forgets_which_process_ran_a_session() async throws {
+        let (index, kernel) = try await seenFinished()
+        kernel.running = [:]
+        try await assertIdle(index, "closed")
+        await index.clear()
+        await index.start(role: .owner)
+        await index.refresh()
+        try await assertWaits(index, "nothing was seen since")
+    }
+
+    /// A grant taken back for one folder, or a scan thrown away, does not
+    /// bring back the closed terminals of another.
+    func test_forgetting_one_folder_keeps_what_was_seen_in_another() async throws {
+        clock.now = Self.base.addingTimeInterval(60)
+        let otherRoot = folder.appendingPathComponent("other-config/projects", isDirectory: true)
+        try write(lines(finishedTurn), to: otherRoot.appendingPathComponent("-tmp-other/s-2.jsonl"), at: 4)
+        try write(lines(finishedTurn), to: claudeLog("s-1"), at: 4)
+        try writeRecord()
+        let kernel = Kernel([101: processStart])
+        var settings = settings(processStart: { kernel.running[$0] })
+        settings.sources.claudeProjectsRoots = [otherRoot, claudeRoot]
+        let index = await started(settings)
+        await index.refresh()
+        try await assertWaits(index, "its process runs")
+        kernel.running = [:]
+        try await assertIdle(index, "closed")
+
+        await index.forget(root: otherRoot)
+        await index.refresh()
+        let left = await index.digests
+        XCTAssertEqual(left.map(\.sessionId), ["s-1"])
+        try await assertIdle(index, "the other folder was taken back")
+        await index.stopScan()
+        await index.refresh()
+        try await assertIdle(index, "a stopped scan")
+    }
+
     // MARK: - Cache, clearing, roles
 
     func test_a_new_index_reads_nothing_that_did_not_change() async throws {
