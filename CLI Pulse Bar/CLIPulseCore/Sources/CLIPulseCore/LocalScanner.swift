@@ -95,24 +95,15 @@ public final class LocalScanner: @unchecked Sendable {
         ("Volcano Engine", #"\bvecli\b|\bvolcengine\b|\bdoubao\b|\bvolcano[\s_-]?engine\b|\bark\b.*\bvolc"#, "high"),
     ]
 
+    /// Matched against the same names: a pattern for an argument or a folder
+    /// finds nothing here (`isToolProcess` looks at those).
     private static let ignoredPatterns: [String] = [
         #"crashpad"#,
-        #"--type=renderer"#,
-        #"--type=gpu-process"#,
-        #"--utility-sub-type"#,
         #"codex helper"#,
         #"electron framework"#,
-        #"\.vscode-server"#,
-        #"--ms-enable-electron"#,
-        #"node_modules/\.bin"#,
-        // The Claude desktop app installs a Chrome native-messaging host bridge
-        // whose argv contains the literal "Claude" plus the Chrome extension id.
-        // Our `\bclaude\b` provider regex would otherwise create a zombie
-        // "Claude" session for the bridge — it's not a coding CLI.
+        // The Claude desktop app's bridge to Chrome is not a coding CLI.
         #"chrome-native-host"#,
-        #"fcoeoabgfenejglbffodgkkbkcdhcgfn"#,
         #"com\.anthropic\.claude\.nativehost"#,
-        #"Claude\.app/Contents/.*/nativehost"#,
         // Programs that carry a tool's name and are no session: MCP servers,
         // Codex's Computer Use, the brokers its editor plugins start, and an
         // editor's language server (`copilot-language-server`).
@@ -154,6 +145,11 @@ public final class LocalScanner: @unchecked Sendable {
         let pidCount = proc_listallpids(buffer, bufSize)
         return (pidCount, errno)
     }
+
+    /// Override only in unit tests. The kernel's path of a running program: its
+    /// length, 0 when there is none.
+    nonisolated(unsafe) static var procPidPathImpl: (pid_t, UnsafeMutablePointer<CChar>, UInt32) -> Int32 =
+        { proc_pidpath($0, $1, $2) }
 
     /// Override only in unit tests, which must not read the Keychain.
     nonisolated(unsafe) static var loadProjectHashSecret: () -> Data? = { try? UserSecret.loadOrCreate() }
@@ -358,9 +354,12 @@ public final class LocalScanner: @unchecked Sendable {
             guard bsdRead == bsdSize, bsd.pbi_uid == getuid() else { continue }
 
             pathBuf.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress, 0, Int(MAXPATHLEN)) }
-            let pathLen = proc_pidpath(pid, &pathBuf, UInt32(MAXPATHLEN))
-            guard pathLen > 0 else { continue }
-            let path = String(cString: pathBuf)
+            let pathLen = Self.procPidPathImpl(pid, &pathBuf, UInt32(MAXPATHLEN))
+            // Nil while the program is still starting: its path decides.
+            let started = Self.processArgs(pid: pid, buffer: &argumentBuf)
+            // The kernel has no path for a program whose file an update removed
+            // while it runs: then it is the one the program was started by.
+            let path = pathLen > 0 ? String(cString: pathBuf) : started?.program ?? ""
             guard !path.isEmpty else { continue }
 
             var taskInfo = proc_taskinfo()
@@ -379,8 +378,7 @@ public final class LocalScanner: @unchecked Sendable {
                 startedAt: startedAt,
                 hasTerminal: bsd.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0,
                 path: path,
-                // None while the program is still starting: its path decides.
-                arguments: Self.processArgs(pid: pid, buffer: &argumentBuf) ?? [],
+                arguments: started?.arguments ?? [],
                 age: age,
                 cpu: cpu
             ))
@@ -440,7 +438,7 @@ public final class LocalScanner: @unchecked Sendable {
     /// happens for processes owned by other users — expected in sandbox).
     nonisolated static func processArgs(pid: pid_t) -> [String]? {
         var buffer = argumentBuffer()
-        return processArgs(pid: pid, buffer: &buffer)
+        return processArgs(pid: pid, buffer: &buffer)?.arguments
     }
 
     /// A buffer for the longest argument list the kernel allows (1 MB), empty
@@ -455,7 +453,11 @@ public final class LocalScanner: @unchecked Sendable {
         return [CChar](repeating: 0, count: Int(argMax))
     }
 
-    private nonisolated static func processArgs(pid: pid_t, buffer: inout [CChar]) -> [String]? {
+    /// `argv`, and the `exec_path` before it: the path the program was started
+    /// by, which stays when its file is gone.
+    private nonisolated static func processArgs(
+        pid: pid_t, buffer: inout [CChar]
+    ) -> (program: String, arguments: [String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = buffer.count
         let result = buffer.withUnsafeMutableBufferPointer { ptr -> Int32 in
@@ -473,15 +475,15 @@ public final class LocalScanner: @unchecked Sendable {
                 argcBytes.copyMemory(from: UnsafeRawBufferPointer(rebasing: bufBytes.prefix(4)))
             }
         }
-        guard argc > 0 else { return [] }
 
-        // Walk past exec_path + padding, then collect `argc` strings.
+        // Read exec_path, walk past the padding, then collect `argc` strings.
         var cursor = MemoryLayout<Int32>.size
-
-        // Skip the exec_path C-string.
         while cursor < size, buffer[cursor] != 0 {
             cursor += 1
         }
+        let program = String(
+            decoding: buffer[MemoryLayout<Int32>.size..<cursor].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        guard argc > 0 else { return (program, []) }
         // Skip trailing NULs between exec_path and argv[0].
         while cursor < size, buffer[cursor] == 0 {
             cursor += 1
@@ -511,7 +513,7 @@ public final class LocalScanner: @unchecked Sendable {
                 cursor += 1
             }
         }
-        return args
+        return (program, args)
     }
 
     // MARK: - What a process is
@@ -590,6 +592,9 @@ public final class LocalScanner: @unchecked Sendable {
         let script = scriptIndex(path: row.path, arguments: row.arguments) ?? 0
         let first = row.arguments.dropFirst(script + 1).first ?? ""
         if noSessionArguments.contains(first) || first.hasPrefix("--bg-") { return false }
+        // `ollama launch claude`, and the menu that `ollama` alone opens, wait
+        // for the tool they start: the session is that tool's.
+        if program == "ollama", first == "launch" || row.arguments.count == 1 { return false }
 
         let isInApp = row.path.contains(".app/Contents/")
             && (row.path.hasPrefix("/Applications/") || row.path.hasPrefix(home + "/Applications/"))

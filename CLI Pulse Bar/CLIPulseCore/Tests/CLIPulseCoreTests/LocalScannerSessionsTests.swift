@@ -188,6 +188,10 @@ final class LocalScannerSessionsTests: XCTestCase {
                         "/x/codex-app-server-broker"] {
             XCTAssertFalse(isTool(program), program)
         }
+        // The Claude app's bridge to Chrome, which names Claude in its path.
+        XCTAssertFalse(isTool("/Applications/Claude.app/Contents/Helpers/chrome-native-host", ["chrome-extension://abc/"]))
+        XCTAssertFalse(isTool(Self.node, ["/opt/homebrew/lib/com.anthropic.claude.nativehost/host.js"], as: "node"))
+        XCTAssertFalse(isTool("/opt/homebrew/bin/com.anthropic.claude.nativehost"))
         XCTAssertFalse(isTool("/usr/bin/grep", ["claude"]))
         XCTAssertFalse(isTool("/usr/bin/vim", ["/Users/tester/claude/notes.md"]))
     }
@@ -224,6 +228,17 @@ final class LocalScannerSessionsTests: XCTestCase {
                        "somebody else's llama.cpp")
         XCTAssertEqual(roots([row(95, "/Applications/Other.app/Contents/MacOS/llama-server")]), [])
         XCTAssertEqual(names(model.path, model.arguments).last, "ollama")
+    }
+
+    /// `ollama launch claude`, or Claude Code picked from the menu of `ollama`.
+    func testAToolOllamaStartsIsTheSession() {
+        for arguments in [["launch", "claude"], []] {
+            let rows = [row(96, "/opt/homebrew/bin/ollama", arguments, terminal: true),
+                        row(97, under: 96, "/Users/tester/.local/bin/claude", terminal: true)]
+            XCTAssertEqual(roots(rows), [97], "ollama \(arguments)")
+        }
+        XCTAssertEqual(roots([row(98, "/opt/homebrew/bin/ollama", ["run", "launch"], terminal: true)]), [98],
+                       "control: a chat with a model")
     }
 
     // MARK: - A session's CPU

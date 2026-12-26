@@ -165,21 +165,16 @@ final class LocalScannerTests: XCTestCase {
     /// Claude Code / Codex CLI / Gemini CLI etc. often run as
     /// `/usr/local/bin/node /path/to/tool.js …`. Historical `proc_pidpath`
     /// returned only `/usr/local/bin/node`, which matched nothing and left
-    /// `public.sessions` empty on Supabase. With the argv-concatenated
-    /// command string, the `\bclaude\b` / `\bcodex\b` patterns inside the
-    /// script path must now match.
-    func testNodeLaunchedCodexMatches() {
-        let cmd = "/usr/local/bin/node /Users/jason/.claude/plugins/cache/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs serve"
-        let result = scanner.detectProvider(cmd)
-        XCTAssertEqual(result?.0, "Codex")
-        XCTAssertEqual(result?.1, "high")
+    /// `public.sessions` empty on Supabase. The script names the tool, but not
+    /// the folders it is in: a plugin's broker is no session.
+    private func provider(ofNodeScript script: String) -> String? {
+        let names = LocalScanner.programNames(path: "/usr/local/bin/node", arguments: ["node", script, "serve"])
+        return scanner.detectProvider(names.joined(separator: " "))?.0
     }
 
     func testNodeLaunchedClaudeCodeMatches() {
-        let cmd = "/opt/homebrew/bin/node /Users/jason/.claude/local/node_modules/@anthropic-ai/claude-code/cli.js --print"
-        let result = scanner.detectProvider(cmd)
-        XCTAssertEqual(result?.0, "Claude")
-        XCTAssertEqual(result?.1, "high")
+        XCTAssertEqual(provider(ofNodeScript: "/Users/tester/.claude/local/node_modules/@anthropic-ai/claude-code/cli.js"), "Claude")
+        XCTAssertNil(provider(ofNodeScript: "/Users/tester/.claude/plugins/openai-codex/codex/1.0.1/scripts/app-server-broker.mjs"))
     }
 
     // MARK: - processArgs(pid:)
@@ -226,17 +221,16 @@ final class LocalScannerTests: XCTestCase {
         XCTAssertEqual(seconds, expected, accuracy: expected * 0.1)
     }
 
-    /// A process whose start the kernel did not give is listed as a minute old,
-    /// and that minute must not be taken for its age: its CPU time is its whole
-    /// life's. And as the made-up start moves with every scan, the alert would
-    /// come back each time under another id.
+    /// `ageAndCPU` takes a process without a start for a minute old
+    /// (`listProcesses` leaves such a process out since 1.68), and that minute
+    /// must not be taken for its age: its CPU time is its whole life's.
     func testAProcessOfUnknownAgeRaisesNoCPUAlert() {
         let now = 1_800_000_000
         // At least an hour on each core.
         let cpuTime = UInt64(ProcessInfo.processInfo.processorCount) * 3_600_000_000_000
         func alerts(startedAt: Int?) -> [String] {
             let (age, cpu) = LocalScanner.ageAndCPU(startedAt: startedAt, now: now, cpuTime: cpuTime)
-            XCTAssertEqual(age, 60, "what its row shows")
+            XCTAssertEqual(age, 60)
             let session = SessionRecord(
                 id: "local-4242", name: "claude", provider: "Claude", project: "demo", device_name: "mac",
                 started_at: sharedISO8601Formatter.string(from: Date(timeIntervalSince1970: TimeInterval(now - age))),
@@ -313,6 +307,19 @@ final class LocalScannerTests: XCTestCase {
             withProcessList([pid], count: 100_000) {
                 XCTAssertEqual(scanner.scan().sessions.count, 1)
             }
+        }
+    }
+
+    /// An update removes the file of a program that goes on running. The kernel
+    /// then has no path for it, but still the one it was started by.
+    func testASessionWhoseProgramWasRemovedIsFound() throws {
+        let saved = LocalScanner.procPidPathImpl
+        defer { LocalScanner.procPidPathImpl = saved }
+        try withOneClaudeProcess { _ in
+            LocalScanner.procPidPathImpl = { _, _, _ in 0 }
+            XCTAssertEqual(scanner.scan().sessions.map(\.provider), ["Claude"])
+            let path = try XCTUnwrap(scanner.listProcesses(nowEpoch: 2_000_000_000).first?.path)
+            XCTAssertTrue(path.hasPrefix("/") && path.hasSuffix("/claude"), path)
         }
     }
 
@@ -416,46 +423,7 @@ final class LocalScannerTests: XCTestCase {
         }
     }
 
-    // MARK: - LocalScanner rough-edges (2026-04-25 iter1)
-
-    /// The Claude desktop app installs a Chrome native-messaging host bridge
-    /// whose argv contains the literal string "Claude" plus the Chrome
-    /// extension id. The provider regex `\bclaude\b` would otherwise create a
-    /// zombie "Claude" session for the bridge — `shouldIgnore` must catch it.
-    func testChromeNativeHostBridgeIgnored() {
-        let nativeHostCommand =
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper " +
-            "--type=utility " +
-            "/Applications/Claude.app/Contents/Resources/nativehost/chrome-native-host " +
-            "fcoeoabgfenejglbffodgkkbkcdhcgfn"
-        XCTAssertTrue(
-            scanner.shouldIgnore(nativeHostCommand),
-            "Claude Chrome native-host bridge must be ignored"
-        )
-
-        let bundleIdForm = "node /opt/homebrew/Cellar/com.anthropic.claude.nativehost/host.js"
-        XCTAssertTrue(
-            scanner.shouldIgnore(bundleIdForm),
-            "com.anthropic.claude.nativehost bundle id must be ignored"
-        )
-
-        let appPathForm = "/Applications/Claude.app/Contents/Helpers/nativehost arg"
-        XCTAssertTrue(
-            scanner.shouldIgnore(appPathForm),
-            "Claude.app/.../nativehost path form must be ignored"
-        )
-    }
-
-    /// Real `claude` CLI invocations from inside `Claude.app/Contents/Resources`
-    /// must NOT be swept up by the native-host ignore rules. We deliberately
-    /// scoped the patterns to `nativehost` / extension id to avoid this.
-    func testClaudeCLIInsideAppBundleStillCounted() {
-        let cliCommand = "/Applications/Claude.app/Contents/Resources/cli/claude --project /Users/jason/work"
-        XCTAssertFalse(
-            scanner.shouldIgnore(cliCommand),
-            "claude CLI bundled with the desktop app must NOT be ignored"
-        )
-    }
+    // MARK: - A session's project
 
     /// The session `scan()` gives of a process that runs in `folder`.
     private func session(runningIn folder: URL) throws -> SessionRecord {
