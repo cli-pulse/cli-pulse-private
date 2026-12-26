@@ -14,6 +14,7 @@
 #   scripts/build_devid_dmg.sh [--arch arm64|x86_64]
 #                              [--skip-notarize]
 #                              [--skip-sign]
+#                              [--no-sentry]
 #                              [--dry-run]
 #                              [--output-dir DIR]
 #
@@ -21,6 +22,8 @@
 #   --arch          host arch (`uname -m`)
 #   output dir      build/v1.19-dmg/
 #   sign + notarize ON (require DEV_ID_APP, NOTARY_PROFILE env)
+#   crash symbols   sent to Sentry (require sentry-cli and its token); not with
+#                   --no-sentry, for a test build, and not with --skip-sign
 #
 # Required env (full sign + notarize):
 #   DEV_ID_APP        e.g. "Developer ID Application: Yuhe Ye (KHMK6Q3L3K)"
@@ -41,14 +44,18 @@
 #   CLI-Pulse-<version>-<arch>.dmg                 (signed + notarized + stapled)
 #   CLI-Pulse-<version>-<arch>.dmg.sha256
 #   manifest-fragment-<arch>.json                  (for the public mirror repo)
+#   dSYMs/                                         (the crash symbols)
+#   SYMBOLS-NOT-SENT.txt                           (only when a signed build's symbols
+#                                                   were not sent: how to send them)
 #
 # Exit codes:
 #   0  success
 #   1  argument error
 #   2  prerequisite missing
-#   3  signing failure
+#   3  signing failure, or a build without crash symbols
 #   4  dmg build failure
 #   5  notarization failure
+#   6  the DMG is finished, but its crash symbols could not be sent to Sentry
 
 set -euo pipefail
 
@@ -56,6 +63,7 @@ set -euo pipefail
 ARCH=""
 SKIP_NOTARIZE=0
 SKIP_SIGN=0
+NO_SENTRY=0
 DRY_RUN=0
 OUTPUT_DIR=""
 
@@ -64,11 +72,12 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --arch) ARCH="$2"; shift 2 ;;
         --skip-notarize) SKIP_NOTARIZE=1; shift ;;
-        --skip-sign) SKIP_SIGN=1; SKIP_NOTARIZE=1; shift ;;
+        --skip-sign) SKIP_SIGN=1; SKIP_NOTARIZE=1; NO_SENTRY=1; shift ;;
+        --no-sentry) NO_SENTRY=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --output-dir) OUTPUT_DIR="$2"; OUTPUT_DIR_EXPLICIT=1; shift 2 ;;
         --help|-h)
-            sed -n '2,50p' "$0" | sed 's/^# \?//'
+            awk 'NR>1 && !/^#/{exit} NR>1' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -84,6 +93,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_INFO_PLIST="$PROJECT_ROOT/CLI Pulse Bar/CLI Pulse Bar/Info.plist"
 BUILD_SIGNED_APP="$SCRIPT_DIR/build_signed_app.sh"
+SEND_CRASH_SYMBOLS="$SCRIPT_DIR/send_crash_symbols.sh"
 : "${OUTPUT_DIR:=$PROJECT_ROOT/build/v1.19-dmg}"
 
 # === Refuse to sign inside a file-provider (cloud-sync) domain ===
@@ -230,96 +240,6 @@ run() {
     fi
 }
 
-# === Sentry dSYM upload (R4 — symbolicate v1.34 DEVID prod crashes) ===
-# The MAS path (CLI Pulse Bar/scripts/build-appstore.sh) uploads dSYMs from its
-# xcarchive; the DEVID DMG path did NOT, so Developer-ID production crashes came
-# back unsymbolicated. Mirror the MAS approach here. macOS uses the `apple-macos`
-# Sentry project (slug == display name). Auth token lives outside the repo in the
-# standard secrets dir (chmod 600); see reference_sentry. Best-effort: every guard
-# below skips cleanly (returns 0) when sentry-cli / the token / dSYMs are absent,
-# so CI and unsigned local runs are unaffected — the DMG build itself never fails
-# on a dSYM-upload problem.
-SENTRY_ORG="jason-yeyuhe"
-SENTRY_PROJECT="apple-macos"
-SENTRY_AUTH_TOKEN_FILE="$HOME/Library/Application Support/CLI-Pulse-Secrets/sentry-cli-auth-token-2026-04-29.txt"
-
-load_sentry_auth_token() {
-    if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
-        return 0
-    fi
-    if [[ ! -f "$SENTRY_AUTH_TOKEN_FILE" ]]; then
-        return 1
-    fi
-    # File format: one line `SENTRY_AUTH_TOKEN=sntrys_...` plus prose around it.
-    # `|| true`: under `set -euo pipefail` a no-match grep (exit 1) or a head
-    # SIGPIPE (141) would otherwise abort the ENTIRE build via the `extracted=$(…)`
-    # assignment — this loader must stay best-effort (empty => return 1 => skip).
-    local extracted
-    extracted=$(grep -E '^SENTRY_AUTH_TOKEN=' "$SENTRY_AUTH_TOKEN_FILE" | head -1 | cut -d= -f2- || true)
-    if [[ -z "$extracted" ]]; then
-        return 1
-    fi
-    export SENTRY_AUTH_TOKEN="$extracted"
-}
-
-# Collect every top-level *.dSYM the Release build produced (the app's dSYM plus
-# each embedded framework's) into a flat dir and upload it, then finalize the
-# Sentry release so crashes attribute to "first seen in <version>". Unlike the
-# MAS xcarchive (which bundles a dSYMs/ dir), build_signed_app.sh runs
-# `xcodebuild build`, so the dSYMs sit alongside the .app in the Products dir.
-# Args: $1 = DerivedData Release Products dir.
-upload_dsyms_to_sentry() {
-    local PRODUCTS_DIR="$1"
-
-    if ! command -v sentry-cli >/dev/null 2>&1; then
-        echo "  ⚠ sentry-cli not installed — skipping dSYM upload."
-        echo "    Install: brew install getsentry/tools/sentry-cli"
-        return 0
-    fi
-    if ! load_sentry_auth_token; then
-        echo "  ⚠ SENTRY_AUTH_TOKEN not available — skipping dSYM upload."
-        echo "    Expected at: $SENTRY_AUTH_TOKEN_FILE"
-        return 0
-    fi
-    if [[ ! -d "$PRODUCTS_DIR" ]]; then
-        echo "  ⚠ Products dir $PRODUCTS_DIR not found — skipping dSYM upload."
-        return 0
-    fi
-
-    local DSYMS_DIR="$OUTPUT_DIR/dSYMs"
-    rm -rf "$DSYMS_DIR"
-    mkdir -p "$DSYMS_DIR"
-    # Top-level only: the app + framework dSYMs are siblings of the .app in a
-    # `build` (non-archive) Products dir. -maxdepth 1 avoids walking into the
-    # .app bundle itself (whose stripped Mach-O carries no useful debug info).
-    find "$PRODUCTS_DIR" -maxdepth 1 -name "*.dSYM" -exec cp -R {} "$DSYMS_DIR/" \; 2>/dev/null || true
-    if ! ls "$DSYMS_DIR"/*.dSYM >/dev/null 2>&1; then
-        echo "  ⚠ No *.dSYM found in $PRODUCTS_DIR — skipping dSYM upload."
-        echo "    (Release must emit DEBUG_INFORMATION_FORMAT=dwarf-with-dsym.)"
-        return 0
-    fi
-
-    echo "  ↗ Uploading dSYMs to Sentry (org=$SENTRY_ORG project=$SENTRY_PROJECT)..."
-    if sentry-cli debug-files upload \
-            --org "$SENTRY_ORG" \
-            --project "$SENTRY_PROJECT" \
-            --include-sources \
-            "$DSYMS_DIR" 2>&1 | sed 's/^/    /'; then
-        echo "  ✓ dSYMs uploaded"
-    else
-        echo "  ⚠ dSYM upload failed — see above. Build itself is unaffected."
-    fi
-
-    # Finalize the release so Sentry attributes "first seen in <version>".
-    # Idempotent: re-running for the same version is a no-op once finalized.
-    local RELEASE="cli-pulse@${APP_VERSION}+${APP_BUILD}"
-    echo "  ↗ Finalizing Sentry release $RELEASE for project $SENTRY_PROJECT..."
-    sentry-cli releases --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" \
-        new "$RELEASE" 2>&1 | sed 's/^/    /' || true
-    sentry-cli releases --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" \
-        finalize "$RELEASE" 2>&1 | sed 's/^/    /' || true
-}
-
 # === Step 1: Prerequisite check ===
 require() {
     command -v "$1" >/dev/null 2>&1 || { echo "error: '$1' not found in PATH" >&2; exit 2; }
@@ -333,6 +253,20 @@ require shasum
 
 if [[ $SKIP_SIGN -eq 0 ]]; then
     : "${DEV_ID_APP:?Set DEV_ID_APP env (e.g. 'Developer ID Application: Yuhe Ye (KHMK6Q3L3K)') or pass --skip-sign}"
+fi
+
+# The symbols of the last build may be the only ones of a DMG people have, and
+# Step 2b replaces them.
+NOT_SENT="$OUTPUT_DIR/SYMBOLS-NOT-SENT.txt"
+if [[ $DRY_RUN -eq 0 && -e "$NOT_SENT" ]]; then
+    echo "error: the crash symbols of the last build in $OUTPUT_DIR were not sent." >&2
+    echo "       If anyone has that build, run the command in $NOT_SENT." >&2
+    echo "       Then delete that file, or pass another --output-dir." >&2
+    exit 2
+fi
+# Now, not after a build of 20 minutes.
+if [[ $DRY_RUN -eq 0 && $NO_SENTRY -eq 0 ]]; then
+    "$SEND_CRASH_SYMBOLS" --check || { echo "       For a test build, pass --no-sentry." >&2; exit 2; }
 fi
 
 # === Step 1b: Resolve notarytool credential mode (G8) ===
@@ -362,6 +296,7 @@ notarytool_args() {
 }
 
 # === Step 2: Build the signed .app via build_signed_app.sh ===
+# Its exit codes are its own (6 = no bundled tmux): any of them is a 3 here.
 echo
 echo "--- Step 2: Build signed .app (Release, Developer ID Application) ---"
 SIGN_IDENTITY_FOR_INNER="${DEV_ID_APP:--}"
@@ -373,7 +308,8 @@ run env \
     CODE_SIGN_IDENTITY="$SIGN_IDENTITY_FOR_INNER" \
     CODESIGN_TIMESTAMP="$TIMESTAMP_FOR_INNER" \
     DEVID_BUILD_FLAG=1 \
-    "$BUILD_SIGNED_APP" Release "$APP_STAGING"
+    "$BUILD_SIGNED_APP" Release "$APP_STAGING" \
+    || { echo "error: build_signed_app.sh failed (exit $?)" >&2; exit 3; }
 
 # build_signed_app.sh writes to $APP_STAGING/DerivedData/Build/Products/Release/CLI Pulse Bar.app
 INNER_APP_PATH="$APP_STAGING/DerivedData/Build/Products/Release/CLI Pulse Bar.app"
@@ -391,16 +327,42 @@ if [[ $DRY_RUN -eq 0 ]]; then
     cp -R "$INNER_APP_PATH" "$APP_OUT"
 fi
 
-# === Step 2b: Upload dSYMs to Sentry (R4) ===
-# Done here, from the DerivedData Products dir, BEFORE notarization — codesign /
-# notarization do NOT change the Mach-O LC_UUID, so dSYMs from the pre-notarized
-# build match the shipped binary exactly. Only for real signed release builds
-# (a --skip-sign run is a throwaway test, not shipped); the upload itself is
-# best-effort and no-ops without sentry-cli / a token.
-if [[ $SKIP_SIGN -eq 0 ]] && [[ $DRY_RUN -eq 0 ]]; then
+# === Step 2b: Crash symbols ===
+# Kept next to the DMG, and sent to Sentry unless --no-sentry (--skip-sign
+# implies it: nobody gets such a build). Done here, BEFORE notarization:
+# codesign and notarization do NOT change the Mach-O LC_UUID, so these symbols
+# match the shipped binary exactly. A failed upload does not stop the build. It
+# leaves the command that sends them, the last lines say so, and the exit code
+# is 6.
+SYMBOLS_SENT=0
+if [[ $DRY_RUN -eq 0 ]]; then
     echo
-    echo "--- Step 2b: dSYM upload (Sentry) ---"
-    upload_dsyms_to_sentry "$(dirname "$INNER_APP_PATH")"
+    echo "--- Step 2b: crash symbols ---"
+    DSYMS_DIR="$OUTPUT_DIR/dSYMs"
+    rm -rf "$DSYMS_DIR"
+    mkdir -p "$DSYMS_DIR"
+    # build_signed_app.sh runs `xcodebuild build`, not `archive`, so the app's
+    # and the frameworks' dSYMs are siblings of the .app in the Products dir.
+    for dsym in "$(dirname "$INNER_APP_PATH")"/*.dSYM; do
+        [[ -d "$dsym" ]] && cp -R "$dsym" "$DSYMS_DIR/"
+    done
+    if ! ls -d "$DSYMS_DIR"/*.dSYM >/dev/null 2>&1; then
+        echo "error: the build has no *.dSYM, so no crash report of it could be read." >&2
+        echo "       (Release must emit DEBUG_INFORMATION_FORMAT=dwarf-with-dsym.)" >&2
+        exit 3
+    fi
+
+    SEND_COMMAND="$(printf '%q' "$SEND_CRASH_SYMBOLS") --project apple-macos --release $APP_VERSION+$APP_BUILD"
+    if [[ $NO_SENTRY -eq 0 ]] && "$SEND_CRASH_SYMBOLS" --project apple-macos \
+            --release "$APP_VERSION+$APP_BUILD" "$DSYMS_DIR"; then
+        SYMBOLS_SENT=1
+    elif [[ $SKIP_SIGN -eq 0 ]]; then
+        # Relative to its own folder: it stays right when the folder is moved.
+        {
+            echo "Run this from the folder this file is in (the script is scripts/send_crash_symbols.sh of any checkout):"
+            echo "$SEND_COMMAND dSYMs"
+        } > "$NOT_SENT"
+    fi
 fi
 
 # === Step 3: Notarize the .app ===
@@ -517,3 +479,9 @@ echo "=== build_devid_dmg.sh complete ==="
 echo "App     : $APP_OUT"
 echo "DMG     : $DMG_OUT"
 [[ $DRY_RUN -eq 0 ]] && [[ -f "$DMG_OUT.sha256" ]] && cat "$DMG_OUT.sha256"
+if [[ $SYMBOLS_SENT -eq 1 ]]; then
+    echo "Crash symbols: sent"
+elif [[ $DRY_RUN -eq 0 ]]; then
+    echo "Crash symbols: NOT SENT. To send them: $SEND_COMMAND $(printf '%q' "$(cd "$DSYMS_DIR" && pwd)")"
+    [[ $NO_SENTRY -eq 1 ]] || exit 6
+fi

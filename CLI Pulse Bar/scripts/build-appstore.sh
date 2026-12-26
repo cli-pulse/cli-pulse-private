@@ -2,17 +2,27 @@
 set -euo pipefail
 
 # CLI Pulse - App Store Build & Upload Script
-# Usage: ./scripts/build-appstore.sh [macos|ios|all] [--upload]
+# Usage: ./scripts/build-appstore.sh [macos|ios|watchos|all] [--upload] [--no-sentry]
+#
+#   --upload      send the build to App Store Connect
+#   --no-sentry   a test build: do not send its crash symbols to Sentry
+#
+# Exit codes: 0 done; 1 wrong arguments, or a check failed; 2 sentry-cli or its
+# token is missing, or the last build's symbols were not sent (nothing was built);
+# 6 done, uploaded too with --upload, but the crash symbols could not be sent.
+# Any other code is the failed command's own.
 #
 # Prerequisites:
 #   - Valid Apple Developer signing certificates
 #   - API key at: ~/Library/Mobile Documents/com~apple~CloudDocs/Downloads/AuthKey_DMMFP6XTXX.p8
 #   - App Store Connect app created (ID: 6761163709)
+#   - sentry-cli and its token (../scripts/send_crash_symbols.sh)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT="$PROJECT_DIR/CLI Pulse Bar.xcodeproj"
 BUILD_DIR="$PROJECT_DIR/build/appstore"
+SEND_CRASH_SYMBOLS="$(dirname "$PROJECT_DIR")/scripts/send_crash_symbols.sh"
 
 # App Store Connect credentials
 API_KEY_ID="DMMFP6XTXX"
@@ -30,14 +40,48 @@ else
 fi
 TEAM_ID="KHMK6Q3L3K"
 
-# Parse arguments
-PLATFORM="${1:-all}"
+# Parse arguments. Anything this does not know is an error, before a build is
+# removed or made: `ios --uplod` used to build for 20 minutes and upload nothing.
+usage() {
+    echo "Usage: $0 [macos|ios|watchos|all] [--upload] [--no-sentry]"
+}
+refuse() {
+    echo "error: $1" >&2
+    usage >&2
+    exit 1
+}
+PLATFORM=""
 UPLOAD=false
-if [[ "${2:-}" == "--upload" ]] || [[ "${1:-}" == "--upload" ]]; then
-    UPLOAD=true
-    if [[ "${1:-}" == "--upload" ]]; then
-        PLATFORM="all"
-    fi
+NO_SENTRY=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        macos|ios|watchos|all)
+            [[ -z "$PLATFORM" ]] || refuse "more than one platform: $PLATFORM and $1"
+            PLATFORM="$1" ;;
+        --upload) UPLOAD=true ;;
+        --no-sentry) NO_SENTRY=true ;;
+        --help|-h) usage; exit 0 ;;
+        *) refuse "unknown argument: $1" ;;
+    esac
+    shift
+done
+PLATFORM="${PLATFORM:-all}"
+if [[ "$UPLOAD" == true && "$NO_SENTRY" == true ]]; then
+    refuse "an uploaded build needs its symbols in Sentry: --upload and --no-sentry do not go together"
+fi
+
+# This script starts by removing the last build. While that one's symbols are
+# not in Sentry, they may be the only ones of a build people have.
+NOT_SENT="$BUILD_DIR/SYMBOLS-NOT-SENT.txt"
+if [[ -e "$NOT_SENT" ]]; then
+    echo "error: the crash symbols of the last build in $BUILD_DIR were not sent." >&2
+    echo "       If anyone has that build, run the command in $NOT_SENT." >&2
+    echo "       Then delete that file." >&2
+    exit 2
+fi
+# Now, not after a build of 20 minutes.
+if [[ "$NO_SENTRY" == false ]]; then
+    "$SEND_CRASH_SYMBOLS" --check || { echo "       For a test build, pass --no-sentry." >&2; exit 2; }
 fi
 
 # v1.20 A8: source plists now use $(MARKETING_VERSION) /
@@ -54,96 +98,26 @@ BUILD_NUM="$(_read_build_setting CURRENT_PROJECT_VERSION)"
 [[ -z "$VERSION" ]] && VERSION="0.1.0"
 [[ -z "$BUILD_NUM" ]] && BUILD_NUM="0"
 
-# --- Sentry dSYM upload config ---
-# Auth token is stored outside the repo in the standard CLI Pulse secrets dir
-# (chmod 600). The org token has scope `org:ci` (Source Map Upload, Release
-# Creation, Code Mappings) — sufficient for `debug-files upload` and
-# `releases finalize`, insufficient for anything destructive. Generate at
-# https://jason-yeyuhe.sentry.io/settings/auth-tokens/ if it's missing.
-#
-# iOS+Watch share one Sentry project (distinguished by the platform_family tag
-# at the SDK level). Its slug is `apple-ios` (project id 4511263241601024);
-# macOS is `apple-macos`; Android is `android` (handled by the Sentry Gradle
-# plugin, not this script).
-#
-# ⚠️ The slug HAS CHANGED before and silently broke uploads twice. It was
-# `tokyohelp-ios` (a leftover from the project's origin) until it was re-slugged
-# to `apple-ios`; the stale value then 400'd with "Project not found" and dSYMs
-# stopped uploading for iOS/watchOS while the build still reported success —
-# caught 2026-07-27 during the 1.43.0 submission. sentry-cli --project takes the
-# SLUG, not the display name, and the two are NOT guaranteed to match.
-# Re-verify with: `sentry-cli projects list --org jason-yeyuhe` (needs a token
-# with project:read — the one in ~/.sentryclirc, not the upload-only org token).
-# The project ID is stable across re-slugging; the slug is not.
-SENTRY_ORG="jason-yeyuhe"
-SENTRY_AUTH_TOKEN_FILE="$HOME/Library/Application Support/CLI-Pulse-Secrets/sentry-cli-auth-token-2026-04-29.txt"
-
-load_sentry_auth_token() {
-    if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
-        return 0
-    fi
-    if [[ ! -f "$SENTRY_AUTH_TOKEN_FILE" ]]; then
-        return 1
-    fi
-    # File format: one line `SENTRY_AUTH_TOKEN=sntrys_...` plus prose around it.
-    # `|| true`: under `set -euo pipefail` a no-match grep (exit 1) or a head
-    # SIGPIPE (141) would otherwise abort the ENTIRE build via the `extracted=$(…)`
-    # assignment — this loader must stay best-effort (empty => return 1 => skip).
-    local extracted
-    extracted=$(grep -E '^SENTRY_AUTH_TOKEN=' "$SENTRY_AUTH_TOKEN_FILE" | head -1 | cut -d= -f2- || true)
-    if [[ -z "$extracted" ]]; then
-        return 1
-    fi
-    export SENTRY_AUTH_TOKEN="$extracted"
-}
-
-# Upload dSYMs from a finished xcarchive to the matching Sentry project.
+# Send an archive's crash symbols to Sentry. When that fails, or with
+# --no-sentry, the build goes on, and the last lines name the command that sends
+# them. After a failure it is also in $NOT_SENT, relative to that file's folder,
+# so that it stays right when the archive and the file are moved together.
 # Args: $1 = path to .xcarchive, $2 = sentry project slug.
-upload_dsyms_to_sentry() {
-    local ARCHIVE_PATH="$1"
-    local SENTRY_PROJECT="$2"
-
-    if ! command -v sentry-cli >/dev/null 2>&1; then
-        echo "  ⚠ sentry-cli not installed — skipping dSYM upload."
-        echo "    Install: brew install getsentry/tools/sentry-cli"
-        return 0
+NOT_SENT_COMMANDS=""
+SEND_FAILED=false
+send_symbols() {
+    local DSYMS="$1/dSYMs"
+    local COMMAND
+    COMMAND="$(printf '%q' "$SEND_CRASH_SYMBOLS") --project $2 --release $VERSION+$BUILD_NUM"
+    if [[ "$NO_SENTRY" == false ]]; then
+        if "$SEND_CRASH_SYMBOLS" --project "$2" --release "$VERSION+$BUILD_NUM" "$DSYMS"; then
+            return 0
+        fi
+        SEND_FAILED=true
+        [[ -e "$NOT_SENT" ]] || echo "Run this from the folder this file is in (the script is scripts/send_crash_symbols.sh of any checkout):" > "$NOT_SENT"
+        echo "$COMMAND $(printf '%q' "${DSYMS#"$BUILD_DIR/"}")" >> "$NOT_SENT"
     fi
-    if ! load_sentry_auth_token; then
-        echo "  ⚠ SENTRY_AUTH_TOKEN not available — skipping dSYM upload."
-        echo "    Expected at: $SENTRY_AUTH_TOKEN_FILE"
-        return 0
-    fi
-
-    local DSYMS_DIR="$ARCHIVE_PATH/dSYMs"
-    if [[ ! -d "$DSYMS_DIR" ]]; then
-        echo "  ⚠ No dSYMs/ directory in archive — skipping dSYM upload."
-        return 0
-    fi
-
-    echo "  ↗ Uploading dSYMs to Sentry (org=$SENTRY_ORG project=$SENTRY_PROJECT)..."
-    if sentry-cli debug-files upload \
-            --org "$SENTRY_ORG" \
-            --project "$SENTRY_PROJECT" \
-            --include-sources \
-            "$DSYMS_DIR" 2>&1 | sed 's/^/    /'; then
-        echo "  ✓ dSYMs uploaded"
-    else
-        echo "  ⚠ dSYM upload failed — see above. Build itself is unaffected."
-    fi
-
-    # Mark this version+build as a finalized release so Sentry can attribute
-    # "first seen in 1.11.x" properly. Idempotent: re-running for the same
-    # version is a no-op once finalized.
-    local RELEASE="cli-pulse@${VERSION}+${BUILD_NUM}"
-    echo "  ↗ Finalizing Sentry release $RELEASE for project $SENTRY_PROJECT..."
-    sentry-cli releases \
-        --org "$SENTRY_ORG" \
-        --project "$SENTRY_PROJECT" \
-        new "$RELEASE" 2>&1 | sed 's/^/    /' || true
-    sentry-cli releases \
-        --org "$SENTRY_ORG" \
-        --project "$SENTRY_PROJECT" \
-        finalize "$RELEASE" 2>&1 | sed 's/^/    /' || true
+    NOT_SENT_COMMANDS+="    $COMMAND $(printf '%q' "$DSYMS")"$'\n'
 }
 
 echo "================================================"
@@ -235,7 +209,7 @@ EOF
         echo "  ✓ Export: $EXPORT"
     fi
 
-    upload_dsyms_to_sentry "$ARCHIVE" "apple-macos"
+    send_symbols "$ARCHIVE" "apple-macos"
 
     if [[ "$UPLOAD" == true ]]; then
         echo "[4/4] Uploading macOS to App Store Connect..."
@@ -426,7 +400,7 @@ EOF
         echo "  ✓ Export: $EXPORT"
     fi
 
-    upload_dsyms_to_sentry "$ARCHIVE" "apple-ios"
+    send_symbols "$ARCHIVE" "apple-ios"
 
     if [[ "$UPLOAD" == true ]]; then
         echo "[3/3] Uploading iOS to App Store Connect..."
@@ -495,7 +469,7 @@ EOF
 
     # watchOS reuses the iOS Sentry project (iOS+Watch share one DSN,
     # distinguished by the platform_family tag). Same slug as iOS.
-    upload_dsyms_to_sentry "$ARCHIVE" "apple-ios"
+    send_symbols "$ARCHIVE" "apple-ios"
 
     if [[ "$UPLOAD" == true ]]; then
         echo "[3/3] Uploading watchOS to App Store Connect..."
@@ -577,10 +551,6 @@ case "$PLATFORM" in
         # longer accepts `app-store-connect`). Pass `watchos` explicitly
         # if you really want to test the standalone build.
         ;;
-    *)
-        echo "Usage: $0 [macos|ios|watchos|all] [--upload]"
-        exit 1
-        ;;
 esac
 
 # --- Summary ---
@@ -602,4 +572,13 @@ echo ""
 if [[ "$UPLOAD" == false ]]; then
     echo "  To upload: $0 $PLATFORM --upload"
 fi
+if [[ -z "$NOT_SENT_COMMANDS" ]]; then
+    echo "  Crash symbols: sent"
+else
+    echo "  Crash symbols: NOT SENT. To send them:"
+    printf '%s' "$NOT_SENT_COMMANDS"
+fi
 echo ""
+if [[ "$SEND_FAILED" == true ]]; then
+    exit 6
+fi

@@ -925,8 +925,8 @@ worktrees concurrently, give each checkout its own root, e.g.
 or rename the directory (its `workspace-state.json` holds absolute paths), and
 delete it only when no build is using it. `CLIPULSE_SPM_DIR=off` turns it off;
 CI is unchanged.
-Signed and release builds (`build-appstore.sh`, `build_signed_app.sh`,
-`build-release.sh`, the Developer ID DMG) stay cold and do not use it.
+Signed and release builds (`build-appstore.sh`, `build_signed_app.sh`, the
+Developer ID DMG) stay cold and do not use it.
 
 For `swift test`, agents add `--disable-index-store`. Worktrees that test one at
 a time may share one `--scratch-path`: measured 2026-10-15, a second worktree's

@@ -207,6 +207,10 @@ jobs:
       # the release, latest.json and the tap back; offline, from fixtures.
       - run: bash scripts/test_update_cask.sh
       - run: bash scripts/test_check_release_surfaces.sh
+      # The scripts that build a release and send its crash symbols to Sentry,
+      # with stand-ins for Xcode, sentry-cli and the signing tools. Until 1.67
+      # symbols that were not sent were one warning line, with exit code 0.
+      - run: bash scripts/test_send_crash_symbols.sh
       # The version drift gate (swift-ci.yml runs the gate itself), and that
       # running it in a full clone leaves the clone's history whole.
       - run: bash scripts/test_check_versions.sh
