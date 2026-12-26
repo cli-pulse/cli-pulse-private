@@ -3,10 +3,14 @@
 Covers the v-next P0-A contract proven on-device 2026-06-20:
   * read credentials file-first (the file holds the refresh token; the
     keychain item's refreshToken is empty on the affected installs),
-  * refresh with the public client_id (a bare body is rejected) and
-    handle a ROTATED refresh token,
+  * a credential from the keychain is only read: never refreshed, and
+    handed over only with more than an hour left,
+  * refresh the file's with the public client_id (a bare body is rejected)
+    and handle a ROTATED refresh token; it works once, so it is sent once
+    unless the endpoint certainly did not take it,
   * persist the refreshed credential back to the file atomically (0600,
-    preserving every other field), and
+    preserving every other field), unless the file holds another login by
+    then, and
   * resolve a fresh access token (skip refresh when still valid).
 
 No network: `urlopen` is injected per-test. No real keychain/file: the
@@ -17,8 +21,10 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import stat
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -37,8 +43,8 @@ _ROTATED_RT = "sk-ant-ort01-ROTATEDrefresh"
 
 
 class _Resp:
-    def __init__(self, payload: dict) -> None:
-        self._payload = json.dumps(payload).encode()
+    def __init__(self, payload: dict | bytes) -> None:
+        self._payload = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
 
     def read(self) -> bytes:
         return self._payload
@@ -62,6 +68,38 @@ def _urlopen_fail(exc: Exception):
     def _open(req, timeout=10):
         raise exc
     return _open
+
+
+class _Endpoint:
+    """Stands in for `urlopen`: keeps the refresh token of every request, and
+    answers the first from the first of `answers`, and so on; the last one
+    again and again. Counting matters: `refresh_claude_token` catches whatever
+    a stub raises, so one that only raises cannot show that nothing was sent."""
+
+    def __init__(self, *answers: dict | bytes | Exception) -> None:
+        self.answers = answers
+        self.sent: list[str] = []
+
+    def __call__(self, req, timeout=10):
+        answer = self.answers[min(len(self.sent), len(self.answers) - 1)]
+        self.sent.append(json.loads(req.data)["refresh_token"])
+        if isinstance(answer, Exception):
+            raise answer
+        return _Resp(answer)
+
+
+_NEW_PAIR = {"access_token": _FRESH_AT, "refresh_token": _ROTATED_RT, "expires_in": 28800}
+
+
+def _http(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://example.invalid", code, "made up", {}, None)
+
+
+def _expired_file(path: Path, clock: dict, **oauth) -> None:
+    _write_creds(path, {
+        "accessToken": "sk-ant-oat01-OLD", "refreshToken": "sk-ant-ort01-OLD",
+        "expiresAt": int((clock["now"] - 10) * 1000), **oauth,
+    })
 
 
 def _write_creds(path: Path, oauth: dict, *, extra_top: dict | None = None) -> None:
@@ -164,7 +202,7 @@ def test_refresh_tries_second_endpoint_on_first_failure(creds_file, monkeypatch)
     def _open(req, timeout=10):
         calls.append(req.full_url)
         if len(calls) == 1:
-            raise OSError("first endpoint down")
+            raise _http(404)
         return _Resp({"access_token": _FRESH_AT, "refresh_token": _ROTATED_RT,
                       "expires_in": 28800})
 
@@ -378,9 +416,230 @@ def test_persist_is_atomic_no_partial_on_serialize_failure(creds_file, clock, mo
         raise OSError("disk full")
 
     monkeypatch.setattr(co.json, "dump", _boom_dump)
-    ok = co._persist_refreshed_to_file({"access_token": _FRESH_AT, "expires_in": 1})
+    ok = co._persist_refreshed_to_file(
+        {"access_token": _FRESH_AT, "expires_in": 1}, "sk-ant-ort01-OLD")
     monkeypatch.setattr(co.json, "dump", real_dump)
     assert ok is False
     assert creds_file.read_text() == original
     leftover = [p for p in creds_file.parent.iterdir() if p.name.endswith(".tmp")]
     assert leftover == []
+
+
+# ── a login from the keychain is only read ──────────────────────────
+
+
+@pytest.fixture
+def keychain(monkeypatch, creds_file, clock):
+    """Claude Code's item holds a full login, and there is no file. Called with
+    the seconds its access token has left (None: no end), and with what else
+    to change in it."""
+    def hold(left: float | None, **oauth) -> None:
+        item = {"accessToken": "sk-ant-oat01-KC", "refreshToken": "sk-ant-ort01-KCR"}
+        if left is not None:
+            item["expiresAt"] = int((clock["now"] + left) * 1000)
+        item.update(oauth)
+        monkeypatch.setattr(co, "_read_keychain_oauth", lambda: dict(item))
+    return hold
+
+
+@pytest.mark.parametrize("left", [2 * 3600, 3601])
+def test_a_keychain_token_with_over_an_hour_left_is_handed_over(keychain, creds_file, left):
+    keychain(left)
+    endpoint = _Endpoint(_NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == "sk-ant-oat01-KC"
+    assert endpoint.sent == []
+    assert not creds_file.exists()
+
+
+@pytest.mark.parametrize("left", [3600, 600, 0, -8 * 3600, None])
+def test_a_keychain_token_without_a_sure_hour_is_neither_renewed_nor_handed_over(
+    keychain, creds_file, caplog, left,
+):
+    """Its refresh token works once and only claude writes the keychain: a
+    renewal here would leave claude with a used one, and ask for a sign-in."""
+    keychain(left)
+    endpoint = _Endpoint(_NEW_PAIR)
+    with caplog.at_level("INFO"):
+        assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == []
+    assert not creds_file.exists()
+    assert [r.levelname for r in caplog.records] == ["INFO"]
+    assert "not handed over" in caplog.text
+
+
+def test_a_keychain_item_without_an_access_token_is_not_renewed(keychain, creds_file):
+    keychain(2 * 3600, accessToken="")
+    endpoint = _Endpoint(_NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == []
+    assert not creds_file.exists()
+
+
+def test_a_file_token_with_ten_minutes_left_is_still_handed_over(creds_file, clock):
+    """The hour is the keychain's alone."""
+    _expired_file(creds_file, clock, expiresAt=int((clock["now"] + 600) * 1000))
+    endpoint = _Endpoint(_NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == "sk-ant-oat01-OLD"
+    assert endpoint.sent == []
+
+
+def test_a_cached_keychain_token_is_not_handed_over_in_its_last_hour(keychain, clock):
+    keychain(2 * 3600)
+    endpoint = _Endpoint(_NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == "sk-ant-oat01-KC"
+    clock["now"] += 3700
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == []
+
+
+def test_an_expired_keychain_login_is_not_written_into_a_file_without_a_refresh_token(
+    keychain, creds_file, clock,
+):
+    """Nor is the file's own token handed over: claude reads the keychain."""
+    keychain(-10)
+    _expired_file(creds_file, clock, refreshToken="", expiresAt=int((clock["now"] + 7200) * 1000))
+    before = creds_file.read_bytes()
+    endpoint = _Endpoint(_NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == []
+    assert creds_file.read_bytes() == before
+
+
+# ── the file is written only while it holds the login we renewed ────
+
+
+_OTHER_LOGIN = json.dumps({"claudeAiOauth": {
+    "accessToken": "sk-ant-oat01-OTHER", "refreshToken": "sk-ant-ort01-OTHER"}})
+_SIGNED_OUT = json.dumps({"claudeAiOauth": {"accessToken": "", "refreshToken": ""}})
+
+
+@pytest.mark.parametrize(
+    "meanwhile", [_OTHER_LOGIN, _SIGNED_OUT, None], ids=["another login", "signed out", "file gone"])
+@pytest.mark.parametrize("look", ["during the request", "just before the write"])
+def test_a_file_that_changed_meanwhile_is_left_alone(creds_file, clock, monkeypatch, look, meanwhile):
+    """claude renewed the login itself, or the person signed out (None: the
+    file is gone) while ours was on its way: theirs is the newer one."""
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint(_NEW_PAIR)
+    real_read, reads = co._read_file_doc, []
+
+    def change() -> None:
+        if meanwhile is None:
+            creds_file.unlink()
+        else:
+            creds_file.write_text(meanwhile)
+
+    def answer(req, timeout=10):
+        if look == "during the request":
+            change()
+        return endpoint(req, timeout)
+
+    def read():
+        # 1: which login. 2: after the answer. 3: just before the write.
+        reads.append(1)
+        if look == "just before the write" and len(reads) == 3:
+            change()
+        return real_read()
+
+    monkeypatch.setattr(co, "_read_file_doc", read)
+    assert co.resolve_fresh_claude_access_token(urlopen=answer) == _FRESH_AT
+    assert endpoint.sent == ["sk-ant-ort01-OLD"]
+    assert len(reads) == (3 if look == "just before the write" else 2)
+    if meanwhile is None:
+        assert not creds_file.exists()
+    else:
+        assert creds_file.read_text() == meanwhile
+    assert [p.name for p in creds_file.parent.iterdir() if p.name.endswith(".tmp")] == []
+
+
+# ── a refresh token is sent once ────────────────────────────────────
+
+
+_MAYBE_USED = {
+    "timeout": TimeoutError("made up"),
+    "wrapped timeout": urllib.error.URLError(TimeoutError("made up")),
+    "dropped": ConnectionResetError("made up"),
+    "400": _http(400),
+    "401": _http(401),
+    "500": _http(500),
+    "no token": {"error": "made up"},
+}
+_NOT_USED = {
+    "404": _http(404),
+    "308": _http(308),
+    "403": _http(403),
+    "503": _http(503),
+    "html": b"<!DOCTYPE html><title>made up</title>",
+    "no such host": urllib.error.URLError(socket.gaierror(8, "made up")),
+    "refused": urllib.error.URLError(ConnectionRefusedError(61, "made up")),
+    "bare no such host": socket.gaierror(8, "made up"),
+    "bare refused": ConnectionRefusedError(61, "made up"),
+}
+
+
+@pytest.mark.parametrize("failure", _MAYBE_USED)
+def test_a_refresh_token_that_may_be_used_up_is_sent_once(creds_file, clock, failure):
+    """One request, although one session start resolves twice. A minute later
+    it may be tried again: a login that is still good is not given up."""
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint(_MAYBE_USED[failure], _NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == ["sk-ant-ort01-OLD"]
+    clock["now"] += 59
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert endpoint.sent == ["sk-ant-ort01-OLD"]
+
+    clock["now"] += 2
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    assert endpoint.sent == ["sk-ant-ort01-OLD"] * 2
+    assert json.loads(creds_file.read_text())["claudeAiOauth"]["refreshToken"] == _ROTATED_RT
+
+
+def test_another_refresh_token_is_sent_at_once(creds_file, clock):
+    """The minute is for the token that was sent, not for the next login."""
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint(TimeoutError("made up"), _NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    _expired_file(creds_file, clock, refreshToken="sk-ant-ort01-NEXT")
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    assert endpoint.sent == ["sk-ant-ort01-OLD", "sk-ant-ort01-NEXT"]
+
+
+@pytest.mark.parametrize("failure", _NOT_USED)
+def test_the_second_endpoint_gets_a_token_the_first_did_not_take(creds_file, clock, failure):
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint(_NOT_USED[failure])
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert len(endpoint.sent) == 2
+    # Neither took it, so the next resolve may try at once.
+    endpoint = _Endpoint(_NOT_USED[failure], _NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    assert len(endpoint.sent) == 2
+
+
+def test_a_refresh_token_that_was_not_replaced_is_sent_again_at_the_next_expiry(creds_file, clock):
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint({"access_token": _FRESH_AT, "expires_in": 28800}, _NEW_PAIR)
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    clock["now"] += 28800
+    assert co.resolve_fresh_claude_access_token(urlopen=endpoint) == _FRESH_AT
+    assert endpoint.sent == ["sk-ant-ort01-OLD"] * 2
+
+
+@pytest.mark.parametrize("failure", [*_MAYBE_USED, *_NOT_USED])
+def test_a_failed_refresh_does_not_log_a_token(creds_file, clock, caplog, failure):
+    _expired_file(creds_file, clock)
+    endpoint = _Endpoint({**_MAYBE_USED, **_NOT_USED}[failure])
+    with caplog.at_level("DEBUG"):
+        for _ in range(2):
+            assert co.resolve_fresh_claude_access_token(urlopen=endpoint) is None
+    assert caplog.records
+    assert "sk-ant" not in caplog.text
+
+
+def test_a_keychain_login_that_is_not_handed_over_is_not_logged(keychain, caplog):
+    keychain(-10)
+    with caplog.at_level("DEBUG"):
+        assert co.resolve_fresh_claude_access_token(urlopen=_Endpoint(_NEW_PAIR)) is None
+    assert caplog.records
+    assert "sk-ant" not in caplog.text

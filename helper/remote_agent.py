@@ -342,7 +342,8 @@ class RemoteAgentManager:
         self._approval_registry = approval_registry
         self._local_helper_socket_path = local_helper_socket_path
         # v-next P0-A: resolves a FRESH claude OAuth access token at spawn
-        # time (read file-first creds → refresh if expired → persist). When
+        # time (file-first creds; one from the file is refreshed + persisted
+        # if expired, one from the keychain is only read). When
         # None (default — existing tests, unpaired callers), claude auth
         # injection is DISABLED and the spawn behaves exactly as before; the
         # production daemon wires this to
@@ -1585,14 +1586,16 @@ class RemoteAgentManager:
         # connection thread, BEFORE dispatching onto the single-writer
         # executor. The (possibly network-bound) refresh then runs off the
         # executor, so the executor-side `_inject_provider_auth` is a cache
-        # hit and a slow refresh never freezes other live sessions.
+        # hit (after a timeout it sends nothing again) and a slow refresh
+        # never freezes other live sessions.
         self._prewarm_claude_auth(payload.get("provider") if isinstance(payload, dict) else None)
         return self._dispatch(self._local_start_claude_session_impl, payload)
 
     def _prewarm_claude_auth(self, provider: Any) -> None:
         """Resolve (and cache) the claude OAuth token off the executor.
         Best-effort + never raises — the executor-side resolve repeats the
-        call (cache hit) and the real injection happens there."""
+        call (a cache hit if there is a token) and the real injection happens
+        there."""
         if not isinstance(provider, str) or provider.lower() != "claude":
             return
         if self._claude_token_resolver is None:
@@ -1804,7 +1807,7 @@ class RemoteAgentManager:
         `CLAUDE_CODE_OAUTH_TOKEN` env var if the fd plumbing fails, and to
         no injection ``(None, env)`` for non-claude providers or when no
         token resolves. NEVER raises — auth resolution must not break a
-        spawn (a missing token just yields the pre-existing 401 behaviour).
+        spawn (without a token Claude Code uses its own sign-in).
         The token is NEVER logged.
         """
         if (params.provider or "").lower() != "claude":
@@ -1821,7 +1824,7 @@ class RemoteAgentManager:
             return None, env
         if not token:
             logger.info(
-                "no claude OAuth token resolved; spawning without auth injection (may 401)"
+                "no claude token handed over; Claude Code uses its own sign-in"
             )
             return None, env
         env = dict(env)

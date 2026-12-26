@@ -12,12 +12,18 @@ This module resolves a fresh access token by:
 
   1. reading the credential **file-first** (the file holds the refresh
      token; keychain is the fallback source),
-  2. **refreshing** via Anthropic's OAuth token endpoint when the access
-     token is expired — the request REQUIRES the public Claude Code
-     ``client_id`` and the endpoint ROTATES the refresh token,
-  3. **persisting** the rotated credential back to the file atomically
-     (temp + rename, 0600, preserving every other field), so the next
-     spawn doesn't refresh again and the rotated refresh token survives,
+  2. for a credential from the **keychain**, only reading it: the access
+     token is returned while it has more than an hour left, and otherwise
+     nothing is, so that claude signs itself in. It is never refreshed
+     here: the refresh token works once and this module does not write the
+     keychain, so claude would be left there with a used one,
+  3. for a credential from the **file**, **refreshing** via Anthropic's
+     OAuth token endpoint when the access token is expired — the request
+     REQUIRES the public Claude Code ``client_id`` and the endpoint ROTATES
+     the refresh token — and **persisting** the rotated credential back to
+     the file atomically (temp + rename, 0600, preserving every other
+     field), so the next spawn doesn't refresh again and the rotated
+     refresh token survives,
   4. returning the fresh access token for FD/env injection into the
      spawned child (``RemoteAgentManager._inject_provider_auth``).
 
@@ -30,10 +36,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from typing import Any, Callable
 
@@ -55,9 +63,12 @@ _REFRESH_ENDPOINTS = (
 _CREDENTIALS_FILE = os.path.expanduser("~/.claude/.credentials.json")
 _KEYCHAIN_SERVICE = "Claude Code-credentials"
 
-# Refresh if the access token expires within this many seconds (or is
+# Refresh a token from the FILE if it expires within this many seconds (or is
 # already past). Keeps a margin so a token doesn't expire mid-spawn.
 _EXPIRY_SKEW_SECS = 300
+# A token from the KEYCHAIN is handed over only with more than this left. The
+# session cannot renew a token it was handed, and claude's own sign-in can.
+_KEYCHAIN_MIN_LEFT_SECS = 3600
 # Conservative cache/expiry lifetime used when a refresh response omits
 # `expires_in` (defensive — the endpoint always sends it today). Without
 # this, a missing expires_in would leave the OLD expired expiresAt in
@@ -68,12 +79,24 @@ _FALLBACK_EXPIRY_SECS = 3600
 # single-writer executor), so keep it tight — a stuck endpoint must not
 # freeze other sessions for long. With the in-memory cache below, the
 # network is only reached on a cold cache + expired token, so this is a
-# rare cold path. Worst case = this × len(_REFRESH_ENDPOINTS).
+# rare cold path. Worst case = this × len(_REFRESH_ENDPOINTS); a timeout at
+# the first endpoint ends the attempt (`_not_used_up`).
 _REFRESH_TIMEOUT_SECS = 6
+# A refresh token works once. When a request leaves open whether it was used (a
+# timeout, a dropped connection, a 500), or refuses it, it is not sent to the
+# second endpoint, nor by the second resolve of the same session start. A later
+# start may try again: if the token was used, nothing more is lost.
+_RESEND_AFTER_SECS = 60
+_sent: dict[str, Any] = {"token": None, "at": 0.0}
 
 
 def _now() -> float:
     return time.time()
+
+
+def _min_left(source: str | None) -> int:
+    """Seconds a stored token must still have to be handed over as it is."""
+    return _KEYCHAIN_MIN_LEFT_SECS if source == "keychain" else _EXPIRY_SKEW_SECS
 
 
 # In-memory cache of the last resolved access token + its expiry (epoch
@@ -108,9 +131,9 @@ def _cache_token(token: str | None, expires_at_secs: float | None, source: str |
 # sets it to `privacy_switches`' gate, so "Strict privacy mode" and "Skip Claude
 # Code keychain access" in the app hold for a managed session's token too.
 # Skipped, only the credential file is used, as the bundled Swift helper does
-# (`ClaudeOAuthInjector`, which never reads the item); and nothing read from
-# the item is refreshed or written into the file. None (tests, direct imports)
-# reads as before. A gate that raises counts as no.
+# (`ClaudeOAuthInjector`, which never reads the item). Nothing read from the
+# item is refreshed or written into the file, whatever the switches say. None
+# (tests, direct imports) reads as before. A gate that raises counts as no.
 _keychain_gate: Callable[[], bool] | None = None
 
 
@@ -132,6 +155,7 @@ def _keychain_allowed() -> bool:
 
 def _reset_cache_for_testing() -> None:
     _cache["entry"] = None
+    _sent.update(token=None, at=0.0)
 
 
 # ── credential reading ───────────────────────────────────────────────
@@ -192,7 +216,7 @@ def read_claude_oauth() -> tuple[dict | None, str | None]:
     """Return ``(oauth_dict, source)`` where source ∈ {'file','keychain'}.
 
     Prefers the source that actually holds a (non-empty) refresh token —
-    the file on this class of install — so a refresh is possible. Falls
+    the file on this class of install, where a refresh is possible. Falls
     back to whichever credential exists if neither has a refresh token.
     """
     file_oauth = _oauth_of(_read_file_doc())
@@ -211,6 +235,15 @@ def read_claude_oauth() -> tuple[dict | None, str | None]:
 # ── refresh + persist ────────────────────────────────────────────────
 
 
+def _not_used_up(exc: Exception) -> bool:
+    """Whether this failure shows that the endpoint did not take the token."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 503 or (exc.code < 500 and exc.code not in (400, 401))
+    reason = getattr(exc, "reason", exc)
+    # ValueError: the answer was not JSON, so it was not the token endpoint's.
+    return isinstance(reason, (ValueError, socket.gaierror, ConnectionRefusedError))
+
+
 def refresh_claude_token(
     refresh_token: str,
     *,
@@ -222,9 +255,13 @@ def refresh_claude_token(
     The response we consume: ``access_token``, ``refresh_token`` (ROTATED
     — a new value each refresh), ``expires_in`` (seconds). ``client_id``
     is REQUIRED by the endpoint (a bare grant_type+refresh_token body is
-    rejected). Tries each endpoint until one yields a usable token.
+    rejected). Tries the next endpoint only when the one before certainly did
+    not take the token, and otherwise not again for `_RESEND_AFTER_SECS`.
     """
     if not refresh_token:
+        return None
+    if refresh_token == _sent["token"] and abs(_now() - _sent["at"]) < _RESEND_AFTER_SECS:
+        logger.debug("claude refresh token was sent a moment ago — not sent again")
         return None
     opener = urlopen or urllib.request.urlopen
     body = json.dumps({
@@ -252,16 +289,24 @@ def refresh_claude_token(
                 logger.debug("claude token refresh succeeded via %s", endpoint)
                 return data
             logger.debug("claude refresh via %s returned no usable token", endpoint)
-        except Exception as exc:  # noqa: BLE001 — try the next endpoint
+            break
+        except Exception as exc:  # noqa: BLE001 — a failed refresh is not fatal
             logger.debug("claude refresh via %s failed: %s", endpoint, exc)
+            if not _not_used_up(exc):
+                break
+    else:
+        return None
+    _sent.update(token=refresh_token, at=_now())
     return None
 
 
-def _persist_refreshed_to_file(token_response: dict) -> bool:
+def _persist_refreshed_to_file(token_response: dict, sent_refresh: str) -> bool:
     """Atomically write the refreshed credential back to the file,
     preserving every other field (incl. ``mcpOAuth`` and unknown keys)
-    and the rotated refresh token. 0600. Best-effort — returns False on
-    any error (the in-memory token still drives the current spawn).
+    and the rotated refresh token. 0600. Written only while the file still
+    holds `sent_refresh`, the refresh token this response was bought with:
+    anything else there is a newer login, or none. Best-effort — returns
+    False on any error (the in-memory token still drives the current spawn).
     """
     new_at = token_response.get("access_token")
     if not new_at:
@@ -281,7 +326,9 @@ def _persist_refreshed_to_file(token_response: dict) -> bool:
     else:
         return False
     o = doc[oauth_key]
-    refresh_before = _refresh_of(o)   # what was on disk when we read it (L1)
+    if _refresh_of(o) != sent_refresh:
+        logger.debug("claude creds changed during the refresh — skipping writeback")
+        return True
     o["accessToken"] = new_at
     new_rt = token_response.get("refresh_token")
     if new_rt:
@@ -296,15 +343,14 @@ def _persist_refreshed_to_file(token_response: dict) -> bool:
     doc[oauth_key] = o
     try:
         # review L1: re-read just before the atomic replace; if a concurrent
-        # interactive `claude` rotated the refresh token in the gap, DON'T
-        # clobber its fresher creds with our pre-rotation view. Best-effort
-        # cross-process guard (in-process is covered by `_refresh_lock`).
+        # interactive `claude` rotated the refresh token or signed out in the
+        # gap, DON'T clobber its fresher creds with our pre-rotation view.
+        # Best-effort cross-process guard (in-process is covered by
+        # `_refresh_lock`).
         latest = _oauth_of(_read_file_doc())
-        if latest is not None:
-            disk_now = _refresh_of(latest)
-            if disk_now and disk_now != refresh_before and disk_now != new_rt:
-                logger.debug("claude creds changed under us — skipping writeback")
-                return True
+        if latest is None or _refresh_of(latest) != sent_refresh:
+            logger.debug("claude creds changed under us — skipping writeback")
+            return True
         d = os.path.dirname(_CREDENTIALS_FILE) or "."
         fd, tmp = tempfile.mkstemp(dir=d, prefix=".cred", suffix=".tmp")
         try:
@@ -329,7 +375,7 @@ def _cache_hit() -> str | None:
     entry = _cache["entry"]  # single atomic read → consistent (token, expiry, source)
     if entry is not None:
         token, expires_at, source = entry
-        if token and _now() + _EXPIRY_SKEW_SECS < expires_at:
+        if token and _now() + _min_left(source) < expires_at:
             if source == "keychain" and not _keychain_allowed():
                 # Read from the item before a Privacy switch turned on: not
                 # reused, as it would not be read now.
@@ -341,15 +387,19 @@ def _cache_hit() -> str | None:
 
 def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str | None:
     """Return a currently-valid claude access token, refreshing +
-    persisting when the stored one is expired.
+    persisting when the one stored in the FILE is expired.
 
-    Returns None when there is no credential OR the token is **provably
-    expired and cannot be refreshed** — in that case we deliberately do
-    NOT inject a known-dead token (it would 401 anyway and falsely look
-    "authenticated"); the caller spawns without injection and the 401
-    surfaces in the session output so the user knows to re-login. Returns
-    the stored token when it is still valid or its expiry is unknown
-    (best-effort / offline capability).
+    A token from the keychain is only read: returned while its expiry is
+    known and more than `_KEYCHAIN_MIN_LEFT_SECS` away, otherwise None, with
+    no request and no write.
+
+    Returns None when there is no credential OR the file's token is
+    **provably expired and cannot be refreshed** — in that case we
+    deliberately do NOT inject a known-dead token (it would 401 anyway and
+    falsely look "authenticated"). After any None the caller spawns without
+    injection and claude uses its own sign-in; if that is dead too, the
+    session's own output says so. Returns the file's token when it is still
+    valid or its expiry is unknown (best-effort / offline capability).
 
     The fast path is a process-local cache so repeated spawns within the
     token's validity window never touch the file or network on the
@@ -366,9 +416,15 @@ def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str
     expiry = _expiry_of(oauth)
     # Provably valid (with skew)? Use as-is — preserves offline capability
     # and avoids needless token rotation.
-    if access and expiry is not None and _now() + _EXPIRY_SKEW_SECS < expiry:
+    if access and expiry is not None and _now() + _min_left(source) < expiry:
         _cache_token(access, expiry, source)
         return access
+    if source == "keychain":
+        logger.info(
+            "the Keychain sign-in has under an hour left or no known end; "
+            "not handed over, Claude Code uses its own"
+        )
+        return None
     provably_expired = expiry is not None and _now() >= expiry
     refresh = _refresh_of(oauth)
     if not refresh:
@@ -395,7 +451,7 @@ def resolve_fresh_claude_access_token(*, urlopen: Callable | None = None) -> str
                 )
                 return None
             return access  # unknown expiry → best-effort
-        if not _persist_refreshed_to_file(resp):
+        if not _persist_refreshed_to_file(resp, refresh):
             logger.warning(
                 "claude token refreshed but credential writeback failed — the "
                 "rotated refresh token was NOT saved to disk; re-run "
