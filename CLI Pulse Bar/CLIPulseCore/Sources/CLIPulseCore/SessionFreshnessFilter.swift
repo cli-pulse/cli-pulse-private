@@ -213,6 +213,11 @@ public enum SessionFreshnessFilter {
     /// project, else one with no project to show; of several, the last started.
     /// Every log looks in its own project before any takes the next best.
     ///
+    /// Nothing says which of two sessions in one folder has which process. When
+    /// each log was last written decides only which logs have one; their ids
+    /// decide which. A row's place in the list is its process's start, so two
+    /// busy sessions changed places whenever the other had written last.
+    ///
     /// A subagent's log stands for no process. It is part of a session, so it
     /// has a row of its own only when this Mac runs none in its project.
     static func oneRowForEachSession(
@@ -221,30 +226,38 @@ public enum SessionFreshnessFilter {
         subagentLogs: [SessionRecord],
         thisMac: Set<String>
     ) -> (cloud: [SessionRecord], local: [SessionRecord]) {
-        var open = cloudFresh.filter { $0.isProcessScanRow && thisMac.contains($0.device_name) }
+        let scanned = cloudFresh.filter { $0.isProcessScanRow && thisMac.contains($0.device_name) }
         func place(_ row: SessionRecord) -> String { "\(row.provider)|\(row.project)" }
         // The scan gives the home folder no project; a log names it.
         let homeFolder = (NSHomeDirectory() as NSString).lastPathComponent
         func scanPlace(_ row: SessionRecord) -> String {
             "\(row.provider)|\(row.displayProject == nil ? homeFolder : row.project)"
         }
-        var running = Set(open.map(scanPlace))
+        var running = Set(scanned.map(scanPlace))
 
-        var scans: [String: SessionRecord] = [:]
-        for inItsProject in [true, false] {
-            for log in mainLogs where scans[log.id] == nil {
-                let written = log.lastActiveDate ?? .distantPast
-                let possible = open.filter { row in
-                    row.provider == log.provider && (row.startedDate ?? .distantFuture) <= written
-                        && (inItsProject ? scanPlace(row) == place(log) : row.displayProject == nil)
+        /// Each log's process, by the log's id; the first of `logs` chooses first.
+        func processes(of logs: [SessionRecord]) -> [String: SessionRecord] {
+            var open = scanned
+            var scans: [String: SessionRecord] = [:]
+            for inItsProject in [true, false] {
+                for log in logs where scans[log.id] == nil {
+                    let written = log.lastActiveDate ?? .distantPast
+                    let possible = open.filter { row in
+                        row.provider == log.provider && (row.startedDate ?? .distantFuture) <= written
+                            && (inItsProject ? scanPlace(row) == place(log) : row.displayProject == nil)
+                    }
+                    guard let scan = possible.max(by: {
+                        ($0.startedDate ?? .distantPast, $0.id) < ($1.startedDate ?? .distantPast, $1.id)
+                    }) else { continue }
+                    open.removeAll { $0.id == scan.id && $0.device_name == scan.device_name }
+                    scans[log.id] = scan
                 }
-                guard let scan = possible.max(by: {
-                    ($0.startedDate ?? .distantPast, $0.id) < ($1.startedDate ?? .distantPast, $1.id)
-                }) else { continue }
-                open.removeAll { $0.id == scan.id && $0.device_name == scan.device_name }
-                scans[log.id] = scan
             }
+            return scans
         }
+        // `mainLogs` has the log written last first: an ended session's log is left over.
+        let inUse = processes(of: mainLogs)
+        let scans = processes(of: mainLogs.filter { inUse[$0.id] != nil }.sorted { $0.id > $1.id })
         let taken = Set(scans.values.map { "\($0.device_name)|\($0.id)" })
 
         let mains = mainLogs.map { log -> SessionRecord in

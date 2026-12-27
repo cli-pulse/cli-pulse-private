@@ -465,7 +465,7 @@
 "dashboard.subscriptions" = "訂閱";
 "dashboard.subscription_utilization" = "訂閱使用率";
 "dashboard.total_monthly" = "每月合計";
-"dashboard.no_enabled_with_data" = "今天還沒有統計到 token 或費用";
+"dashboard.no_enabled_with_data" = "今天沒有可依服務商列出的內容";
 
 /* ── 設定補充 (i18n sweep) ── */
 "settings.show_cost_summary" = "顯示費用概覽";
@@ -1780,7 +1780,7 @@
 "devices.anonymous" = "裝置 %d";
 "devices.hidden" = "隱藏的裝置";
 "projects.shown_of" = "%2$d 個專案中的前 %1$d 個";
-"projects.help" = "根據這台 Mac 的工作階段日誌，依每個工作階段執行時所在的資料夾分組。\n這份清單不會同步到你的帳號。";
+"projects.help" = "根據這台 Mac 的工作階段日誌，依每個工作階段執行時所在的資料夾分組（Claude Code 或 Codex 的 worktree，以及臨時 clone，都計入各自所來自的那份儲存庫副本）。\n這份清單不會同步到你的帳號。";
 "projects.unknown_help" = "這些工作階段的日誌沒有記錄它們在哪個資料夾中執行。";
 "projects.numbered_help" = "依在這台 Mac 所有專案中的排名編號，因此同一個專案在每份清單中的編號都相同。";
 "projects.folder_blocked" = "未列出 %@ 的專案：CLI Pulse 無權存取這台 Mac 上它的日誌資料夾。";

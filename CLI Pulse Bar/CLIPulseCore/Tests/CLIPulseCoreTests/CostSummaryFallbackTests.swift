@@ -136,6 +136,53 @@ final class CostSummaryFallbackTests: XCTestCase {
         XCTAssertEqual(state.costSummary.thirtyDayByProvider.map(\.provider), ["Codex"])
     }
 
+    /// 1.68: nothing counts Cursor's cost, so its paid plan read "$0.00 / $20.00,
+    /// 0% utilized", a plan nobody uses. It has no utilization line; its price
+    /// stays under Subscriptions. The account's row says "Estimated", a
+    /// collector's "Unavailable".
+    func testAPlanWhoseCostNothingCountsHasNoUtilizationLine() {
+        let state = AppState()
+        state.providerConfigs = [
+            ProviderConfig(kind: .claude, isEnabled: true),
+            ProviderConfig(kind: .codex, isEnabled: true),
+            ProviderConfig(kind: .cursor, isEnabled: true),
+        ]
+        // A log scan with nothing in the 30 days: a quiet month beside a scan.
+        let quietScan = CostUsageScanResult(entries: [
+            .init(date: DateRange.ymd(Date().addingTimeInterval(-60 * 86_400)), provider: "Codex", model: "x",
+                  inputTokens: 10, cachedTokens: 0, outputTokens: 1, costUSD: 2),
+        ])
+        for scan in [nil, quietScan] {
+            for status in ["Estimated", "Unavailable"] {
+                let label = "\(scan == nil ? "no scan" : "scan"), \(status)"
+                state.providers = [
+                    usage("Claude", plan: "Pro"), usage("Codex", plan: "Pro"),
+                    usage("Cursor", plan: "Pro", status: status),
+                ]
+                state.costUsageScanResult = scan
+                state.updateCostSummary()
+
+                let summary = state.costSummary
+                XCTAssertEqual(summary.isPrecise, scan != nil, "control: \(label)")
+                // Claude and Codex are priced from their logs: 0% is their quiet month.
+                XCTAssertEqual(summary.utilization.map(\.provider).sorted(), ["Claude", "Codex"], label)
+                XCTAssertEqual(summary.utilization.map(\.utilizationPercent), [0, 0], label)
+                XCTAssertEqual(summary.subscriptionByProvider.first { $0.provider == "Cursor" }?.monthlyCost, 20, label)
+                XCTAssertEqual(summary.subscriptionTotal,
+                               summary.subscriptionByProvider.reduce(0) { $0 + $1.monthlyCost }, label)
+            }
+        }
+
+        // Not signed in, Claude's row says "Unavailable" too; the logs count it.
+        state.providers = [usage("Claude", plan: "Pro", status: "Unavailable")]
+        state.costUsageScanResult = CostUsageScanResult(entries: [
+            .init(date: DateRange.ymd(Date()), provider: "Claude", model: "x",
+                  inputTokens: 10, cachedTokens: 0, outputTokens: 1, costUSD: 5),
+        ])
+        state.updateCostSummary()
+        XCTAssertEqual(state.costSummary.utilization.map(\.apiEquivCost), [5])
+    }
+
     // MARK: - completeRefresh provider_breakdown fallback
 
     func testCompleteRefreshSynthesisesProviderBreakdownFromProviders() {

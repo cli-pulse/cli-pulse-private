@@ -3857,6 +3857,11 @@ extension AppState {
         // Calculate subscription costs from enabled providers' plan_type
         let subscriptions = calculateSubscriptions()
         let subTotal = subscriptions.reduce(0) { $0 + $1.monthlyCost }
+        // 1.68: utilization is a counted cost against the plan's price. A plan
+        // whose cost nothing counts (`ProviderUsage.hasCostSource`: Cursor,
+        // Copilot) has no line there: "$0.00, 0% utilized" read as a plan nobody
+        // uses. The Subscriptions list and its total keep the price.
+        let countedProviders = Set(providers.filter(\.hasCostSource).map(\.provider))
 
         if let scan = costUsageScanResult, !scan.entries.isEmpty {
             // Use precise data from local JSONL log scanning.
@@ -3937,11 +3942,11 @@ extension AppState {
             // the provider's 30-day figure above. A plan covers the account,
             // so every device's usage counts against it.
             let utilization: [SubscriptionUtilization] = subscriptions.compactMap { sub in
-                let apiCost = thirtyDayByProv[sub.provider] ?? 0
-                guard sub.monthlyCost > 0 else { return nil }
+                let apiCost = thirtyDayByProv[sub.provider]
+                guard sub.monthlyCost > 0, apiCost != nil || countedProviders.contains(sub.provider) else { return nil }
                 return SubscriptionUtilization(
                     provider: sub.provider, plan: sub.plan,
-                    apiEquivCost: apiCost, subscriptionCost: sub.monthlyCost)
+                    apiEquivCost: apiCost ?? 0, subscriptionCost: sub.monthlyCost)
             }.sorted { $0.utilizationPercent > $1.utilizationPercent }
 
             // Per-model cost breakdown. v1.9.4 (second revision): skip the
@@ -4016,7 +4021,7 @@ extension AppState {
             $0[$1.0, default: 0] += $1.1
         }
         let utilization: [SubscriptionUtilization] = subscriptions.compactMap { sub in
-            guard sub.monthlyCost > 0 else { return nil }
+            guard sub.monthlyCost > 0, countedProviders.contains(sub.provider) else { return nil }
             let apiCost = thirtyDayLookup[sub.provider] ?? 0
             return SubscriptionUtilization(
                 provider: sub.provider,

@@ -148,6 +148,22 @@ final class OverviewFormattersTests: XCTestCase {
         XCTAssertEqual(Set(out.map(\.provider)), ["Claude", "Codex", "Ollama"])
     }
 
+    /// 1.68: the one tool used today is switched off, so Provider Usage has no
+    /// row, while the tiles above count it. The line there says that nothing is
+    /// listed: "No tokens or cost counted today" denied the tiles' figures.
+    func testTheEmptyProviderUsageDeniesNoFigureOfTheTiles() {
+        XCTAssertTrue(OverviewFormatters.rankedProviderBreakdown(
+            [row("Claude", usage: 1_200, cost: 3)], enabledNames: ["Codex", "Gemini"]).isEmpty)
+        let ofWhatWasCounted = ["token", "cost", "count", "contado", "トークン", "コスト", "記録",
+                                "토큰", "비용", "집계", "费用", "统计", "費用", "統計"]
+        for language in ["en", "es", "ja", "ko", "zh-Hans", "zh-Hant"] {
+            LocaleOverrideStore.shared.set(language)
+            let line = L10n.dashboard.noEnabledWithData
+            XCTAssertFalse(line.contains("no_enabled_with_data"), "\(language): no text")
+            XCTAssertEqual(ofWhatWasCounted.filter(line.lowercased().contains), [], "\(language): \(line)")
+        }
+    }
+
     func testRankedSortsByCostDescThenUsageThenName() {
         let input = [
             row("Gemini", usage: 5,   cost: 10),
