@@ -29,8 +29,14 @@ final class AntigravityUsageProcessTests: XCTestCase {
 
     /// The process a script wrote down as `name`.
     private func pid(_ name: String) throws -> pid_t {
-        let text = try String(contentsOfFile: folder + "/" + name, encoding: .utf8)
-        return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        try XCTUnwrap(writtenPid(name), name)
+    }
+
+    /// Nil until it is written: the shell makes the file before it writes the
+    /// number. (`XCTUnwrap` counts a failure even under `try?`.)
+    private func writtenPid(_ name: String) -> pid_t? {
+        guard let text = try? String(contentsOfFile: folder + "/" + name, encoding: .utf8) else { return nil }
+        return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// A child without its parent is launchd's to reap: that takes a moment.
@@ -62,7 +68,7 @@ final class AntigravityUsageProcessTests: XCTestCase {
     private func start(_ script: String) async throws -> (pid: pid_t, answer: Task<Data?, Never>) {
         let tool = try tool(script)
         let answer = Task { await AntigravityUsageProcess.run(tool, [], limit: 60, lookingEvery: 3) }
-        for _ in 0..<500 where (try? pid("tool")) == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<500 where writtenPid("tool") == nil { try await Task.sleep(nanoseconds: 10_000_000) }
         return (try pid("tool"), answer)
     }
 
@@ -220,7 +226,7 @@ final class AntigravityUsageProcessTests: XCTestCase {
         _ = quit()
         let answer = await AntigravityUsageProcess.run(tool, [], limit: 10)
         XCTAssertNil(answer)
-        XCTAssertNil(try? pid("tool"), "started")
+        XCTAssertNil(writtenPid("tool"), "started")
     }
 }
 #endif
