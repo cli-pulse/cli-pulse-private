@@ -488,7 +488,7 @@
 /* ── 顯示補充 (i18n sweep) ── */
 "display.mode" = "顯示模式";
 "display.merge_menu_bar_icons" = "在視窗底部顯示服務商圖示";
-"display.merge_menu_bar_hint" = "顯示已啟用的前五個，順序與下方列表相同";
+"display.merge_menu_bar_hint" = "顯示已啟用的前五個，順序與下方清單相同";
 "display.window_background" = "視窗背景";
 "display.window_background_clear" = "透明";
 "display.window_background_solid" = "不透明";
