@@ -1,8 +1,9 @@
-A used-up week of Claude now reads 0% left, and Siri and the widgets give the right figure for the right tool.
+When Claude's weekly limit is used up, you now see 0% left. Siri and the widgets give the right figure for the right tool.
 
 • Claude: while your weekly limit is used up, the app, the widgets, Siri and Apple Watch say 0% left until the week resets. Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
 • If you see your Mac's running sessions here: once CLI Pulse on the Mac is updated, those open for more than about an hour are no longer missing. The number of sessions can go up once. Nothing new was started.
 • A quota warning can now come again in every period. Resolve lasts until the limit resets. Before, it could hide a warning for 180 days. A limit that is already past a threshold when it is first read is listed in Alerts without a notification.
 • Siri now says the share that is left, for example "Claude: 47% remaining." Before, it could say that nothing was left while the app showed 47%.
-• Widgets about one tool now show the tool you use most, and a tool you switch off in the app leaves the widgets. The rings in the small Overview widget and the Usage widget now say "used".
-• Where nothing counts what a tool costs, such as Gemini, you see a dash instead of "$0.00". Try Demo no longer asks for permission to send notifications.
+• Widgets about one tool now show the tool you use most, and a tool you switch off in the app leaves the widgets. The rings in the small Usage Overview widget and in the Usage widget on the Home Screen now say "used".
+• For a tool whose cost is not counted, such as Gemini, you see a dash instead of "$0.00". Try Demo no longer asks for permission to send notifications.
+• Under Subscriptions, a Team seat of Claude or Codex now counts as $25 a month instead of $30, and Kilo Pro as $49 instead of $15. Codex Go, Codex's Pro plans at $100 and $500, and Kilo Starter and Expert now have a price.
