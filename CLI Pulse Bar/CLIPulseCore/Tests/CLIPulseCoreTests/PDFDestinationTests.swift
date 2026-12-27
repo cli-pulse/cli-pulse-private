@@ -149,7 +149,9 @@ final class PDFDestinationTests: XCTestCase {
         // The page counts from the bottom, so the last day comes first.
         for (bar, cost) in zip(bars, costs.reversed()) {
             let amount = CostFormatter.format(cost)
-            let found = try XCTUnwrap(document.findString(amount, withOptions: []).first, amount)
+            // PDFKit reads a no-break space ("21,00 US$" in Spain) as a plain one.
+            let text = amount.replacingOccurrences(of: "\u{a0}", with: " ")
+            let found = try XCTUnwrap(document.findString(text, withOptions: []).first, amount)
             let middle = CGFloat(bar.lowerBound + bar.upperBound + 1) / 2 / CGFloat(scale)
             XCTAssertEqual(middle, found.bounds(for: page).midY, accuracy: 2, amount)
         }
