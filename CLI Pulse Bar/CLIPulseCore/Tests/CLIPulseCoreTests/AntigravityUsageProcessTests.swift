@@ -148,9 +148,9 @@ final class AntigravityUsageProcessTests: XCTestCase {
             echo $! > $folder/child
             echo limits
             wait
-            """), [], limit: 1)
+            """), [], limit: 3)
         XCTAssertNil(answer, "half an answer")
-        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 1)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 3)
         XCTAssertLessThan(Date().timeIntervalSince(start), 10)
         XCTAssertTrue(isGone(try pid("tool")))
         XCTAssertTrue(isGone(try pid("child")), "what the tool started is still running")
@@ -164,7 +164,7 @@ final class AntigravityUsageProcessTests: XCTestCase {
             sleep 300 &
             echo $! > $folder/child
             while :; do sleep 1; done
-            """), [], limit: 1)
+            """), [], limit: 3)
         XCTAssertNil(answer)
         XCTAssertTrue(isGone(try pid("tool")))
         XCTAssertTrue(isGone(try pid("child")))
