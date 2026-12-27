@@ -336,6 +336,7 @@ final class CodexPricingTableTests: XCTestCase {
             "gpt-6.2-luna": "gpt-6-luna",
             "gpt-5.7-terra": "gpt-5.6-terra",
             "gpt-6.3-cyber": "gpt-6.2-cyber",
+            "gpt-6.2-rosalind": "gpt-6-rosalind",
             // No Terra this old: the newest of the tier, as without a word.
             "gpt-5.5-terra": "gpt-5.5",
             // The -pro tier still comes first.

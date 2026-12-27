@@ -13,11 +13,11 @@
 //     are upstream's, re-checked on 2026-12-23 against OpenAI's pricing page
 //     and model pages for every model the page lists
 //     (https://developers.openai.com/api/docs/pricing).
-//   * Rows that are ours, not upstream's, say so where they sit: every GPT-6
-//     model but `gpt-6-astra` and the Rosalind models (not in upstream's
-//     table at 25bba9b7), and the long-context tier on the two `-pro` rows,
-//     which OpenAI's page lists and upstream's table leaves out. GPT-5.6 Sol's
-//     rates from 2026-12-01 are ours too.
+//   * Rows that are ours, not upstream's, say so where they sit: the Rosalind
+//     models and every GPT-6 model but `gpt-6-astra` (none of them in
+//     upstream's table at 25bba9b7), and the long-context tier on the two
+//     `-pro` rows, which OpenAI's page lists and upstream's table leaves out.
+//     GPT-5.6 Sol's rates from 2026-12-01 are ours too.
 //   * Upstream applies an alias inside `normalizeCodexModel`, so the alias
 //     also becomes the model's stored and displayed name. Here an alias only
 //     chooses the price row: `CostUsageScanner.Pricing.normalizeCodexModel`

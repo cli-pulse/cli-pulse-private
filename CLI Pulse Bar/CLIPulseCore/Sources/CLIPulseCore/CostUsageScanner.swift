@@ -944,7 +944,7 @@ public enum CostUsageScanner {
 
         /// The words OpenAI names its newer models by, each with a price of its
         /// own.
-        static let codexFamilies: Set<String> = ["astra", "sol", "terra", "luna", "cyber"]
+        static let codexFamilies: Set<String> = ["astra", "sol", "terra", "luna", "cyber", "rosalind"]
 
         /// The family word in a model's name, after its version:
         /// `gpt-6.3-astra-law` is "astra". nil when it has none.
