@@ -29,13 +29,18 @@ public enum SubscriptionPricing {
             "Max 20x": 200,
             "Ultra": 200,  // the Max 20x plan, renamed in 2026; same price
             "Pro": 20,
-            "Team": 30,
-            "Enterprise": 0,  // custom pricing
+            "Team": 25,  // a Standard seat paid monthly; a Premium seat is $125
+            "Enterprise": 0,  // $20 a seat plus usage at API rates: no fixed price
         ],
         "Codex": [
+            "Go": 8,
             "Plus": 20,
+            // Codex's names for the Pro plans at $100 and $500. The one at $200
+            // is still "pro".
+            "ProLite": 100,
             "Pro": 200,
-            "Team": 30,
+            "ProMax": 500,
+            "Team": 25,  // now ChatGPT Business: a Standard seat paid monthly
             "Enterprise": 0,
         ],
         "Gemini": [
@@ -69,7 +74,9 @@ public enum SubscriptionPricing {
         "OpenRouter": [:],  // pay-per-token, no subscription
         "Ollama": [:],      // free / local
         "Kilo": [
-            "Pro": 15,
+            "Starter": 19,
+            "Pro": 49,
+            "Expert": 199,
         ],
         "Kimi": [
             "Premium": 10,

@@ -235,7 +235,7 @@ final class CostUsageCacheIOTests: XCTestCase {
         try! JSONSerialization.data(withJSONObject: payload).write(to: url)
     }
 
-    func testCurrentCodexRulesVersionIsTwelve() {
+    func testCurrentCodexRulesVersionIsFourteen() {
         // 5 — 1.56: Codex files count on their own (subagents included), a file
         // of one thread is a copy when its events lie within another's (nested
         // spans), the cumulative baseline only rises, a child's copied history
@@ -252,9 +252,11 @@ final class CostUsageCacheIOTests: XCTestCase {
         // 12 — 1.67, OpenAI's prices of 2026-12-23: rows for GPT-6.1 Terra,
         // GPT-6.2, GPT-6.3 and Cyber, Sol back at $5, Ultrafast turns, and the
         // family fallback. 11 is the Claude cache's.
-        XCTAssertEqual(costUsageCodexCacheRulesVersion, 12)
-        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "codex"), 12)
-        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "Codex"), 12)
+        // 14 — 1.68, OpenAI's prices of 2026-12-27: rows for the three Rosalind
+        // models, and GPT-5.5 Cyber's -preview name. 13 is the Claude cache's.
+        XCTAssertEqual(costUsageCodexCacheRulesVersion, 14)
+        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "codex"), 14)
+        XCTAssertEqual(CostUsageCacheRules.version(forProvider: "Codex"), 14)
         XCTAssertEqual(CostUsageCacheRules.version(forProvider: "claude"), costUsageCachePricingVersion)
     }
 

@@ -9,13 +9,25 @@ final class SubscriptionPricingTests: XCTestCase {
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Pro"), 20)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Max 5x"), 100)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Max 20x"), 200)
-        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Team"), 30)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Team"), 25)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Ultra"), 200)
     }
 
     func testKnownCodexPlans() {
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Plus"), 20)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Pro"), 200)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Go"), 8)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Team"), 25)
+        // `CodexCollector` capitalizes Codex's own names, "prolite" and "promax".
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Prolite"), 100)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Promax"), 500)
+    }
+
+    /// The plan names `KiloCollector` reports.
+    func testKnownKiloPlans() {
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Kilo", plan: "Starter"), 19)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Kilo", plan: "Pro"), 49)
+        XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Kilo", plan: "Expert"), 199)
     }
 
     func testKnownGeminiPlans() {
@@ -35,7 +47,7 @@ final class SubscriptionPricingTests: XCTestCase {
     }
 
     func testEnterpriseCustomPricingReturnsZero() {
-        // Enterprise plans have custom/negotiated pricing — stored as 0
+        // Enterprise plans have no fixed monthly price — stored as 0
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Claude", plan: "Enterprise"), 0)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Codex", plan: "Enterprise"), 0)
         XCTAssertEqual(SubscriptionPricing.monthlyCost(provider: "Gemini", plan: "Enterprise"), 0)

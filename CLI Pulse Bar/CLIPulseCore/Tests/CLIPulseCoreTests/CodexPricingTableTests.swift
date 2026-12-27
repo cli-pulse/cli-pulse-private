@@ -54,6 +54,9 @@ final class CodexPricingTableTests: XCTestCase {
             ("gpt-6.3-astra", 8, 0.4, 40),
             ("gpt-6-cyber", 20, 2, 100),
             ("gpt-6.2-cyber", 40, 2, 200),
+            ("gpt-6-rosalind", 10, 1, 50),
+            ("gpt-rosalind-research", 5, 0.5, 25),
+            ("gpt-rosalind-discovery", 5, 0.5, 25),
             ("gpt-5.5-pro", 30, 30, 180),   // no cached rate: cached pays input
         ]
         for row in expected {
@@ -75,13 +78,13 @@ final class CodexPricingTableTests: XCTestCase {
         var rows: [(String, T.Rates)] = []
         for model in ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
                       "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra",
-                      "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-cyber", "gpt-6.2-cyber"] {
+                      "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-cyber", "gpt-6.2-cyber", "gpt-6-rosalind"] {
             rows.append((model, T.current[model]!))
         }
         for (model, history) in T.superseded {
             for entry in history { rows.append(("\(model) before \(entry.until)", entry.rates)) }
         }
-        XCTAssertEqual(rows.count, 17)
+        XCTAssertEqual(rows.count, 18)
         for (name, r) in rows {
             let cachedShare = ["gpt-6.1", "gpt-6.2", "gpt-6.3"].contains(where: name.hasPrefix) ? 0.05 : 0.1
             XCTAssertEqual(r.cachedInput ?? -1, r.input * cachedShare, accuracy: 1e-15, "\(name) cached")
@@ -274,7 +277,8 @@ final class CodexPricingTableTests: XCTestCase {
     // MARK: - Exact, alias or borrowed
 
     func test_aListedModelIsChargedItsOwnRate() {
-        for model in ["gpt-6-astra", "gpt-5.6-sol", "openai/gpt-5.6-sol", "gpt-5.3-codex-spark"] {
+        for model in ["gpt-6-astra", "gpt-5.6-sol", "openai/gpt-5.6-sol", "gpt-5.3-codex-spark",
+                      "gpt-6-rosalind", "gpt-rosalind-research"] {
             XCTAssertEqual(P.codexPriceResolution(model)?.isApproximate, false, model)
         }
         XCTAssertEqual(P.claudePriceResolution("claude-opus-5"),
@@ -290,6 +294,8 @@ final class CodexPricingTableTests: XCTestCase {
         XCTAssertEqual(P.codexPriceResolution("gpt-daybreak-red-latest"),
                        P.PriceResolution(key: "gpt-5.6-cyber", isApproximate: false))
         XCTAssertEqual(P.codexPriceResolution("gpt-reserve")?.key, "gpt-5.6-luna")
+        XCTAssertEqual(P.codexPriceResolution("gpt-5.5-cyber-preview"),
+                       P.PriceResolution(key: "gpt-5.5-cyber", isApproximate: false))
         XCTAssertEqual(P.normalizeCodexModel("gpt-5.6"), "gpt-5.6")
         XCTAssertEqual(P.normalizeCodexModel("gpt-reserve"), "gpt-reserve")
     }
