@@ -238,9 +238,9 @@ public enum PDFReportGenerator {
                 let dateLabel = DisplayFormat.day(date, style: .numeric) ?? date
                 _ = drawText(dateLabel, at: CGPoint(x: margin, y: y), fontSize: 8, color: .gray, context: context)
 
-                // Bar
+                // Bar, level with the 8-point text, which hangs below y
                 context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 1.0, alpha: 0.7))
-                context.fill(CGRect(x: margin + 45, y: y - 2, width: barWidth, height: 8))
+                context.fill(CGRect(x: margin + 45, y: y - 9, width: barWidth, height: 8))
 
                 // Cost label
                 _ = drawText(CostFormatter.format(cost), at: CGPoint(x: margin + 50 + (contentWidth - 130), y: y), fontSize: 8, context: context)

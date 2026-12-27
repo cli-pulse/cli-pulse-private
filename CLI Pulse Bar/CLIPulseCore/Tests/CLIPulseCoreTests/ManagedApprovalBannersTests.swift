@@ -85,11 +85,13 @@ final class ManagedApprovalBannersTests: XCTestCase {
             state.isAuthenticated = true
         }
 
+        /// Weak: a test can end while the poster still works.
         func start() {
             let helper = helper
             banners.start(
-                state: state, deviceID: { [unowned self] in deviceID }, events: { helper.connect() }, notices: notices,
-                hidesPersonalInfo: { [unowned self] in hides }, isSeen: { [unowned self] in seenRequests.contains($0) },
+                state: state, deviceID: { [weak self] in self?.deviceID }, events: { helper.connect() }, notices: notices,
+                hidesPersonalInfo: { [weak self] in self?.hides ?? false },
+                isSeen: { [weak self] in self?.seenRequests.contains($0) ?? false },
                 now: { [clock] in clock.now }, sleep: { [clock] in try await clock.sleep($0) })
         }
 

@@ -56,7 +56,11 @@ final class BannerClock {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { sleepers[id] = (seconds, now + seconds, $0) }
         } onCancel: {
-            Task { @MainActor in self.sleepers.removeValue(forKey: id)?.wake.resume(throwing: CancellationError()) }
+            // At once, or `settle` takes it for the sleep that comes after it.
+            // All who sleep here are cancelled on the main thread.
+            MainActor.assumeIsolated {
+                sleepers.removeValue(forKey: id)?.wake.resume(throwing: CancellationError())
+            }
         }
     }
 
@@ -76,12 +80,22 @@ final class BannerClock {
     }
 
     /// Until nothing is left to do but sleep.
-    func settle(_ poster: SessionBannerPoster) async {
+    func settle(
+        _ poster: SessionBannerPoster, file: StaticString = #filePath, line: UInt = #line
+    ) async {
         guard runsOnSleep else {
             for _ in 0..<20 {
                 await Task.yield()
                 await poster.work?.value
             }
+            // On a busy machine the timer starts late, and a `pass` before it
+            // sleeps wakes nobody.
+            func isQuiet() -> Bool { poster.work == nil && (poster.timer == nil || !sleepers.isEmpty) }
+            for _ in 0..<5_000 where !isQuiet() {
+                try? await Task.sleep(nanoseconds: 1_000_000)
+                await poster.work?.value
+            }
+            XCTAssertTrue(isQuiet(), "still at work", file: file, line: line)
             return
         }
         while true {
@@ -119,10 +133,12 @@ final class SessionBannersTests: XCTestCase {
         private(set) var workbenches = 0
         private(set) lazy var poster = SessionBannerPoster(
             prefix: MacNotificationRouter.cardPrefix, notices: notices,
-            hidesPersonalInfo: { [unowned self] in hides },
+            hidesPersonalInfo: { [weak self] in self?.hides ?? false },
             now: { [clock] in clock.now }, sleep: { [clock] in try await clock.sleep($0) }
-        ) { [unowned self] in
-            SessionBanners.reading(
+        ) { [weak self] in
+            // A test can end while the poster still works.
+            guard let self else { return .unknown }
+            return SessionBanners.reading(
                 announces: SessionBannerPolicy.announces(waiting: waitingSwitch, finished: finishedSwitch),
                 mode: mode, digests: digests, hasManagedRequest: hasManagedRequest, store: store,
                 hidesPersonalInfo: hides,

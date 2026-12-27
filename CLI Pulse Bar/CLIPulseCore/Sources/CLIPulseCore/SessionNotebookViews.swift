@@ -839,13 +839,14 @@ struct SessionWorkbenchCardView: View {
                 labelled(L10n.sessionNotebook.lastAnswer, answer)
             }
             if let usage {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(L10n.sessionNotebook.usage)
                         .foregroundStyle(.tertiary)
+                    // Two lines rather than an "…" inside a figure (Spanish).
                     Text(usage.text)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let cost = usage.costText {
                         Spacer(minLength: 4)
                         Text(cost)

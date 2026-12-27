@@ -89,7 +89,7 @@
 /* ── 工作階段 ── */
 "sessions.title" = "工作階段";
 "sessions.select" = "選擇工作階段";
-"sessions.select_hint" = "從列表中選擇一個工作階段以檢視詳情";
+"sessions.select_hint" = "從清單中選擇一個工作階段以檢視詳情";
 "sessions.no_sessions" = "無工作階段";
 "sessions.empty_hint" = "偵測到 AI 工具執行時會顯示工作階段";
 "sessions.running" = "執行中";
@@ -488,7 +488,7 @@
 /* ── 顯示補充 (i18n sweep) ── */
 "display.mode" = "顯示模式";
 "display.merge_menu_bar_icons" = "在視窗底部顯示服務商圖示";
-"display.merge_menu_bar_hint" = "顯示已啟用的前五個，順序與下方列表相同";
+"display.merge_menu_bar_hint" = "顯示已啟用的前五個，順序與下方清單相同";
 "display.window_background" = "視窗背景";
 "display.window_background_clear" = "透明";
 "display.window_background_solid" = "不透明";
