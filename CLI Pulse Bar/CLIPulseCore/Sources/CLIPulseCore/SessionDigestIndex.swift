@@ -955,11 +955,14 @@ enum SessionDigestScan {
             return SeenProcess(process: current, lastEvent: lastEvent, askerIsGone: gone, hasLeft: gone)
         }
         // A process opened after the turn did not end it. Of the others it is
-        // the one whose status changed next, or one still at work: its hooks run.
+        // the one whose status changed next (for an interruption: nearest to
+        // it), or one still at work: its hooks run.
         // The app's turn is no terminal's.
         let at = lastEvent.map { min($0.at, latest) } ?? .distantPast
         let able = running.filter { Date(timeIntervalSince1970: TimeInterval($0.start)) <= at }
-        let ended = able.filter { $0.status.since >= at }.min { $0.status.since < $1.status.since }
+        let since = at.addingTimeInterval(-statusLead(lastEvent))
+        let ended = able.filter { $0.status.since >= since }
+            .min { abs($0.status.since.timeIntervalSince(at)) < abs($1.status.since.timeIntervalSince(at)) }
             ?? able.first { $0.status.status == .busy } ?? able.first(where: \.isTerminal)
         let asker = ended.flatMap { $0.isTerminal ? $0 : nil }
         return SeenProcess(process: asker ?? current, lastEvent: lastEvent, askerIsGone: asker == nil && current.isTerminal)
@@ -974,10 +977,15 @@ enum SessionDigestScan {
     ) -> ClaudeLiveSession? {
         guard let first = running.first, let seen, let last = seen.lastEvent,
               [.turnEnded, .askedUser, .interrupted, .failed].contains(last.event) else { return running.first }
-        let at = min(last.at, latest)
+        let at = min(last.at, latest).addingTimeInterval(-statusLead(last))
         guard first.status.since < at else { return first }
         return running.first { $0.pid == seen.process.pid && $0.status.since >= at } ?? first
     }
+
+    /// How long before an event the status that goes with it can have changed.
+    /// Claude Code usually dates an interruption after the status (by up to
+    /// 35 ms in a few tries with 2.1.357), a finished turn before it.
+    private static func statusLead(_ event: SessionEventAt?) -> TimeInterval { event?.event == .interrupted ? 0.25 : 0 }
 
     /// The time of a subagent log's last event, read from its tail.
     private static func lastSubagentEvent(_ path: String) -> Date? {
