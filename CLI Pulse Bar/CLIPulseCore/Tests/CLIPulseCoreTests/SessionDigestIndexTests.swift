@@ -1544,6 +1544,66 @@ final class SessionDigestIndexTests: XCTestCase {
         }
     }
 
+    /// Escape: the status usually changes some milliseconds before the time
+    /// of the line that says so.
+    func test_an_interruption_dated_just_after_the_status_is_its_own_terminals() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let escaped = Int(Self.base.addingTimeInterval(45).timeIntervalSince1970 * 1000) - 8
+        let first: [[String: Any?]] = [
+            ["status": "waiting", "waitingFor": "permission prompt"], ["status": "waiting", "waitingFor": "dialog open"],
+            ["status": "busy"],
+        ]
+        for status in first {
+            for other in [101, 102] {
+                let (index, kernel) = try await seenFinished()
+                kernel.running = [101: processStart, 102: later]
+                let starts = [101: processStart, 102: later], own = 203 - other
+                try writeRecord(pid: other, start: starts[other]!, idleSince: 31, status)
+                try writeRecord(pid: own, start: starts[own]!, ["statusUpdatedAt": escaped])
+                try append(lines([C.user("and the tests", at: 40), C.user("[Request interrupted by user]", at: 45)]),
+                           to: claudeLog("s-1"), at: 45)
+                await index.refresh(changed: [claudeLog("s-1").path])
+                let both = try await digest("s-1", index)
+                XCTAssertEqual(both.waitReason, .interrupted, "\(status) in \(other)")
+                kernel.running[Int32(other)] = nil
+                try removeRecord(other)
+                await index.refresh(changed: [])
+                let alone = try await digest("s-1", index)
+                XCTAssertEqual(alone.waitReason, .interrupted, "\(status) in \(other), which was closed")
+                kernel.running = [:]
+                try removeRecord(own)
+                await index.refresh(changed: [])
+                let closed = try await digest("s-1", index)
+                XCTAssertEqual(closed.state, .idle, "\(status) in \(other): both were closed")
+            }
+        }
+    }
+
+    /// The other terminal was opened a moment before Escape: its status is
+    /// older than the one that goes with the interruption.
+    func test_an_interruption_is_not_that_of_a_terminal_opened_just_before_it() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 44
+        let line = Int(Self.base.addingTimeInterval(45).timeIntervalSince1970 * 1000)
+        for closed in [102, 101] {
+            let (index, kernel) = try await seenFinished()
+            kernel.running = [101: processStart, 102: later]
+            try writeRecord(["statusUpdatedAt": line - 8])
+            try writeRecord(pid: 102, start: later, ["statusUpdatedAt": line - 200])
+            try append(lines([C.user("and the tests", at: 40), C.user("[Request interrupted by user]", at: 45)]),
+                       to: claudeLog("s-1"), at: 45)
+            await index.refresh(changed: [claudeLog("s-1").path])
+            let both = try await digest("s-1", index)
+            XCTAssertEqual(both.waitReason, .interrupted, "both are open")
+            kernel.running[Int32(closed)] = nil
+            try removeRecord(closed)
+            await index.refresh(changed: [])
+            let one = try await digest("s-1", index)
+            XCTAssertEqual(one.waitReason, closed == 102 ? .interrupted : nil, "\(closed) was closed")
+            XCTAssertEqual(one.state, closed == 102 ? .needsYou : .idle, "\(closed) was closed")
+            try removeRecord(203 - closed)
+        }
+    }
+
     /// Its record says that it works until its hooks have run.
     func test_a_second_terminal_whose_hooks_still_run_ended_the_turn() async throws {
         let later = Int(Self.base.timeIntervalSince1970) + 30
@@ -1642,6 +1702,48 @@ final class SessionDigestIndexTests: XCTestCase {
         await index.refresh(changed: [])
         let terminal = try await digest("s-1", index)
         XCTAssertEqual(terminal.state, .idle, "the terminal ended no turn")
+    }
+
+    func test_an_interruption_in_the_app_is_not_that_of_a_terminal_opened_before_it() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 30
+        let escaped = Int(Self.base.addingTimeInterval(45).timeIntervalSince1970 * 1000) - 8
+        let (index, kernel) = try await seenFinished(["entrypoint": "claude-desktop"])
+        kernel.running = [101: processStart, 102: later]
+        try writeRecord(pid: 102, start: later, idleSince: 31)
+        try writeRecord(["entrypoint": "claude-desktop", "statusUpdatedAt": escaped])
+        try append(lines([C.user("and the tests", at: 40), C.user("[Request interrupted by user]", at: 45)]),
+                   to: claudeLog("s-1"), at: 45)
+        await index.refresh(changed: [claudeLog("s-1").path])
+        let app = try await digest("s-1", index)
+        XCTAssertEqual(app.waitReason, .interrupted, "in the app")
+        kernel.running = [102: later]
+        try removeRecord()
+        await index.refresh(changed: [])
+        let terminal = try await digest("s-1", index)
+        XCTAssertEqual(terminal.state, .idle, "the terminal was not interrupted")
+    }
+
+    /// Only an interruption is dated after its status: a turn that ended while
+    /// its own terminal asked is not that of a terminal opened since.
+    func test_a_turn_that_ended_behind_its_own_request_is_not_that_of_a_later_terminal() async throws {
+        let later = Int(Self.base.timeIntervalSince1970) + 43
+        let opened = Int(Self.base.addingTimeInterval(45).timeIntervalSince1970 * 1000) - 100
+        for (asked, waits) in [("permission prompt", SessionWaitReason.approval), ("dialog open", nil)] {
+            let (index, kernel) = try await seenFinished()
+            kernel.running = [101: processStart, 102: later]
+            try writeRecord(idleSince: 42, ["status": "waiting", "waitingFor": asked])
+            try writeRecord(pid: 102, start: later, ["statusUpdatedAt": opened])
+            try await endNextTurn(index)
+            let both = try await digest("s-1", index)
+            XCTAssertEqual(both.state, .needsYou, asked)
+            XCTAssertEqual(both.waitReason, waits, asked)
+            kernel.running = [102: later]
+            try removeRecord()
+            await index.refresh(changed: [])
+            let closed = try await digest("s-1", index)
+            XCTAssertEqual(closed.state, .idle, "\(asked): its terminal was closed")
+            try removeRecord(102)
+        }
     }
 
     func test_a_process_seen_before_the_first_turn_is_that_turns() async throws {
