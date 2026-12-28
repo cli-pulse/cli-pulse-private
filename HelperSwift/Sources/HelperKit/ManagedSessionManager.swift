@@ -597,9 +597,9 @@ public final class ManagedSessionManager: @unchecked Sendable {
         env = patched.env
 
         // Run managed `claude` on the user's subscription (e.g. Max) instead of
-        // "Claude API": inject the OAuth access token over an inherited fd
-        // (leak-safe — not in the env / tool subprocs / `ps eww`). Best-effort;
-        // a nil result leaves claude's own ambient auth untouched.
+        // "Claude API": hand over the sign-in from Claude Code's file, if it has
+        // time left, over an inherited fd (leak-safe — not in the env / tool
+        // subprocs / `ps eww`). nil: claude uses, and renews, its own sign-in.
         var inheritedFD: (envVar: String, data: Data)? = nil
         if provider.lowercased() == "claude",
            let token = claudeTokenResolver(), !token.isEmpty {

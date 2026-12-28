@@ -487,10 +487,13 @@ uploaded), and the Settings toggle turns it off.
 * **Two things happen whatever you answered.** In the direct-download build,
   starting a Claude session from CLI Pulse, in the Sessions tab or from a
   paired phone over your network, makes the built-in agent read
-  `~/.claude/.credentials.json` to sign the session in, and, when that token
-  has expired, renew it and rewrite the file; the Companion CLI does the same
-  for a Claude session it starts (see its section). And the app
-  contacts services other than the AI providers' own APIs: our server (for anonymous
+  `~/.claude/.credentials.json`. From 1.68 it only reads that file: it hands the
+  sign-in to the session while it has more than an hour left, and otherwise the
+  session uses Claude Code's own sign-in. Up to 1.67 it also renewed a sign-in
+  that had expired or was about to, and rewrote the file. For the Companion CLI,
+  see its section.
+  And the app contacts services other than the AI providers' own APIs: our
+  server (for anonymous
   install statistics, and for your account if you are signed in), Sentry for
   crash reports, GitHub to check for updates, the providers' public status pages
   (unless you turn off Settings › Check provider status), and an exchange-rate
