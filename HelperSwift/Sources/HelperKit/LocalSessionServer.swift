@@ -201,6 +201,14 @@ public final class LocalSessionServer: @unchecked Sendable {
             connsLock.unlock()
         }
 
+        // A reply to a client that has gone must be an error (EPIPE), not a
+        // SIGPIPE that ends the process. Every accepted socket inherits this
+        // from the listener. Set on the accepted one it would come too late
+        // for a client that is gone by then: that socket takes no option any
+        // more (EINVAL), but the reply to it still raises the signal.
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
         if Darwin.listen(fd, 8) != 0 {
             let msg = errnoMsg()
             Darwin.close(fd)
@@ -224,14 +232,16 @@ public final class LocalSessionServer: @unchecked Sendable {
         Darwin.shutdown(listenFD, SHUT_RDWR)
         Darwin.close(listenFD)
         listenFD = -1
+        // Only shut the connections down. Each one's own thread closes its
+        // descriptor when it ends (`serveConnection`): closed here, the number
+        // would be free while a hook's wait still looks at it once a second,
+        // and that thread would then answer into, and close, whatever got the
+        // number next. Under the lock, because a thread takes its descriptor
+        // off the list before it closes it.
         connsLock.lock()
-        let toClose = conns
+        for fd in conns { Darwin.shutdown(fd, SHUT_RDWR) }
         conns.removeAll()
         connsLock.unlock()
-        for fd in toClose {
-            Darwin.shutdown(fd, SHUT_RDWR)
-            Darwin.close(fd)
-        }
         // Best-effort socket file cleanup so the next start() can bind cleanly.
         // Only remove the file if it's STILL our socket (inode match): during an
         // update/restart overlap a newer instance may have already rebound the
@@ -271,7 +281,13 @@ public final class LocalSessionServer: @unchecked Sendable {
             conns.append(connFD)
             connsLock.unlock()
             let connThread = Thread { [weak self] in
-                self?.serveConnection(fd: connFD)
+                guard let self else {
+                    // Stopped and released before this thread ran: nobody
+                    // else closes the connection.
+                    Darwin.close(connFD)
+                    return
+                }
+                self.serveConnection(fd: connFD)
             }
             connThread.name = "cli-pulse-uds-conn"
             connThread.start()
@@ -1193,7 +1209,7 @@ public final class LocalSessionServer: @unchecked Sendable {
         case .hookCreateApproval:
             return handleHookCreateApproval(registry: registry, sessionId: sessionId, request: request)
         case .hookWaitDecision:
-            return handleHookWaitDecision(registry: registry, sessionId: sessionId, request: request)
+            return handleHookWaitDecision(registry: registry, sessionId: sessionId, request: request, peerFD: peerFD)
         default:
             return .err(id: request.id, code: .notImplemented, message: "method \(request.method) not implemented")
         }
@@ -1231,7 +1247,8 @@ public final class LocalSessionServer: @unchecked Sendable {
     private func handleHookWaitDecision(
         registry: ApprovalRegistry,
         sessionId: String,
-        request: WireRequest
+        request: WireRequest,
+        peerFD: Int32
     ) -> WireResponse {
         guard let approvalId = request.params["approval_id"] as? String,
               !approvalId.isEmpty else {
@@ -1242,7 +1259,9 @@ public final class LocalSessionServer: @unchecked Sendable {
             let resolved = try registry.waitForDecision(
                 sessionId: sessionId,
                 approvalId: approvalId,
-                timeout: timeout
+                timeout: timeout,
+                // Escape in the session ends the hook, and its connection with it.
+                peerClosed: peerFD < 0 ? nil : { Self.peerHasClosed(peerFD) }
             )
             return .ok(id: request.id, result: resolved.toDictSafe())
         } catch ApprovalRegistry.RegistryError.approvalNotFound {
@@ -1254,6 +1273,17 @@ public final class LocalSessionServer: @unchecked Sendable {
         } catch {
             return .err(id: request.id, code: .internalError, message: "hook_wait_decision: \(error)")
         }
+    }
+
+    /// Has the other side closed this connection? Looks without waiting and
+    /// takes nothing from the stream. It asks about our writing side, because
+    /// the reading side misleads: a client that only ended its own writing
+    /// still waits for the answer, and one that left an unread byte behind is
+    /// gone all the same. A look that fails (EINTR) counts as open.
+    static func peerHasClosed(_ fd: Int32) -> Bool {
+        var look = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        guard Darwin.poll(&look, 1, 0) > 0 else { return false }
+        return Int32(look.revents) & (POLLHUP | POLLERR | POLLNVAL) != 0
     }
 
     private func sendResponse(fd: Int32, response: WireResponse) throws {
