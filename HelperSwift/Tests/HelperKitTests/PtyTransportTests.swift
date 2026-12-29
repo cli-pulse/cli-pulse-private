@@ -249,6 +249,38 @@ final class PtyTransportTests: XCTestCase {
         XCTAssertTrue(told.contains("SIZE=27 91"), "got: \(told.debugDescription)")
     }
 
+    /// A resize under way while the session is closed must not leave the two
+    /// waiting for each other.
+    func testResizeWhileClosingDoesNotHang() throws {
+        let pty = PtyTransport()
+        for round in 0..<40 {
+            let handle = try pty.start(sessionId: "WS7-\(round)", argv: ["/bin/sleep", "5"], env: [:])
+            let done = XCTestExpectation(description: "round \(round)")
+            done.expectedFulfillmentCount = 2
+            let resizing = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                var cols: UInt16 = 80
+                while !handle.isClosed {
+                    try? pty.setWinsize(handle, cols: cols, rows: 24)
+                    cols = cols == 80 ? 81 : 80
+                    resizing.signal()
+                }
+                done.fulfill()
+            }
+            Thread.detachNewThread {
+                resizing.wait()
+                pty.close(handle)
+                done.fulfill()
+            }
+            guard XCTWaiter().wait(for: [done], timeout: 10) == .completed else {
+                killpg(handle.pid, SIGKILL)
+                return XCTFail("round \(round): the resize and the close wait for each other")
+            }
+            var status: Int32 = 0
+            waitpid(handle.pid, &status, 0)
+        }
+    }
+
     /// setWinsize on a live handle updates the slave PTY without
     /// throwing.
     func testSetWinsizeOnLiveHandleSucceeds() throws {

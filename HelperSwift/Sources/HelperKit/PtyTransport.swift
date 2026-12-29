@@ -40,9 +40,13 @@ public final class PtyTransport: @unchecked Sendable {
         }
 
         func markClosed() {
-            closeLock.lock(); defer { closeLock.unlock() }
-            if closed { return }
+            closeLock.lock()
+            let wasClosed = closed
             closed = true
+            // Let go before taking `ioLock`: whoever holds that one reads
+            // `isClosed`, so holding both here could block the two for good.
+            closeLock.unlock()
+            if wasClosed { return }
             // Best-effort close; ignore errors (the fd may already
             // be invalidated by SIGPIPE / EBADF). Held under ioLock
             // so a concurrent writer/reader sees a consistent fd
@@ -405,8 +409,8 @@ public final class PtyTransport: @unchecked Sendable {
     // MARK: - winsize (v1.24 Phase 2a)
 
     /// Update the PTY's window size in flight (e.g. when the WKWebView
-    /// container resizes), then tell the child, so ratatui / ncurses CLIs
-    /// immediately re-flow their viewport.
+    /// container resizes), then tell the child, so full-screen CLIs
+    /// re-flow their viewport.
     ///
     /// The kernel sends SIGWINCH only to a terminal's foreground process
     /// group, and the child has no controlling terminal (see the spawn
