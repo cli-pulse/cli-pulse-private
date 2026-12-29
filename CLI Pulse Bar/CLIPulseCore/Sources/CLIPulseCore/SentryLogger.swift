@@ -36,13 +36,18 @@ public enum SentryLogger {
         // any unexpected file I/O / hook installation in sentry-cocoa cannot
         // block app launch on a slow-disk or weak-network device. Per
         // Gemini round 1: weak network should never delay our cold start
-        // by more than a frame. SentrySDK.start is documented thread-safe.
+        // by more than a frame. Sentry supports a start from a background
+        // thread, but on the Mac its first step then sets AppKit up on that
+        // thread, which must happen on the main one: see `MainRunLoopModes`.
         //
         // Trade-off: a crash in the ~50ms window between Application init
         // and the background queue picking up `_startSync` won't be captured
         // — acceptable for this feature given crash-on-launch with a working
         // SDK is rare and the dispatched start runs at .utility QoS so it
         // gets to run quickly.
+        #if os(macOS)
+        MainRunLoopModes.register()
+        #endif
         DispatchQueue.global(qos: .utility).async {
             _startSync(platform: platform)
         }
@@ -107,11 +112,12 @@ public enum SentryLogger {
         options.maxBreadcrumbs = 50
         applyPrivacyOptions(options)
         // macOS menu-bar app: when App-Napped in the background the main
-        // run loop is throttled, which the default 2s app-hang watchdog
-        // misreports as a hang with a benign idle stack (Sentry
-        // APPLE-MACOS-B, the most-frequent macOS "hang"). Raise the
-        // threshold on macOS to cut those false positives while still
-        // catching genuine multi-second main-thread blocks. (App-hang V2
+        // run loop is throttled, which the default 2s app-hang watchdog can
+        // misreport as a hang with an idle stack. Raise the threshold on
+        // macOS to cut those false positives while still catching genuine
+        // multi-second main-thread blocks. An idle stack does not prove a
+        // false positive: the freeze that `MainRunLoopModes` prevents has the
+        // same one. (App-hang V2
         // is iOS/tvOS/visionOS-only in sentry-cocoa, so it's a no-op
         // here; the causal fix is the BackgroundActivityAssertion that
         // keeps the app out of App Nap.)

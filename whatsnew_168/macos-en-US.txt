@@ -1,5 +1,6 @@
 When Claude's weekly limit is used up, you now see 0% left. Your totals for today hold only what was used today, and a quota warning can come again after each reset.
 
+• Fixed: after some launches, CLI Pulse stopped responding the first time you clicked a button, and you had to force it to quit.
 • Claude: while your weekly limit is used up, the card shows 0% left until the week resets. Before, it went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage. The same goes for the menu bar in "Percent", when Claude is the tool you use most and no alert is open.
 • Totals for today and this week no longer include what a provider counts over a longer time: everything ever spent at OpenRouter, a billing cycle at Cursor and Perplexity, the month so far at Mistral, AWS Bedrock and OpenAI Admin. Your tokens and costs can be lower than before. The provider's own total is now written out on the card, such as "$19.00/$50.00 used".
 • After a limit resets, its quota warning can now come again, even if your Mac was asleep at the time. Once you click Resolve, a warning stays hidden until the limit resets; before, it could stay hidden for 180 days. A limit that is already past a threshold when it is first read is now listed in Alerts without a notification.
