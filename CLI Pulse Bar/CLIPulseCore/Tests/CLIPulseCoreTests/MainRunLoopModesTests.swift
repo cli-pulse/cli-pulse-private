@@ -9,24 +9,35 @@ final class MainRunLoopModesTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/CLIPulseCore")
 
-    /// Prints whether the main run loop serves its common items (the main queue
-    /// among them) in the two modes AppKit waits for the user in.
+    /// Prints which run loop serves its common items (the main queue among them,
+    /// on the main one) in the two modes AppKit waits for the user in: the main
+    /// thread's, or that of the thread in the background. And whether there is
+    /// an application object yet, which only SwiftUI may create.
     private static let program = """
     import AppKit
-    func reachAppKitInTheBackground() {
+    func hasBothModes(_ loop: CFRunLoop) -> Bool {
+        [RunLoop.Mode.eventTracking, .modalPanel].allSatisfy { mode in
+            let timer = CFRunLoopTimerCreateWithHandler(nil, .greatestFiniteMagnitude, 0, 0, 0) { _ in }
+            CFRunLoopAddTimer(loop, timer, .commonModes)
+            return CFRunLoopContainsTimer(loop, timer, CFRunLoopMode(mode.rawValue as CFString))
+        }
+    }
+    func backgroundGetsThem() -> Bool {
         let done = DispatchSemaphore(value: 0)
-        Thread.detachNewThread { _ = NSApplication.version(); done.signal() }
+        nonisolated(unsafe) var answer = false
+        Thread.detachNewThread {
+            _ = NSApplication.version()
+            answer = hasBothModes(CFRunLoopGetCurrent())
+            done.signal()
+        }
         done.wait()
+        return answer
     }
-    func isCommon(_ mode: RunLoop.Mode) -> Bool {
-        let timer = CFRunLoopTimerCreateWithHandler(nil, .greatestFiniteMagnitude, 0, 0, 0) { _ in }
-        CFRunLoopAddTimer(CFRunLoopGetMain(), timer, .commonModes)
-        return CFRunLoopContainsTimer(CFRunLoopGetMain(), timer, CFRunLoopMode(mode.rawValue as CFString))
-    }
+    var background = false
     for step in CommandLine.arguments.dropFirst() {
-        if step == "background" { reachAppKitInTheBackground() } else { MainRunLoopModes.register() }
+        if step == "background" { background = backgroundGetsThem() } else { MainRunLoopModes.register() }
     }
-    print(isCommon(.eventTracking), isCommon(.modalPanel), isCommon(.default))
+    print("main: \\(hasBothModes(CFRunLoopGetMain())), background: \\(background), application: \\(NSApp != nil)")
     """
 
     private static var folder: URL?
@@ -79,15 +90,15 @@ final class MainRunLoopModesTests: XCTestCase {
     /// The defect itself. If this one fails, macOS no longer does it and
     /// `MainRunLoopModes` may have nothing left to do.
     func testAppKitReachedFirstInTheBackgroundLeavesTheMainRunLoopWithoutItsModes() throws {
-        XCTAssertEqual(try answer("background"), "false false true")
+        XCTAssertEqual(try answer("background"), "main: false, background: true, application: false")
     }
 
     func testRegisteredFirstTheMainRunLoopKeepsThem() throws {
-        XCTAssertEqual(try answer("register", "background"), "true true true")
+        XCTAssertEqual(try answer("register", "background"), "main: true, background: false, application: false")
     }
 
     func testRegisteredTooLateTheyAreStillAdded() throws {
-        XCTAssertEqual(try answer("background", "register"), "true true true")
+        XCTAssertEqual(try answer("background", "register"), "main: true, background: true, application: false")
     }
 
     /// The app: the modes are registered in the call that starts Sentry, on the
