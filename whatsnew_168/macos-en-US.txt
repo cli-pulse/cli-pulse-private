@@ -1,0 +1,14 @@
+When Claude's weekly limit is used up, you now see 0% left. Your totals for today hold only what was used today, and a quota warning can come again after each reset.
+
+• Claude: while your weekly limit is used up, the card shows 0% left until the week resets. Before, it went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage. The same goes for the menu bar in "Percent", when Claude is the tool you use most and no alert is open.
+• Totals for today and this week no longer include what a provider counts over a longer time: everything ever spent at OpenRouter, a billing cycle at Cursor and Perplexity, the month so far at Mistral, AWS Bedrock and OpenAI Admin. Your tokens and costs can be lower than before. The provider's own total is now written out on the card, such as "$19.00/$50.00 used".
+• After a limit resets, its quota warning can now come again, even if your Mac was asleep at the time. Once you click Resolve, a warning stays hidden until the limit resets; before, it could stay hidden for 180 days. A limit that is already past a threshold when it is first read is now listed in Alerts without a notification.
+• Menu bar: in "Percent" and "Pace", the icon beside the number is now the provider's, so you can see whose number it is. While an alert is open, the warning triangle is shown as before.
+• Session Notebook: a Claude Code session whose terminal you closed is no longer shown as waiting for you, and its notification goes away. The card and its resume command stay. To notice that a terminal was closed, CLI Pulse needs access to your whole .claude folder.
+• If the Session Notebook is on and CLI Pulse has access to Claude Code's logs alone, it cannot see when Claude Code asks for approval. Sessions now says so, with a button to choose the .claude folder. So does Settings when "Session needs you" is on there.
+• If macOS has not asked you yet whether CLI Pulse may notify you, Settings now says so, with a button that makes it ask. So does Overview once a tool has a limit to warn about.
+• The three CSV exports now ask where to save the file, as the PDF report does.
+• For a tool whose cost CLI Pulse does not count, such as Gemini, the card no longer says "$0.00", and Subscription Utilization no longer lists a plan such as Cursor as 0% utilized.
+• Under Subscriptions, a Team seat of Claude or Codex and Kilo Pro now count at their current prices, so your total there can change. Codex Go, two more Pro plans of Codex, and Kilo Starter and Expert now have a price. In Codex costs, OpenAI's Rosalind models now have their own prices.
+• When a provider refuses a request, the card of most providers you connect with a key now names the possible causes instead of only asking you to connect again.
+• Projects now counts a Claude Code worktree toward the checkout it came from.

@@ -1,0 +1,10 @@
+Cuando agotas el límite semanal de Claude, ahora ves un 0% restante. Siri y los widgets dan la cifra correcta de la herramienta correcta.
+
+• Claude: mientras tu límite semanal está agotado, la app, los widgets, Siri y el Apple Watch indican que no queda nada hasta que la semana se reinicia (los widgets que muestran el porcentaje usado indican un 100%). Antes seguían mostrando lo que quedaba del límite de 5 horas, aunque hasta entonces Claude rechaza las solicitudes, salvo que pagues por uso adicional.
+• Cuando un límite se reinicia, su alerta de cuota ahora puede volver a llegar. «Resolver» oculta la alerta hasta que el límite se reinicia; antes podía ocultarla durante 180 días. Un límite que ya ha superado un umbral cuando se lee por primera vez ahora aparece en Alertas sin notificación.
+• Siri ahora dice el porcentaje que queda, por ejemplo «Claude: queda un 47%». Antes podía decir que no quedaba nada mientras la app mostraba un 47%.
+• Los widgets de una sola herramienta ahora muestran la que más usas, y una herramienta que desactivas en la app desaparece de los widgets. Los anillos del widget pequeño «Resumen de uso» y del widget «Uso» de la pantalla de inicio ahora indican «usado».
+• Si ves aquí las sesiones en ejecución de tu Mac: cuando actualices CLI Pulse en el Mac, ya no faltarán las que llevan abiertas más de una hora, aproximadamente, y las apps de escritorio como Cursor ya no contarán como sesiones. El número de sesiones puede subir o bajar una vez. No se ha iniciado ni terminado nada.
+• Si el costo de una herramienta no se contabiliza, como el de Gemini, ves un guion en lugar de «$0.00», y «Utilización de suscripciones» ya no incluye planes como el de Cursor con un 0% utilizado.
+• En Suscripciones, un puesto de Team de Claude o de Codex y Kilo Pro ahora se calculan con su precio actual, por lo que el total puede cambiar. Codex Go, otros dos planes Pro de Codex, y Kilo Starter y Expert ahora tienen un precio.
+• «Probar demo» ya no pide permiso para enviar notificaciones.

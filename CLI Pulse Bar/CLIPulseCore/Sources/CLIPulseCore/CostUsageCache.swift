@@ -93,6 +93,7 @@ import Foundation
 ///       oldest file on a first read, and the others skip its lines
 ///       (`CostUsageFileUsage.responses` and `copiesFrom`). A cache written
 ///       under 11 counts every copy, and does not say which log owns what.
+///  14 — not used for Claude. It is the Codex cache's (1.68).
 let costUsageCachePricingVersion: Int = 13
 
 /// Cache-rules version for the Codex cache (`codex-v2.json`). Bump it when
@@ -164,7 +165,12 @@ let costUsageCachePricingVersion: Int = 13
 ///       model with no row borrows its own family's rate first (Terra from
 ///       Terra). A cache written under 10 holds costs at the old table.
 ///  13 — not used for Codex. It is the Claude cache's (1.67).
-let costUsageCodexCacheRulesVersion: Int = 12
+///  14 — 1.68: OpenAI's prices on 2026-12-27. Rows for GPT-6 Rosalind, which
+///       had borrowed GPT-6 Sol's rate (a fifth of its own), and for
+///       GPT-Rosalind Research and Discovery, which had none; and
+///       `gpt-5.5-cyber-preview` as GPT-5.5 Cyber's own price, not a borrowed
+///       one. A cache written under 12 holds costs at the old table.
+let costUsageCodexCacheRulesVersion: Int = 14
 
 enum CostUsageCacheRules {
     /// The rules version a cache for `provider` must carry to be trusted.

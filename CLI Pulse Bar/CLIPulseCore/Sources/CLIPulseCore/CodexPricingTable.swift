@@ -5,7 +5,7 @@
 // taken at upstream commit 25bba9b7, 2026-09-28)
 // (https://github.com/steipete/CodexBar).
 //
-// Prices compared with the vendor's page for CLI Pulse 1.67 on 2026-12-23.
+// Prices compared with the vendor's page for CLI Pulse 1.68 on 2026-12-27.
 //
 // Not verbatim:
 //   * Rows are `Rates` values in one table instead of upstream's
@@ -13,11 +13,11 @@
 //     are upstream's, re-checked on 2026-12-23 against OpenAI's pricing page
 //     and model pages for every model the page lists
 //     (https://developers.openai.com/api/docs/pricing).
-//   * Rows that are ours, not upstream's, say so where they sit: every GPT-6
-//     model but `gpt-6-astra` (not in upstream's table at 25bba9b7), and the
-//     long-context tier on the two `-pro` rows, which OpenAI's page lists and
-//     upstream's table leaves out. GPT-5.6 Sol's rates from 2026-12-01 are
-//     ours too.
+//   * Rows that are ours, not upstream's, say so where they sit: the Rosalind
+//     models and every GPT-6 model but `gpt-6-astra` (none of them in
+//     upstream's table at 25bba9b7), and the long-context tier on the two
+//     `-pro` rows, which OpenAI's page lists and upstream's table leaves out.
+//     GPT-5.6 Sol's rates from 2026-12-01 are ours too.
 //   * Upstream applies an alias inside `normalizeCodexModel`, so the alias
 //     also becomes the model's stored and displayed name. Here an alias only
 //     chooses the price row: `CostUsageScanner.Pricing.normalizeCodexModel`
@@ -291,6 +291,20 @@ public enum CodexPricingTable {
             standard: (input: 4e-5, cached: 2e-6, write: 5e-5, output: 2e-4),
             longContext: (input: 8e-5, cached: 4e-6, write: 1e-4, output: 3e-4)
         ),
+        // Rosalind (life sciences, trusted access), which Codex offers to
+        // approved organizations
+        // (https://help.openai.com/en/articles/20001193-gpt-rosalind-for-life-sciences-research).
+        // 2026-10-30. A promotional price "available at least through December
+        // 31, 2026" (pricing page), which names no later one.
+        "gpt-6-rosalind": tiered(
+            standard: (input: 1e-5, cached: 1e-6, write: 1.25e-5, output: 5e-5),
+            longContext: (input: 2e-5, cached: 2e-6, write: 2.5e-5, output: 7.5e-5)
+        ),
+        // OpenAI lists no long-context tier and no cache-write rate for these
+        // two. Research: 2026-09-08, billed from 2026-10-05; the changelog has
+        // no entry for Discovery.
+        "gpt-rosalind-research": Rates(input: 5e-6, output: 2.5e-5, cachedInput: 5e-7),
+        "gpt-rosalind-discovery": Rates(input: 5e-6, output: 2.5e-5, cachedInput: 5e-7),
     ]
 
     // MARK: - Rates a model had before
@@ -357,12 +371,15 @@ public enum CodexPricingTable {
     /// Upstream's `normalizeCodexModel`: "OpenAI routes the unsuffixed gpt-5.6
     /// alias to Sol", "Codex uses gpt-reserve for the Luna Reserve quota
     /// bucket", and "OpenAI's Daybreak aliases currently point to Sol (blue)
-    /// and Cyber (red)". An alias is an exact price, not an approximation.
+    /// and Cyber (red)". Ours: OpenAI's page lists GPT-5.5 Cyber as
+    /// `gpt-5.5-cyber-preview`. An alias is an exact price, not an
+    /// approximation.
     public static let aliases: [String: String] = [
         "gpt-5.6": "gpt-5.6-sol",
         "gpt-reserve": "gpt-5.6-luna",
         "gpt-daybreak-blue-latest": "gpt-5.6-sol",
         "gpt-daybreak-red-latest": "gpt-5.6-cyber",
+        "gpt-5.5-cyber-preview": "gpt-5.5-cyber",
     ]
 
     /// The row an alias is billed as, for the alias itself or a dated

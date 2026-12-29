@@ -1,0 +1,10 @@
+When Claude's weekly limit is used up, you now see 0% left. Siri and the widgets give the right figure for the right tool.
+
+• Claude: while your weekly limit is used up, the app, the widgets, Siri and Apple Watch show that nothing is left until the week resets (widgets that show the share used say 100%). Before, they went on showing what was left of the 5-hour limit, although Claude refuses requests until then unless you pay for extra usage.
+• After a limit resets, its quota warning can now come again. Once you tap Resolve, a warning stays hidden until the limit resets; before, it could stay hidden for 180 days. A limit that is already past a threshold when it is first read is now listed in Alerts without a notification.
+• Siri now says the share that is left, for example "Claude: 47% remaining." Before, it could say that nothing was left while the app showed 47%.
+• Widgets about one tool now show the tool you use most, and a tool you switch off in the app leaves the widgets. The rings in the small Usage Overview widget and in the Usage widget on the Home Screen now say "used".
+• If you see your Mac's running sessions here: once CLI Pulse on the Mac is updated, those open for more than about an hour are no longer missing, and desktop apps such as Cursor no longer count as sessions. The number of sessions can go up or down once. Nothing was started or ended.
+• For a tool whose cost is not counted, such as Gemini, you see a dash instead of "$0.00", and Subscription Utilization no longer lists a plan such as Cursor as 0% utilized.
+• Under Subscriptions, a Team seat of Claude or Codex and Kilo Pro now count at their current prices, so your total there can change. Codex Go, two more Pro plans of Codex, and Kilo Starter and Expert now have a price.
+• Try Demo no longer asks for permission to send notifications.
