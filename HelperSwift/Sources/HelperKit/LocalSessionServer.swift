@@ -884,8 +884,8 @@ public final class LocalSessionServer: @unchecked Sendable {
     }
 
     /// v1.24 Phase 2b — window-size update from the in-app terminal
-    /// viewport (xterm.js `onResize` / FitAddon). Triggers SIGWINCH
-    /// on the child via TIOCSWINSZ.
+    /// viewport (xterm.js `onResize` / FitAddon). The transport
+    /// sets the pty's size and sends the child SIGWINCH.
     private func handleResize(request: WireRequest) -> WireResponse {
         guard let sid = request.params["session_id"] as? String, !sid.isEmpty else {
             return .err(id: request.id, code: .badRequest, message: "'session_id' must be a non-empty string")

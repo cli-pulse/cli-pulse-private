@@ -219,9 +219,70 @@ final class PtyTransportTests: XCTestCase {
                       "expected caller env to win, got: \(s.debugDescription)")
     }
 
+    /// The child learns of a new size: it traps SIGWINCH and prints the size
+    /// it then reads. Without the signal a CLI keeps drawing at the old width.
+    func testSetWinsizeTellsTheChild() throws {
+        let pty = PtyTransport()
+        let handle = try pty.start(
+            sessionId: "WS6",
+            argv: ["/bin/sh", "-c",
+                   "trap 'echo SIZE=$(stty size)' WINCH; echo READY; i=0; "
+                       + "while [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done"],
+            env: [:]
+        )
+        defer { pty.close(handle) }
+        func output(until needle: String, within seconds: TimeInterval) throws -> String {
+            var data = Data()
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                data.append(try pty.readStdout(handle))
+                if String(decoding: data, as: UTF8.self).contains(needle) { break }
+                usleep(20_000)
+            }
+            return String(decoding: data, as: UTF8.self)
+        }
+        XCTAssertTrue(try output(until: "READY", within: 4).contains("READY"))
+        XCTAssertFalse(try output(until: "SIZE=", within: 0.3).contains("SIZE="),
+                       "the child was told of a size before there was a new one")
+        try pty.setWinsize(handle, cols: 91, rows: 27)
+        let told = try output(until: "SIZE=27 91", within: 4)
+        XCTAssertTrue(told.contains("SIZE=27 91"), "got: \(told.debugDescription)")
+    }
+
+    /// A resize under way while the session is closed must not leave the two
+    /// waiting for each other.
+    func testResizeWhileClosingDoesNotHang() throws {
+        let pty = PtyTransport()
+        for round in 0..<40 {
+            let handle = try pty.start(sessionId: "WS7-\(round)", argv: ["/bin/sleep", "5"], env: [:])
+            let done = XCTestExpectation(description: "round \(round)")
+            done.expectedFulfillmentCount = 2
+            let resizing = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                var cols: UInt16 = 80
+                while !handle.isClosed {
+                    try? pty.setWinsize(handle, cols: cols, rows: 24)
+                    cols = cols == 80 ? 81 : 80
+                    resizing.signal()
+                }
+                done.fulfill()
+            }
+            Thread.detachNewThread {
+                resizing.wait()
+                pty.close(handle)
+                done.fulfill()
+            }
+            guard XCTWaiter().wait(for: [done], timeout: 10) == .completed else {
+                killpg(handle.pid, SIGKILL)
+                return XCTFail("round \(round): the resize and the close wait for each other")
+            }
+            var status: Int32 = 0
+            waitpid(handle.pid, &status, 0)
+        }
+    }
+
     /// setWinsize on a live handle updates the slave PTY without
-    /// throwing. We can't easily observe SIGWINCH from a `sh -c`
-    /// child, so we settle for: ioctl returns 0, no exception thrown.
+    /// throwing.
     func testSetWinsizeOnLiveHandleSucceeds() throws {
         let pty = PtyTransport()
         let handle = try pty.start(

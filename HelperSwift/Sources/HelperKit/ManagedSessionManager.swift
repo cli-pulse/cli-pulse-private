@@ -1132,9 +1132,9 @@ public final class ManagedSessionManager: @unchecked Sendable {
     }
 
     /// Forward a window-size update to the underlying PTY for the
-    /// in-app terminal viewport (v1.24 Phase 2b). The kernel side
-    /// effect sends SIGWINCH to the child so ratatui / ncurses CLIs
-    /// re-flow their layout. Returns false if `sessionId` isn't owned
+    /// in-app terminal viewport (v1.24 Phase 2b). The
+    /// transport also tells the child, so full-screen CLIs re-flow
+    /// their layout. Returns false if `sessionId` isn't owned
     /// or the underlying ioctl failed.
     @discardableResult
     public func resize(sessionId: String, cols: UInt16, rows: UInt16, attachedPolicy: AttachedPolicy = .allow) -> Bool {

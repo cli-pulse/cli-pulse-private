@@ -40,9 +40,13 @@ public final class PtyTransport: @unchecked Sendable {
         }
 
         func markClosed() {
-            closeLock.lock(); defer { closeLock.unlock() }
-            if closed { return }
+            closeLock.lock()
+            let wasClosed = closed
             closed = true
+            // Let go before taking `ioLock`: whoever holds that one reads
+            // `isClosed`, so holding both here could block the two for good.
+            closeLock.unlock()
+            if wasClosed { return }
             // Best-effort close; ignore errors (the fd may already
             // be invalidated by SIGPIPE / EBADF). Held under ioLock
             // so a concurrent writer/reader sees a consistent fd
@@ -405,9 +409,13 @@ public final class PtyTransport: @unchecked Sendable {
     // MARK: - winsize (v1.24 Phase 2a)
 
     /// Update the PTY's window size in flight (e.g. when the WKWebView
-    /// container resizes). Sends SIGWINCH to the child via the kernel's
-    /// TIOCSWINSZ side effect, so ratatui / ncurses CLIs immediately
+    /// container resizes), then tell the child, so full-screen CLIs
     /// re-flow their viewport.
+    ///
+    /// The kernel sends SIGWINCH only to a terminal's foreground process
+    /// group, and the child has no controlling terminal (see the spawn
+    /// flags in `start`), so the ioctl alone never reached it: the CLI kept
+    /// drawing at the old width. The Python helper had the same defect.
     ///
     /// `ioctl(TIOCSWINSZ)` on the MASTER fd propagates to the slave —
     /// no need to touch the slave fd (which we no longer hold anyway).
@@ -419,6 +427,7 @@ public final class PtyTransport: @unchecked Sendable {
         if ioctl(handle.masterFD, TIOCSWINSZ, &ws) != 0 {
             throw TransportError.ioctlFailed(String(cString: strerror(errno)))
         }
+        signalPgid(handle, SIGWINCH)
     }
 
     // MARK: - signals
