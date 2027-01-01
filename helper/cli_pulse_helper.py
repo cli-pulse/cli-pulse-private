@@ -970,9 +970,10 @@ def daemon(args: argparse.Namespace) -> None:
             event_broker=local_event_broker,
             approval_registry=local_approval_registry,
             local_helper_socket_path=str(default_socket_path()),
-            # Inject a fresh claude OAuth access token at spawn time so the
-            # launchd-spawned claude doesn't 401 on a stale keychain token
-            # (it can't self-refresh in the non-GUI security context).
+            # Inject a fresh claude OAuth access token at spawn time. One from
+            # the credentials file is refreshed when it has expired; one from
+            # the keychain is only read, and handed over only with more than an
+            # hour left. Otherwise nothing is, and claude signs itself in.
             claude_token_resolver=claude_oauth.resolve_fresh_claude_access_token,
             broadcast_publisher=broadcast_publisher,
             # v1.55: a paused Companion sends nothing, including what its
