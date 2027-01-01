@@ -1,8 +1,8 @@
 cask "cli-pulse" do
   arch arm: "arm64"
 
-  version "1.67.0"
-  sha256 "0ee45ae854a50b39d947bd5d0ff568a56c5fa6f7d3482a1090afeec1c65c434d"
+  version "1.68.0"
+  sha256 "3f9dccfa20085a1385735d3bb0dfe83b359fb88bebb0e6e2fe058d1d2611cc1d"
 
   # PINNED: the app update repo is `cli-pulse-distrib`, NOT `cli-pulse`, and the
   # owner segment stays `JasonYeYuhe` even after the org move — the shipped
